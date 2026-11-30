@@ -1,6 +1,6 @@
 //! 「AI 模型」：用户自己填的 OpenAI 兼容接口（BYOK）。字幕翻译（subtitle.rs）和素材库分类（categorize.rs）共用。
 //!
-//! 只走 `/chat/completions` 一条路：DeepSeek、OpenAI、OpenRouter、Gemini 的兼容接口、本地 Ollama / LM Studio 都是这个格式。
+//! 只走 `/chat/completions` 一条路：DeepSeek、OpenAI、OpenRouter、AI/ML API、Gemini 的兼容接口、本地 Ollama / LM Studio 都是这个格式。
 //! 各家不一样的地方在这里处理：
 //! - 要 JSON 时带 `response_format: json_object`；有的服务（LM Studio）不认，回 400 时去掉它再问一次，回来的文字里自己找 JSON
 //! - 思考档位 `reasoning_effort` 只发给 DeepSeek（别家的普通模型收到不认识的参数会报 400）
@@ -412,6 +412,54 @@ mod tests {
         assert!(!says_red("I can't see the image you shared."));
         assert!(!says_red("{\"color\": \"unknown\", \"note\": \"no image was shared\"}"));
         assert!(!says_red("I'm unable to view images; they aren't rendered for me."));
+    }
+
+    /// 设置里的 AI/ML API 预设（`https://api.aimlapi.com/v1`）：发到它自己的 `/chat/completions`，不当成 DeepSeek（不发思考档位）
+    #[test]
+    fn aimlapi_preset_endpoint() {
+        let l = Llm { base_url: "https://api.aimlapi.com/v1".into(), model: "deepseek/deepseek-v4.1-flash".into(), api_key: String::new() };
+        assert_eq!(l.endpoint(), "https://api.aimlapi.com/v1/chat/completions");
+        assert_eq!(l.host(), "api.aimlapi.com");
+        assert!(!l.is_deepseek());
+    }
+
+    /// 接口回重定向、跳到别的主机：密钥只发给设置里填的那个地址，不跟着跳过去
+    #[tokio::test]
+    async fn key_not_sent_to_other_host_on_redirect() {
+        use std::sync::Mutex;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        async fn head_server(reply: String) -> (u16, Arc<Mutex<Vec<String>>>) {
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = l.local_addr().unwrap().port();
+            let seen = Arc::new(Mutex::new(vec![]));
+            let s2 = seen.clone();
+            tokio::spawn(async move {
+                while let Ok((mut sock, _)) = l.accept().await {
+                    let mut buf = vec![];
+                    let mut tmp = [0u8; 65536];
+                    while !String::from_utf8_lossy(&buf).contains("\r\n\r\n") {
+                        let n = sock.read(&mut tmp).await.unwrap_or(0);
+                        if n == 0 {
+                            break;
+                        }
+                        buf.extend_from_slice(&tmp[..n]);
+                    }
+                    s2.lock().unwrap().push(String::from_utf8_lossy(&buf).to_ascii_lowercase());
+                    let _ = sock.write_all(reply.as_bytes()).await;
+                }
+            });
+            (port, seen)
+        }
+        let ok = "{\"choices\": [{\"message\": {\"content\": \"hi\"}}]}";
+        let (other, other_seen) = head_server(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{ok}", ok.len())).await;
+        let (port, seen) = head_server(format!("HTTP/1.1 307 X\r\nLocation: http://localhost:{other}/v1/chat/completions\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")).await;
+        let llm = Llm { base_url: format!("http://127.0.0.1:{port}/v1"), model: "m".into(), api_key: "sk-test-not-a-real-key".into() };
+        let http = crate::net::build_client(&crate::Settings::default());
+        let _ = chat(&http, &llm, &Chat::new("s", vec![Part::Text("u".into())])).await;
+        assert!(seen.lock().unwrap()[0].contains("authorization: bearer sk-test-not-a-real-key"));
+        let other_seen = other_seen.lock().unwrap();
+        assert!(!other_seen.is_empty(), "重定向应该被跟过去");
+        assert!(other_seen.iter().all(|h| !h.contains("authorization") && !h.contains("sk-test-not-a-real-key")), "{other_seen:?}");
     }
 
     #[tokio::test]

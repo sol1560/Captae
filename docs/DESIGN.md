@@ -328,7 +328,7 @@ AI 助手 `download` 的 `start` / `end` / `precise`（秒或「1:23」，错的
 
 - 每条素材最多属于一个分类（像文件夹），另外可以有 AI 加的标签。分类表 `categories`（名字、一句话说明、排序、`by`：ai / user）；`assets` 加 `category_id`（空 = 未分类）、`category_by`（空 = 还没整理过 / ai / user），`tags` 加 `by`（user / ai）。
   都在 `Library::migrate` 里加，带默认值，旧版照样能读写。分类名和 AI 看封面写的一句描述（`asset_cache` 的 `ai_caption`）写进全文检索的标签那一栏，搜分类名、搜封面上的内容都找得到。
-- 模型由用户自己填（BYOK）：设置里「AI 模型」一组（地址、模型名、密钥），和字幕翻译共用。只走 OpenAI 兼容的 `/chat/completions`（`llm.rs`）：DeepSeek、OpenAI、OpenRouter、Gemini 的兼容接口、本地 Ollama / LM Studio 都是这个格式，界面上给了这几家的预设。
+- 模型由用户自己填（BYOK）：设置里「AI 模型」一组（地址、模型名、密钥），和字幕翻译共用。只走 OpenAI 兼容的 `/chat/completions`（`llm.rs`）：DeepSeek、OpenAI、OpenRouter、AI/ML API、Gemini 的兼容接口、本地 Ollama / LM Studio 都是这个格式，界面上给了这几家的预设。
   要 JSON 时带 `response_format`，服务回 400 就去掉它再问一次、从回复里找 JSON；思考档位 `reasoning_effort` 只发给 DeepSeek（别家收到不认识的参数会报 400）。「测试连接」再发一张 64×64 的红色小图问颜色，回的 `color` 是 red 才记 `llmVision = yes`（按词比：「看不到你 shared 的图」不算）。
   地址是不加密的 http、又不是这台电脑时，设置里那一栏提醒一句（局域网里的 Ollama 照样能用）。
 - 密钥不进 `settings.json`：单独存在同一目录的 `secrets.json`（600），序列化设置时跳过它，界面只拿到 `llmKeyHint`（「…3f9a」），填新的时才往回发。旧版写在 `settings.json` 里的，打开时挪过去。
