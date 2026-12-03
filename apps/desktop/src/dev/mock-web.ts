@@ -1,4 +1,4 @@
-// 演示后端：网页版（1.0 设计稿 D2）多出来的命令。结构见 src/web/types.ts；这些命令还没有真后端，名字是设计稿里定的。
+// 演示后端：网页版多出来的命令。结构见 src/web/types.ts，和真后端（crates/captae-server/src/cmds.rs）回的是同一个形状。
 // 只在网址带 &web 时装上（mock.ts 最后把这张表排到最前面），排在前面所以能盖掉桌面端同名的命令。
 //
 // 网址参数（和 ?mock&web 一起用）：
@@ -35,6 +35,7 @@ const status = (): ServerStatus => ({
     ? { kind: "s3", path: "captae-media", provider: "Cloudflare R2", used: 86.4 * GB, free: null, total: null, scratchFree: 17.2 * GB, files: 130 }
     : { kind: "local", path: "/data", used: LOW ? 126.2 * GB : 86.4 * GB, free: LOW ? 1.8 * GB : 41.6 * GB, total: 128 * GB, files: 130 },
   auth: q.get("auth") === "password" ? "password" : "passkey",
+  password: { allowed: q.get("auth") === "password", set: q.get("auth") === "password" },
   // 默认镜像不带语音转文字；&whisper=on 是换成了带它的镜像
   whisper: q.get("whisper") === "on",
 });
@@ -83,12 +84,14 @@ export const webHandlers: Record<string, MockHandler> = {
   server_status: () => status(),
 
   passkey_list: () => passkeys.map((k) => ({ ...k })),
-  // 真的会弹系统的窗口；演示里等一下就多一把
-  passkey_add: async (_a, ctx) => {
+  // 再加一把是两步：先向服务器要创建参数，浏览器弹系统的窗口，交回凭据。演示里没有窗口（options 是 null），等一下就多一把
+  passkey_add_start: () => ({ ticket: "demo", options: null }),
+  passkey_add_finish: async ({ name }, ctx) => {
     await sleep(ctx.still ? 0 : 1200);
-    passkeys = [...passkeys, { id: "k" + (passkeys.length + 1), name: "这台设备", addedAt: Date.now(), lastUsed: null, current: false }];
+    passkeys = [...passkeys, { id: "k" + (passkeys.length + 1), name: String(name || "这台设备"), addedAt: Date.now(), lastUsed: null, current: false }];
     return passkeys.map((k) => ({ ...k }));
   },
+  password_change: () => undefined,
   passkey_remove: ({ id }) => {
     if (passkeys.length <= 1) throw new Error("最后一把通行密钥不能删");
     passkeys = passkeys.filter((k) => k.id !== id);
@@ -108,6 +111,7 @@ export const webHandlers: Record<string, MockHandler> = {
     const host = String(url || "").replace(/^.*@/, "").replace(/^\w+:\/\//, "").replace(/\/$/, "");
     const mode = q.get("proxy");
     if (mode === "connect") return { st: "connect", why: host };
+    // 真后端另外带 country（国家代码）和 city，界面按自己的语言把国家代码换成名字；演示里直接给写好的 place
     if (mode === "verify") return { st: "verify", ip: "198.51.100.42", place: "美国 · 阿什本", datacenter: true };
     return { st: "ok", ip: "203.0.113.24", place: "日本 · 东京", ms: 1800 };
   },
@@ -117,7 +121,7 @@ export const webHandlers: Record<string, MockHandler> = {
     cookies = cookies.filter((c) => c.site !== site);
     return cookies.map((c) => ({ ...c }));
   },
-  // 上传 cookies.txt：服务器读出里面有哪些网站
+  // 上传 cookies.txt：页面把文件的内容（text）发给服务器，服务器读出里面有哪些网站。演示里只看文件名
   cookies_upload: async ({ name }, ctx) => {
     await sleep(ctx.still ? 0 : 600);
     if (!/\.txt$/i.test(String(name || ""))) throw new Error("这不是 cookies.txt（要 Netscape 格式的文本文件）");

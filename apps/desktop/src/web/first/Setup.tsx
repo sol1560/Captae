@@ -21,7 +21,7 @@ import { t } from "@/i18n";
 import { Icon } from "@/parts";
 import { serverOrigin, WEB_ST } from "../env";
 import { PROXY_ICON, ProxyField, proxyText, proxyValid } from "../ProxyField";
-import { claim, CLAIM_LEN, createPasskey, DEMO_RECOVERY, fmtClaim, hasPlatformKey, STILL, testProxy, type ProxyResult } from "./api";
+import { claim, CLAIM_LEN, createPasskey, fmtClaim, hasPlatformKey, recoveryCodes, saveProxy, STILL, testProxy, type ClaimResult, type ProxyResult } from "./api";
 import type { Go } from "./index";
 import { PasskeyScene, ProxyScene, WEB_ART } from "./scenes";
 import { Note, Points, Shell, StatusRow } from "./Shell";
@@ -67,7 +67,7 @@ export function CopyButton({ text, label }: { text: string; label?: string }) {
 export function Claim({ go }: { go: Go }) {
   const wrong = WEB_ST === "wrong";
   const [v, setV] = useState(wrong ? "7K2M-9XDQ-4HTP-W3RB" : "");
-  const [left, setLeft] = useState<number | null>(wrong ? 7 : null);
+  const [bad, setBad] = useState<Exclude<ClaimResult, { ok: true }> | null>(wrong ? { ok: false, left: 7 } : null);
   const [busy, setBusy] = useState(false);
   const full = v.replace(/-/g, "").length === CLAIM_LEN;
   const submit = async () => {
@@ -76,8 +76,16 @@ export function Claim({ go }: { go: Go }) {
     const r = await claim(v);
     setBusy(false);
     if (r.ok) go("passkey");
-    else setLeft(r.left);
+    else setBad(r);
   };
+  // 输错了：还能试几次；试太多了：等多少秒；别的（已经被认领了、连不上）：服务器给的那句话
+  const error = !bad
+    ? undefined
+    : bad.wait
+      ? t("试的次数太多了，{n}秒后再试", { n: bad.wait })
+      : bad.left != null
+        ? t("认领码不对。照日志里那一行原样输入，不分大小写。还能再试{n}次", { n: bad.left })
+        : bad.message;
   return (
     <Shell
       art={WEB_ART.claim}
@@ -98,10 +106,10 @@ export function Claim({ go }: { go: Go }) {
           autoComplete="off"
           autoCapitalize="characters"
           spellCheck={false}
-          error={left != null ? t("认领码不对。照日志里那一行原样输入，不分大小写。还能再试{n}次", { n: left }) : undefined}
+          error={error}
           onChange={(e) => {
             setV(fmtClaim(e.target.value));
-            setLeft(null);
+            setBad(null);
           }}
         />
       </div>
@@ -125,12 +133,15 @@ export function Passkey({ go }: { go: Go }) {
   useEffect(() => {
     hasPlatformKey().then(setLocal);
   }, []);
+  // 不是取消的那种失败（这台设备不支持、服务器说不行）：把原因写出来
+  const [reason, setReason] = useState("");
   const create = async () => {
     if (st === "wait") return;
     setSt("wait");
     const r = await createPasskey();
-    if (r.ok) go("recovery");
-    else setSt("failed");
+    if (r.ok) return go("recovery");
+    setReason(r.why === "none" ? t("这个浏览器不支持通行密钥，换一个新一些的浏览器") : r.why === "other" ? (r.message ?? "") : "");
+    setSt("failed");
   };
   return (
     <Shell
@@ -153,7 +164,7 @@ export function Passkey({ go }: { go: Go }) {
           icon={FingerPrintIcon}
           title={t("没有创建成功")}
           tone="warn"
-          sub={t("你在弹出的窗口里点了取消，或者等得太久。再点一次试试；这台设备不行的话，在弹出的窗口里选用手机扫码")}
+          sub={reason || t("你在弹出的窗口里点了取消，或者等得太久。再点一次试试；这台设备不行的话，在弹出的窗口里选用手机扫码")}
         />
       ) : st === "wait" ? (
         <StatusRow icon={FingerPrintIcon} title={t("正在等你确认")} sub={t("在浏览器弹出的窗口里确认。没看到的话，看看是不是被别的窗口挡住了")} />
@@ -171,7 +182,7 @@ export function Passkey({ go }: { go: Go }) {
 
 /* ---------------- W2 恢复码 ---------------- */
 
-export function Recovery({ go, codes = DEMO_RECOVERY }: { go: Go; codes?: string[] }) {
+export function Recovery({ go, codes = recoveryCodes() }: { go: Go; codes?: string[] }) {
   const [saved, setSaved] = useState(WEB_ST === "saved");
   const text = codes.join("\n");
   const download = () => {
@@ -236,6 +247,16 @@ export function ProxyStep({ go }: { go: Go }) {
     setR(await testProxy(url.trim()));
   };
   const line = proxyText(r, empty);
+  const [saving, setSaving] = useState(false);
+  // 「继续」：把填的代理存进设置再往下走
+  const save = async () => {
+    if (!proxyValid(url) || saving) return;
+    setSaving(true);
+    const x = await saveProxy(url);
+    setSaving(false);
+    if (x.ok) go("done");
+    else setR({ st: "connect", why: x.message });
+  };
   return (
     <Shell
       art={WEB_ART.proxy}
@@ -243,13 +264,13 @@ export function ProxyStep({ go }: { go: Go }) {
       step={2}
       title={t("填一个代理")}
       lead={t("机房的 IP 读 YouTube，多半会被要求验证不是机器人，走代理能避开。服务器在自己家里的话可以先跳过。")}
-      onSubmit={() => proxyValid(url) && go("done")}
+      onSubmit={save}
       back={
         <Button type="button" variant="secondary" className="cp-pill" onClick={() => go("done")}>
           {t("先跳过")}
         </Button>
       }
-      next={<Next type="submit" disabled={!proxyValid(url)} />}
+      next={<Next type="submit" disabled={!proxyValid(url)} loading={saving} />}
     >
       <div className="wb-field">
         <ProxyField

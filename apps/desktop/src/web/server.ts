@@ -4,7 +4,7 @@ import { decimal, t } from "@/i18n";
 import { invoke } from "@/lib/bridge";
 import { bytes } from "@/lib/format";
 import { notify } from "@/lib/notify";
-import { webParam } from "./env";
+import { MOCK, webParam } from "./env";
 import type { ServerStatus } from "./types";
 
 /** undefined 还没查到；null 连不上 */
@@ -58,7 +58,7 @@ export function size(n?: number | null): string {
 
 /** 下载到这台设备：让浏览器把服务器上的文件存下来（验证 S3 的原型里是 /files?p=…&dl=1，要登录过）。演示里只提示一句 */
 export function saveToDevice(path: string, name: string) {
-  if (new URLSearchParams(location.search).has("mock")) {
+  if (MOCK) {
     notify(t("开始下载到这台设备"), name);
     return;
   }
@@ -70,7 +70,7 @@ export function saveToDevice(path: string, name: string) {
 
 /** 在新标签页里打开服务器上的文件（浏览器自己能显示的：图片、存下的网页、能放的视频） */
 export function openInTab(path: string) {
-  if (new URLSearchParams(location.search).has("mock")) return;
+  if (MOCK) return;
   window.open(`/files?p=${encodeURIComponent(path)}`, "_blank", "noopener");
 }
 

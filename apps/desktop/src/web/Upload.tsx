@@ -5,8 +5,9 @@
 //
 // 这张上传卡是自己写的：affectUI 的 Dropzone 是付费的（只看了它「进度、剩余时间、出错重试」的排法），
 // affectUI 免费项、HeroUI 开源版、React Bits、BoardUI 的免费部分里都没有带进度的上传列表。写法照 parts 里现成的部件，进度条用 parts 的 ProgressBar。
-// 设计稿阶段没有真的上传：演示里进度是假的（&upload=drag 拖进来的样子、run 正在传、err 有一个没传上、done 传完了）。
-// 正式版用 XMLHttpRequest 发（要进度），服务器那头限制单个文件的大小。
+// 真的上传用 XMLHttpRequest 发（fetch 没有上传进度）：POST /upload?name=<文件名>，请求体就是文件本身，
+// 服务器那头限制单个文件的大小和同时在传的总量（crates/captae-server/src/upload.rs），传完回它在服务器上的路径和素材编号。
+// 演示构建里没有服务器，进度是假的（&upload=drag 拖进来的样子、run 正在传、err 有一个没传上、done 传完了）。
 //
 // 动效（这一步不加，将来照 docs/MOTION.md）：卡片从下边上来 200ms --ease-out-quart、收走 150ms（同插件的进度卡片，配方 l）；
 // 一行传完时进度条换成对勾用 IconSwap（100ms，配方 c7）；进度条本身是 parts 的 ProgressBar（配方 c5，匀速）。
@@ -21,7 +22,7 @@ import { notify } from "@/lib/notify";
 import { go } from "@/lib/route";
 import { addJob } from "@/lib/store";
 import { Icon, ProgressBar } from "@/parts";
-import { webParam } from "./env";
+import { MOCK, webParam } from "./env";
 import type { UploadItem } from "./types";
 import "./web.css";
 
@@ -70,8 +71,54 @@ function settle() {
 }
 subs.add(settle);
 
-/** 演示里的「上传」：每 300ms 走一点。正式版换成真的请求，进度从 xhr.upload.onprogress 来 */
+/** 排着队和正在传的文件本身、正在传的那个请求（取消时要中断它） */
+const files = new Map<number, File>();
+const xhrs = new Map<number, XMLHttpRequest>();
+
+/** 传一个文件：进度从 xhr.upload.onprogress 来，剩余时间按到现在的平均速度估 */
+function send(id: number, f: File) {
+  patch(id, { st: "run", sent: 0, eta: null });
+  const x = new XMLHttpRequest();
+  xhrs.set(id, x);
+  const t0 = performance.now();
+  x.open("POST", `/upload?name=${encodeURIComponent(f.name)}`);
+  x.upload.onprogress = (e) => {
+    const secs = (performance.now() - t0) / 1000;
+    const speed = secs > 0.5 ? e.loaded / secs : 0;
+    patch(id, { sent: Math.min(e.loaded, f.size), eta: speed > 0 ? Math.max(1, Math.round((f.size - e.loaded) / speed)) : null });
+  };
+  const end = (p: Partial<UploadItem>) => {
+    xhrs.delete(id);
+    // 没传上的把文件留着，「再试一次」还要用
+    if (p.st === "done") files.delete(id);
+    patch(id, p);
+    next();
+  };
+  x.onload = () => {
+    let v: unknown = null;
+    try {
+      v = JSON.parse(x.responseText);
+    } catch {
+      // 不是 JSON：按状态码说
+    }
+    // 会话没了：整页重新打开，服务器给登录页
+    if (x.status === 401) return location.reload();
+    if (x.status === 200 && v && typeof v === "object") end({ st: "done", sent: f.size, eta: 0, path: String((v as { path?: string }).path ?? ""), name: String((v as { name?: string }).name || f.name) });
+    else end({ st: "err", sent: 0, err: typeof v === "string" && v ? v : t("没传上（{status}）", { status: x.status }) });
+  };
+  x.onerror = () => end({ st: "err", sent: 0, err: t("连不上 Captae 服务器") });
+  // 取消的：那一行已经从卡片里拿掉了，这里只收尾
+  x.onabort = () => {
+    xhrs.delete(id);
+    files.delete(id);
+  };
+  x.send(f);
+}
+
+/** 开始传排到的这一个。演示里没有服务器：每 300ms 走一点 */
 function run(id: number) {
+  const f = files.get(id);
+  if (!MOCK && f) return send(id, f);
   patch(id, { st: "run" });
   const timer = window.setInterval(() => {
     const x = items.find((i) => i.id === id);
@@ -97,8 +144,10 @@ function next() {
     set([]);
   }
 }
-export function startUpload(files: File[]) {
-  set([...items, ...files.map((f) => ({ id: ++seq, name: f.name, size: f.size, sent: 0, st: "wait" as const }))]);
+export function startUpload(list: File[]) {
+  const added = list.map((f) => ({ id: ++seq, name: f.name, size: f.size, sent: 0, st: "wait" as const, f }));
+  for (const a of added) files.set(a.id, a.f);
+  set([...items, ...added.map(({ f: _f, ...x }) => x)]);
   next();
 }
 /** 传一个文件，传完给出它在服务器上的路径。进度、取消、没传上的原因都在右下角那张上传卡里，和拖进来的文件排同一个队。
@@ -106,14 +155,25 @@ export function startUpload(files: File[]) {
 export function uploadOne(file: File): Promise<{ path: string; name: string }> {
   const id = ++seq;
   const p = new Promise<{ path: string; name: string }>((ok, no) => waiters.set(id, { ok, no: () => no(new Error("CANCELLED")) }));
+  files.set(id, file);
   set([...items, { id, name: file.name, size: file.size, sent: 0, st: "wait" }]);
   next();
   return p;
 }
+/** 取消：正在传的中断请求（服务器那头把半成品删掉），从卡片里拿掉 */
 const cancel = (id: number) => {
+  xhrs.get(id)?.abort();
+  files.delete(id);
   set(items.filter((x) => x.id !== id));
   next();
 };
+/** 没传完的全部取消，传好的留着 */
+const cancelAll = () => {
+  for (const x of items) if (x.st !== "done") xhrs.get(x.id)?.abort();
+  for (const x of items) if (x.st !== "done") files.delete(x.id);
+  set(items.filter((x) => x.st === "done"));
+};
+/** 没传上的再试一次。文件本身留着才能重传（传不上时不丢，见 send 的 end：那里只在传好以后才用不着它） */
 const retry = (id: number) => {
   patch(id, { st: "wait", err: undefined, sent: 0 });
   next();
@@ -222,11 +282,19 @@ export function UploadTray({ offset = 24 }: { offset?: number }) {
         {busy && eta ? <span className="num">{etaText(eta)}</span> : null}
         <span className="end">
           {busy ? (
-            <Button variant="ghost" size="sm" onClick={() => set(list.filter((x) => x.st === "done"))}>
+            <Button variant="ghost" size="sm" onClick={cancelAll}>
               {t("全部取消")}
             </Button>
           ) : (
-            <IconButton icon={Cancel01Icon} label={t("关闭")} size="sm" onClick={() => set([])} />
+            <IconButton
+              icon={Cancel01Icon}
+              label={t("关闭")}
+              size="sm"
+              onClick={() => {
+                files.clear();
+                set([]);
+              }}
+            />
           )}
         </span>
       </header>

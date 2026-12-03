@@ -7,6 +7,8 @@ apps/desktop/src-tauri/binaries/
 node_modules/
 apps/desktop/dist/
 apps/desktop/dist-mock/
+# 网页版的界面（npm run build:web，服务器程序用 CAPTAE_WEB_DIR 指到它；镜像构建时现出）
+apps/desktop/dist-web/
 # 插件工具栏面板的演示构建（vite.popup.config.ts --mode mock）
 apps/desktop/dist-popup-mock/
 # 安装包窗口背景图的源码页（vite.dmg.config.ts，scripts/render-dmg-background.sh 截图用）

@@ -68,6 +68,8 @@ pub async fn server_status(s: &Srv, ctx: &Ctx) -> Result<Value, Fail> {
             "files": files,
         },
         "auth": s.auth.method(),
+        // 访问密码：部署的人开没开、设没设过（设过的话，最后一把通行密钥也可以删）
+        "password": {"allowed": s.cfg.allow_password, "set": s.cfg.allow_password && s.auth.has_password()},
         "whisper": has_whisper(s).await,
     }))
 }

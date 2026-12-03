@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { AlertDialog, Dialog } from "@/components/ui/dialog";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { TextField } from "@/components/ui/text-field";
 import { lang, t, tAny } from "@/i18n";
 import { errText, invoke, openUrl } from "@/lib/bridge";
 import { dayLabel } from "@/lib/format";
@@ -28,13 +29,13 @@ import { SetAiModel, SetLanguage, SetRow as Row, SetWhisper } from "@/dialogs/Se
 import { EngineCard } from "@/dialogs/SettingsEngine";
 import { Phones } from "@/dialogs/SettingsPhones";
 import { openDialog } from "@/shell/actions";
-import { webParam } from "./env";
-import { maskProxy, type ProxyResult } from "./first/api";
+import { MOCK, webParam } from "./env";
+import { createCredential, deviceName, maskProxy, placed, type ProxyResult } from "./first/api";
 import { CopyButton } from "./first/Setup";
 import { when } from "./MainParts";
 import { ProxyField, proxyText, proxyValid } from "./ProxyField";
 import { lowSpace, size, takeWebSettingsAt, useServer } from "./server";
-import type { Passkey, RecoveryStatus, ServerAbout, ServerCookie, ServerStatus } from "./types";
+import type { Passkey, PasskeyStart, RecoveryStatus, ServerAbout, ServerCookie, ServerStatus } from "./types";
 import "@/dialogs/settings-login.css";
 import "./web.css";
 
@@ -92,6 +93,16 @@ export function WebSettingsBody({ s, open }: { s: Settings; open: boolean }) {
       </h3>
       <div className="cp-group">
         <ProxySet s={s} />
+        {/* 服务器默认不读自己和内网里的地址（别人拿一个链接让它去读内网）。只有主人能改，改了对之后加的任务生效；浏览器插件交来的地址不看这个开关，一律不读 */}
+        <div className="cp-set-sw">
+          <Switch
+            placement="end"
+            label={t("也下内网里的东西")}
+            description={t("默认不读这台服务器自己和它所在内网里的地址（路由器、NAS、云平台的内部接口）。要下自己内网里的文件时才打开")}
+            checked={(s as Settings & { blockInternal?: boolean | null }).blockInternal === false}
+            onChange={(e) => setSettings({ blockInternal: !e.target.checked } as Partial<Settings>)}
+          />
+        </div>
       </div>
 
       <EngineCard s={s} open={open} />
@@ -247,16 +258,24 @@ function Passkeys({ open }: { open: boolean }) {
       .catch(() => setRec(null));
   }, [open]);
   if (!keys) return null;
-  const add = () => {
+  // 再加一把：向服务器要创建参数 → 浏览器弹系统的窗口 → 把凭据交回去
+  const add = async () => {
     setAdding(true);
-    invoke<Passkey[]>("passkey_add")
-      .then((k) => {
-        setKeys(k);
-        notify(t("通行密钥加好了"), t("以后这台设备也能登录"));
-      })
-      .catch((e) => notify(t("没有加上"), errText(e)))
-      .finally(() => setAdding(false));
+    try {
+      const st = await invoke<PasskeyStart>("passkey_add_start");
+      const credential = st.options ? await createCredential(st.options) : null;
+      setKeys(await invoke<Passkey[]>("passkey_add_finish", { ticket: st.ticket, credential, name: deviceName() }));
+      notify(t("通行密钥加好了"), t("以后这台设备也能登录"));
+    } catch (e) {
+      // 在系统的窗口里点了取消：不算出错，不提示
+      if (!(e instanceof DOMException && e.name === "NotAllowedError")) notify(t("没有加上"), errText(e));
+    } finally {
+      setAdding(false);
+    }
   };
+  const [askPassword, setAskPassword] = useState(false);
+  // 设过访问密码时，最后一把通行密钥也能删（还有密码能登录）
+  const lastOne = keys.length <= 1 && !server?.password?.set;
   const remove = (k: Passkey) =>
     invoke<Passkey[]>("passkey_remove", { id: k.id })
       .then((x) => {
@@ -290,7 +309,7 @@ function Passkeys({ open }: { open: boolean }) {
                 <small>{[t("{day}添加", { day: dayLabel(k.addedAt) }), k.lastUsed ? t("上次使用：{when}", { when: when(k.lastUsed) }) : t("还没用过")].join(" · ")}</small>
               </div>
             </div>
-            <Button variant="ghost" size="sm" icon={<Icon icon={Delete02Icon} size={14} />} disabled={keys.length <= 1} title={keys.length <= 1 ? t("最后一把不能删") : undefined} onClick={() => remove(k)}>
+            <Button variant="ghost" size="sm" icon={<Icon icon={Delete02Icon} size={14} />} disabled={lastOne} title={lastOne ? t("最后一把不能删") : undefined} onClick={() => remove(k)}>
               {t("删除")}
             </Button>
           </div>
@@ -316,10 +335,10 @@ function Passkeys({ open }: { open: boolean }) {
             </Button>
           </Row>
         )}
-        {server?.auth === "password" && (
+        {(server?.password?.allowed ?? server?.auth === "password") && (
           <Row title={t("访问密码")} sub={t("这台服务器打开了访问密码。配上 https 以后建议换成通行密钥")}>
-            <Button variant="secondary" size="sm" className="cp-pill">
-              {t("修改")}
+            <Button variant="secondary" size="sm" className="cp-pill" onClick={() => setAskPassword(true)}>
+              {server?.password?.set === false ? t("设置§设一个访问密码") : t("修改")}
             </Button>
           </Row>
         )}
@@ -330,6 +349,7 @@ function Passkeys({ open }: { open: boolean }) {
         </Row>
       </div>
 
+      <PasswordDialog open={askPassword} has={server?.password?.set ?? true} onClose={() => setAskPassword(false)} />
       <AlertDialog
         className="cp"
         open={askRegen}
@@ -363,6 +383,64 @@ function Passkeys({ open }: { open: boolean }) {
         </div>
       </Dialog>
     </>
+  );
+}
+
+/** 改访问密码（还没设过的就是设一个）。设过的要先输原来的；新的至少 12 位、输两次 */
+function PasswordDialog({ open, has, onClose }: { open: boolean; has: boolean; onClose: () => void }) {
+  const [old, setOld] = useState("");
+  const [a, setA] = useState("");
+  const [b, setB] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    setOld("");
+    setA("");
+    setB("");
+    setErr("");
+  }, [open]);
+  const ok = a.length >= 12 && a === b && (!has || !!old);
+  const save = () => {
+    if (!ok || busy) return;
+    setBusy(true);
+    invoke("password_change", { old: has ? old : undefined, password: a })
+      .then(() => {
+        notify(t("访问密码改好了"), t("下次登录用新的密码"));
+        onClose();
+      })
+      .catch((e) => setErr(errText(e)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <Dialog
+      className="cp"
+      open={open}
+      onOpenChange={(o) => !o && onClose()}
+      size="sm"
+      title={has ? t("修改访问密码") : t("设一个访问密码")}
+      closeLabel={t("关闭")}
+      footer={
+        <Button className="cp-pill" disabled={!ok} loading={busy} onClick={save}>
+          {t("保存")}
+        </Button>
+      }
+    >
+      <div className="wb-field wb-stack">
+        {has && <TextField type="password" label={t("原来的密码")} value={old} error={err || undefined} autoComplete="current-password" onChange={(e) => (setOld(e.target.value), setErr(""))} />}
+        <TextField
+          type="password"
+          label={t("新的密码")}
+          hint={t("至少 12 位。用密码管理器生成一个最省事")}
+          error={(!has && err) || (a && a.length < 12 ? t("太短了，至少 12 位") : undefined)}
+          value={a}
+          autoComplete="new-password"
+          onChange={(e) => setA(e.target.value)}
+        />
+        <TextField type="password" label={t("再输一次")} error={b && a !== b ? t("两次输入的不一样") : undefined} value={b} autoComplete="new-password" onChange={(e) => setB(e.target.value)} />
+      </div>
+      <p className="cp-dlg-p">{t("访问密码没有恢复码。忘了的话这里找不回来，只能到部署这台服务器的地方改环境变量，重新设一个。")}</p>
+    </Dialog>
   );
 }
 
@@ -401,17 +479,23 @@ function Cookies({ open }: { open: boolean }) {
         notify(t("已删除{site}的登录状态", { site: tAny(c.name) }), t("服务器上存的那一份已经删掉"));
       })
       .catch((e) => notify(t("没有删除"), errText(e)));
-  const upload = (f?: File | null) => {
+  const upload = async (f?: File | null) => {
     if (!f) return;
+    // 同一个文件改过以后再选一次也要能触发
+    if (file.current) file.current.value = "";
+    // 浏览器导出的整份一般几百 KB；再大多半选错了文件（服务器那头的上限也是 2 MB）
+    if (f.size > 2 * 1024 * 1024) return notify(t("这个文件用不了"), t("太大了，cookies.txt 一般只有几百 KB"));
     setBusy(true);
-    // 正式版把文件内容发给服务器（只有几十 KB）；演示里只看文件名
-    invoke<ServerCookie[]>("cookies_upload", { name: f.name })
-      .then((x) => {
-        setList(x);
-        notify(t("登录状态已经交上"), f.name);
-      })
-      .catch((e) => notify(t("这个文件用不了"), errText(e)))
-      .finally(() => setBusy(false));
+    try {
+      // 把文件的内容发给服务器，它按网站拆开存下。演示里只看文件名
+      const text = MOCK ? "" : await f.text();
+      setList(await invoke<ServerCookie[]>("cookies_upload", { name: f.name, text }));
+      notify(t("登录状态已经交上"), f.name);
+    } catch (e) {
+      notify(t("这个文件用不了"), errText(e));
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <>
@@ -485,7 +569,7 @@ function ProxySet({ s }: { s: Settings }) {
   const test = () => {
     setR({ st: "run" });
     invoke<ProxyResult>("proxy_test", { url: v })
-      .then(setR)
+      .then((x) => setR(placed(x)))
       .catch((e) => setR({ st: "connect", why: errText(e) }));
   };
   const line = proxyText(r, !v);

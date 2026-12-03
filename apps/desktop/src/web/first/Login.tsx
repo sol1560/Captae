@@ -10,7 +10,7 @@ import { TextField } from "@/components/ui/text-field";
 import { t } from "@/i18n";
 import { Icon } from "@/parts";
 import { serverHost, serverOrigin, WEB_ST } from "../env";
-import { DEMO_EXTENSION, fmtRecovery, loginPasskey, loginSecret, RECOVERY_LEN, STILL, type LoginResult } from "./api";
+import { approveExtension, connecting, fmtRecovery, loginPage, loginPasskey, loginSecret, RECOVERY_LEN, serverState, setupPassword, STILL, type LoginResult } from "./api";
 import type { Go } from "./index";
 import { WEB_ART } from "./scenes";
 import { CopyButton } from "./Setup";
@@ -33,12 +33,15 @@ const Doc = ({ href, children }: { href: string; children: string }) => (
 
 export function Login({ go }: { go: Go }) {
   const [st, setSt] = useState<"idle" | "wait" | "failed">(WEB_ST === "failed" ? "failed" : WEB_ST === "wait" ? "wait" : "idle");
+  // 试太多次被锁了：要等多少秒
+  const [wait, setWait] = useState(0);
   const login = async () => {
     if (st === "wait") return;
     setSt("wait");
     const r = await loginPasskey();
-    if (r.ok) go("main");
-    else setSt("failed");
+    if (r.ok) return go("main");
+    setWait(r.why === "locked" ? (r.wait ?? 60) : 0);
+    setSt("failed");
   };
   return (
     <Shell
@@ -58,7 +61,12 @@ export function Login({ go }: { go: Go }) {
       }
     >
       {st === "failed" ? (
-        <StatusRow icon={FingerPrintIcon} title={t("没有登录成功")} tone="warn" sub={t("你点了取消，或者这台设备上没有这台服务器的通行密钥。换一台设过的设备，或者用恢复码登录")} />
+        <StatusRow
+          icon={FingerPrintIcon}
+          title={t("没有登录成功")}
+          tone="warn"
+          sub={wait ? t("试的次数太多了，{n}秒后再试", { n: wait }) : t("你点了取消，或者这台设备上没有这台服务器的通行密钥。换一台设过的设备，或者用恢复码登录")}
+        />
       ) : (
         <StatusRow
           icon={FingerPrintIcon}
@@ -98,9 +106,12 @@ export function LoginRecovery({ go }: { go: Go }) {
       lead={t("输入你存下来的任意一个恢复码。")}
       onSubmit={submit}
       back={
-        <Button type="button" variant="secondary" className="cp-pill" onClick={() => go("login")}>
-          {t("返回")}
-        </Button>
+        // 这个地址下用不了通行密钥、也没有访问密码时，登录页就是这一页自己，没有可返回的
+        loginPage() === "login-recovery" ? undefined : (
+          <Button type="button" variant="secondary" className="cp-pill" onClick={() => go(loginPage())}>
+            {t("返回")}
+          </Button>
+        )
       }
       next={
         <Button type="submit" className="cp-pill cp-ob-next" disabled={!full || (r != null && !r.ok && r.why === "locked")} loading={busy}>
@@ -223,15 +234,25 @@ export function PasswordSetup({ go }: { go: Go }) {
   const [a, setA] = useState(short ? "captae" : "");
   const [b, setB] = useState("");
   const ok = a.length >= 12 && a === b;
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const submit = async () => {
+    if (!ok || busy) return;
+    setBusy(true);
+    const r = await setupPassword(a);
+    setBusy(false);
+    if (r.ok) go("proxy");
+    else setErr(r.message);
+  };
   return (
     <Shell
       art={WEB_ART.login}
       step={1}
       title={t("设一个访问密码")}
       lead={t("这台服务器打开了访问密码。这个地址没有加密，密码在网络上是明文传的，只在你信得过的网络里用。")}
-      onSubmit={() => ok && go("proxy")}
+      onSubmit={submit}
       next={
-        <Button type="submit" className="cp-pill cp-ob-next" disabled={!ok}>
+        <Button type="submit" className="cp-pill cp-ob-next" disabled={!ok} loading={busy}>
           {t("继续§上手引导翻到下一页")}
         </Button>
       }
@@ -242,7 +263,7 @@ export function PasswordSetup({ go }: { go: Go }) {
           type="password"
           label={t("访问密码")}
           hint={t("至少 12 位。用密码管理器生成一个最省事")}
-          error={a && a.length < 12 ? t("太短了，至少 12 位") : undefined}
+          error={err || (a && a.length < 12 ? t("太短了，至少 12 位") : undefined)}
           value={a}
           autoComplete="new-password"
           onChange={(e) => setA(e.target.value)}
@@ -276,6 +297,13 @@ export function PasswordLogin({ go }: { go: Go }) {
       title={t("登录 Captae")}
       lead={t("输入这台服务器的访问密码。")}
       onSubmit={submit}
+      back={
+        serverState().hasPasskey ? (
+          <button type="button" className="cp-link wb-alt" onClick={() => go("login-recovery")}>
+            {t("用恢复码登录")}
+          </button>
+        ) : undefined
+      }
       next={
         <Button type="submit" className="cp-pill cp-ob-next" disabled={!v} loading={busy}>
           {t("登录")}
@@ -307,7 +335,17 @@ export function PasswordLogin({ go }: { go: Go }) {
 /** 插件里填了这台服务器的地址以后跳到这一页（已经用通行密钥登录过）：问一句让不让它连 */
 export function Approve() {
   const [st, setSt] = useState<"ask" | "ok" | "no">(WEB_ST === "done" ? "ok" : "ask");
-  const x = DEMO_EXTENSION;
+  const x = connecting();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const allow = async () => {
+    if (busy) return;
+    setBusy(true);
+    const r = await approveExtension();
+    setBusy(false);
+    if (r.ok) setSt("ok");
+    else setErr(r.message);
+  };
   if (st !== "ask")
     return (
       <Shell art={WEB_ART.extension} title={st === "ok" ? t("插件连上了") : t("没有让它连接")} lead={st === "ok" ? t("可以关掉这个标签页，回到刚才的网页接着用。") : t("可以关掉这个标签页。想连的话，在插件里再点一次「连接」。")}>
@@ -324,14 +362,14 @@ export function Approve() {
       art={WEB_ART.extension}
       title={t("让这个浏览器的插件连接吗？")}
       lead={t("{browser} 里的 Captae 插件想连到这台服务器。地址是你刚才自己在插件里填的，就点「允许」。", { browser: x.browser })}
-      onSubmit={() => setSt("ok")}
+      onSubmit={allow}
       back={
         <Button type="button" variant="secondary" className="cp-pill" onClick={() => setSt("no")}>
           {t("不允许")}
         </Button>
       }
       next={
-        <Button type="submit" className="cp-pill cp-ob-next">
+        <Button type="submit" className="cp-pill cp-ob-next" loading={busy}>
           {t("允许")}
         </Button>
       }
@@ -343,7 +381,12 @@ export function Approve() {
           { icon: SquareLock02Icon, name: t("登录状态要你点了才交"), d: t("每个网站单独问你一次，交上来的在设置里能删") },
         ]}
       />
-      <StatusRow icon={BrowserIcon} title={t("{os} 上的 {browser}", x)} sub={t("Captae 插件 {version} · 连到 {origin}", { version: x.version, origin: serverOrigin() })} />
+      <StatusRow
+        icon={BrowserIcon}
+        title={t("{os} 上的 {browser}", x)}
+        tone={err ? "err" : undefined}
+        sub={err || t("Captae 插件 {version} · 连到 {origin}", { version: x.version, origin: serverOrigin() })}
+      />
     </Shell>
   );
 }

@@ -49,7 +49,7 @@ AREAS = OrderedDict(
         catalog="apps/desktop/src/i18n/locales/{lang}/{part}.json",
     ),
     rust=dict(
-        dirs=["crates/captae-core/src", "crates/captae-cli/src", "crates/captae-remote/src", "crates/captae-mobile/src", "crates/captae-api/src", "apps/desktop/src-tauri/src"],
+        dirs=["crates/captae-core/src", "crates/captae-cli/src", "crates/captae-remote/src", "crates/captae-mobile/src", "crates/captae-api/src", "crates/captae-server/src", "apps/desktop/src-tauri/src"],
         exts=(".rs",),
         skip=(),
         calls=r"\b(?:tr|tr_key)!\(\s*",

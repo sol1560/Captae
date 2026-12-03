@@ -10,7 +10,7 @@ const QUIT_WITHIN: Duration = Duration::from_millis(2500);
 fn main() {
     let started = Instant::now();
     let level = std::env::var("CAPTAE_LOG").ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(|| "info".into());
-    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_new(&level).unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"))).with_target(false).init();
+    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_new(&level).unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"))).with_target(false).with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout())).init();
     let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
         Ok(rt) => rt,
         Err(e) => {

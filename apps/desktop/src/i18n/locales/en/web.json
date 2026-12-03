@@ -287,5 +287,21 @@
   "YouTube 还是要验证": "YouTube still asks to verify",
   "读一条 YouTube 公开视频": "Reading a public YouTube video",
   "测了才知道出口在哪": "Test it to see where it exits",
-  "把常做的几步存下来，下次一键完成": "Save steps you do often and run them in one click"
+  "把常做的几步存下来，下次一键完成": "Save steps you do often and run them in one click",
+  "还没有登录": "Not signed in",
+  "文件在服务器上，用「下载到这台设备」取回来": "The file is on the server. Use “Download to this device” to get it.",
+  "这个浏览器不支持通行密钥，换一个新一些的浏览器": "This browser doesn’t support passkeys. Try a newer one.",
+  "浏览器": "browser",
+  "跟随浏览器（{lang}）": "Match browser ({lang})",
+  "也下内网里的东西": "Also download from the local network",
+  "默认不读这台服务器自己和它所在内网里的地址（路由器、NAS、云平台的内部接口）。要下自己内网里的文件时才打开": "By default the server won’t read addresses on itself or its own network (routers, NAS, cloud-internal endpoints). Turn this on only to download files from your own network",
+  "设置§设一个访问密码": "Set",
+  "访问密码改好了": "Password changed",
+  "下次登录用新的密码": "Use the new password next time you sign in",
+  "修改访问密码": "Change password",
+  "保存": "Save",
+  "原来的密码": "Current password",
+  "新的密码": "New password",
+  "太大了，cookies.txt 一般只有几百 KB": "Too large. A cookies.txt file is usually a few hundred KB",
+  "没传上（{status}）": "Upload failed ({status})"
 }
