@@ -9,9 +9,13 @@ Captae 是 macOS 上的本地媒体获取和管理工具。它分成四块：桌
 ## 1. 目录
 
 ```
-crates/captae-core        核心库：下载引擎、队列、素材库、转换、字幕、预设、登录状态、发给 AI、MCP、本地控制接口、插件宿主
+crates/captae-core        核心库：下载引擎、队列、素材库、转换、字幕、预设、登录状态、发给 AI、MCP、本地控制接口、插件宿主；
+                          src/ops/ 是各个入口共用的操作和后台工作（第 16 节）
 crates/captae-cli         命令行 captae：MCP stdio、Native Messaging 宿主、probe / download / update / engine / status 等
-apps/desktop/src-tauri    桌面端的 Rust 外壳（Tauri 2）：窗口、登录窗口、各页面用的命令、Captae 自己的更新（第 15 节）
+crates/captae-api         后端接口（只是库）：核心库上面的一份 HTTP + WebSocket 接口和入口权限表（第 16 节）
+crates/captae-remote      让手机连接这台电脑：局域网服务、配对、给手机的接口，和手机端用的 Rust 客户端（接口见它的 CLIENT.md）
+crates/captae-mobile      手机端（iOS / Android）用的 UniFFI 绑定
+apps/desktop/src-tauri    桌面端的 Rust 外壳（Tauri 2）：窗口、登录窗口、各页面用的命令（封装，逻辑在核心库的 ops）、Captae 自己的更新（第 15 节）
 apps/desktop/src          桌面端界面（React 19 + Vite），也是插件工具栏面板的源码（extension-popup/）
 extension                 Chrome 插件（Manifest V3）：网页里的部件是原生 JS + CSS，工具栏面板是 popup/ 里的构建产物
 skills/captae             给 AI 助手的 Skill
@@ -321,7 +325,7 @@ AI 助手 `download` 的 `start` / `end` / `precise`（秒或「1:23」，错的
   存的标题去掉「{channel} · 频道里最新的视频」这个后缀（按当时的语言）。
 - **新和旧**：订阅时已经有的都记成 `old`（看过了，不列出来），以后查到的才是 `new`（`INSERT OR IGNORE`，同时查也不重复）。
   状态：new、queued（加进下载了）、done（下完了，记着素材编号）、failed（没下成，能「重试」）、skipped（不要了）、old。订阅页新的全列，处理过的列最近 400 条。
-- **什么时候查**：Captae 开着时每 6 小时查一次到期的（`subs_cmds::schedule`：启动 60 秒后第一次看，之后每 10 分钟看一次哪些到期了，几个之间隔 3 秒）；关着时不查，打开后补查。
+- **什么时候查**：Captae 开着时每 6 小时查一次到期的（核心库的 `ops::background`，1.0 之前在桌面端的 `subs_cmds::schedule`：启动 60 秒后第一次看，之后每 10 分钟看一次哪些到期了，几个之间隔 3 秒）；关着时不查，打开后补查。
   一次只查一个订阅（正在查的跳过）；连着失败 3 次标「查不了」并写原因（退出 Captae 时被结束的不算）。「现在查一遍」查全部，按钮转到查完，查完说一句（没有新的、几个没查成）。
 - **加进下载、回写**：`Core::add` 时下载请求带着条目编号（`AddRequest.sub_item`，跟着任务存进 queue.json）——任务编号每次打开 Captae 都从 1 重排，不能按任务编号认。
   先把条目从 new / failed 改成 queued、改到了才加任务（双击只加一个）；任务结束按条目编号回写 done（有一个下完就算，选条目拆出几个任务时也一样）/ failed（只从 queued 改），改了就发 `subs` 事件让开着的页面刷新。
@@ -463,7 +467,7 @@ AI 助手 `download` 的 `start` / `end` / `precise`（秒或「1:23」，错的
   表和触发器写在 SCHEMA 里（`CREATE … IF NOT EXISTS`），旧库打开时就有；旧版 Captae 不认识这两张表也照样能读写（删素材时触发器照样跑）。
 - **写入**：`subtitle::run`（素材库「生成字幕」：原文一份，翻译了的话译文另一份，语言是翻译的目标）、`from_url`（插件下的字幕，素材库里有这个视频时；同样原文、译文各一份）、`share.rs`（发给 AI 时取的文字稿）。
   `assets.transcript` 照旧写纯文字（素材库的全文检索、发给模型的分类材料用它）。写不进逐句字幕只记日志，不算失败。
-- **旧素材回填**（`backfill_cues`）：桌面端启动 30 秒后，有文字稿、还没有逐句的素材（最多 500 条），找旁边的「名.语言.srt / .vtt」读进来；不联网、不跑识别，试过的记 `asset_cache` 的 `cues_backfill`，下次不再找。
+- **旧素材回填**（`backfill_cues`）：桌面端启动 30 秒后（核心库的 `ops::background`，见第 16 节），有文字稿、还没有逐句的素材（最多 500 条），找旁边的「名.语言.srt / .vtt」读进来；不联网、不跑识别，试过的记 `asset_cache` 的 `cues_backfill`，下次不再找。
   中间那段要像语言代码（「名.1.5.en.srt」是别的视频的，不认）；重名时的第二份「名.en (2).srt」算 en，同一种语言只读一份。
 - **搜索**（`search_cues` / `search_cues_in`）：3 个字以上全文检索（短语），不到 3 个字（中文两个字的词很常见）退回 LIKE（转义 `%` `_`）。最多看 5000 句，按素材分组、素材按入库时间倒序，每个素材前几句（按时间）、另报还有几句。
   同一条素材同一时刻原文和译文都搜到时只算一句（原文那句）。可以只搜某一类（素材库顶上的类型筛选是视频、音频时带上；图片、网页不搜）。
@@ -781,7 +785,7 @@ assets/               字体（Geist）、上手引导的剧照、站点图标
   几条：空格隔开放进去，下面写「N 个链接 · 回车全部开始下载」，回车一条一条加（`submitMany`），认不出、暂不支持的跳过并说一声，这时「只下一段」不能用；
   一个都没加上时输入框里的留着、说原因。
   后端 `Core::add` 收到带空白的文字也先取链接（插件、命令行、AI 助手原样转来的）：一条就用它，几条报「这段文字里有 N 个链接，一次给一个」。
-- **素材库里已有**：输入框里是一条链接时，停 300ms 调 `library_find_url`（只查库、不联网，和插件的「下载过了」同一套规则 `native_host::check`：录直播、只下一段、存的网页和整站不算），
+- **素材库里已有**：输入框里是一条链接时，停 300ms 调 `library_find_url`（只查库、不联网，和插件的「下载过了」同一套规则 `ops::library::downloaded`，插件宿主的 `native_host::check` 转调的就是它：录直播、只下一段、存的网页和整站不算），
   有就写「素材库里已有 · 标题 · 打开」。照样可以回车再下一次。
 - **下完那一行**：「在访达中显示」旁边一个「生成字幕」（`act.ts` 的 `canSubtitle`：进了素材库、不是图片、不是录直播），跳到 `#/library?asset=<id>&tool=subtitle`，
   素材库认 `tool=subtitle|convert|trim`，打开详情「处理」的那一页。「更多」菜单里也有。
@@ -841,6 +845,8 @@ assets/               字体（Geist）、上手引导的剧照、站点图标
 
 - `cargo test -p captae-core`：单元测试 + 端到端（本机有 ffmpeg、aria2c、yt-dlp 时真的跑下载、合并、入库、转换、剪辑、拼接、换音轨、字幕、预设）。
   `cargo test -p captae-desktop`：命令白名单、登录窗口的地址和导航规则、旧地址的路由。
+  `cargo test -p captae-api`：后端接口（第 16 节）的 59 条命令每条至少调一次、入口权限表、`/files` 的越界路径、`/events`；本机有 ffmpeg 时转换、剪辑这些真的跑。
+  `cargo test -p captae-remote`：给手机的局域网服务（配对、白名单、Range 下载、事件、只读的分类和逐句字幕）。
   `node --test scripts/test-extension.mjs`：插件里不碰真网页也能测的部分（站点模块认帖子的规则、av 号换算、字幕语言代码），不用装任何包。真网站的 DOM 在测试浏览器和 Aside 里看。
 - **测试数据目录**：设 `CAPTAE_HOME=<目录>` 后所有数据放在这个目录下（`data/`、`Movies/`、`Music/`、`Pictures/`），测试版的登录存储也和正式版分开；
   这时桌面端不注册插件宿主（不然会把浏览器里的插件指到测试版上），要测插件时另设 `CAPTAE_REGISTER_HOST=1`。测试数据目录的 `data/settings.json` 写 `"autoUpdate": false`，免得每次都去下新版引擎。
@@ -1186,3 +1192,111 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
   `tools.rs`（自带的和自动更新装的 yt-dlp 哪个新）、`native_host.rs`（hello 带上 Captae 的版本）。
 - 实测用的程序：测试标识、`LSUIElement`、窗口一开始就藏着，更新地址在编译配置里换成本机的 http 测试服务（`dangerousInsecureTransportProtocol` 只在测试编译里开），
   维护者本机的脚本在 `work/updater/`。不在别人正用着的电脑上起会显示窗口的测试版（第 11 节）的规矩一样适用。
+
+## 16. 后端接口只做一份（`crates/captae-core/src/ops/`、`crates/captae-api`）
+
+2026-12-03 加（1.0 第 1 阶段）。网页版、局域网里的手机、公网上的手机都要「从别处调 Captae」，1.0 之前这些能力只有桌面端的 Tauri 命令。
+做法：命令里的逻辑搬进核心库，上面只写**一份** HTTP + WebSocket 接口，三个入口共用。
+
+```
+桌面端界面 ──Tauri invoke──────────────> *_cmds.rs（一两行的封装）─┐
+手机（局域网）──HTTPS /v1/*，设备令牌──> captae-remote ────────────┼──> captae_core::ops ──> Core
+网页版、不在家时的手机 ──（第 3 阶段）──> captae-server ─> captae-api ┘
+```
+
+| 入口 | 谁用 | 怎么认人 | 走哪里 |
+|---|---|---|---|
+| `Desktop` | 桌面端自己的界面 | 进程内 | Tauri 的 `invoke`，照旧 |
+| `Lan` | 局域网里配对过的手机、平板 | 扫码配对的设备令牌，照旧 | `captae-remote` 自己的协议（`/v1/*`，两个手机 App 在用，不改） |
+| `Web` | 公网上登录过的主人：网页版、不在家时的手机 | 通行密钥登录后的会话（第 3 阶段的 `captae-server`） | `captae-api` 的路由 |
+
+### 16.1 核心库的 `ops`
+
+`ops` 里每个函数对应一条命令（注释里写着是哪条），不依赖 Tauri，也不依赖核心库的 `desktop` 特性（手机端、以后的服务器不开它也能编）。
+只有桌面端才做得了的那部分留在桌面端、通过参数传进来：放行 asset 协议的范围（`library::import` 的 `on_added`、`library::query` 回的 `items`）、
+预设试运行每一步发给页面（`tasks::preset_trial` 的 `on_step`）、登录窗口的 cookie 存储（`login::LoginJar`：读出全部 cookies、按域名删）。
+
+| 模块 | 里面是什么 |
+|---|---|
+| `app` | 启动快照 `boot`、保存位置的说法、外部工具状态、装语音转文字、下载引擎的状态和更新、代理状态、预设的步骤认不认得 |
+| `tasks` | 五个后台任务（转换、字幕、剪辑、剪出句子、拼接）和预设试运行：起任务、做完把结果放进素材库挂在原素材下面 |
+| `library` | 素材库一页、标签、移除、逐句字幕、搜台词、查重（`downloaded`，插件宿主的 `native_host::check` 转调它）、胶片条和波形的缓存、网站字幕列表、放进素材库、整站的定格版 |
+| `category` | 分类的增删改、合并、排序、把素材放进分类、「用 AI 整理」的估算 / 提议 / 确认 / 放弃、给未分类的归类、清 AI 标签、测试连接 |
+| `subs` | 订阅页的六条命令 |
+| `login` | 设置里「已登录的网站」：列出来、退出 |
+| `lan` | 手机能带什么、看到什么：加任务只认链接和四个选项，任务和素材里没有电脑上的路径。`captae-remote` 和 `captae-api` 的 `Lan` 入口用同一份 |
+| `background` | 后台的三件事，见 16.4 |
+
+### 16.2 `captae-api`
+
+只是库，不含 `main`，**不管认证**：调用方先认好人，再说自己是哪个入口（`router(core, 入口)` 或者 `Api::new(core, 入口).router()`，回一个 `axum::Router`）。
+不同入口各建一个，各挂在各自认过人的那一段路由下面。它依赖核心库时不开 `desktop` 特性，测试就是在不开的情况下跑的。
+
+- `POST /api/<命令名>`：请求体是参数对象（JSON），和 Tauri `invoke` 的参数一样（键名照界面传的写法，`assetId` 和 `asset_id` 都认）；没有参数时请求体可以是空的。
+  成功回 200 和返回值。失败回**一句话的 JSON 字符串**，和 Tauri 命令 reject 的那句一样，界面现有的 `errText(e)` 不用改；
+  状态码和 `X-Captae-Code` 头说明是哪一种：`403 NOT_ALLOWED`、`400 BAD_REQUEST`（参数不对）、`400 FAILED`（命令本身失败）。
+  命令在另一个任务里跑：请求断了（页面关掉、超时）也跑完，不会留下一个做了一半、状态停在「进行中」的后台任务。
+- `GET /events`：WebSocket，原样转核心库的 `Event`（和桌面端的 `captae://event` 一样）。另外两种不是核心库发的：
+  `{"type": "preset_step", "task", "step"}`（预设试运行的一步）、`{"type": "import", "done", "total"}`（放进素材库的进度，桌面端是 `captae://import`）。
+  不先发快照（页面自己调 `boot`）；推得太慢落下了发 `{"type": "resync"}`，页面重新调一次 `boot` 对齐。每 20 秒一个 ping。
+- `GET /files?p=<路径>[&dl=1]`：按路径取文件，带 `Range` / `If-Range` / `ETag`。只给保存位置（影片 / 音乐 / 图片 / 文稿下的 Captae、设置里选的）和缩略图目录下面的；
+  先把请求的路径解开符号链接再和同样解开过的目录比，`..`、指到外面的符号链接都落不进来。数据目录里除了缩略图一律不给（素材库、设置里有代理密码和 AI 模型的密钥、队列、设备令牌），
+  就算保存位置被设成了包着数据目录的文件夹。不给的、不存在的、是文件夹的都回 404，回应里不说原因（记在日志里）。
+  `dl=1` 按「下载到这台设备」给。存下的网页、SVG 一律按 `application/octet-stream` 给、带 `nosniff`：它们是别的网站的内容，按网页给就成了和界面同源的脚本
+  （网页版要在新标签页里看存下的网页，第 3 阶段另想办法：单独的源或者沙盒）。
+
+### 16.3 入口权限表（`crates/captae-api/src/table.rs`）
+
+`COMMANDS` 里登记了 59 条命令各自能调的入口，**没登记的一律 403**（沿用 `captae-remote`「没列出来的一律拒绝」的做法）。先查表、再看请求体。
+
+- `Desktop`、`Web`（主人）：59 条都能调。
+- `Lan`（手机）：只有 9 条。`captae-remote` 现在的白名单对应的 6 条（`add_job`、`job_action`、`set_variant`、`choose_entries`、`library_query`、`library_get`），
+  加上只读的 `library_categories`、`library_cues`、`library_cues_search`。改设置、删素材、整理分类、订阅、处理素材这些手机都不能。
+  手机也不能连 `/events`、不能取 `/files`：事件里有完整的设置和电脑上的路径，`captae-remote` 给手机的是筛过的事件、按素材编号取的文件。
+- 桌面端另外 43 条命令不在表里：它们要的是用户面前那台电脑的窗口、访达、剪贴板、浏览器、登录窗口、应用内更新、本机 MCP 配置，在服务器上没有意义。
+  `table.rs` 的 `ELSEWHERE` 逐条记着它们在网页版（第 3 阶段）换成什么。59 + 43 = 102，就是桌面端全部的 Tauri 命令，测试里核对这个数。
+
+除了「能不能调」，有几条命令按入口多管一层参数（`guard.rs`）：
+
+| 入口 | 命令 | 规则 |
+|---|---|---|
+| `Lan` | `add_job` | 只认 `url`、`quality`、`format`、`audio_only`、`preset`，带了别的字段（保存位置、yt-dlp / ffmpeg 参数、请求头、cookies）整个拒掉；只认 http / https；来源记成 `remote:<设备名>` |
+| `Lan` | `library_query` | 一页最多 200 条，不给是 60 |
+| `Lan` | 回去的任务和素材 | 没有电脑上的路径（`ops::lan` 的 `strip_job` / `strip_asset`），封面只说有没有 |
+| `Web` | `add_job` | 不许带保存位置 `output_dir` 和原始参数 `raw_args` |
+| `Web` | `set_settings` | 不许改保存位置 `saveDir`（网页版的保存位置固定在数据卷里，设置里只读） |
+| `Web` | `library_import` | 只认保存位置下面已有的文件（网页版放文件进来是上传，第 3 阶段做） |
+| `Web` | `save_dir_label` | 没改过保存位置时给真实的路径（「影片 › Captae」这种系统文件夹的叫法在服务器上没有意义） |
+
+**加一条命令**：① 逻辑写进 `captae_core::ops`；② 在 `table.rs` 的 `COMMANDS` 里登记命令名和能调它的入口；③ 在 `cmds.rs` 的 `run` 里接上（取参数、调 `ops`）；
+④ 桌面端加同名的 Tauri 命令（一两行，调同一个 `ops` 函数），登记进 `main.rs` 的 `invoke_handler`；⑤ `captae-api` 的测试里至少调一次（有一条测试会查表里的命令是不是都接上、都调过）。
+手机也要能调的话，登记时带上 `Lan`，并且想清楚它回去的东西里有没有电脑上的路径。
+
+### 16.4 后台的三件事（`ops::background`）
+
+常驻的进程（桌面端，以后的服务器）启动时调一次 `ops::background::start(core)`；命令行、MCP 临时起的 `Core` 不调。间隔是 1.0 之前写在桌面端 `main.rs` 和 `subs_cmds.rs` 里的，原样搬过来：
+
+| 什么时候 | 做什么 |
+|---|---|
+| 马上 | `subs::reconcile`：订阅和恢复好的队列对一遍账（4.12） |
+| 启动 20 秒后 | `categorize::sweep`：素材库整理过、开着自动归类时，补上还没归类的 |
+| 启动 30 秒后 | `subtitle::backfill_cues`：给旧素材回填逐句字幕，一次最多 500 条，读进了就发素材库事件（6.0） |
+| 启动 60 秒后，之后每 10 分钟 | 看一遍到期的订阅，有就查，查出新的发 `subs` 事件（4.12） |
+
+`start` 里要起 tokio 任务：桌面端的 `setup` 跑在主线程上、不在运行时里，所以包一层 `tauri::async_runtime::block_on`。
+回的 `Background` 丢掉不会停（桌面端一直跑到退出），服务器收到停止信号时可以调 `stop()`。测试用 `start_with` 把间隔换成几十毫秒。
+
+### 16.5 `captae-remote` 跟着变的
+
+协议不变（`crates/captae-remote/CLIENT.md`）。加任务和读取信息时对链接的检查、任务和素材给手机看的样子改成调 `ops::lan`；
+`GET /v1/library` 多一个可选的 `category`（分类编号，0 = 未分类）；新加三个只读接口 `GET /v1/categories`、`GET /v1/cues`（某条素材的逐句字幕）、`GET /v1/cues/search`（搜台词）。
+旧客户端不带新参数时行为不变；新客户端连旧的电脑端时，这三个新接口回 403 `NOT_ALLOWED`，带 `category` 的请求回 400。
+
+### 16.6 这一阶段没做的
+
+- 登录、会话、限速、Origin 核对、静态文件：都是第 3 阶段 `captae-server` 的事，`captae-api` 不管。
+- 前端的 HTTP 版 `bridge.ts`：没写，界面没动。
+- 基于文件的登录存储（`login::Store` 和 `ops::login::LoginJar` 的服务器版）：没写。没有存储的入口，「已登录的网站」照样列（都是没登录），退出只是让 Captae 忘掉这个网站。
+- `/files` 只认目录，不认「素材库里登记了、但在保存位置以外」的单个文件（桌面端拖进来的本机文件）：网页版放文件进来是上传到保存位置，用不上。
+- 桌面端自己没有改成走 `captae-api`：界面照旧用 Tauri 的 `invoke`，两边调的是 `ops` 里同一批函数。
+

@@ -24,6 +24,7 @@ captae-remote = { path = "../captae-remote", default-features = false, features 
 | `client.reconnect()` / `add_hosts(..)` / `credentials()` | 换网络、Bonjour 发现新地址后重新找；拿排好序的地址存回去 | |
 | `client.me()` `jobs()` `add(&AddJob)` `action(id, "pause")` `set_variant(id, i)` `choose_entries(id, ids)` `probe(url)` | 任务 | |
 | `client.library(&LibQuery)` `asset(id)` `thumb(id)` `file_range(id, a, b)` `download_to(id, path, progress)` | 素材库、存到手机（断点续传；续传按位置写，上一次被中途丢掉时还没落盘的写入不会错位） | `download_to` 包成带 `CancelToken` 的长任务（UniFFI 的 async 不能取消，和 M1 的做法一样） |
+| `client.categories()` `cues(id, lang)` `cues_search(q, kind, per)` | 素材库的分类、某条素材的逐句字幕、搜台词（都只读；电脑端 1.0 起有，见第 7 节末尾） | |
 | `client.subscribe()` / `subscribe_every(最长间隔)` → `Subscription::recv()` | 实时事件，断了自动重连（`subscribe` 最多 30 秒找一次；captae-mobile 用 `subscribe_every(15 秒)`，PLAN 5.3） | 包成回调接口（`RemoteListener.onEvent(event)`），丢掉订阅就停 |
 | `client::error_code(&e)` / `remote_error(&e)` | 错误代码、下载失败详情 `fail`、配对码还能试几次 `left` | 包成带 `code` 字段的错误枚举 |
 
@@ -71,10 +72,19 @@ Bonjour 服务类型 `_captae._tcp`，实例名是电脑名，TXT：`v=1`（协�
 | POST | `/v1/jobs/{id}/variant` | `{index}`：M3U8 选清晰度 |
 | POST | `/v1/jobs/{id}/entries` | `{ids}`：播放列表选条目 |
 | POST | `/v1/probe` | `{url}`：读取信息（电脑上读，不带登录状态） |
-| GET | `/v1/library` | `?q&kind&site&format&days&tag&limit&offset` → `{items, total}` |
+| GET | `/v1/library` | `?q&kind&site&format&days&tag&category&limit&offset` → `{items, total}`。`category` 是分类编号（1.0 加的，可选），`0` = 未分类 |
 | GET | `/v1/library/{id}`、`/thumb`、`/file` | 素材、封面、文件（`Range`、`If-Range`、`ETag`） |
+| GET | `/v1/categories` | 1.0 加的，只读：`{items: [{id, name, desc, sort, count, …}], none}`，`none` 是未分类的条数 |
+| GET | `/v1/cues` | 1.0 加的，只读：`?id=<素材编号>&lang=<可选>` → `{lang, langs, cues: [{start, end, text}]}`。不给 `lang` 是原文那一份；素材没有逐句字幕时 `cues` 是空的；没有这条素材是 404 |
+| GET | `/v1/cues/search` | 1.0 加的，只读（搜台词）：`?q=<要找的字>&kind=<video\|audio，可选>&per=<每个素材给前几句，默认 3，最多 20>` → `{total, assets, groups: [{asset, lines: [{start, end, text}], more}]}`，最多 50 个素材；`asset` 和 `/v1/library` 里的一样 |
 | GET | `/v1/events` | WebSocket |
 
 其余一律 403 `NOT_ALLOWED`：改设置、读 cookies / 登录状态、AI 助手、删素材、插件那套接口都没有。
+
+**新旧搭配**：协议版本还是 1，上面标着「1.0 加的」那几项是加出来的，旧客户端不用它们时什么都不变。新客户端连到旧的电脑端（0.5.0 和更早的）时：
+`/v1/categories`、`/v1/cues`、`/v1/cues/search` 回 403 `NOT_ALLOWED`（当成「这台电脑还不支持」，把入口藏掉）；`/v1/library` 带了 `category` 回 400 `BAD_REQUEST`（旧的电脑端不认的参数整个拒掉），
+所以不筛分类时不要带这个参数（`LibQuery.category` 为 `None` 时不会发出去）。电脑端的版本在 `/v1/info`、`/v1/me` 的 `version` 里。
+
+手机能带什么、看到什么这套规则（加任务只认那几个字段、任务和素材里没有电脑上的路径）在核心库的 `ops::lan`，和后端接口 `captae-api` 的 `Lan` 入口是同一份，见 `docs/DESIGN.md` 第 16 节。
 
 已经包好的 UniFFI 接口（`RemoteHub`）和 App 要接的东西见 `crates/captae-mobile/REMOTE.md`。
