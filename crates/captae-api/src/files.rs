@@ -5,6 +5,13 @@
 //! 数据目录里除了缩略图一律不给（素材库、设置里有代理密码和 AI 模型的密钥、队列、设备令牌），就算保存位置被设成了包着数据目录的文件夹。
 //! 不给的、不存在的、是文件夹的都回 404，回应里不说原因，不透露服务器上有什么（原因记在日志里）。
 //!
+//! **对象存储**（核心库的 `storage/`，服务器模式下由环境变量打开）：文件传上去以后本地就没有了，这时
+//! - 视频、声音、图片、字幕这些：回 302，指到**限时地址**（直接用密钥时是对象存储的预签名地址，经网关时是网关签的同域地址），
+//!   内容由对象存储直接给，带不带 Range 都行；`dl=1` 时那个地址按下载给；
+//! - 能当网页执行的类型（存下的网页、svg、pdf……）：不给限时地址，内容经这里转一道，带着和本地盘时一样的头
+//!   （`Content-Security-Policy: sandbox`、`nosniff`、除了 html 都按下载给）。
+//! 只认素材库里记着「在对象存储里」的路径（那张表里的路径都是保存位置和缩略图目录下面的），别的照旧 404。
+//!
 //! Range、ETag 的写法照 `crates/captae-remote/src/server/routes.rs` 的 `send_file`（S3 验证的原型也是这一份）。
 
 use crate::{table, Api, Fail};
@@ -137,10 +144,72 @@ pub(crate) async fn serve(State(api): State<Api>, q: Result<Query<FileQuery>, ax
     }
     let Ok(Query(q)) = q else { return not_found() };
     let Some(real) = resolve(api.core(), Path::new(&q.p)) else {
+        // 本地没有：也许已经传到对象存储了
+        if let Some(r) = send_stored(api.core(), Path::new(&q.p), &h, q.dl.is_some()).await {
+            return r;
+        }
         tracing::warn!("文件接口没给：保存位置以外、数据目录里的或者不存在的路径 {}", q.p);
         return not_found();
     };
     send_file(&real, &h, q.dl.is_some()).await
+}
+
+/// 这个回应都要带的头：类型、`nosniff`、能执行的类型带沙盒、该按下载给的带文件名。本地盘和对象存储转一道时用同一份
+fn guarded(p: &Path, attach: bool) -> axum::http::response::Builder {
+    let mut res = Response::builder().header(header::CONTENT_TYPE, mime_of(p)).header("X-Content-Type-Options", "nosniff");
+    if active(p) {
+        res = res.header(header::CONTENT_SECURITY_POLICY, SANDBOX);
+    }
+    if attach || (active(p) && !is_html(p)) {
+        if let Ok(v) = HeaderValue::from_str(&disposition(p)) {
+            res = res.header(header::CONTENT_DISPOSITION, v);
+        }
+    }
+    res
+}
+
+/// 文件在对象存储里（本地没有）：普通的媒体给限时地址，能执行的类型经这里转一道。不在对象存储里回 None
+async fn send_stored(core: &Core, p: &Path, h: &HeaderMap, attach: bool) -> Option<Response> {
+    // 库里那张表只记保存位置和缩略图目录下面的路径（核心库 `storage::key_of`）；这里再把不是老老实实的绝对路径的挡掉
+    if !p.is_absolute() || p.components().any(|c| matches!(c, std::path::Component::ParentDir | std::path::Component::CurDir)) {
+        return None;
+    }
+    core.stored(p)?;
+    if !active(p) {
+        return Some(match core.file_url(p, attach).await {
+            Ok(Some(url)) => match HeaderValue::from_str(&url) {
+                // 地址有期限：不让浏览器把这次跳转记住
+                Ok(v) => Response::builder().status(StatusCode::FOUND).header(header::LOCATION, v).header(header::CACHE_CONTROL, "private, no-store").body(Body::empty()).unwrap_or_else(|_| not_found()),
+                Err(_) => not_found(),
+            },
+            Ok(None) => return None,
+            Err(e) => {
+                tracing::error!("没拿到 {} 的限时地址：{e:#}", p.display());
+                (StatusCode::BAD_GATEWAY, Json("STORAGE")).into_response()
+            }
+        });
+    }
+    // 能执行的类型：经这里转，头和本地盘时一样
+    let range = h.get(header::RANGE).and_then(|v| v.to_str().ok());
+    let (meta, resp) = match core.file_open(p, range).await {
+        Ok(Some(x)) => x,
+        Ok(None) => return None,
+        Err(e) => {
+            tracing::error!("从对象存储读 {} 失败：{e:#}", p.display());
+            return Some((StatusCode::BAD_GATEWAY, Json("STORAGE")).into_response());
+        }
+    };
+    let status = StatusCode::from_u16(resp.status().as_u16()).unwrap_or(StatusCode::OK);
+    let mut res = guarded(p, attach).status(status).header(header::ACCEPT_RANGES, "bytes").header(header::CACHE_CONTROL, "private, no-cache");
+    if !meta.etag.is_empty() {
+        res = res.header(header::ETAG, format!("\"{}\"", meta.etag));
+    }
+    for name in ["content-range", "content-length"] {
+        if let Some(v) = resp.headers().get(name).and_then(|v| HeaderValue::from_bytes(v.as_bytes()).ok()) {
+            res = res.header(name, v);
+        }
+    }
+    Some(res.body(Body::from_stream(resp.bytes_stream())).unwrap_or_else(|_| not_found()))
 }
 
 async fn send_file(p: &Path, h: &HeaderMap, attach: bool) -> Response {
@@ -154,21 +223,11 @@ async fn send_file(p: &Path, h: &HeaderMap, attach: bool) -> Response {
     // If-Range 对不上（文件换过了）：整个重新给
     let if_range_ok = h.get(header::IF_RANGE).and_then(|v| v.to_str().ok()).is_none_or(|v| v == etag);
     let range = h.get(header::RANGE).and_then(|v| v.to_str().ok()).filter(|_| if_range_ok).and_then(|v| parse_range(v, len));
-    let mut res = Response::builder()
-        .header(header::CONTENT_TYPE, mime_of(p))
+    let mut res = guarded(p, attach)
         .header(header::ACCEPT_RANGES, "bytes")
         .header(header::ETAG, etag)
         // 素材是主人自己的东西：不让中间的代理缓存，浏览器每次用之前核对一下
-        .header(header::CACHE_CONTROL, "private, no-cache")
-        .header("X-Content-Type-Options", "nosniff");
-    if active(p) {
-        res = res.header(header::CONTENT_SECURITY_POLICY, SANDBOX);
-    }
-    if attach || (active(p) && !is_html(p)) {
-        if let Ok(v) = HeaderValue::from_str(&disposition(p)) {
-            res = res.header(header::CONTENT_DISPOSITION, v);
-        }
-    }
+        .header(header::CACHE_CONTROL, "private, no-cache");
     let (status, start, n) = match range {
         None => (StatusCode::OK, 0, len),
         Some(Err(())) => {

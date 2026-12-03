@@ -55,18 +55,16 @@ async fn has_whisper(s: &Srv) -> bool {
 pub async fn server_status(s: &Srv, ctx: &Ctx) -> Result<Value, Fail> {
     let (used, files): (i64, i64) = s.core.lib.server_db(|db| Ok(db.query_row("SELECT COALESCE(SUM(size), 0), COUNT(*) FROM assets", [], |r| Ok((r.get(0)?, r.get(1)?)))?))?;
     let d = disk(&s.cfg.home);
+    let storage = match s.core.storage().info() {
+        // 对象存储：没有上限（free、total 是空的），另外说临时盘还剩多少（单个文件不能比它大）
+        Some(i) => json!({"kind": "s3", "path": i.bucket, "provider": i.provider, "used": used, "free": null, "total": null, "scratchFree": d.map(|x| x.0), "files": files}),
+        None => json!({"kind": "local", "path": s.cfg.home.display().to_string(), "used": used, "free": d.map(|x| x.0), "total": d.map(|x| x.1), "files": files}),
+    };
     Ok(json!({
         "origin": ctx.origin,
         "version": VERSION,
         "deploy": s.cfg.deploy,
-        "storage": {
-            "kind": "local",
-            "path": s.cfg.home.display().to_string(),
-            "used": used,
-            "free": d.map(|x| x.0),
-            "total": d.map(|x| x.1),
-            "files": files,
-        },
+        "storage": storage,
         "auth": s.auth.method(),
         // 访问密码：部署的人开没开、设没设过（设过的话，最后一把通行密钥也可以删）
         "password": {"allowed": s.cfg.allow_password, "set": s.cfg.allow_password && s.auth.has_password()},

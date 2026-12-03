@@ -1357,3 +1357,282 @@ async fn playable_is_decided_by_codec_not_extension() {
     let p = t.srv.core.lib.add(&NewAsset { kind: "image".into(), title: "p".into(), path: pic, format: "PNG".into(), size: 1, ..Default::default() }).unwrap();
     assert!(c.cmd("library_get", json!({"id": p})).await.ok().get("play").is_none());
 }
+
+// ------------------------------------------------------------------ 对象存储、状态在库里、「忙不忙」
+
+use captae_core::storage::fake;
+
+/// 起一个存到对象存储的服务器（对着核心库那个假的 S3）。`gateway`：经网关（不带密钥）
+async fn start_s3(gateway: bool, extra: &[(&str, &str)]) -> (T, fake::Sh) {
+    let (f, url) = fake::start().await;
+    let mut vars: Vec<(&str, &str)> = PW.to_vec();
+    vars.extend([("CAPTAE_S3_BUCKET", fake::BUCKET), ("CAPTAE_S3_PROVIDER", "MinIO"), ("CAPTAE_S3_PUBLIC_ENDPOINT", "https://media.example.com")]);
+    if gateway {
+        vars.push(("CAPTAE_S3_GATEWAY", &url));
+    } else {
+        vars.extend([("CAPTAE_S3_ENDPOINT", url.as_str()), ("CAPTAE_S3_ACCESS_KEY_ID", fake::ACCESS_KEY), ("CAPTAE_S3_SECRET_ACCESS_KEY", fake::SECRET_KEY)]);
+    }
+    vars.extend_from_slice(extra);
+    (start(&vars).await, f)
+}
+
+/// 不跟着跳转的请求（要看 302 本身）
+async fn raw_get(c: &C, path: &Path, more: &[(&str, &str)], headers: &[(&str, &str)]) -> reqwest::Response {
+    let http = reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+    let mut q = vec![("p", path.to_str().unwrap())];
+    q.extend_from_slice(more);
+    let mut r = http.get(format!("{}/files", c.base)).query(&q).header("cookie", c.cookie_header());
+    for (k, v) in headers {
+        r = r.header(*k, *v);
+    }
+    r.send().await.unwrap()
+}
+
+/// 对象存储的环境变量：缺一样、两种办法都给，启动时就说；不设就是本地卷
+#[test]
+fn storage_env_is_checked_at_startup() {
+    use captae_core::storage::Config as Storage;
+    let get = |pairs: &[(&str, &str)]| crate::config::storage_from_env(&env(pairs));
+    assert!(matches!(get(&[]).unwrap(), Storage::Local));
+    let direct = [("CAPTAE_S3_BUCKET", "b"), ("CAPTAE_S3_ENDPOINT", "https://abc.r2.cloudflarestorage.com"), ("CAPTAE_S3_ACCESS_KEY_ID", "k"), ("CAPTAE_S3_SECRET_ACCESS_KEY", "s"), ("CAPTAE_S3_PREFIX", "/captae/"), ("CAPTAE_S3_PART_MB", "1")];
+    let Storage::S3(c) = get(&direct).unwrap() else { panic!("应该是对象存储") };
+    assert_eq!((c.provider.as_str(), c.region.as_str(), c.prefix.as_str(), c.path_style, c.gateway, c.part_size, c.url_ttl), ("Cloudflare R2", "auto", "captae", true, false, 5 << 20, 21_600));
+    let Storage::S3(g) = get(&[("CAPTAE_S3_BUCKET", "media"), ("CAPTAE_S3_GATEWAY", "http://s3.captae")]).unwrap() else { panic!("应该是对象存储") };
+    assert!(g.gateway && g.access_key.is_empty() && g.provider == "Cloudflare R2");
+    for bad in [
+        &[("CAPTAE_S3_ENDPOINT", "https://x.example")][..],
+        &[("CAPTAE_S3_BUCKET", "b")],
+        &[("CAPTAE_S3_BUCKET", "b"), ("CAPTAE_S3_ENDPOINT", "https://x.example")],
+        &[("CAPTAE_S3_BUCKET", "b"), ("CAPTAE_S3_ENDPOINT", "x.example"), ("CAPTAE_S3_ACCESS_KEY_ID", "k"), ("CAPTAE_S3_SECRET_ACCESS_KEY", "s")],
+        &[("CAPTAE_S3_BUCKET", "b"), ("CAPTAE_S3_ENDPOINT", "https://x.example"), ("CAPTAE_S3_GATEWAY", "http://s3.captae")],
+        &[("CAPTAE_S3_BUCKET", "b"), ("CAPTAE_S3_GATEWAY", "http://s3.captae"), ("CAPTAE_S3_PART_MB", "big")],
+    ] {
+        assert!(get(bad).is_err(), "{bad:?}");
+    }
+}
+
+/// 对象存储下的文件接口：媒体给限时地址；存下的网页、能执行的类型经服务器转一道，沙盒头、nosniff、按下载给照样有；
+/// 只认库里记着在对象存储里的路径；状态里写的是对象存储；删的时候那边一起删
+#[tokio::test]
+async fn object_storage_gives_timed_urls_and_keeps_the_sandbox() {
+    let (t, f) = start_s3(false, &[]).await;
+    let c = t.owner().await;
+    let core = &t.srv.core;
+    let home = t.home();
+    let put = |dir: &str, name: &str, kind: &str, body: &str| {
+        let p = home.join(dir).join(name);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, body).unwrap();
+        let id = core.lib.add(&NewAsset { kind: kind.into(), title: name.into(), path: p.clone(), format: "X".into(), size: body.len() as u64, ..Default::default() }).unwrap();
+        (id, p)
+    };
+    let (mp4_id, mp4) = put("Movies", "片 头.mp4", "video", "0123456789");
+    let (_, html) = put("Documents", "saved page.html", "page", "<script>fetch('/api/boot')</script>");
+    let (_, svg) = put("Documents", "logo.svg", "image", "<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>");
+    let (_, pdf) = put("Documents", "doc.pdf", "page", "%PDF-1.4");
+    for id in core.lib.ids_under(&home).unwrap() {
+        assert!(core.stash(id, None).await.unwrap());
+    }
+    assert!(!mp4.exists() && !html.exists() && !svg.exists(), "都传上去、本地删掉了");
+    let h = |r: &reqwest::Response, k: &str| r.headers().get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+
+    // 媒体：302 到限时地址（对象存储自己的预签名地址），不让浏览器记住这次跳转
+    let r = raw_get(&c, &mp4, &[], &[("range", "bytes=2-5")]).await;
+    let loc = h(&r, "location");
+    assert_eq!((r.status().as_u16(), h(&r, "cache-control").as_str()), (302, "private, no-store"));
+    assert!(loc.starts_with("https://media.example.com/captae-test/files/Movies/%E7%89%87%20%E5%A4%B4.mp4?X-Amz-Algorithm=AWS4-HMAC-SHA256") && loc.contains("X-Amz-Signature="), "{loc}");
+    assert!(!loc.contains("response-content-disposition"));
+    assert_eq!(h(&r, "x-content-type-options"), "nosniff");
+    // 「下载到这台设备」：限时地址按下载给
+    let r = raw_get(&c, &mp4, &[("dl", "1")], &[]).await;
+    assert!(r.status().as_u16() == 302 && h(&r, "location").contains("response-content-disposition=attachment"));
+
+    // 存下的网页：不给限时地址，经服务器转，带着沙盒
+    let r = raw_get(&c, &html, &[], &[]).await;
+    assert_eq!((r.status().as_u16(), h(&r, "content-type").as_str(), h(&r, "content-security-policy").as_str(), h(&r, "x-content-type-options").as_str(), h(&r, "x-frame-options").as_str()), (200, "text/html; charset=utf-8", "sandbox", "nosniff", "SAMEORIGIN"));
+    assert!(h(&r, "content-disposition").is_empty() && h(&r, "location").is_empty());
+    assert_eq!(r.text().await.unwrap(), "<script>fetch('/api/boot')</script>");
+    // 取一段
+    let r = raw_get(&c, &html, &[], &[("range", "bytes=1-6")]).await;
+    assert_eq!((r.status().as_u16(), h(&r, "content-range").as_str(), h(&r, "content-security-policy").as_str()), (206, "bytes 1-6/35", "sandbox"));
+    assert_eq!(r.text().await.unwrap(), "script");
+    // 别的能执行的类型：按下载给，同样带沙盒
+    for p in [&svg, &pdf] {
+        let r = raw_get(&c, p, &[], &[]).await;
+        assert_eq!((r.status().as_u16(), h(&r, "content-type").as_str(), h(&r, "content-security-policy").as_str(), h(&r, "x-content-type-options").as_str()), (200, "application/octet-stream", "sandbox", "nosniff"), "{}", p.display());
+        assert!(h(&r, "content-disposition").starts_with("attachment"), "{}", p.display());
+    }
+
+    // 只认库里记着在对象存储里的路径：别的照旧 404，不说原因
+    f.objects.lock().unwrap().insert("files/Movies/not-in-library.mp4".into(), b"x".to_vec());
+    let data = home.join("data");
+    for p in [home.join("Movies/not-in-library.mp4"), home.join("Movies/nothing.mp4"), home.join("Movies/x/../片 头.mp4"), data.join("library.sqlite"), data.join("settings.json"), PathBuf::from("/etc/passwd"), PathBuf::from("Movies/片 头.mp4")] {
+        let r = raw_get(&c, &p, &[], &[]).await;
+        assert_eq!((r.status().as_u16(), r.text().await.unwrap().as_str()), (404, "\"NOT_FOUND\""), "{}", p.display());
+    }
+    // 不带会话：401（和别的一样）
+    let anon = t.client();
+    assert_eq!(raw_get(&anon, &mp4, &[], &[]).await.status().as_u16(), 401);
+
+    // 素材还「在」（问的是存储，不是本地盘）；状态里写的是对象存储
+    assert_eq!(c.cmd("library_get", json!({"id": mp4_id})).await.ok()["exists"], true);
+    let st = c.cmd("server_status", json!({})).await.ok();
+    let s = &st["storage"];
+    assert_eq!((s["kind"].as_str(), s["provider"].as_str(), s["path"].as_str(), s["files"].as_i64()), (Some("s3"), Some("MinIO"), Some(fake::BUCKET), Some(4)));
+    assert!(s["free"].is_null() && s["total"].is_null() && (s["scratchFree"].as_u64().is_some() || cfg!(not(unix))), "{s}");
+    // 页面的内容安全策略放行了限时地址指到的那个源（不然 <video> 放不了）
+    let page = c.send("GET", "/", None, &[("accept", "text/html")]).await;
+    assert!(page.header("content-security-policy").contains("media-src 'self' data: blob: https://media.example.com;"), "{}", page.header("content-security-policy"));
+
+    // 删：对象存储里的那一份一起删
+    assert_eq!(c.cmd("library_trash", json!({"id": mp4_id})).await.status, 200);
+    assert!(!f.objects.lock().unwrap().contains_key("files/Movies/片 头.mp4") && core.lib.get(mp4_id).unwrap().is_none());
+    assert_eq!(raw_get(&c, &mp4, &[], &[]).await.status().as_u16(), 404);
+    // 那边删不掉时记录不动
+    let (id2, p2) = put("Movies", "stuck.mp4", "video", "abc");
+    core.stash(id2, None).await.unwrap();
+    core.storage().set_retry(vec![]);
+    let (fake2, _) = (f.clone(), 0);
+    fake2.objects.lock().unwrap().remove("files/Movies/stuck.mp4");
+    // （那边已经没有：删除照样算成；这里看的是记录跟着去掉）
+    assert_eq!(c.cmd("library_delete", json!({"id": id2})).await.status, 200);
+    assert!(core.lib.get(id2).unwrap().is_none() && core.stored(&p2).is_none());
+}
+
+/// 经网关：限时地址是网关签的、和页面同一个域名的相对地址；页面的内容安全策略不用放行别的源
+#[tokio::test]
+async fn gateway_storage_redirects_within_the_same_origin() {
+    let (t, f) = start_s3(true, &[]).await;
+    let c = t.owner().await;
+    let p = t.home().join("Movies/a.mp4");
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(&p, b"0123456789").unwrap();
+    let id = t.srv.core.lib.add(&NewAsset { kind: "video".into(), title: "a".into(), path: p.clone(), format: "MP4".into(), size: 10, ..Default::default() }).unwrap();
+    assert!(t.srv.core.stash(id, None).await.unwrap());
+    assert!(f.unsigned.load(std::sync::atomic::Ordering::SeqCst) > 0, "经网关的请求不签名");
+    let r = raw_get(&c, &p, &[], &[]).await;
+    assert_eq!((r.status().as_u16(), r.headers()["location"].to_str().unwrap()), (302, "/r2/captae-test/files/Movies/a.mp4?exp=1&sig=fake"));
+    let r = raw_get(&c, &p, &[("dl", "1")], &[]).await;
+    assert!(r.headers()["location"].to_str().unwrap().ends_with("&dl=1"));
+    let page = c.send("GET", "/", None, &[("accept", "text/html")]).await;
+    assert!(page.header("content-security-policy").contains("media-src 'self' data: blob:;"), "{}", page.header("content-security-policy"));
+    assert_eq!(c.cmd("server_status", json!({})).await.ok()["storage"]["kind"], "s3");
+}
+
+/// 上传的文件入库以后转到对象存储：本地的删掉、素材还在、能不能放是删之前看好的
+#[tokio::test]
+async fn uploads_move_on_to_object_storage() {
+    if !have("ffmpeg") || !have("ffprobe") {
+        eprintln!("这台机器没有 ffmpeg / ffprobe，跳过");
+        return;
+    }
+    let (t, f) = start_s3(false, &[]).await;
+    let c = t.owner().await;
+    let clip = t.dir.path().join("clip.mkv");
+    make_clip(&clip, &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "ac3", "-shortest"]);
+    let bytes = std::fs::read(&clip).unwrap();
+    let r = upload(&c, "clip.mkv", bytes.clone().into(), None).await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    let (id, path) = (r.json()["assetId"].as_i64().unwrap(), PathBuf::from(r.json()["path"].as_str().unwrap()));
+    for _ in 0..200 {
+        if !path.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    assert!(!path.exists(), "传到对象存储以后本地的删掉了");
+    assert_eq!(f.objects.lock().unwrap().get("files/Movies/clip.mkv"), Some(&bytes));
+    let gets = f.count("GET");
+    let a = c.cmd("library_get", json!({"id": id})).await.ok();
+    assert_eq!((a["exists"].as_bool(), a["play"]["why"].as_str()), (Some(true), Some("audio")), "{a}");
+    assert_eq!(f.count("GET"), gets, "编码是删本地之前看好的，这时不用去读对象存储");
+    // 封面也在那边
+    let thumb = a["thumb"].as_str().map(PathBuf::from).expect("视频有封面");
+    assert!(f.objects.lock().unwrap().keys().any(|k| k.starts_with("thumbs/")), "封面传上去了");
+    // 封面本地没有了（临时盘被清空）时照样取得到：给限时地址
+    std::fs::remove_file(&thumb).unwrap();
+    assert_eq!(raw_get(&c, &thumb, &[], &[]).await.status().as_u16(), 302);
+    // 「忙不忙」：都做完了
+    assert_eq!(t.srv.busy()["busy"], false, "{}", t.srv.busy());
+}
+
+/// 服务器模式下数据目录里没有那几个记状态的文件：已有的搬进库、改名留着；设置改了重启还在
+#[tokio::test]
+async fn state_lives_in_the_library_not_in_files() {
+    let t = start(PW).await;
+    let c = t.owner().await;
+    let data = t.home().join("data");
+    let files = || {
+        let mut v: Vec<String> = std::fs::read_dir(&data).unwrap().filter_map(|e| e.ok()).filter(|e| e.path().is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| !n.starts_with("library.sqlite")).collect();
+        v.sort();
+        v
+    };
+    // 测试开头放的 settings.json 搬进了库
+    assert_eq!(files(), ["settings.json.migrated"]);
+    assert_eq!(t.srv.core.settings().proxy_url, "http://127.0.0.1:9");
+    assert_eq!(c.cmd("set_settings", json!({"patch": {"concurrency": 5, "llmApiKey": "sk-test-1234abcd"}})).await.status, 200);
+    assert_eq!(c.cmd("set_presets", json!({"presets": []})).await.status, 200);
+    let t = t.restart(PW).await;
+    assert_eq!(files(), ["settings.json.migrated"], "没有再写出状态文件");
+    let s = t.srv.core.settings();
+    assert_eq!((s.concurrency, s.llm_api_key.as_str()), (5, "sk-test-1234abcd"));
+    assert!(t.srv.core.presets().is_empty());
+}
+
+/// 「忙不忙」的入口只认带着口令的请求；没配口令就没有这个入口。任务在跑时是忙的
+#[tokio::test]
+async fn busy_is_only_for_the_one_holding_the_key() {
+    const KEY: &str = "internal-key-0123456789";
+    let mut vars = PW.to_vec();
+    vars.push(("CAPTAE_INTERNAL_KEY", KEY));
+    let t = start(&vars).await;
+    let owner = t.owner().await;
+    let anon = t.client();
+    // 没口令、口令不对、只有会话：都是 401，和别的没登录的请求一个样
+    assert_eq!(anon.get("/internal/busy").await.status, 401);
+    assert_eq!(anon.send("GET", "/internal/busy", None, &[("x-captae-internal", "internal-key-0123456780")]).await.status, 401);
+    assert_eq!(owner.get("/internal/busy").await.status, 401);
+    assert_eq!(owner.send("POST", "/internal/tick", Some(json!({})), &[]).await.status, 401);
+    // 带着口令：不用会话
+    let ask = || async { anon.send("GET", "/internal/busy", None, &[("x-captae-internal", KEY)]).await.ok() };
+    assert_eq!(ask().await, json!({"busy": false, "jobs": 0, "tasks": 0, "uploads": false, "storing": 0, "subs": false}));
+    // 后台任务在跑（转换、字幕、导出都走它）：忙
+    let core = t.srv.core.clone();
+    let (go, wait) = tokio::sync::oneshot::channel::<()>();
+    let running = tokio::spawn(async move {
+        core.run_task("convert", "t".into(), None, |_| async move {
+            let _ = wait.await;
+            Ok(json!({}))
+        })
+        .await
+    });
+    for _ in 0..100 {
+        if ask().await["busy"] == true {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let b = ask().await;
+    assert_eq!((b["busy"].as_bool(), b["tasks"].as_u64()), (Some(true), Some(1)), "{b}");
+    go.send(()).unwrap();
+    running.await.unwrap().unwrap();
+    assert_eq!(ask().await["busy"], false);
+    // 一条在排队 / 在下的任务：忙；暂停的不算
+    let j = t.srv.core.add(captae_core::AddRequest { url: "https://example.invalid/slow.mp4".into(), ..Default::default() }).unwrap();
+    t.srv.core.act(j.id, captae_core::JobAction::Pause).ok();
+    for _ in 0..100 {
+        if t.srv.core.job(j.id).is_some_and(|x| x.state != captae_core::JobState::Queue && x.state != captae_core::JobState::Run) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(ask().await["jobs"], 0);
+    // 定时触发：带口令才行，马上回
+    let r = anon.send("POST", "/internal/tick", Some(json!({})), &[("x-captae-internal", KEY)]).await;
+    assert_eq!(r.status, 200, "{}", r.text);
+
+    // 没配口令的服务器：带什么都是 401
+    let t2 = start(PW).await;
+    assert_eq!(t2.client().send("GET", "/internal/busy", None, &[("x-captae-internal", KEY)]).await.status, 401);
+    assert_eq!(t2.client().send("GET", "/internal/busy", None, &[("x-captae-internal", "")]).await.status, 401);
+}

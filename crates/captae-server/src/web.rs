@@ -38,10 +38,12 @@ fn mime_of(p: &Path) -> &'static str {
 /// 页面的内容安全策略：脚本、样式、连接都只许自己这个地址的（样式另许内联的：界面库和动效会往元素上写 style），
 /// 图片另许别的网站的（订阅里的封面是视频网站的地址），不许别人把页面套进框里。
 /// `connect-src` 把 ws / wss 的同一个地址写明：有的浏览器不把 'self' 算到 WebSocket 上
-fn csp(origin: &str) -> String {
+/// `media`：对象存储直接用密钥时，播放的限时地址指到对象存储自己的那个源，这里放行它（经网关时和页面同源，是 None）
+fn csp(origin: &str, media: Option<&str>) -> String {
     let host = origin.split_once("://").map(|x| x.1).unwrap_or("");
+    let media = media.map(|m| format!(" {m}")).unwrap_or_default();
     format!(
-        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws://{host} wss://{host}; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; media-src 'self' data: blob:{media}; font-src 'self' data:; connect-src 'self' ws://{host} wss://{host}; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
     )
 }
 
@@ -59,7 +61,7 @@ fn resolve(dir: &Path, path: &str) -> Option<PathBuf> {
     (real.starts_with(dir.canonicalize().ok()?) && real.is_file()).then_some(real)
 }
 
-async fn send(file: &Path, url_path: &str, origin: &str) -> Response {
+async fn send(file: &Path, url_path: &str, origin: &str, media: Option<&str>) -> Response {
     let Ok(bytes) = tokio::fs::read(file).await else { return not_found() };
     let html = file.extension().is_some_and(|e| e == "html");
     let mut r = (StatusCode::OK, bytes).into_response();
@@ -67,7 +69,7 @@ async fn send(file: &Path, url_path: &str, origin: &str) -> Response {
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime_of(file)));
     if html {
         h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-        if let Ok(v) = HeaderValue::from_str(&csp(origin)) {
+        if let Ok(v) = HeaderValue::from_str(&csp(origin, media)) {
             h.insert(header::CONTENT_SECURITY_POLICY, v);
         }
     } else if url_path.contains("/assets/") {
@@ -91,7 +93,8 @@ pub fn login_page(s: &Srv, origin: &str) -> Option<Response> {
     let h = r.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    if let Ok(v) = HeaderValue::from_str(&csp(origin)) {
+    // 登录页不放素材：不用放行对象存储的地址
+    if let Ok(v) = HeaderValue::from_str(&csp(origin, None)) {
         h.insert(header::CONTENT_SECURITY_POLICY, v);
     }
     Some(r)
@@ -109,7 +112,7 @@ pub async fn serve(State(s): State<Srv>, req: Request) -> Response {
     }
     let Some(dir) = s.cfg.web_dir.as_deref() else { return not_found() };
     match resolve(dir, path) {
-        Some(f) => send(&f, path, &origin).await,
+        Some(f) => send(&f, path, &origin, s.core.storage().info().and_then(|i| i.url_origin).as_deref()).await,
         None => not_found(),
     }
 }

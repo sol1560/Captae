@@ -52,6 +52,10 @@ pub struct Inner {
     pub uploads: upload::Uploads,
     pub status: status::Cache,
     background: Mutex<Option<Background>>,
+    /// 对象存储那一圈后台工作（对账、补传、清理取回来的文件）
+    storage_bg: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// 正在替定时触发看到期的订阅（`POST /internal/tick`）
+    ticking: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// 服务器程序的全部状态。便宜，可以随便 clone
@@ -88,7 +92,17 @@ impl Srv {
         let cfg = Arc::new(cfg);
         let paths = Paths::portable(&cfg.home);
         check_writable(&cfg.home, &paths)?;
-        let core = Core::open_server(Options { paths, sidecar_dir: cfg.sidecar_dir.clone(), restore: true }, Arc::new(captae_core::tools::DesktopRunner)).await?;
+        let core = Core::open_server_with(Options { paths, sidecar_dir: cfg.sidecar_dir.clone(), restore: true }, Arc::new(captae_core::tools::DesktopRunner), cfg.storage.clone()).await?;
+        if core.storage().is_remote() {
+            // 取回文件之前核对临时盘够不够；本地那一份删掉之前先看一眼编码（之后列素材时不用为了看编码再去读对象存储）
+            core.storage().set_free_space(Arc::new(|p| status::disk(p).map(|d| d.0)));
+            core.storage().set_keep(Duration::from_secs(cfg.scratch_keep));
+            let c2 = core.clone();
+            core.storage().on_before_evict(Arc::new(move |id, path| {
+                let c2 = c2.clone();
+                Box::pin(async move { play::look_before_evict(&c2, id, &path).await })
+            }));
+        }
         // 交上来的 cookies 存在素材库里：下载时照桌面端的路读（login::Store），设置里的列表也读它（LoginJar）
         let jar = ServerJar::new(&core);
         core.set_login_store(Arc::new(jar.clone()));
@@ -100,7 +114,7 @@ impl Srv {
                 captae_core::i18n::set(l);
             }
         }
-        Ok(Srv(Arc::new(Inner { core, cfg, auth, api, jar, uploads: Default::default(), status: Default::default(), background: Mutex::new(None) })))
+        Ok(Srv(Arc::new(Inner { core, cfg, auth, api, jar, uploads: Default::default(), status: Default::default(), background: Mutex::new(None), storage_bg: Mutex::new(None), ticking: Default::default() })))
     }
 
     /// 起后台的三件事（补归类、补逐句字幕、订阅定时检查，`captae_core::ops::background`）
@@ -111,6 +125,21 @@ impl Srv {
             t.subs_after = t.subs_after.min(Duration::from_secs(secs));
         }
         *self.background.lock().unwrap() = Some(captae_core::ops::background::start_with(self.core.clone(), t));
+        // 对象存储：和桶里实际有的对一遍、把上次没传完的接着传，然后一直转着清理取回临时盘的文件（本地卷没有这一圈）
+        *self.storage_bg.lock().unwrap() = self.core.storage_start();
+    }
+
+    /// 现在有没有活在干。按用量计费的平台上，外面的调度隔一会儿问一次：忙就不让实例睡。
+    /// 算忙的：在排队、在下的任务（暂停的不算），转换、字幕、导出这些后台任务，浏览器正在往这里上传，文件正在往对象存储传，
+    /// 正在替定时触发查订阅
+    pub fn busy(&self) -> Value {
+        use captae_core::JobState;
+        let jobs = self.core.jobs().iter().filter(|j| matches!(j.state, JobState::Queue | JobState::Run)).count();
+        let tasks = self.core.tasks_running();
+        let uploads = self.uploads.active();
+        let storing = self.core.storage().uploading();
+        let subs = self.ticking.load(std::sync::atomic::Ordering::SeqCst);
+        json!({"busy": jobs + tasks + storing > 0 || uploads || subs, "jobs": jobs, "tasks": tasks, "uploads": uploads, "storing": storing, "subs": subs})
     }
 
     /// 收到停止信号：结束 yt-dlp / ffmpeg / aria2 子进程（没写完的输出删掉，断点续传的留着）、停后台循环、把库写完
@@ -118,6 +147,13 @@ impl Srv {
         captae_core::tools::kill_all();
         if let Some(b) = self.background.lock().unwrap().take() {
             b.stop();
+        }
+        if let Some(b) = self.storage_bg.lock().unwrap().take() {
+            b.abort();
+        }
+        // 库有别的程序在持续复制（Litestream）：它一直拿着读锁，这里并不了预写日志（会一直等到超时），最后一次同步由它在这个进程退出以后做
+        if self.cfg.db_replicated {
+            return;
         }
         // 拿一次库的锁（正在执行的那条语句执行完了才拿得到），把预写日志并回库文件：退出以后只有 library.sqlite 这一个文件是新的
         let r = self.core.lib.server_db(|db| {
@@ -164,6 +200,8 @@ impl Srv {
             .route("/ext/v1/jobs", post(ext::jobs))
             .route("/ext/v1/downloaded", post(ext::downloaded))
             .route("/ext/v1/cookies", post(ext::cookies))
+            .route("/internal/busy", get(internal_busy))
+            .route("/internal/tick", post(internal_tick))
             .fallback(web::serve)
             .with_state(self.clone())
             // captae-api 的事件和文件（入口 Web）
@@ -200,6 +238,8 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/ext/v1/cookies"),
     ("GET", "/events"),
     ("GET", "/files"),
+    ("GET", "/internal/busy"),
+    ("POST", "/internal/tick"),
 ];
 
 /// 不带会话就能到的：健康检查、登录页自己的文件（`/_login/` 下面）、登录要用的那几个地址。别的都不在这里
@@ -283,6 +323,17 @@ async fn gate(State(s): State<Srv>, mut req: Request, next: Next) -> Response {
         return secure_headers(next.run(req).await, &path);
     }
 
+    // ---- 内部入口（「忙不忙」）：只认带着口令的请求，不认会话。口令不对、没配口令时和别的没登录的请求一个样（401），
+    // 不透露这台服务器有没有这个入口。外面那层（Cloudflare 的 Worker）不把公网来的 /internal/ 转进来
+    if path.starts_with("/internal/") {
+        let got = req.headers().get("x-captae-internal").and_then(|v| v.to_str().ok()).unwrap_or("");
+        if s.cfg.internal_key.as_deref().is_some_and(|k| same_text(k, got)) {
+            req.extensions_mut().insert(ctx);
+            return secure_headers(next.run(req).await, &path);
+        }
+        return secure_headers(unauthorized(&s, &req, &origin), &path);
+    }
+
     // ---- 会话
     ctx.session = s.auth.session(req.headers());
     if ctx.session.is_none() && !is_public(&method, &path) {
@@ -319,6 +370,33 @@ fn secure_headers(mut r: Response, path: &str) -> Response {
 
 async fn healthz() -> Json<Value> {
     Json(json!({"ok": true}))
+}
+
+/// 两段文字一不一样，比的时间不随「前面有几个字符相同」变
+fn same_text(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
+}
+
+/// `GET /internal/busy`：现在忙不忙（[`Srv::busy`]）
+async fn internal_busy(State(s): State<Srv>) -> Json<Value> {
+    Json(s.busy())
+}
+
+/// `POST /internal/tick`：定时触发把实例叫醒以后调：马上看一遍到期的订阅（不等后台那个循环的下一圈），回现在忙不忙。
+/// 查订阅在后台做，这个请求马上回；查的时候算忙
+async fn internal_tick(State(s): State<Srv>) -> Json<Value> {
+    use std::sync::atomic::Ordering;
+    if !s.ticking.swap(true, Ordering::SeqCst) {
+        let s2 = s.clone();
+        tokio::spawn(async move {
+            let n = captae_core::ops::background::check_due_subs(&s2.core).await;
+            if n > 0 {
+                tracing::info!("定时触发：查了 {n} 个到期的订阅");
+            }
+            s2.ticking.store(false, Ordering::SeqCst);
+        });
+    }
+    Json(s.busy())
 }
 
 // ------------------------------------------------------------------ 登录的几个地址

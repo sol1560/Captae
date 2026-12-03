@@ -29,6 +29,13 @@ pub struct Uploads {
     busy: Arc<AtomicU64>,
 }
 
+impl Uploads {
+    /// 有没有文件正在传上来（「忙不忙」算它）
+    pub fn active(&self) -> bool {
+        self.busy.load(Ordering::SeqCst) > 0
+    }
+}
+
 #[derive(Deserialize)]
 pub struct UploadQuery {
     name: String,
