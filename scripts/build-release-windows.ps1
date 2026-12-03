@@ -6,6 +6,8 @@
 #   - 没有 WebView2 运行时时由安装程序下载微软的引导程序装上（downloadBootstrapper）
 #   - 安装界面按系统语言用简体中文或英文
 #   - 卸载时问要不要「删除应用程序数据」（默认不勾）；勾了的话连 Captae 的数据目录一起删（windows\installer-hooks.nsh）
+#   - 搜画面用的 ONNX Runtime 动态库在安装目录的 lib\onnxruntime.dll（fetch-sidecars-windows.ps1 取，resources 里的 binaries/windows/lib/）。
+#     它依赖微软 VC++ 运行库，安装程序不带、也不替用户装；check-bundle-windows.ps1 会试着加载它，这台电脑上缺运行库时提醒
 #
 # 和直接运行 `cargo tauri build` 的区别（照 macOS 的 build-release.sh）：编译时把打包这台电脑上的路径从程序里去掉——
 #   rustc 的 --remap-path-prefix（主目录、cargo 缓存、仓库目录），MSVC 链接器写进 exe 的 PDB 路径只留文件名（/PDBALTPATH:%_PDB%），

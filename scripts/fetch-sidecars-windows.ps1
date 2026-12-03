@@ -9,6 +9,16 @@
 #                  n9.0.2（和 macOS 版的 9.0.2 对齐），核对写死的 SHA256 和 release 里的 checksums.sha256
 #   aria2c         aria2 官方的 aria2-1.37.0-win-64bit-build1.zip（静态链接，TLS 用 Windows 自己的 SChannel，不用另带证书）。
 #                  官方没有给校验值，核对的是 2026-11-24 第一次下载时算出的 SHA256（脚本里写死）
+#   ONNX Runtime   搜画面（crates\captae-core\src\vision\）运行时加载的 onnxruntime.dll 1.32.0（MIT，微软，带微软的签名）。
+#                  取自微软发在 PyPI 上的 onnxruntime 1.32.0（win_amd64 的 wheel，就是一个 zip），只留 onnxruntime\capi\onnxruntime.dll。
+#                  核对写死的 wheel 的 SHA256（和 PyPI 公布的一样，准备时再问一次 PyPI）和 DLL 自己的 SHA256
+#                  （各个 Python 版本的 wheel 里这个 DLL 是分别链接、分别签名的，不是同一份，所以钉死 cp312 这一个）。
+#                  放在 binaries\windows\lib\，打包后在安装目录的 lib\onnxruntime.dll，Captae 按完整路径加载（vision\runtime.rs）。
+#                  不放在安装目录根上：程序所在的目录排在 Windows 找 DLL 的顺序最前面，放在那里的话进程里别的按名字找
+#                  onnxruntime.dll 的东西（本来要的是 System32 里系统自带的那一个）会拿到我们这一个。
+#                  它依赖微软 VC++ 运行库（MSVCP140.dll、MSVCP140_1.dll、VCRUNTIME140.dll、VCRUNTIME140_1.dll），安装包不带；
+#                  为什么不是 GitHub 发布页的 onnxruntime-win-x64-*.zip：2026-12-03 写这一段时 github.com/microsoft/onnxruntime
+#                  整个仓库打不开（404），见 licenses\onnxruntime\SOURCE.md
 #   captae         本仓库的命令行（插件宿主、MCP 服务器），cargo build --release -p captae-cli
 #
 # exe 放在 apps\desktop\src-tauri\binaries\，文件名带 Tauri externalBin 要求的目标后缀（ffmpeg-x86_64-pc-windows-msvc.exe），
@@ -48,6 +58,12 @@ $Aria2Ver = '1.37.0'
 $Aria2Asset = "aria2-$Aria2Ver-win-64bit-build1.zip"
 $Aria2Url = "https://github.com/aria2/aria2/releases/download/release-$Aria2Ver/$Aria2Asset"
 $Aria2Sha256 = '67d015301eef0b612191212d564c5bb0a14b5b9c4796b76454276a4d28d9b288'
+# ONNX Runtime：两个 SHA256，wheel 的是 PyPI 公布的，DLL 的是 2026-12-03 下载后自己算的（check-bundle-windows.ps1 按名字读 $OrtVer、$OrtDllSha256）
+$OrtVer = '1.32.0'
+$OrtAsset = "onnxruntime-$OrtVer-cp312-cp312-win_amd64.whl"
+$OrtUrl = "https://files.pythonhosted.org/packages/a9/3e/27039badc39a1b01628b6b40b1ff1bf4a886e6dfb2f311c483606b7c86f7/$OrtAsset"
+$OrtSha256 = 'efe7456952c243a05a53d5b8732953625144642c2f3989094277f6217f0c0c40'
+$OrtDllSha256 = '443c0065fcdba17618ddef05050308f4b471893c5c7da0337d6957c9073ad8a7'
 
 if (-not [Environment]::Is64BitOperatingSystem) { throw '只支持 64 位 Windows' }
 New-Item -ItemType Directory -Force -Path $Bin, $Win, $Cache | Out-Null
@@ -184,6 +200,25 @@ try {
     Set-Content -LiteralPath (Join-Path $Win 'aria2c.version') -Value $Aria2Ver -Encoding ASCII
   }
 
+  # ---------- ONNX Runtime（搜画面运行时加载的动态库） ----------
+  $ortDir = Join-Path $Win 'lib'
+  $ortDll = Join-Path $ortDir 'onnxruntime.dll'
+  if (-not (Version-Is (Join-Path $Win 'onnxruntime.version') $OrtVer) -or -not (Test-Path -LiteralPath $ortDll) -or ((Sha256 $ortDll) -ne $OrtDllSha256)) {
+    Write-Host "准备 ONNX Runtime $OrtVer …"
+    $pypi = (Get-Text "https://pypi.org/pypi/onnxruntime/$OrtVer/json") | ConvertFrom-Json
+    $official = ($pypi.urls | Where-Object { $_.filename -eq $OrtAsset } | Select-Object -First 1).digests.sha256
+    if ($official -ne $OrtSha256) { throw "PyPI 公布的 $OrtAsset 的 SHA256（$official）和脚本里写的（$OrtSha256）不一致" }
+    $zip = Fetch $OrtUrl $OrtAsset $OrtSha256
+    Expand-Some $zip @('onnxruntime.dll') $Tmp
+    $got = Sha256 (Join-Path $Tmp 'onnxruntime.dll')
+    if ($got -ne $OrtDllSha256) { throw "onnxruntime.dll 校验失败（期望 $OrtDllSha256，实际 $got）" }
+    # lib\ 里只放这一个文件（整个目录作为 Tauri 的 resources 进安装包）
+    if (Test-Path -LiteralPath $ortDir) { Remove-Item -Recurse -Force -LiteralPath $ortDir }
+    New-Item -ItemType Directory -Force -Path $ortDir | Out-Null
+    Copy-Item -Force -LiteralPath (Join-Path $Tmp 'onnxruntime.dll') -Destination $ortDll
+    Set-Content -LiteralPath (Join-Path $Win 'onnxruntime.version') -Value $OrtVer -Encoding ASCII
+  }
+
   # ---------- captae 命令行 ----------
   # 打正式包时由 build-release-windows.ps1 设好去掉本机路径的编译参数（CARGO_ENCODED_RUSTFLAGS）再调用这里
   Write-Host '编译 captae 命令行 …'
@@ -216,6 +251,10 @@ try {
     }
     $filters = (Capture $ffExe @('-hide_banner', '-filters')) -join "`n"
     if ($filters -notmatch ' subtitles ') { throw '  ffmpeg 不支持字幕烧录（缺 libass）' }
+    # ONNX Runtime：只看文件属性里的版本（不加载；能不能加载由 check-bundle-windows.ps1 试）
+    $ov = (Get-Item -LiteralPath $ortDll).VersionInfo.ProductVersion
+    if (-not $ov -or -not $ov.StartsWith("$OrtVer.")) { throw "  onnxruntime.dll 的版本不对：$ov（期望 $OrtVer）" }
+    Write-Host ('  {0,-8} {1}（lib\onnxruntime.dll）' -f 'onnxruntime', $ov)
   } finally {
     $env:PATH = $saved.PATH
     $env:CAPTAE_HOME = $saved.CAPTAE_HOME

@@ -3,7 +3,9 @@
 #   1. 安装程序大小、版本（和 tauri.conf.json 对照）；装好以后的大小
 #   2. 附带程序齐不齐：captae.exe、yt-dlp\yt-dlp.exe（目录版）、deno.exe、ffmpeg.exe、ffprobe.exe、aria2c.exe 都在安装目录里，
 #      在干净的环境里（PATH 只有 Windows 的系统目录，CAPTAE_HOME 是临时目录）都跑得出版本；版本和 fetch-sidecars-windows.ps1 写的一致；
-#      deno 能跑 JS；ffmpeg 带 libass；aria2c 的 HTTPS（Windows 的 SChannel）能用（要联网，连不上只提醒）
+#      deno 能跑 JS；ffmpeg 带 libass；aria2c 的 HTTPS（Windows 的 SChannel）能用（要联网，连不上只提醒）；
+#      搜画面用的 ONNX Runtime 动态库 lib\onnxruntime.dll 在、和 fetch-sidecars-windows.ps1 写的校验值一样、版本对、带微软的签名，
+#      在这台电脑上加载得了（它依赖微软 VC++ 运行库，安装包不带：缺的话只提醒，写明缺哪几个）
 #   3. 签名：这一版不签名，只提醒一条（下载的人第一次打开会被 SmartScreen 拦）
 #   4. 正式构建：嵌进桌面端的前端文件里没有演示数据，图片只有上手引导的剧照
 #   5. 没有调试钩子（CAPTAE_TEST_、login-test.json、clip-test.json、eval.js），没有打包那台电脑的主目录路径和 PDB 路径
@@ -46,6 +48,7 @@ $wantVer = $conf.version
 $fetch = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'fetch-sidecars-windows.ps1')
 function Want([string]$name) { ([regex]::Match($fetch, "(?m)^\`$$name = '([^']*)'")).Groups[1].Value }
 $wantYtdlp = Want 'YtdlpVer'; $wantDeno = Want 'DenoVer'; $wantFfmpeg = Want 'FfmpegVer'; $wantAria2 = Want 'Aria2Ver'
+$wantOrt = Want 'OrtVer'; $wantOrtSha = Want 'OrtDllSha256'
 
 if (-not $InstallDir -and -not $Installer) {
   $Installer = Get-ChildItem -ErrorAction SilentlyContinue (Join-Path $TargetDir 'release\bundle\nsis\*-setup.exe') | Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
@@ -135,6 +138,44 @@ try {
       $null = Capture (Join-Path $D 'aria2c.exe') @('-q', '--allow-overwrite=true', '-d', $dl, '-o', 'COPYING', 'https://raw.githubusercontent.com/aria2/aria2/master/COPYING')
       if ($LASTEXITCODE -eq 0 -and (Test-Path (Join-Path $dl 'COPYING'))) { Pass 'aria2c 能下载 HTTPS（Windows 的证书）' } else { Warn 'aria2c 下载 HTTPS 测试地址没成功（没联网？）' }
     }
+    # 搜画面用的 ONNX Runtime 动态库：Captae 运行时按完整路径加载它（crates\captae-core\src\vision\runtime.rs），不在就搜不了画面
+    $ortDll = Join-Path $D 'lib\onnxruntime.dll'
+    if (-not $wantOrt -or -not $wantOrtSha) { Fail 'fetch-sidecars-windows.ps1 里读不出 ONNX Runtime 的版本或校验值' }
+    elseif (-not (Test-Path -LiteralPath $ortDll)) { Fail 'ONNX Runtime 的动态库：没有 lib\onnxruntime.dll；没有它搜不了画面' }
+    else {
+      $oi = Get-Item -LiteralPath $ortDll
+      Pass "ONNX Runtime 的动态库在：lib\onnxruntime.dll（$(MB $oi.Length)）"
+      $oh = (Get-FileHash -Algorithm SHA256 -LiteralPath $ortDll).Hash.ToLowerInvariant()
+      if ($oh -eq $wantOrtSha) { Pass "和 fetch-sidecars-windows.ps1 写的校验值一样（官方 $wantOrt 原样，没被改过）" } else { Fail "lib\onnxruntime.dll 的 SHA256 和 fetch-sidecars-windows.ps1 写的不一样：$oh" }
+      $ov = $oi.VersionInfo.ProductVersion
+      if ($ov -and $ov.StartsWith("$wantOrt.")) { Pass "它的版本是 $ov" } else { Fail "lib\onnxruntime.dll 的版本是 $ov（期望 $wantOrt）" }
+      $os = Get-AuthenticodeSignature -LiteralPath $ortDll
+      if ($os.Status -eq 'Valid' -and $os.SignerCertificate.Subject -like '*O=Microsoft Corporation*') { Pass '带微软的签名（Microsoft Corporation）' }
+      else { Warn "lib\onnxruntime.dll 的签名在这台电脑上验不过（$($os.Status)）：校验值对的话文件就是官方那一份，多半是这台电脑验不了证书（没联网？）" }
+      # 它依赖的微软 VC++ 运行库（安装包不带）。和 Captae 一样按完整路径加载：依赖的 DLL 按标准顺序找（程序所在的目录、System32……）
+      $crtMissing = @('MSVCP140.dll', 'MSVCP140_1.dll', 'VCRUNTIME140.dll', 'VCRUNTIME140_1.dll') | Where-Object {
+        -not (Test-Path -LiteralPath (Join-Path $D $_)) -and -not (Test-Path -LiteralPath (Join-Path "$env:SystemRoot\System32" $_)) }
+      if (-not [Environment]::Is64BitProcess) { Warn '这个 PowerShell 是 32 位的，没法试着加载 64 位的 onnxruntime.dll（换 64 位的 PowerShell 再查）' }
+      else {
+        if (-not ('CaptaeCheck.Native' -as [type])) {
+          Add-Type -Namespace CaptaeCheck -Name Native -MemberDefinition @'
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+public static extern IntPtr LoadLibraryExW(string lpLibFileName, IntPtr hFile, uint dwFlags);
+[DllImport("kernel32.dll", SetLastError = true)]
+public static extern bool FreeLibrary(IntPtr hLibModule);
+'@
+        }
+        $h = [CaptaeCheck.Native]::LoadLibraryExW($ortDll, [IntPtr]::Zero, 0)
+        $werr = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+        if ($h -ne [IntPtr]::Zero) {
+          [void][CaptaeCheck.Native]::FreeLibrary($h)
+          Pass '这台电脑上加载得了（和 Captae 一样按完整路径加载）'
+        } elseif ($werr -eq 126) {
+          # 126 = ERROR_MOD_NOT_FOUND：文件在，它依赖的 DLL 找不到
+          Warn "lib\onnxruntime.dll 在这台电脑上加载不了（它依赖的 DLL 找不到；System32 里没有：$($crtMissing -join ' ')）。装微软 VC++ 运行库（https://aka.ms/vs/17/release/vc_redist.x64.exe）以后搜画面才能用"
+        } else { Fail "lib\onnxruntime.dll 加载不了（Windows 错误 $werr）" }
+      }
+    }
   } finally {
     $env:PATH = $saved.PATH; $env:CAPTAE_HOME = $saved.CAPTAE_HOME; $env:DENO_NO_UPDATE_CHECK = $saved.DENO_NO_UPDATE_CHECK
   }
@@ -207,7 +248,7 @@ try {
   # Captae 自己是 AGPL-3.0：分发二进制要附许可证原文（比内容不比字节，git 可能换了行尾）
   $lic = Join-Path $D 'LICENSE'
   if ((Test-Path -LiteralPath $lic) -and ((Get-Content -LiteralPath $lic -Raw) -replace "`r", '') -eq ((Get-Content -LiteralPath (Join-Path $Root 'LICENSE') -Raw) -replace "`r", '')) { Pass 'LICENSE（AGPL-3.0）在' } else { Fail '没有 LICENSE，或者和仓库里的不一样' }
-  $missing = @('yt-dlp', 'ffmpeg', 'aria2', 'deno') | Where-Object { -not (Test-Path -LiteralPath (Join-Path $D "licenses\$_")) }
+  $missing = @('yt-dlp', 'ffmpeg', 'aria2', 'deno', 'onnxruntime') | Where-Object { -not (Test-Path -LiteralPath (Join-Path $D "licenses\$_")) }
   if (-not (Test-Path -LiteralPath (Join-Path $D 'licenses\README.md'))) { Fail '没有 licenses\README.md' } elseif ($missing) { Fail "licenses\ 里缺：$($missing -join ' ')" } else { Pass 'licenses\ 在，附带程序各有自己的目录' }
   if (Test-Path -LiteralPath (Join-Path $D 'yt-dlp\_internal\THIRD_PARTY_LICENSES.txt')) { Pass 'yt-dlp 目录版自带的 THIRD_PARTY_LICENSES.txt 在' } else { Fail 'yt-dlp\_internal\THIRD_PARTY_LICENSES.txt 不在' }
   if ((Test-Path -LiteralPath (Join-Path $D 'licenses')) -and -not (Compare-Object @(Tree-Hash (Join-Path $D 'licenses')) @(Tree-Hash (Join-Path $Root 'licenses'))) -and

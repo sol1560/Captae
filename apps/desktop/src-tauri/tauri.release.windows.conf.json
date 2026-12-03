@@ -9,6 +9,7 @@
     ],
     "resources": {
       "binaries/windows/yt-dlp/": "yt-dlp/",
+      "binaries/windows/lib/": "lib/",
       "../../../extension/": "extension/",
       "../../../licenses/": "licenses/",
       "../../../LICENSE": "LICENSE",
