@@ -3,7 +3,11 @@
 // 1. 把这一块现在的位置报给原生视图（命令 player_rect）。每一帧量一次，变了才发；窗口缩放、侧栏收起展开、右栏换成浮卡、
 //    进出放大后的预览都走这一条。这一块不放在会滚动的容器里（滚动在另一条线程上，脚本知道得晚）：右栏的详情卡在播放时
 //    预览固定在上面、下面那一截自己滚（player.css 的 .lib-dscroll）。
-//    实测（docs/DESIGN.md 第 9.4 节）：位置一量到就发，不等、不补偿；区域大小变化时最多错 1 帧，拖窗口边时最多 6 点、1–3 帧。
+//    时间上的两条规矩（都是在真窗口里逐帧量出来的，数在 docs/DESIGN.md 第 9.4 节）：
+//    - 跟着走的时候（拖窗口边、侧栏展开收起）：量到就发，不等、不补偿。原生层和网页那一帧谁先上屏定不死（差不到一帧），
+//      故意晚 1、2 帧发试过，侧栏动画时错位的帧数是 3、4 倍。
+//    - 换地方、藏起来的时候：先等网页把新画面画出来（WAIT 帧），再动原生层。原生层一发就到，网页那一帧（卸掉整页、换上素材库）
+//      要晚几帧才上屏；不等的话老地方会空 2–7 帧，露出窗口的底色。
 // 2. 给挡着它的几层底色开一个同样大小的圆角洞。从这一块往上到窗口，画着不透明的底的有：
 //    - 画面的外框（.ws-screen、.cp-preview）和播放器自己（.pl）：整块就是画面，直接不画底（[data-hole-frame]、.pl[data-hole]）
 //    - 右栏的卡片（.cp-dcard）、主区的面板（.cp-main）：底改由 ::before 来画，按这里算的路径裁掉画面那一块（[data-hole] + --hole-clip）。
@@ -24,8 +28,34 @@ let el: HTMLElement | null = null;
 let cut: [HTMLElement, "before" | "self"][] = [];
 let frame: HTMLElement | null = null;
 let raf = 0;
-let last = "";
 let ro: ResizeObserver | null = null;
+
+type Rect = { x: number; y: number; w: number; h: number; vh: number };
+/** 上一次量到的（连同要开洞的几层在哪）：没变就不重算洞的路径 */
+let lastClip = "";
+/** 上一次发给原生层的 */
+let sent = "";
+/** 原生层可以跟着走了（换地方时要先等网页把新画面画出来） */
+let started = false;
+/** 这一块撤了、原生层还没藏（等网页先把那一块盖回去） */
+let hiding = false;
+/** 换地方、藏起来的那一次算第几次：等的过程中又变了，老的那次就作废 */
+let epoch = 0;
+/** 换地方、藏起来之前等网页几帧。实测等 1 帧老地方还会空 2 帧，等 2 帧就不空了，多留一帧 */
+const WAIT = 3;
+
+/** 过 n 帧以后调一次。窗口看不见时没有帧，用定时器顶上 */
+function afterFrames(n: number, fn: () => void) {
+  let done = false;
+  const go = () => {
+    if (done) return;
+    done = true;
+    fn();
+  };
+  const step = (k: number) => (k <= 0 ? go() : requestAnimationFrame(() => step(k - 1)));
+  step(n);
+  window.setTimeout(go, 60 + n * 40);
+}
 
 const snap = (v: number) => {
   const d = window.devicePixelRatio || 1;
@@ -43,38 +73,54 @@ function holePath(W: number, H: number, x: number, y: number, w: number, h: numb
   return `path(evenodd, "M0 0H${n(W)}V${n(H)}H0Z${inner}")`;
 }
 
-function push(force = false): Promise<unknown> | null {
+/** 量一次画面那一块现在在哪，顺手把几层底色上的洞对齐（洞是网页自己的东西，和这一帧的版式一起上屏） */
+function measure(): Rect | null {
   if (!el) return null;
   const b = el.getBoundingClientRect();
   const x = snap(b.left);
   const y = snap(b.top);
   const w = snap(b.right) - x;
   const h = snap(b.bottom) - y;
-  let key = `${x},${y},${w},${h},${window.innerHeight}`;
   const boxes = cut.map(([a]) => a.getBoundingClientRect());
+  let key = `${x},${y},${w},${h}`;
   for (const a of boxes) key += `|${n(a.left)},${n(a.top)},${n(a.width)},${n(a.height)}`;
-  if (!force && key === last) return null;
-  last = key;
-  const r = frame ? parseFloat(getComputedStyle(frame).borderTopLeftRadius) || 0 : 0;
-  cut.forEach(([a], i) => {
-    const ab = boxes[i];
-    a.style.setProperty("--hole-clip", holePath(ab.width, ab.height, x - ab.left, y - ab.top, w, h, r));
-  });
-  return invoke("player_rect", { x, y, w, h, vh: window.innerHeight }).catch(() => undefined);
+  if (key !== lastClip) {
+    lastClip = key;
+    const r = frame ? parseFloat(getComputedStyle(frame).borderTopLeftRadius) || 0 : 0;
+    cut.forEach(([a], i) => {
+      const ab = boxes[i];
+      a.style.setProperty("--hole-clip", holePath(ab.width, ab.height, x - ab.left, y - ab.top, w, h, r));
+    });
+  }
+  return { x, y, w, h, vh: window.innerHeight };
+}
+
+function send(r: Rect): Promise<unknown> | null {
+  const key = `${r.x},${r.y},${r.w},${r.h},${r.vh}`;
+  if (key === sent) return null;
+  sent = key;
+  return invoke("player_rect", { ...r }).catch(() => undefined);
 }
 
 function tick() {
   raf = 0;
   if (!el) return;
-  push();
+  follow();
   raf = requestAnimationFrame(tick);
 }
-const onResize = () => void push();
+/** 量一次；原生层已经可以跟着走了就把新位置发过去 */
+const follow = () => {
+  const r = measure();
+  if (r && started) void send(r);
+};
 
 /** 画面那一块挂上了。placed 在原生层第一次摆到位以后调（这之前页面还盖着封面，免得中间露一下别的）。返回摘掉时要调的函数 */
 export function mountHole(node: HTMLElement, placed: () => void): () => void {
-  // 同一个播放器换地方（小预览放大）：旧的那一块先撤，原生层不用藏，接着挪到新位置
-  unmount(false);
+  // 原生层这会儿还摆在别处（同一个播放器换地方：小预览放大、从放大的回来）
+  const moving = !!el || hiding;
+  detach();
+  hiding = false;
+  const mine = ++epoch;
   el = node;
   frame = node.closest<HTMLElement>(FRAME);
   if (frame) frame.dataset.holeFrame = "";
@@ -91,39 +137,55 @@ export function mountHole(node: HTMLElement, placed: () => void): () => void {
     under.dataset.holeCut = "";
   }
   document.documentElement.dataset.under = "";
-  last = "";
-  let live = true;
-  const first = push(true);
-  void Promise.resolve(first).then(() => {
-    // 再等一帧：原生视图的位置在主线程上改完，下一帧才上屏。窗口看不见时没有下一帧，用定时器顶上
-    let done = false;
-    const go = () => {
-      if (done || !live) return;
-      done = true;
-      placed();
-    };
-    requestAnimationFrame(() => requestAnimationFrame(go));
-    window.setTimeout(go, 120);
-  });
-  ro = new ResizeObserver(onResize);
+  measure();
+  const begin = () => {
+    if (mine !== epoch || el !== node) return;
+    started = true;
+    const r = measure();
+    void Promise.resolve(r ? send(r) : null).then(() =>
+      // 再等两帧：原生视图的位置在主线程上改完，下一帧才上屏
+      afterFrames(2, () => mine === epoch && el === node && placed()),
+    );
+  };
+  // 换地方：原生层先留在老地方，等网页把新画面画出来（老地方已经盖回去、新地方垫着封面）再挪。
+  // 原生层挪得比网页快：网页量到新位置的那一帧自己还没上屏，马上挪的话老地方会空几帧，露出窗口的底色
+  if (moving) afterFrames(WAIT, begin);
+  else {
+    // 原生层这会儿是藏着的（刚打开，或者上次藏起来以后）：位置和上次一样也要再发一遍
+    sent = "";
+    begin();
+  }
+  ro = new ResizeObserver(follow);
   ro.observe(node);
   cut.forEach(([a]) => ro?.observe(a));
-  window.addEventListener("resize", onResize);
+  window.addEventListener("resize", follow);
   raf = requestAnimationFrame(tick);
   return () => {
-    live = false;
-    if (el === node) unmount(true);
+    if (el !== node) return;
+    detach();
+    // 藏原生层也要等网页先把这一块盖回去（理由同上）；等的过程中又挂上了新的一块，就不藏了
+    hiding = true;
+    const at = ++epoch;
+    afterFrames(WAIT, () => {
+      if (at !== epoch || !hiding) return;
+      hiding = false;
+      sent = "";
+      invoke("player_rect", { x: 0, y: 0, w: 0, h: 0, vh: window.innerHeight }).catch(() => undefined);
+    });
   };
 }
 
-function unmount(hide: boolean) {
+/** 网页这头撤掉：洞、标记、每帧的测量。原生层不在这里动 */
+function detach() {
   if (!el) return;
   el = null;
+  started = false;
+  lastClip = "";
   cancelAnimationFrame(raf);
   raf = 0;
   ro?.disconnect();
   ro = null;
-  window.removeEventListener("resize", onResize);
+  window.removeEventListener("resize", follow);
   for (const [a] of cut) {
     delete a.dataset.hole;
     delete a.dataset.holeCut;
@@ -133,7 +195,4 @@ function unmount(hide: boolean) {
   if (frame) delete frame.dataset.holeFrame;
   frame = null;
   delete document.documentElement.dataset.under;
-  last = "";
-  // 网页这头已经把这一块盖回去了（同一次提交），原生层晚一两帧藏起来看不出来
-  if (hide) invoke("player_rect", { x: 0, y: 0, w: 0, h: 0, vh: window.innerHeight }).catch(() => undefined);
 }

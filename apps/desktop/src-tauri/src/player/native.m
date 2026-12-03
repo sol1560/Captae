@@ -342,7 +342,7 @@ void *cap_player_attach(void *wk, void *mpv, const CapRenderFns *fns, CapVisible
     layer.contentsScale = web.window.backingScaleFactor;
     v.hidden = YES;
     // 贴着父视图的顶边：窗口变高变矮时，它到顶边的距离不变（和网页内容一样）。父视图不是翻转坐标时默认贴着底边，
-    // 窗口一变高矮、网页还没报新位置，画面就先上下跳一下
+    // 窗口一变高矮、网页还没报新位置，画面就先上下跳一下（实测拖窗口边时贴底边最大错 8–9 点，贴顶边 5 点）
     v.autoresizingMask = parent.isFlipped ? NSViewNotSizable : NSViewMinYMargin;
     [parent addSubview:v positioned:NSWindowBelow relativeTo:web];
     NSWindow *win = web.window;
