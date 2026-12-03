@@ -1051,7 +1051,7 @@ impl Core {
                     eng = Engine::YtDlp;
                     h.update(|j| {
                         j.eng = Engine::YtDlp;
-                        j.log(tr!("这个地址打开是网页，不是文件，改用下载引擎读取"));
+                        j.log(tr!("这个地址打开是网页，不是文件，改成按网页读取"));
                     });
                 } else {
                     let m3u8 = head.content_type.as_deref().is_some_and(|c| c.contains("mpegurl"));
@@ -1093,6 +1093,16 @@ impl Core {
                             let pr = ytdlp::ProbeReq { url: &job.url, headers: &req.headers, item: req.playlist_item, record_live: req.record_live, note: &note, auth: None, extra: vec![] };
                             res = ytdlp::probe_url(&ctx.tools, &ctx.http, &pr).await;
                         }
+                    }
+                    // 没读出来、但知道标题和封面的（抖音在这台机器上取不到详情时，sites/douyin/detail.rs）：先写到任务上
+                    if let Some(k) = res.as_ref().err().and_then(|f| f.known.as_ref()) {
+                        h.update(|j| {
+                            if let Some(t) = k.title.as_ref().filter(|t| !t.trim().is_empty()) {
+                                j.title = t.clone();
+                                j.untitled = false;
+                            }
+                            j.thumb = j.thumb.take().or_else(|| k.thumbnail.clone());
+                        });
                     }
                     match res? {
                         ytdlp::Probed::Channels(v) => {
@@ -1370,7 +1380,7 @@ impl Core {
                     std::fs::metadata(p).and_then(|m| m.modified()).map(|t| t.elapsed().map(|e| e.as_secs() < 1800).unwrap_or(false)).unwrap_or(false)
                 });
                 // 抖音：信息太旧（排队、暂停久了）时 yt-dlp 自己重新解析会失败，从看不见的网页重新读一次（douyin.rs）
-                if ij.is_none() && crate::douyin::handles(&job.url) {
+                if ij.is_none() && crate::douyin::handles(&ctx.tools, &job.url) {
                     h.update(|j| j.log(tr!("正在读取视频信息")));
                     let nh = h.clone();
                     let note = move |s: String| {

@@ -96,7 +96,7 @@
   <string name="fail_rate_hint">It tries again by itself in a few minutes, or retry now</string>
   <string name="fail_disk_hint">Choose another location or free up some space</string>
   <string name="fail_disk_action">Change location</string>
-  <string name="fail_tool_hint">A download component has a problem. Check it in Settings</string>
+  <string name="fail_tool_hint">A Captae Engine component has a problem. Check it in Settings</string>
   <string name="fail_tool_action">Open Settings</string>
   <string name="fail_unknown_hint">Copy the error and try again</string>
   <string name="dur_hm">%1$d h %2$d min</string>
@@ -218,7 +218,7 @@
   <string name="set_proxy_off">Off</string>
   <string name="set_about">About</string>
   <string name="set_version">Version</string>
-  <string name="set_engine">Download engine</string>
+  <string name="set_engine">Captae Engine</string>
   <string name="set_licenses">Open source licenses</string>
   <string name="set_source">Source code</string>
   <string name="proxy_none">No proxy</string>
@@ -266,7 +266,7 @@
   <string name="computers_nearby_none">No computers found yet</string>
   <string name="set_paired_none">None</string>
   <string name="set_engine_missing">Not installed yet</string>
-  <string name="set_engine_missing_footer">This build doesn’t include the download engine yet, so sites like YouTube can’t be downloaded for now. Direct links and M3U8 work as usual</string>
+  <string name="set_engine_missing_footer">This build doesn’t include Captae Engine yet, so sites like YouTube can’t be downloaded for now. Direct links and M3U8 work as usual</string>
   <string name="notify_channel">Download progress</string>
   <string name="notify_queued">Queued · %1$d</string>
   <string name="notify_quota_title">Today’s background download time is used up</string>

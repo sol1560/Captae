@@ -264,14 +264,14 @@
     geo: { t: N_('这个地区看不了'), tone: 'warn', ico: 'alert', hint: N_('换个网络或代理后，可以在 Captae 里重试。') },
     blocked: { t: N_('连接被拦截了'), tone: 'warn', ico: 'offline', hint: N_('检查一下代理设置，然后在 Captae 里重试。') },
     unavailable: { t: N_('视频不在了'), tone: 'err', ico: 'alert' },
-    unsupported: { t: N_('下载引擎读不了这个网页'), tone: 'warn', ico: 'info', hint: N_('如果网页上有视频，先点播放，再点工具栏上的 Captae 图标，从「这个页面能下载的」里选。') },
+    unsupported: { t: N_('Captae 读不了这个网页'), tone: 'warn', ico: 'info', hint: N_('如果网页上有视频，先点播放，再点工具栏上的 Captae 图标，从「这个页面能下载的」里选。') },
     no_media: { t: N_('没找到视频'), tone: 'warn', ico: 'info', hint: N_('有的网站要先点播放，视频才会出现。') },
     live_upcoming: { t: N_('直播还没开始'), tone: 'warn', ico: 'clock' },
     live: { t: N_('这是正在进行的直播'), tone: 'warn', ico: 'video', hint: N_('可以从现在开始录，录到你在 Captae 里停下为止。') },
     rate_limited: { t: N_('网站让我们慢一点'), tone: 'warn', ico: 'clock', hint: N_('Captae 会过一会儿自动再试，不用管它。') },
     network: { t: N_('网络不太稳'), tone: 'warn', ico: 'offline', hint: N_('可以在 Captae 里重试。') },
     disk: { t: N_('存不下了'), tone: 'err', ico: 'alert', hint: N_('在 Captae 的设置里换一个保存位置。') },
-    tool: { t: N_('下载组件出了问题'), tone: 'err', ico: 'alert', hint: N_('在 Captae 的设置里检查下载引擎。') },
+    tool: { t: N_('Captae Engine 的组件出了问题'), tone: 'err', ico: 'alert', hint: N_('在 Captae 的设置里看看「Captae Engine」。') },
     unknown: { t: N_('没下载成功'), tone: 'err', ico: 'alert' },
   };
   /* 图片帖（小红书图文、抖音和 TikTok 图集、Instagram 多图……）：桌面端只下视频和声音，图片在插件里下 */
@@ -285,7 +285,7 @@
   };
   /* 桌面端的说法后半句「可以用浏览器插件在网页里下」是说给在 Captae 里粘贴链接的人听的；已经在插件里了，去掉这半句，下一步看提示 */
   function msgOf(f, fallback) {
-    if (isImagePost(f)) return tr('下载引擎只下视频和声音，图片由插件在网页里下。');
+    if (isImagePost(f)) return tr('Captae 只下视频和声音，图片由插件在网页里下。');
     const m = ((f && (f.brief || f.message)) || fallback || '').replace(/[，,。]\s*(可以)?用浏览器插件在网页里下(载|图片)?[。.]?$/, '');
     return m || fallback || tr('没下载成功');
   }

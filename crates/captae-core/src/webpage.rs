@@ -1,12 +1,15 @@
 //! 在看不见的网页里读视频信息。
 //!
-//! 有的网站下载引擎读不了，网页自己却拿得到：抖音的详情接口要网页自己算的签名参数，yt-dlp 不带就回 403（见 `douyin.rs`）。
+//! 有的网站 yt-dlp 读不了，网页自己却拿得到：抖音的详情接口要网页自己算的签名参数，yt-dlp 不带就回 403（见 `douyin.rs`）。
 //! 桌面端在一块看不见的 webview 里打开网页（和登录窗口同一份存储，登录过、验证过的状态都在），页面一开始就挂上 [`init_script`]：
 //! - 网页里的声音、视频一律静音（看不见的窗口里也会自动播放）
 //! - 接住地址里含 [`APIS`] 某一段的 fetch / XHR 回应，让页面跳到 `https://captae-page.invalid/…`，回应原文放在地址里；
 //!   桌面端在导航检查里认出这个地址（[`parse_report`]）、拦下来（网页不动），交给 [`Capture::judge`] 看能不能用
 //!
-//! 命令行、MCP 自己起的进程、手机端没有这块 webview（[`reader`] 是 None），照旧交给下载引擎。
+//! 命令行、MCP 自己起的进程、服务器、手机端没有这块 webview（[`reader`] 是 None）。没有桌面端的机器上，
+//! [`cdp`] 用无界面浏览器实现同一个 [`Reader`]（要配浏览器的路径），抖音拿它当退路（`sites/douyin/detail.rs`）。
+
+pub mod cdp;
 
 use anyhow::Result;
 use base64::Engine;

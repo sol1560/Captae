@@ -130,7 +130,7 @@
   <string name="fail_rate_hint">过几分钟会自动再试，也可以现在重试</string>
   <string name="fail_disk_hint">换一个保存位置，或者清出一些空间</string>
   <string name="fail_disk_action">换保存位置</string>
-  <string name="fail_tool_hint">下载组件出了问题，到设置里检查一下</string>
+  <string name="fail_tool_hint">Captae Engine 的组件出了问题，到设置里检查一下</string>
   <string name="fail_tool_action">打开设置</string>
   <string name="fail_unknown_hint">可以复制错误信息，再试一次</string>
 
@@ -274,7 +274,7 @@
   <string name="set_proxy_off">不用</string>
   <string name="set_about">关于</string>
   <string name="set_version">版本</string>
-  <string name="set_engine">下载引擎</string>
+  <string name="set_engine">Captae Engine</string>
   <string name="set_licenses">开源许可</string>
   <string name="set_source">源代码</string>
   <string name="proxy_none">不用代理</string>
@@ -326,7 +326,7 @@
   <string name="computers_nearby_none">还没发现电脑</string>
   <string name="set_paired_none">还没有</string>
   <string name="set_engine_missing">还没装上</string>
-  <string name="set_engine_missing_footer">这个版本还没带上下载引擎，YouTube 这类网站暂时下不了；直链和 M3U8 照常能下</string>
+  <string name="set_engine_missing_footer">这个版本还没带上 Captae Engine，YouTube 这类网站暂时下不了；直链和 M3U8 照常能下</string>
   <string name="notify_channel">下载进度</string>
   <string name="notify_queued">排队中 · %1$d 个</string>
   <string name="notify_quota_title">今天的后台下载时间用完了</string>

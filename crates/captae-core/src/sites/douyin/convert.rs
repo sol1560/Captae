@@ -1,144 +1,22 @@
-//! 抖音：从看不见的网页里读视频信息（下载引擎读不了；看不见的网页见 `webpage.rs`，只有桌面端有）。
+//! 抖音：把详情接口的回复换算成 Captae 用的样子（「换算」这一层；回复怎么取到见 `detail.rs`）。
 //!
-//! yt-dlp 的抖音提取器只带视频编号去请求 `/aweme/v1/web/aweme/detail/`，抖音要网页自己算的签名参数（a_bogus 等），不带就回 403，
-//! 模拟 Safari 时 504；cookies 多新、登没登录都一样（yt-dlp 源码里这里写着 TODO，2026-11-28 用 2026.11.23 实测）。
-//! 网页自己请求到的详情里有各档清晰度的 mp4 直链（不带 Referer 也能下，带声音），所以在看不见的网页里打开视频页、接住这份详情，
-//! 换成 yt-dlp 的信息 JSON（格式表照 yt-dlp `_parse_aweme_video_app` 的做法），后面选清晰度、下载、转格式、入库都照旧走 `--load-info-json`。
+//! 网页自己请求到的详情（`/aweme/v1/web/aweme/detail/`）里有各档清晰度的 mp4 直链（不带 Referer 也能下，带声音）：
+//! - 视频换成 yt-dlp 的信息 JSON（[`to_info`]，格式表照 yt-dlp `_parse_aweme_video_app` 的做法），后面选清晰度、下载、转格式、入库都照旧走 `--load-info-json`
+//! - 图集换成 [`Gallery`](crate::engine::gallery::Gallery)（[`to_gallery`]）
+//! - [`usable`] 判断取到的一份回复能不能用
 //!
-//! 网页自己的详情请求有时会被抖音拦下（回 `Blocked by ArgusSecurityPlugin Sign Invalid`，网页改播推荐流里别的视频）：
-//! 2026-11-28 离屏连开 8 次被拦 3 次。被拦就重新打开，最多 [`ATTEMPTS`] 次；都不行按「要验证」报
-//! （在登录窗口里打开一次抖音网页，那份存储里的状态会好一些，读取用的是同一份）。
+//! 这一层不联网，三种取法（隐藏网页、deno 签名、无界面浏览器）拿到的是同一个接口的回复，换算是同一份。
 
-use crate::engine::ytdlp::{info_from_json, Probed};
+use super::{note_id, video_id};
 use crate::errors::{self, ErrorCode, Failure};
-use crate::tr;
-use crate::webpage::{self, Capture, Verdict};
 use serde_json::{json, Map, Value};
-use std::time::Duration;
 
-/// 最多打开几次网页
-pub const ATTEMPTS: usize = 3;
-/// 每次最多等多久（网页 850 KB，详情一般几秒内就请求到了）
-const PAGE_TIMEOUT: Duration = Duration::from_secs(20);
-/// 同一个网页里被拦几次就不等了（网页自己会再请求四五次，然后改播推荐流）
-const BLOCKED_ENOUGH: usize = 3;
 /// 标题最多多少个字（和 yt-dlp 一样；完整的文字放在简介里）
 const TITLE_CHARS: usize = 72;
 
-fn host_of(url: &str) -> Option<(String, url::Url)> {
-    let u = url::Url::parse(url.trim()).ok()?;
-    let h = u.host_str()?.to_ascii_lowercase();
-    Some((h, u))
-}
-
-fn under(host: &str, d: &str) -> bool {
-    host == d || host.ends_with(&format!(".{d}"))
-}
-
-/// 抖音的分享短链（`v.douyin.com/xxxx/`），要联网跟一次跳转才知道是哪个视频
-pub fn is_short(url: &str) -> bool {
-    host_of(url).is_some_and(|(h, _)| h == "v.douyin.com")
-}
-
-/// 链接里的视频编号：`douyin.com/video/<id>`、`iesdouyin.com/share/video/<id>`、`douyin.com/…?modal_id=<id>`（精选页、个人主页里点开的视频）。
-/// 图集（`/note/`）、直播（`live.douyin.com`）、短链不算
-pub fn video_id(url: &str) -> Option<String> {
-    let (h, u) = host_of(url)?;
-    if !(under(&h, "douyin.com") || under(&h, "iesdouyin.com")) || h == "live.douyin.com" || h == "v.douyin.com" {
-        return None;
-    }
-    let digits = |s: &str| (s.len() >= 6 && s.chars().all(|c| c.is_ascii_digit())).then(|| s.to_string());
-    let segs: Vec<&str> = u.path_segments().map(|s| s.filter(|x| !x.is_empty()).collect()).unwrap_or_default();
-    let from_path = match segs.as_slice() {
-        ["video", id, ..] | ["share", "video", id, ..] => digits(id),
-        _ => None,
-    };
-    from_path.or_else(|| u.query_pairs().find(|(k, _)| k == "modal_id").and_then(|(_, v)| digits(&v)))
-}
-
-/// 图集的编号：`douyin.com/note/<id>`、`iesdouyin.com/share/note/<id>`（2026-11-30，原来报「图片帖」，现在下成图集）
-pub fn note_id(url: &str) -> Option<String> {
-    let (h, u) = host_of(url)?;
-    if !(under(&h, "douyin.com") || under(&h, "iesdouyin.com")) || h == "live.douyin.com" || h == "v.douyin.com" {
-        return None;
-    }
-    let segs: Vec<&str> = u.path_segments().map(|s| s.filter(|x| !x.is_empty()).collect()).unwrap_or_default();
-    match segs.as_slice() {
-        ["note", id, ..] | ["share", "note", id, ..] | ["share", "slides", id, ..] if id.len() >= 6 && id.chars().all(|c| c.is_ascii_digit()) => Some(id.to_string()),
-        _ => None,
-    }
-}
-
-/// 这个链接下载时由这里读（桌面端、抖音的视频、图集或短链）。下载前信息过期了要重新读时，yt-dlp 自己读不了，得再从网页读一次
-pub fn handles(url: &str) -> bool {
-    webpage::reader().is_some() && (video_id(url).is_some() || note_id(url).is_some() || is_short(url))
-}
-
-/// 短链跟一次跳转，返回落到的地址
-async fn follow(http: &reqwest::Client, url: &str) -> Option<String> {
-    let r = tokio::time::timeout(Duration::from_secs(15), http.get(url).send()).await.ok()?.ok()?;
-    Some(r.url().to_string())
-}
-
-/// 抖音的视频：从看不见的网页里读。不是抖音的视频、或者没有看不见的网页（命令行、手机）时返回 None，照旧交给下载引擎
-pub async fn probe(http: &reqwest::Client, url: &str, note: &(dyn Fn(String) + Send + Sync)) -> Option<Result<Probed, Failure>> {
-    let reader = webpage::reader()?;
-    let landed = if is_short(url) { follow(http, url).await? } else { url.to_string() };
-    let (id, page) = match (video_id(&landed), note_id(&landed)) {
-        (Some(id), _) => (id.clone(), format!("https://www.douyin.com/video/{id}")),
-        (None, Some(id)) => (id.clone(), format!("https://www.douyin.com/note/{id}")),
-        _ => return None,
-    };
-    tracing::info!("抖音 {id}：下载引擎读不了，从看不见的网页里读（{page}）");
-    let mut last: Option<String> = None;
-    for n in 1..=ATTEMPTS {
-        let want = format!("aweme_id={id}");
-        let mut blocked = 0usize;
-        let judge = Box::new(move |api: &str, body: &str| {
-            // 网页还会请求推荐视频的详情：只要这个视频的
-            if !api.contains(&want) {
-                return Verdict::Wait;
-            }
-            if usable(body) {
-                return Verdict::Take;
-            }
-            blocked += 1;
-            if blocked >= BLOCKED_ENOUGH {
-                Verdict::Stop
-            } else {
-                Verdict::Wait
-            }
-        });
-        let seen = match reader.capture(Capture { url: page.clone(), timeout: PAGE_TIMEOUT, judge }).await {
-            Ok(s) => s,
-            Err(e) => {
-                tracing::warn!("抖音 {id}：看不见的网页打不开：{e:#}");
-                return None;
-            }
-        };
-        tracing::info!("抖音 {id}：第 {n} 次，接住 {} 份详情，{}", seen.count, if seen.taken.is_some() { "拿到了" } else { "没拿到" });
-        if let Some(body) = seen.taken {
-            let detail: Value = match serde_json::from_str(&body) {
-                Ok(v) => v,
-                Err(e) => return Some(Err(errors::by_code(ErrorCode::Unknown, &page, format!("douyin page: bad aweme detail JSON: {e}")))),
-            };
-            if let Some(g) = to_gallery(&detail, &page) {
-                return Some(Ok(Probed::Gallery(g)));
-            }
-            return Some(to_info(&detail, &page).map(|raw| Probed::Video { info: info_from_json(&raw), raw, playlist: None, extra: vec![] }));
-        }
-        last = seen.last.or(last);
-        if n < ATTEMPTS {
-            note(tr!("抖音网页这次没给出视频信息，重新打开再试一次"));
-        }
-    }
-    let raw = format!("douyin page: no aweme detail after {ATTEMPTS} tries (last: {}): {page}", last.as_deref().map(|s| s.chars().take(120).collect::<String>()).unwrap_or_else(|| "no response".into()));
-    Some(Err(errors::by_code(ErrorCode::NeedVerify, &page, raw)))
-}
-
 /// 网页接住的这份详情能不能用：有视频的，或者明说了视频没了的（status_code 0、aweme_detail 是 null）。
 /// 被拦下的（「Blocked by ArgusSecurityPlugin Sign Invalid」）、空的、别的错误都不能用
-fn usable(body: &str) -> bool {
+pub fn usable(body: &str) -> bool {
     let t = body.trim_start();
     if !t.starts_with('{') {
         return false;
@@ -164,7 +42,7 @@ fn pick_url(list: &Value) -> Option<String> {
 
 /// 标题：简介从第一个话题（#…）或 @人 处截断，太长再截；截完是空的就用原文，原文也是空的用视频编号。
 /// 话题常紧挨着前文（「撞个满怀。#虎扑俯卧撑」）；前面紧挨着英文字母、数字的 # 和 @ 不算（「C#」、邮箱）
-fn title_of(desc: &str, id: &str) -> String {
+pub(super) fn title_of(desc: &str, id: &str) -> String {
     let mut prev: Option<char> = None;
     let mut cut = desc.len();
     for (i, c) in desc.char_indices() {
@@ -340,19 +218,7 @@ pub fn to_info(detail: &Value, page: &str) -> Result<Value, Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn ids() {
-        assert_eq!(video_id("https://www.douyin.com/video/7693510493986868901?previous_page=web_code_link").as_deref(), Some("7693510493986868901"));
-        assert_eq!(video_id("https://www.iesdouyin.com/share/video/7704278089505695333/?region=CN").as_deref(), Some("7704278089505695333"));
-        assert_eq!(video_id("https://www.douyin.com/jingxuan?modal_id=7693510493986868901").as_deref(), Some("7693510493986868901"));
-        assert_eq!(video_id("https://www.douyin.com/user/MS4wLjABAAAA?modal_id=7693510493986868901").as_deref(), Some("7693510493986868901"));
-        // 图集、直播、短链、别的网站：不算
-        for u in ["https://www.douyin.com/note/7657170973843024753", "https://live.douyin.com/747833069881", "https://v.douyin.com/AbCd1234/", "https://www.tiktok.com/@a/video/7693510493986868901", "https://www.douyin.com/video/abc"] {
-            assert_eq!(video_id(u), None, "{u}");
-        }
-        assert!(is_short("https://v.douyin.com/AbCd1234/") && !is_short("https://www.douyin.com/video/1"));
-    }
+    use crate::engine::ytdlp::info_from_json;
 
     #[test]
     fn titles() {

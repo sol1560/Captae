@@ -2,7 +2,7 @@
 //!
 //! 全部通过子进程调用，不链接它们的源码。这是许可证策略的前提：
 //! ffmpeg(GPL 构建)、aria2(GPLv2+) 作为独立程序随包分发，属于「聚合」而非衍生作品，
-//! Captae 自己的代码用什么许可证不受它们约束（现在是 AGPL-3.0，以后按路线图放宽）。详见 docs/LICENSING.md。
+//! Captae 自己的代码用什么许可证不受它们约束（AGPL-3.0-or-later）。详见 docs/LICENSING.md。
 //!
 //! 找工具的顺序：设置里指定的 → （yt-dlp）自动更新下载的新版 → 安装包附带的 → PATH 和 Homebrew。
 //! 启动子进程时统一加上：yt-dlp 的 `--ignore-config` 和 `--js-runtimes`，以及所有联网工具的代理。
@@ -492,6 +492,53 @@ impl Toolbox {
     }
 }
 
+impl Toolbox {
+    /// 这个工具从哪来：custom（设置里指定的）/ managed（自动更新装的，只有 yt-dlp）/ bundled（安装包自带的）/ system（PATH、Homebrew）。
+    /// 找不到时是 None。设置里 Captae Engine 卡上每一行用（`updater::parts`）
+    pub fn source_of(&self, t: Tool) -> Option<&'static str> {
+        match t {
+            Tool::YtDlp => self.path(t).ok().map(|_| self.ytdlp_source()),
+            Tool::Deno => self.js_runtime().map(|r| r.source),
+            _ => {
+                if self.override_of(t.exe()).is_some() {
+                    return Some("custom");
+                }
+                let p = self.path(t).ok()?;
+                Some(if self.sidecar_dir.as_ref().is_some_and(|d| p.starts_with(d)) { "bundled" } else { "system" })
+            }
+        }
+    }
+
+    /// 第三方许可证全文装在哪（仓库里的 `licenses/`，打包时原样复制进安装包，见 `licenses/README.md`）：
+    /// macOS `Captae.app/Contents/Resources/licenses/`，Windows 安装目录的 `licenses\`，Linux `/usr/lib/Captae/licenses/`（AppImage 里同样的相对位置）。
+    /// 找不到（没装全、从源码目录外面单独运行的程序）时是 None。设置里「看许可证全文」打开的就是这个文件夹
+    pub fn licenses_dir(&self) -> Option<PathBuf> {
+        let dir = self.sidecar_dir.as_ref()?;
+        licenses_candidates(dir).into_iter().find(|p| p.join("README.md").is_file()).map(|p| p.canonicalize().unwrap_or(p))
+    }
+}
+
+/// 许可证目录可能在的位置（`dir` 是附带程序所在的目录，`sidecar_dir_of`）
+fn licenses_candidates(dir: &Path) -> Vec<PathBuf> {
+    let mut v = vec![];
+    if cfg!(target_os = "macos") {
+        v.push(dir.join("../Resources/licenses"));
+    } else if cfg!(windows) {
+        v.push(dir.join("licenses"));
+    } else {
+        // Linux：附带程序和资源都在 <前缀>/lib/Captae/ 里（sidecar_dir_of 已经指到这里）；没指到时从 <前缀>/bin 找过去
+        v.push(dir.join("licenses"));
+        for name in ["Captae", "captae", "captae-desktop"] {
+            v.push(dir.join("../lib").join(name).join("licenses"));
+        }
+    }
+    // 开发时从源码目录运行（target/debug/…）：仓库里的 licenses/。只在调试版里找
+    if cfg!(debug_assertions) {
+        v.extend(dir.ancestors().skip(1).take(4).filter(|a| a.join("Cargo.toml").is_file()).map(|a| a.join("licenses")));
+    }
+    v
+}
+
 /// 上手引导和「设置 › 关于」用：每个外部工具找没找到、版本、实际路径。
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct DepStatus {
@@ -707,7 +754,7 @@ fn ca_candidates() -> &'static [&'static str] {
 
 /// 子进程启动不了（文件没有、没有执行权限、CPU 架构不对）→ 组件问题。
 pub fn spawn_failure(what: &str, e: &std::io::Error) -> Failure {
-    Failure::new(ErrorCode::Tool, tr!("下载组件出了问题（{tool} 启动不了）", tool = what), tr!("启动外部工具失败：{tool}: {error}", tool = what, error = e))
+    Failure::new(ErrorCode::Tool, tr!("Captae Engine 的组件出了问题（{tool} 启动不了）", tool = what), tr!("启动外部工具失败：{tool}: {error}", tool = what, error = e))
 }
 
 // ------------------------------------------------------------------ 子进程：连同它启动的子孙进程一起结束
@@ -1248,6 +1295,27 @@ pub async fn run_full(mut c: Command, timeout: Duration) -> std::result::Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sources_and_licenses() {
+        let dir = tempfile::tempdir().unwrap();
+        // 像 macOS 的 .app：Contents/MacOS 里是附带的程序，Contents/Resources/licenses 里是许可证
+        let (mac, lic) = (dir.path().join("Contents/MacOS"), if cfg!(target_os = "macos") { dir.path().join("Contents/Resources/licenses") } else { dir.path().join("Contents/MacOS/licenses") });
+        std::fs::create_dir_all(&mac).unwrap();
+        std::fs::write(mac.join(exe_name("ffmpeg")), b"").unwrap();
+        let tb = Toolbox { sidecar_dir: Some(mac.clone()), ..Default::default() };
+        assert_eq!(tb.source_of(Tool::Ffmpeg), Some("bundled"));
+        // 设置里指定的优先
+        let custom = Toolbox { sidecar_dir: Some(mac.clone()), overrides: vec![("ffmpeg".into(), PathBuf::from("/opt/x/ffmpeg"))], ..Default::default() };
+        assert_eq!(custom.source_of(Tool::Ffmpeg), Some("custom"));
+        // 许可证目录：里面有 README.md 才算
+        assert_eq!(tb.licenses_dir(), None);
+        std::fs::create_dir_all(&lic).unwrap();
+        assert_eq!(tb.licenses_dir(), None);
+        std::fs::write(lic.join("README.md"), b"x").unwrap();
+        assert_eq!(tb.licenses_dir(), Some(lic.canonicalize().unwrap()));
+        assert_eq!(Toolbox::default().licenses_dir(), None);
+    }
 
     #[test]
     fn js_runtime_order() {

@@ -5,14 +5,14 @@
 
 pub mod agent;
 pub mod categorize;
-pub mod channels;
+pub use sites::channels;
 // 只有桌面端用（desktop feature），手机端不编进去，见 Cargo.toml
 #[cfg(feature = "desktop")]
 pub mod api;
 pub mod clipboard;
 pub mod config;
 pub mod detect;
-pub mod douyin;
+pub use sites::douyin;
 pub mod engine;
 pub mod errors;
 pub mod ffmpeg;
@@ -39,6 +39,8 @@ pub mod queue;
 pub mod recordings;
 pub mod sample;
 pub mod share;
+// Captae Engine 的站点解析：接口、登记表、各站点的模块（视频号、小红书、抖音、哔哩哔哩，最后是 yt-dlp）
+pub mod sites;
 // 复刻整站的本机回放服务（axum），只有桌面端用
 #[cfg(feature = "desktop")]
 pub mod site;
@@ -53,7 +55,7 @@ pub mod util;
 #[cfg(feature = "desktop")]
 pub mod web;
 pub mod webpage;
-pub mod xiaohongshu;
+pub use sites::xiaohongshu;
 pub mod whisper_setup;
 
 pub use config::{Paths, Settings};

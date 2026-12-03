@@ -357,7 +357,7 @@ async fn file(tools: &Toolbox, http: &reqwest::Client, url: &str, headers: &BTre
     }
     if head.is_html() {
         // 地址以 .mp4/.jpg 结尾、打开却是网页：和真实下载一样交给下载引擎（FIXES 第 9 项）
-        notes.lock().unwrap().push(tr!("这个地址打开是网页，不是文件，改用下载引擎读取"));
+        notes.lock().unwrap().push(tr!("这个地址打开是网页，不是文件，改成按网页读取"));
         let o = Opts { url: url.to_string(), mb: max as f64 / 1e6, dir: dir.to_path_buf(), headers: headers.clone() };
         return page(tools, http, &o, dir, max, notes).await;
     }
