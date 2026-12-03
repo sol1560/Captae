@@ -1430,3 +1430,96 @@ mod tests {
         assert_eq!(live, 0, "旧版写进来的默认不是直播");
     }
 }
+
+// ------------------------------------------------------------------ 服务器程序的表（crates/captae-server，1.0 第 3 阶段）
+//
+// 自己部署的网页版把登录相关的状态（通行密钥、恢复码、会话、设备令牌、限速、访问密码的哈希）和交上来的 cookies
+// 都存进素材库这一个 SQLite 文件：以后按用量计费的平台上只要复制这一个库，全部状态就跟着走（docs/DESIGN.md 第 17 节）。
+// 表名一律以 `server_` 开头。桌面端、手机端不建这些表：只有服务器程序第一次调 [`Library::server_db`] 时才建。
+
+const SERVER_SCHEMA: &str = r#"
+-- 零散的几样：认领码、主人的编号、访问密码的哈希、上次查新版的结果……
+CREATE TABLE IF NOT EXISTS server_kv (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+-- 通行密钥：data 是 webauthn-rs 的 Passkey（JSON，里面只有公钥）；rp_id 是注册时的域名，只在同一个域名下能用
+CREATE TABLE IF NOT EXISTS server_passkeys (
+  id         TEXT PRIMARY KEY,
+  name       TEXT NOT NULL DEFAULT '',
+  rp_id      TEXT NOT NULL,
+  data       TEXT NOT NULL,
+  added_at   INTEGER NOT NULL,
+  last_used  INTEGER
+);
+-- 恢复码：只存哈希（argon2id，每个自己的盐），用过记下时间
+CREATE TABLE IF NOT EXISTS server_recovery (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  hash       TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  used_at    INTEGER
+);
+-- 会话：只存令牌的 SHA-256。via：passkey / recovery / password；passkey_id：这次登录用的是哪一把
+CREATE TABLE IF NOT EXISTS server_sessions (
+  hash       TEXT PRIMARY KEY,
+  via        TEXT NOT NULL,
+  passkey_id TEXT,
+  agent      TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  last_seen  INTEGER NOT NULL
+);
+-- 设备令牌（浏览器插件，以后还有手机）：只存令牌的 SHA-256。scope 决定它能调什么
+CREATE TABLE IF NOT EXISTS server_devices (
+  id         TEXT PRIMARY KEY,
+  hash       TEXT NOT NULL UNIQUE,
+  scope      TEXT NOT NULL,
+  name       TEXT NOT NULL DEFAULT '',
+  browser    TEXT NOT NULL DEFAULT '',
+  os         TEXT NOT NULL DEFAULT '',
+  version    TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  last_seen  INTEGER
+);
+-- 限速：每个桶（入口 + 来源地址，或者全局）在这段时间里失败了几次、锁到什么时候
+CREATE TABLE IF NOT EXISTS server_limits (
+  bucket       TEXT PRIMARY KEY,
+  fails        INTEGER NOT NULL DEFAULT 0,
+  first_at     INTEGER NOT NULL DEFAULT 0,
+  locked_until INTEGER NOT NULL DEFAULT 0,
+  locks        INTEGER NOT NULL DEFAULT 0
+);
+-- 交到服务器上的登录状态（cookies）：上传的 cookies.txt 或者浏览器插件交的。值只在下载时读出来给下载工具
+CREATE TABLE IF NOT EXISTS server_cookies (
+  domain    TEXT NOT NULL,
+  path      TEXT NOT NULL DEFAULT '/',
+  name      TEXT NOT NULL,
+  value     TEXT NOT NULL,
+  secure    INTEGER NOT NULL DEFAULT 0,
+  http_only INTEGER NOT NULL DEFAULT 0,
+  host_only INTEGER NOT NULL DEFAULT 0,
+  expires   INTEGER,
+  site      TEXT NOT NULL,              -- 归到哪个网站：youtube / bilibili / host:example.com（login::site_key）
+  via       TEXT NOT NULL,              -- file / extension
+  source    TEXT NOT NULL DEFAULT '',   -- 插件交的：哪个浏览器
+  at        INTEGER NOT NULL,
+  PRIMARY KEY (domain, path, name)
+);
+CREATE INDEX IF NOT EXISTS server_cookies_site ON server_cookies(site);
+"#;
+
+/// 服务器程序用同一个版本的 rusqlite（`captae_core::library::rusqlite`），不另外依赖一份
+pub use rusqlite;
+
+impl Library {
+    /// 服务器程序拿着素材库的连接读写自己的 `server_` 表。第一次调时把表建好（`CREATE … IF NOT EXISTS`）
+    pub fn server_db<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        let db = self.db.lock().unwrap();
+        // 看一眼建过没有（查 sqlite_master 的一行，很便宜）；没建过就建
+        let fresh = !db.prepare_cached("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'server_cookies'")?.exists([])?;
+        if fresh {
+            db.execute_batch(SERVER_SCHEMA)?;
+        }
+        f(&db)
+    }
+}
