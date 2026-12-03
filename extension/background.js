@@ -9,7 +9,7 @@
  * 失败的回复：{ok:false, e:一句话, code, fail?, reason?, login?}
  *   code 是宿主层面的（HOST_MISSING 没装 / HOST_BROKEN 装了但宿主起不来 / APP_NOT_RUNNING 没开 / HOST_GONE / TIMEOUT），
  *   或者桌面端分类过的错误码（need_login、drm……，这时 fail 里有 {code, message, raw, action}）。 */
-import { classify, parseM3U8, pageSite, canonicalPage, fileName, mediaLinkIn, clock, estBytes, listCreds, variantCreds, isInternalHost, MAX_LIST_BYTES } from './lib/sniff.js';
+import { classify, parseM3U8, pageSite, canonicalPage, fileName, mediaLinkIn, clock, estBytes, listCreds, variantCreds, isInternalHost, refererFor, MAX_LIST_BYTES } from './lib/sniff.js';
 import { tr, tAny, setLang, lang, parseLang, browserLang } from './lib/i18n.js';
 import { synToken, normalize, imageUrls, bigUrl } from './lib/xcard.js';
 import { createCloner } from './lib/clone.js';
@@ -265,7 +265,7 @@ function toSniffed(it, tab) {
     t: it.name, m: it.hls ? tr('在线视频') : it.kind === 'audio' ? tr('音频') : tr('{ext}视频', { ext: (it.ext || 'mp4').toUpperCase() }),
     host: it.host, url: it.url, i: it.hls ? 'list' : it.kind === 'audio' ? 'music' : 'film',
     page_url: tab.url || '', page_title: tab.title || '', size: it.size || null, content_type: it.contentType || null,
-    variants: (it.variants || []).map(v => v.p), headers: tab.url ? { Referer: tab.url } : {}, at: Date.now(),
+    variants: (it.variants || []).map(v => v.p), headers: refererFor(tab.url, it.url), at: Date.now(),
   };
 }
 
@@ -620,7 +620,7 @@ function request(it, tab, ch = {}) {
   const q = ch.q || 'best';
   const r = {
     url: ch.uri || it.url, page_url: tab.url || null, page_title: it.src === 'page' ? null : (tab.title || null),
-    headers: tab.url && it.src !== 'page' ? { Referer: tab.url } : {},
+    headers: it.src !== 'page' ? refererFor(tab.url, ch.uri || it.url) : {},
   };
   if (q === 'audio') { r.audio_only = true; r.format = 'MP3'; }
   else if (q !== 'best' && it.src === 'page') r.quality = q;
@@ -743,7 +743,7 @@ async function probe(tabId, itemId, url) {
   const tab = await tabInfo(tabId);
   const target = canonicalPage(it ? it.url : url);
   const own = it ? it.src === 'page' : target === canonicalPage(tab.url || '') || !!pageSite(target);
-  const msg = { url: target, headers: tab.url && !own ? { Referer: tab.url } : {} };
+  const msg = { url: target, headers: own ? {} : refererFor(tab.url, target) };
   const login = await withLogin(msg, tabId, tab, target);
   const r = await native('probe', msg, 60000).catch(withState(login));
   if (it) await withTab(tabId, t => {
@@ -774,7 +774,7 @@ async function share(tabId, itemId, url, item) {
     const it = (await getTab(tabId)).items.find(i => i.id === itemId);
     if (it) { target = it.url; title = it.src === 'page' ? it.name : tab.title; }
   }
-  const opts = { url: canonicalPage(target || tab.url), page_title: title, headers: tab.url ? { Referer: tab.url } : {} };
+  const opts = { url: canonicalPage(target || tab.url), page_title: title, headers: refererFor(tab.url, target || tab.url) };
   if (Number.isInteger(item) && item > 0) opts.playlist_item = item;
   // 带上这个网站的登录状态（和下载同一套取法、同一个开关，cookies 放在 opts 里）：Captae 交给按网址下载那一步，只用这一次
   const login = await withLogin(opts, tabId, tab, opts.url);

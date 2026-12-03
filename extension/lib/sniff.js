@@ -205,6 +205,19 @@ function sameSite(a, b) {
 
 const hostOf = u => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.hostname : ''; } catch { return ''; } };
 
+/* 交给 Captae 的请求头里的 Referer（防盗链要看它）：照浏览器自己的做法给（strict-origin-when-cross-origin）。
+ * 同一个源给完整的网页地址，去掉 # 后面那段；别的源只给「协议://主机/」；从 https 的网页去读 http 的地址不给。
+ * 原来一律给标签页的完整地址（连 # 后面的），等于把用户正在看的网页的完整地址告诉了页面里写的任何一个媒体地址（2026-10 安全扫描 F2 的后半条）。
+ * 返回请求头对象：{ Referer } 或者 {} */
+export function refererFor(pageUrl, targetUrl) {
+  let p, t;
+  try { p = new URL(pageUrl); t = new URL(targetUrl); } catch { return {}; }
+  if (!/^https?:$/.test(p.protocol) || !/^https?:$/.test(t.protocol)) return {};
+  if (p.protocol === 'https:' && t.protocol === 'http:') return {};
+  if (p.origin === t.origin) { p.hash = ''; p.username = ''; p.password = ''; return { Referer: p.href }; }
+  return { Referer: p.origin + '/' };
+}
+
 /* 嗅探到的列表（url），后台再读一次时带不带登录状态。initiator：发起那次请求的页面或框架（webRequest 的 initiator）。
  * 和它同一个网站才带（这种请求网页自己本来就带着 cookie）；别的网站发起的不带：
  * 插件有所有网站的权限，带上的话恶意网页、广告框架能借插件带着用户的登录状态去请求任何网站 */

@@ -208,3 +208,15 @@ test('F2：网页里的脚本自己发一条「复制了」的消息不算数，
   assert.equal(guard.copyEventOk({ isTrusted: false }), false);
   assert.equal(guard.copyEventOk({ isTrusted: true }), true);
 });
+
+test('F2（后半条）：交给 Captae 的 Referer 照浏览器的做法给，别的网站只拿得到「协议://主机/」，# 后面那段谁也不给', () => {
+  const page = 'https://mail.example.com/inbox/thread/8842?token=abc#private-note';
+  assert.deepEqual(sniff.refererFor(page, 'https://evil.example/p.m3u8'), { Referer: 'https://mail.example.com/' });
+  assert.deepEqual(sniff.refererFor(page, 'https://cdn.example.com/v/1.mp4'), { Referer: 'https://mail.example.com/' });
+  assert.deepEqual(sniff.refererFor(page, 'https://mail.example.com/media/1.mp4'), { Referer: 'https://mail.example.com/inbox/thread/8842?token=abc' });
+  assert.deepEqual(sniff.refererFor('https://u:p@site.com/a#x', 'https://site.com/v.mp4'), { Referer: 'https://site.com/a' });
+  assert.deepEqual(sniff.refererFor(page, 'http://192.168.0.1/goform/x.mp4'), {});
+  assert.deepEqual(sniff.refererFor('', 'https://a.com/x.mp4'), {});
+  assert.deepEqual(sniff.refererFor('chrome://newtab/', 'https://a.com/x.mp4'), {});
+  assert.deepEqual(sniff.refererFor(page, undefined), {});
+});
