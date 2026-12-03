@@ -65,7 +65,7 @@ pub fn discard_partials() {
 pub struct Scratch(std::path::PathBuf);
 
 /// 中间文件的名字开头。新加一种中间文件时加在这里，`sweep_scratch` 也认
-pub const SCRATCH: [&str; 6] = ["subs-", "share-subs-", "whisper-", "burn-", "preset-", "cut-lines-"];
+pub const SCRATCH: [&str; 7] = ["subs-", "share-subs-", "whisper-", "burn-", "preset-", "cut-lines-", "edl-"];
 
 fn is_scratch(p: &std::path::Path) -> bool {
     p.file_name().and_then(|n| n.to_str()).is_some_and(|n| SCRATCH.iter().any(|s| n.starts_with(s)))
@@ -163,7 +163,7 @@ impl Tasks {
 #[derive(Debug, Clone, Serialize)]
 pub struct TaskStatus {
     pub id: u64,
-    /// convert / subtitle / trim / concat / burn / preset / share
+    /// convert / subtitle / trim / concat / burn / preset / share / export（按剪辑方案导出）
     pub kind: String,
     pub title: String,
     #[serde(rename = "assetId", skip_serializing_if = "Option::is_none")]
@@ -184,6 +184,9 @@ pub struct TaskStatus {
     /// 这个任务是对哪个网页做的（插件按网址下字幕的 subs 任务有）：下载列表那一行显示网站图标
     #[serde(skip_serializing_if = "Option::is_none")]
     pub src: Option<String>,
+    /// 分成几步做的任务现在在第几步：`[第几步, 共几步]`（按剪辑方案导出：第几段、共几段）。界面按这两个数写，不从 note 里猜
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<(u32, u32)>,
 }
 
 tokio::task_local! {
@@ -228,6 +231,16 @@ impl Reporter {
         };
         self.core.tasks.record(&s);
         self.core.emit(Event::Task { task: s });
+    }
+
+    /// 现在做到第几步、共几步，加一句说明（进度不变）。马上发一次进度事件
+    pub fn step(&self, k: u32, n: u32, note: impl Into<String>) {
+        let p = {
+            let mut s = self.status.lock().unwrap();
+            s.step = Some((k, n));
+            s.pct / 100.0
+        };
+        self.progress(p, note, None);
     }
 
     /// 进度加说明：note 是给人看的一句话，eta 是估计剩余秒数。
@@ -307,7 +320,7 @@ impl Core {
         F: FnOnce(Reporter) -> Fut,
         Fut: std::future::Future<Output = Result<serde_json::Value>>,
     {
-        let st = TaskStatus { id, kind: kind.into(), title, asset_id, pct: 0.0, st: "run", result: None, err: None, note: None, eta: None, src: None };
+        let st = TaskStatus { id, kind: kind.into(), title, asset_id, pct: 0.0, st: "run", result: None, err: None, note: None, eta: None, src: None, step: None };
         self.tasks.record(&st);
         self.emit(Event::Task { task: st.clone() });
         let cancel = CancellationToken::new();

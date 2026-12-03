@@ -10,6 +10,7 @@
 //! - [`app`]：启动快照、设置里的各种状态、下载引擎
 //! - [`tasks`]：后台任务（转换、字幕、剪辑、剪出句子、拼接、预设试运行）
 //! - [`library`]：素材库（查询、标签、移除、逐句字幕、搜台词、查重、胶片条、波形、网站字幕列表、放进素材库）
+//! - [`edit`]：简单剪辑（剪辑方案的读写和导出，时间轴要的关键帧、小图、波形）
 //! - [`category`]：分类和「用 AI 整理」
 //! - [`subs`]：订阅
 //! - [`login`]：设置里「已登录的网站」
@@ -19,6 +20,7 @@
 pub mod app;
 pub mod background;
 pub mod category;
+pub mod edit;
 pub mod lan;
 pub mod library;
 pub mod login;

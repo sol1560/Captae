@@ -13,6 +13,9 @@ pub mod clipboard;
 pub mod config;
 pub mod detect;
 pub use sites::douyin;
+// 剪辑方案（一条素材留下哪几段）、按方案导出；时间轴要的关键帧、小图、波形
+pub mod edl;
+pub mod edl_export;
 pub mod engine;
 pub mod errors;
 pub mod ffmpeg;
@@ -48,6 +51,7 @@ pub mod sniff;
 pub mod subs;
 pub mod subtitle;
 pub mod tasks;
+pub mod timeline;
 pub mod tools;
 pub mod updater;
 pub mod util;

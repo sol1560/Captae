@@ -122,6 +122,14 @@ CREATE TRIGGER IF NOT EXISTS cues_au AFTER UPDATE ON cues BEGIN
   INSERT INTO cues_fts(cues_fts, rowid, text) VALUES ('delete', old.id, old.text);
   INSERT INTO cues_fts(rowid, text) VALUES (new.id, new.text);
 END;
+-- 剪辑方案（edl.rs，1.0）：一条素材最多一份，data 是 JSON（结构和版本号见 edl::Edl、docs/DESIGN.md 6.2）；素材删掉时一起删。
+-- 表写在这里（CREATE … IF NOT EXISTS），旧库打开时就有；旧版 Captae 不认识这张表，照样能读写素材库
+CREATE TABLE IF NOT EXISTS edls (
+  asset_id   INTEGER PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,
+  version    INTEGER NOT NULL,
+  data       TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS agent_calls (
   id        INTEGER PRIMARY KEY,
   at        INTEGER NOT NULL,
@@ -544,6 +552,34 @@ impl Library {
             Ok(crate::subtitle::Cue { start: r.get::<_, i64>(0)? as f64 / 1000.0, end: r.get::<_, i64>(1)? as f64 / 1000.0, text: r.get(2)? })
         })?;
         Ok((lang, rows.collect::<rusqlite::Result<_>>()?))
+    }
+
+    // ------------------------------------------------------------------ 剪辑方案（edl.rs）
+
+    /// 这条素材存着的剪辑方案（JSON 原文）；没存过是 None
+    pub fn edl_get(&self, asset_id: i64) -> Result<Option<String>> {
+        let db = self.db.lock().unwrap();
+        Ok(db.query_row("SELECT data FROM edls WHERE asset_id = ?1", [asset_id], |r| r.get(0)).optional()?)
+    }
+
+    /// 存（换掉原来的那一份）。校验在 edl::set 里做，这里只管写
+    pub fn edl_set(&self, asset_id: i64, version: u32, data: &str) -> Result<()> {
+        let db = self.db.lock().unwrap();
+        db.execute("INSERT OR REPLACE INTO edls(asset_id, version, data, updated_at) VALUES (?1, ?2, ?3, ?4)", params![asset_id, version, data, crate::util::now_ms()])?;
+        Ok(())
+    }
+
+    /// 标成「不是整个视频」（按剪辑方案导出的结果）：按链接查「下载过没有」时不算
+    pub fn mark_clip(&self, id: i64) -> Result<()> {
+        let db = self.db.lock().unwrap();
+        db.execute("UPDATE assets SET clip = 1 WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    pub fn edl_delete(&self, asset_id: i64) -> Result<()> {
+        let db = self.db.lock().unwrap();
+        db.execute("DELETE FROM edls WHERE asset_id = ?1", [asset_id])?;
+        Ok(())
     }
 
     /// 有文字稿、还没有逐句字幕的素材（旧素材回填用；不含网页、整站）
