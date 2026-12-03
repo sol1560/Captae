@@ -113,11 +113,41 @@ private struct EditCanvas: View {
   var showsTimeline: Bool
   @Environment(AppModel.self) private var model
 
+  /// 画面的宽高比：片子自己的（读到了用读到的，没读到先用素材记着的宽高，都没有按 16:9）。
+  /// 和桌面端放大后的预览同一个规矩：按片子的比例摆在页面的底色上，不垫黑底，宽银幕上下没有黑边、竖屏两边也没有；
+  /// 比例夹在 0.4 到 3 之间，特别扁、特别瘦的片子不至于缩成一条线
+  private var ratio: CGFloat {
+    let a = ref.asset
+    var r: CGFloat = 16 / 9
+    if ref.same(model.stage.current), let s = model.stage.videoSize {
+      r = s.width / s.height
+    } else if let w = a.width, let h = a.height, w > 0, h > 0 {
+      r = CGFloat(w) / CGFloat(h)
+    }
+    return min(max(r, 0.4), 3)
+  }
+
+  @ViewBuilder
+  private var screen: some View {
+    if ref.asset.kind == .audio {
+      // 声音没有画面：一条扁的波形（素材库里声音素材的那一种）
+      Thumb(name: nil, radius: 0, audio: true)
+        .aspectRatio(3.2, contentMode: .fit)
+    } else {
+      PlayerSurface(player: model.stage.player)
+        // 第一帧出来之前先垫着封面，不留一块空的
+        .background {
+          if model.stage.videoSize == nil || !ref.same(model.stage.current) {
+            Thumb(name: ref.asset.thumb, radius: 0)
+          }
+        }
+        .aspectRatio(ratio, contentMode: .fit)
+    }
+  }
+
   var body: some View {
     VStack(spacing: 10) {
-      PlayerSurface(player: model.stage.player)
-        .aspectRatio(16 / 9, contentMode: .fit)
-        .background(.black)
+      screen
         .clipShape(.rect(cornerRadius: Radius.lg, style: .continuous))
         // 画面让位给下面的控制：这一块矮的时候（合上、半折平放的上半屏）画面跟着缩
         .layoutPriority(-1)
@@ -143,7 +173,8 @@ struct PlayerSurface: UIViewRepresentable {
     let v = PlayerLayerView()
     v.playerLayer.player = player
     v.playerLayer.videoGravity = .resizeAspect
-    v.backgroundColor = .black
+    // 不画底：画面按片子自己的比例摆，四周露出的是页面的底色
+    v.backgroundColor = .clear
     return v
   }
 
