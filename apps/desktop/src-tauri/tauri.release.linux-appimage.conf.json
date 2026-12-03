@@ -6,7 +6,8 @@
       "binaries/linux/bin/ffprobe": null,
       "binaries/linux/bin/aria2c": null,
       "binaries/linux/bin/deno": null,
-      "binaries/linux/yt-dlp/": null
+      "binaries/linux/yt-dlp/": null,
+      "binaries/linux/lib/libonnxruntime.so.1.32.0": null
     }
   }
 }

@@ -13,6 +13,7 @@
       "binaries/linux/bin/aria2c": "aria2c",
       "binaries/linux/bin/deno": "deno",
       "binaries/linux/yt-dlp/": "yt-dlp/",
+      "binaries/linux/lib/libonnxruntime.so.1.32.0": "libonnxruntime.so.1.32.0",
       "../../../extension/": "extension/",
       "../../../licenses/": "licenses/",
       "../../../LICENSE": "LICENSE",
@@ -21,7 +22,7 @@
     "longDescription": "Paste a link, or click Download next to a video in your browser: Captae picks the quality, downloads it and files it into a local library you can search by title, tag and subtitle text. Everything stays on your own computer.",
     "linux": {
       "deb": {
-        "depends": ["xdg-utils", "ca-certificates", "gstreamer1.0-plugins-good", "gstreamer1.0-libav"],
+        "depends": ["xdg-utils", "ca-certificates", "libstdc++6", "gstreamer1.0-plugins-good", "gstreamer1.0-libav"],
         "section": "video",
         "priority": "optional",
         "desktopTemplate": "linux/captae.desktop",

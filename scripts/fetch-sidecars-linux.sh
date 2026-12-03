@@ -13,11 +13,20 @@
 #                  （macOS 版就是因为模块文件在 Homebrew 里，没装 Homebrew 的 Mac 上起不来）。
 #                  OpenSSL 的配置目录设成 /etc/ssl（Debian / Ubuntu 的证书目录 /etc/ssl/certs 直接能用）；别的发行版由 Captae
 #                  启动 aria2c 时用 SSL_CERT_FILE 指向系统的证书包（crates/captae-core/src/tools.rs 的 ca_bundle）
+#   ONNX Runtime   搜画面（crates/captae-core/src/vision/）运行时加载的动态库 libonnxruntime.so.1.32.0（MIT，微软）。
+#                  取自微软发在 PyPI 上的 onnxruntime 1.32.0（manylinux_2_28 的 wheel，就是一个 zip），只留 onnxruntime/capi/ 里
+#                  那一个库文件（带完整版本号的真文件，wheel 里本来就没有那一串链接）。核对写死的 wheel 的 SHA256（和 PyPI 公布的
+#                  一样，准备时再问一次 PyPI）和库文件自己的 SHA256。只依赖 glibc 2.28 以上和 libstdc++。
+#                  为什么不是 GitHub 发布页的 onnxruntime-linux-*.tgz：2026-12-03 写这一段时 github.com/microsoft/onnxruntime
+#                  整个仓库打不开（404），见 licenses/onnxruntime/SOURCE.md
 #   captae         本仓库的命令行（插件宿主、MCP 服务器）
 #
 # 放在 apps/desktop/src-tauri/binaries/linux/ 下，打包时作为 Tauri 的 resources 平铺进 /usr/lib/Captae/（Tauri 在 Linux 上的资源目录）：
 #   bin/{captae,ffmpeg,ffprobe,aria2c,deno}   → /usr/lib/Captae/{captae,ffmpeg,ffprobe,aria2c,deno}
 #   yt-dlp/{yt-dlp_linux,_internal/}          → /usr/lib/Captae/yt-dlp/
+#   lib/libonnxruntime.so.1.32.0              → /usr/lib/Captae/libonnxruntime.so.1.32.0
+#     （桌面端 /usr/bin/captae-desktop 找 ../lib/Captae，命令行 /usr/lib/Captae/captae 找自己旁边：vision/runtime.rs。
+#       换版本时 tauri.release.linux.conf.json、tauri.release.linux-appimage.conf.json 里的文件名要跟着改）
 # 平铺是为了和核心库的查找规则对上：命令行 /usr/lib/Captae/captae 的 sidecar 目录就是 /usr/lib/Captae，
 # 旁边的 ffmpeg、aria2c 和 yt-dlp/yt-dlp_linux 都能找到（crates/captae-core/src/tools.rs）。
 # 不用 Tauri 的 externalBin：deb 会把 externalBin 装成 /usr/bin/ffmpeg、/usr/bin/aria2c……，和系统的 ffmpeg、aria2 包抢同一个文件，
@@ -25,7 +34,7 @@
 #
 # 用法：scripts/fetch-sidecars-linux.sh [--force]     （已下载过的会跳过；--force 全部重新准备）
 # 下载的原始文件缓存在 target/sidecar-cache/（CAPTAE_SIDECAR_CACHE 可改），aria2 的编译结果也在那里，换版本才重编。
-# 需要：curl、unzip、xz、gpg、python3、gcc/g++/make、perl、pkg-config（Ubuntu：apt install build-essential curl unzip xz-utils gnupg perl pkg-config python3）
+# 需要：curl、unzip、xz、gpg、python3、gcc/g++/make、perl、pkg-config、readelf（Ubuntu：apt install build-essential curl unzip xz-utils gnupg perl pkg-config python3）
 # 只支持 x86_64（正式包）和 aarch64（只用来在 Apple Silicon 的 Docker 里验证脚本）。
 set -euo pipefail
 
@@ -50,6 +59,13 @@ FFMPEG_BUILD="n9.0.2-39-g7adfbe40dc"
 FFMPEG_VER="9.0.2"
 FFMPEG_BASE="https://github.com/BtbN/FFmpeg-Builds/releases/download/$FFMPEG_TAG"
 ARIA2_VER="1.37.0"
+# ONNX Runtime：PyPI 上 cp312 那个 wheel（aarch64 的 cp312、cp313 两个 wheel 里这个库是同一份，取哪个 Python 版本的都行）。
+# 两个 SHA256：wheel 的是 PyPI 公布的，库文件的是 2026-12-03 下载后自己算的。名字带架构、写在最外层，check-bundle-linux.sh 按名字读
+ORT_VER="1.32.0"
+ORT_LIB="libonnxruntime.so.$ORT_VER"
+ORT_PYPI="https://pypi.org/pypi/onnxruntime/$ORT_VER/json"
+ORT_LIB_SHA256_X86_64="6c1585d1bbf45b0712ea4a21b705c5fcb4ba04ff2e30f1fbf81a49faf658638f"
+ORT_LIB_SHA256_AARCH64="49852228a93995158b2a813d4df487d47a1b76b0eaa894507ef49e91b6d7954a"
 # GitHub release 页面给的摘要（2026-11-24 核对）
 case "$ARCH" in
   x86_64)
@@ -59,6 +75,10 @@ case "$ARCH" in
     FFMPEG_ASSET="ffmpeg-$FFMPEG_BUILD-linux64-gpl-9.0.tar.xz"
     FFMPEG_SHA256="73e29a56974ae5a651133a04584c7483b21afe941e17dc91d79814a758b608d3"
     OPENSSL_TARGET="linux-x86_64"
+    ORT_ASSET="onnxruntime-$ORT_VER-cp312-cp312-manylinux_2_28_x86_64.whl"
+    ORT_URL="https://files.pythonhosted.org/packages/a3/81/55845186c20cba59f614991f4065dea148e48eeb9749893768c85ce64327/$ORT_ASSET"
+    ORT_SHA256="99e1074c4b2197accd5073052a465361be17b89c093b8ffb6e6bd8f986c52df8"
+    ORT_LIB_SHA256="$ORT_LIB_SHA256_X86_64"
     ;;
   aarch64)
     YTDLP_ASSET="yt-dlp_linux_aarch64.zip"
@@ -67,6 +87,10 @@ case "$ARCH" in
     FFMPEG_ASSET="ffmpeg-$FFMPEG_BUILD-linuxarm64-gpl-9.0.tar.xz"
     FFMPEG_SHA256="6cad88ae5bcec356cfc5d7979a036cc4007128201928a0cf243df3db483276cc"
     OPENSSL_TARGET="linux-aarch64"
+    ORT_ASSET="onnxruntime-$ORT_VER-cp312-cp312-manylinux_2_28_aarch64.whl"
+    ORT_URL="https://files.pythonhosted.org/packages/4a/8f/1e43fb994513c7c7a9c6965272ef89d963c1bd4080993a6267bf913701d1/$ORT_ASSET"
+    ORT_SHA256="e36c187006e7a7c8b8d6d57f1a209dd63f52430dca6c282b177718ad6b841054"
+    ORT_LIB_SHA256="$ORT_LIB_SHA256_AARCH64"
     ;;
   *)
     echo "不支持的 CPU 架构：$ARCH" >&2
@@ -245,6 +269,44 @@ if ! version_is "$OUT/aria2c.version" "$ARIA2_ID" || [[ ! -x "$OUT/bin/aria2c" ]
   echo "$ARIA2_ID" >"$OUT/aria2c.version"
 fi
 
+# ---------- ONNX Runtime（搜画面运行时加载的动态库） ----------
+# 问动态库自己是哪个版本：照 Captae 的做法按完整路径加载，调 OrtGetApiBase()->GetVersionString()
+ort_version() {
+  env -i PATH=/usr/bin:/bin python3 -I -c '
+import ctypes, sys
+class Base(ctypes.Structure):
+    _fields_ = [("GetApi", ctypes.c_void_p), ("GetVersionString", ctypes.CFUNCTYPE(ctypes.c_char_p))]
+lib = ctypes.CDLL(sys.argv[1])
+lib.OrtGetApiBase.restype = ctypes.POINTER(Base)
+print(lib.OrtGetApiBase().contents.GetVersionString().decode())
+' "$1" 2>&1 | tail -1
+}
+ORT_OUT="$OUT/lib/$ORT_LIB"
+if ! version_is "$OUT/onnxruntime.version" "$ORT_VER" || [[ ! -f "$ORT_OUT" || "$(sha256 "$ORT_OUT")" != "$ORT_LIB_SHA256" ]]; then
+  echo "准备 ONNX Runtime $ORT_VER …"
+  official="$(curl -fsSL --retry 3 "$ORT_PYPI" | python3 -I -c '
+import json, sys
+print(next((f["digests"]["sha256"] for f in json.load(sys.stdin)["urls"] if f["filename"] == sys.argv[1]), ""))
+' "$ORT_ASSET")"
+  if [[ "$official" != "$ORT_SHA256" ]]; then
+    echo "PyPI 公布的 $ORT_ASSET 的 SHA256（${official:-没有}）和脚本里写的（${ORT_SHA256}）不一致" >&2
+    exit 1
+  fi
+  fetch "$ORT_URL" "$ORT_ASSET" "$ORT_SHA256"
+  mkdir -p "$TMP/ort" "$OUT/lib"
+  # -j：不要 wheel 里的目录层次，只要这一个文件
+  unzip -q -o -j "$CACHE/$ORT_ASSET" "onnxruntime/capi/$ORT_LIB" -d "$TMP/ort"
+  got="$(sha256 "$TMP/ort/$ORT_LIB")"
+  if [[ "$got" != "$ORT_LIB_SHA256" ]]; then
+    echo "$ORT_LIB 校验失败（期望 ${ORT_LIB_SHA256}，实际 ${got}）" >&2
+    exit 1
+  fi
+  # 目录里只留这一个：runtime.rs 在一个目录里见到几个时取名字最长的，留着别的版本会加载错
+  rm -f "$OUT"/lib/libonnxruntime.so*
+  install -m 644 "$TMP/ort/$ORT_LIB" "$ORT_OUT"
+  echo "$ORT_VER" >"$OUT/onnxruntime.version"
+fi
+
 # ---------- captae 命令行 ----------
 # 打正式包时由 build-release-linux.sh 设好去掉本机路径的编译参数（CARGO_ENCODED_RUSTFLAGS）再调用这里
 echo "编译 captae 命令行 …"
@@ -280,4 +342,18 @@ for lib in $needed; do
   esac
 done
 echo "  aria2c 只动态依赖：$needed"
+# ONNX Runtime：加载得了、版本对；除了 glibc 只依赖 libstdc++、libgcc_s（系统都带）
+out="$(ort_version "$ORT_OUT")"
+if [[ "$out" != "$ORT_VER" ]]; then
+  echo "  $ORT_LIB 加载不了，或者版本不是 ${ORT_VER}：$out" >&2
+  exit 1
+fi
+needed="$(LC_ALL=C readelf -d "$ORT_OUT" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' | tr '\n' ' ')"
+for lib in $needed; do
+  case "$lib" in
+    libc.so.* | libm.so.* | libpthread.so.* | libdl.so.* | librt.so.* | ld-linux* | libstdc++.so.6 | libgcc_s.so.1) ;;
+    *) echo "  $ORT_LIB 动态依赖了系统不一定有的库：${needed}" >&2; exit 1 ;;
+  esac
+done
+printf '  %-8s %s（%s）\n' "onnxruntime" "$out" "lib/$ORT_LIB"
 echo "完成：$OUT"
