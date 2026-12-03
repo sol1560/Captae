@@ -3,13 +3,15 @@
 //! 界面是 React 单页应用（apps/desktop/src，`npm run build` 输出到 apps/desktop/dist，打包时嵌进来），这里只做三件事：
 //! 1. 启动 captae-core（下载队列、素材库、剪贴板监听）和本地控制接口（给 CLI / MCP / 浏览器插件用）
 //! 2. 把 core 的事件转发给页面（`captae://event`）
-//! 3. 提供页面调用的命令
+//! 3. 提供页面调用的命令。不碰窗口、访达、剪贴板的那些，逻辑在核心库的 `captae_core::ops`（HTTP 接口 crates/captae-api 也用它们），
+//!    这里和各个 `*_cmds.rs` 里只是 Tauri 命令的封装；哪个入口能调哪条命令见 docs/DESIGN.md 第 16 节
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use captae_core::ffmpeg::{ConvertOpts, Quality, TrimOpts};
+use captae_core::ffmpeg::TrimOpts;
 use captae_core::library::Query;
-use captae_core::presets::{Preset, Step};
+use captae_core::ops;
+use captae_core::presets::Preset;
 use captae_core::subtitle::SubOpts;
 use captae_core::tr;
 use captae_core::{AddRequest, Core, Job, JobAction, Options, Paths, Settings};
@@ -59,24 +61,7 @@ fn mcp_command() -> String {
 
 #[tauri::command]
 fn boot(app: State<App>) -> R<Value> {
-    let c = &app.core;
-    let tools: Vec<Value> = captae_core::agent::TOOLS.iter().map(|t| json!({"name": captae_core::agent::display_name(t.name), "label": t.label})).collect();
-    let sniffed: Vec<Value> = c.sniffed().into_iter().map(|s| serde_json::to_value(s).unwrap()).collect();
-    Ok(json!({
-        // 界面语言：settings.language 为空（跟随系统）时用 systemLang；lang 是现在实际用的（i18n.rs）
-        "systemLang": captae_core::i18n::system().code(),
-        "lang": captae_core::i18n::current().code(),
-        "settings": c.settings(),
-        "jobs": c.jobs(),
-        "sniffed": sniffed,
-        "presets": c.presets(),
-        "libraryCount": c.lib.count().map_err(e)?,
-        // 素材库的分类（侧栏「分类」那一组）
-        "categories": c.lib.categories().map_err(e)?.0,
-        "tools": tools,
-        "calls": c.lib.calls(100).map_err(e)?,
-        "mcpCommand": mcp_command(),
-    }))
+    ops::app::boot(&app.core, &mcp_command()).map_err(e)
 }
 
 /// 只传改动的字段：`{"concurrency": 4}`。返回合并后的完整设置。
@@ -95,33 +80,13 @@ fn set_settings(handle: tauri::AppHandle, app: State<App>, patch: Value) -> R<Se
 
 #[tauri::command]
 async fn deps_status(st: State<'_, App>) -> R<Value> {
-    let tools = st.core.toolbox();
-    let mut v = json!(tools.status().await);
-    // 语音转文字：顺带告诉界面哪些模型已经下载好了
-    if let Some(w) = v.as_array_mut().and_then(|a| a.iter_mut().find(|d| d["key"] == "whisper")) {
-        w["models"] = json!(st.core.whisper_models());
-    }
-    Ok(v)
+    Ok(ops::app::deps_status(&st.core).await)
 }
 
 /// 一键安装语音识别（faster-whisper + 模型），作为后台任务跑，进度走 task 事件（kind = setup）。
 #[tauri::command]
 async fn install_whisper(st: State<'_, App>, model: Option<String>) -> R<Value> {
-    let core = st.core.clone();
-    let model = model.filter(|m| !m.is_empty()).unwrap_or_else(|| core.settings().whisper_model);
-    let c2 = core.clone();
-    // 组件已经能用、只是这个模型还没下载：只下模型
-    let ready = core.toolbox().status().await.iter().any(|d| d.key == "whisper" && d.ok);
-    core.run_task("setup", tr!("语音转文字"), None, |rep| async move {
-        if ready {
-            c2.fetch_whisper_model(&model, |p, note, eta| rep.progress(p, note, eta)).await?;
-            return Ok(json!({"model": model}));
-        }
-        let py = c2.install_whisper(&model, |p, note, eta| rep.progress(p, note, eta)).await?;
-        Ok(json!({"python": py, "model": model}))
-    })
-    .await
-    .map_err(e)
+    ops::app::install_whisper(&st.core, model).await.map_err(e)
 }
 
 /// 插件文件夹：安装包里随附在 Resources/extension，开发时用仓库里的 extension/。
@@ -189,7 +154,7 @@ fn set_presets(app: State<App>, presets: Vec<Preset>) -> R<()> {
 
 #[tauri::command]
 fn preset_check(preset: Preset) -> Vec<bool> {
-    preset.steps.iter().map(|s| !matches!(Step::parse(s), Step::Unknown(_))).collect()
+    ops::app::preset_check(&preset)
 }
 
 #[tauri::command]
@@ -292,17 +257,7 @@ async fn choose_save_dir(app: tauri::AppHandle, st: State<'_, App>) -> R<Option<
 
 #[tauri::command]
 fn save_dir_label(app: State<App>) -> String {
-    let s = app.core.settings();
-    if s.save_dir.is_empty() {
-        // 系统里那个文件夹的叫法：macOS「影片」，Windows、Linux（GNOME、KDE 的中文界面）「视频」
-        if cfg!(target_os = "macos") {
-            tr!("影片 › Captae")
-        } else {
-            tr!("视频 › Captae")
-        }
-    } else {
-        s.save_dir
-    }
+    ops::app::save_dir_label(&app.core)
 }
 
 #[tauri::command]
@@ -326,93 +281,30 @@ fn window_ctl(window: tauri::Window, action: String) -> R<()> {
 /// `sites` / `tags` 给筛选条用。翻页用 q.limit / q.offset。
 #[tauri::command]
 fn library_query(handle: tauri::AppHandle, app: State<App>, q: Query) -> R<Value> {
-    let lib = &app.core.lib;
-    let (items, total) = lib.query(&q).map_err(e)?;
+    let page = ops::library::query(&app.core, &q).map_err(e)?;
     // 这一页素材所在的文件夹（网格里图片素材直接用原文件、预览播放用原文件）
-    asset_scope::allow_assets(&handle, &items);
-    Ok(json!({"items": items, "total": total, "all": lib.count().map_err(e)?, "sites": lib.sites().map_err(e)?, "tags": lib.tags().map_err(e)?}))
+    asset_scope::allow_assets(&handle, &page.items);
+    Ok(json!(page))
 }
 
 #[tauri::command]
 fn library_tags(app: State<App>, id: i64, add: Option<String>, remove: Option<String>) -> R<Vec<String>> {
-    let lib = &app.core.lib;
-    let tags = if let Some(t) = remove { lib.remove_tag(id, &t) } else { lib.add_tags(id, &add.into_iter().collect::<Vec<_>>()) }.map_err(e)?;
-    app.core.emit_library();
-    Ok(tags)
-}
-
-fn asset_path(core: &Core, id: i64) -> R<(captae_core::library::Asset, PathBuf)> {
-    let a = core.lib.get(id).map_err(e)?.ok_or_else(|| tr!("素材不存在"))?;
-    if !a.exists {
-        return Err(tr!("文件已经不在了：{path}", path = a.path.display()));
-    }
-    let p = a.path.clone();
-    Ok((a, p))
+    ops::library::tags(&app.core, id, add, remove).map_err(e)
 }
 
 #[tauri::command]
 async fn task_convert(st: State<'_, App>, id: i64, format: String, height: Option<u32>, quality: Option<String>) -> R<Value> {
-    let core = st.core.clone();
-    let (a, p) = asset_path(&core, id)?;
-    let opts = ConvertOpts { height, quality: Quality::parse(quality.as_deref()) };
-    let tools = core.toolbox();
-    let f2 = format.clone();
-    let out = core
-        .run_task("convert", format!("{} → {format}", a.title), Some(id), |rep| async move {
-            let o = captae_core::ffmpeg::convert_with(&tools, &p, &f2, None, &opts, vec![], |x| rep.pct(x)).await?;
-            Ok(json!(o))
-        })
-        .await
-        .map_err(e)?;
-    let out: PathBuf = serde_json::from_value(out).map_err(e)?;
-    let nid = core.import_file(&out, Some(id), None).await.map_err(e)?;
-    Ok(json!({"path": out, "assetId": nid}))
+    ops::tasks::convert(&st.core, id, format, height, quality).await.map_err(e)
 }
 
 #[tauri::command]
 async fn task_subtitle(st: State<'_, App>, id: i64, opts: SubOpts, burn: bool) -> R<Value> {
-    let core = st.core.clone();
-    let (a, p) = asset_path(&core, id)?;
-    let url = if a.page.is_empty() { a.url.clone() } else { a.page.clone() };
-    let c2 = core.clone();
-    let p2 = p.clone();
-    // 任务标题先单独算好：tr! 的参数是借用（&dyn Display，不能跨线程），不能一直留到下面的 .await
-    let title = tr!("{title} 的字幕", title = a.title);
-    let r = core
-        .run_task("subtitle", title, Some(id), |rep| async move {
-            let r = captae_core::subtitle::run(&c2, id, &url, &p2, &opts, |x| rep.pct(x * if burn { 0.6 } else { 1.0 })).await?;
-            let mut v = serde_json::to_value(&r)?;
-            v["preview"] = json!(r.list.iter().take(6).map(|c| (captae_core::util::clock(c.start).max("0:00".into()), c.text.clone())).collect::<Vec<_>>());
-            if burn {
-                // 导出的格式可能是 TXT（没有时间轴），烧录用字幕内容另写一份：平常是 SRT，双语是两种样式的 ASS（subtitle::burn_result）
-                let b = captae_core::subtitle::burn_result(&c2, &p2, &r, |x| rep.pct(0.6 + x * 0.4)).await?;
-                v["burnedId"] = json!(c2.import_file(&b, Some(id), None).await?);
-                v["burned"] = json!(b);
-            }
-            Ok(v)
-        })
-        .await
-        .map_err(e)?;
-    Ok(r)
+    ops::tasks::subtitle(&st.core, id, opts, burn).await.map_err(e)
 }
 
 #[tauri::command]
 async fn task_trim(st: State<'_, App>, id: i64, opts: TrimOpts) -> R<Value> {
-    let core = st.core.clone();
-    let (a, p) = asset_path(&core, id)?;
-    let tools = core.toolbox();
-    // 任务标题先单独算好（同 task_subtitle）
-    let title = tr!("{title} 片段", title = a.title);
-    let out = core
-        .run_task("trim", title, Some(id), |rep| async move {
-            let o = captae_core::ffmpeg::trim(&tools, &p, &opts, None, vec![], |x| rep.pct(x)).await?;
-            Ok(json!(o))
-        })
-        .await
-        .map_err(e)?;
-    let out: PathBuf = serde_json::from_value(out).map_err(e)?;
-    let nid = core.import_file(&out, Some(id), None).await.map_err(e)?;
-    Ok(json!({"path": out, "assetId": nid}))
+    ops::tasks::trim(&st.core, id, opts).await.map_err(e)
 }
 
 fn show_main(app: &tauri::AppHandle) {
@@ -492,11 +384,7 @@ fn app_path() -> Option<PathBuf> {
 /// 页面脚本出错时写进日志，方便排查用户反馈。
 #[tauri::command]
 fn js_log(level: String, msg: String) {
-    if level == "error" {
-        tracing::error!(target: "ui", "{msg}");
-    } else {
-        tracing::info!(target: "ui", "{msg}");
-    }
+    ops::app::js_log(&level, &msg);
 }
 
 // ------------------------------------------------------------------ 下载可靠性（第一阶段）新加的命令
@@ -504,23 +392,19 @@ fn js_log(level: String, msg: String) {
 /// 下载引擎（yt-dlp）的状态：版本、来源（custom / managed / bundled / system）、自动更新的记录、JS 运行时。
 #[tauri::command]
 async fn engine_status(st: State<'_, App>) -> R<Value> {
-    let c = &st.core;
-    Ok(captae_core::updater::status(&c.toolbox(), &c.paths.data, c.settings().auto_update).await)
+    Ok(ops::app::engine_status(&st.core).await)
 }
 
 /// 「检查更新」：查 GitHub 上 yt-dlp 的最新版，有就下载、验签、自检后换上。`force` 为真时同一版本也重装一遍。
 #[tauri::command]
 async fn engine_update(st: State<'_, App>, force: Option<bool>) -> R<captae_core::updater::Report> {
-    use captae_core::updater::{check, How};
-    let c = st.core.clone();
-    let how = if force.unwrap_or(false) { How::Reinstall } else { How::Manual };
-    Ok(check(&c.toolbox(), &c.http(), &c.paths.data, how).await)
+    Ok(ops::app::engine_update(&st.core, force.unwrap_or(false)).await)
 }
 
 /// 现在走的代理：{mode, http, https, noProxy, pac, system, aria2}。
 #[tauri::command]
 async fn proxy_status(st: State<'_, App>) -> R<Value> {
-    Ok(captae_core::net::status(&st.core.settings()))
+    Ok(ops::app::proxy_status(&st.core))
 }
 
 /// 播放列表 / 多视频帖子选好了条目：每个条目单独成一个下载任务，原来等选择的那个任务去掉。
@@ -630,26 +514,9 @@ fn main() {
                     tracing::info!("外部工具预热用了 {:.1}s", t.elapsed().as_secs_f64());
                 });
             }
-            // 素材库整理过、开着自动归类：补上还没归类的（上次没分成的、Captae 关着时命令行下的）。等启动忙完再做
-            {
-                let c = core.clone();
-                tauri::async_runtime::spawn(async move {
-                    tokio::time::sleep(std::time::Duration::from_secs(20)).await;
-                    captae_core::categorize::sweep(&c).await;
-                });
-            }
-            // 旧素材回填逐句字幕（搜台词，2026-11-30）：启动 30 秒后，把有文字稿、旁边有 .srt / .vtt 的读进来，一次最多 500 条，不联网
-            {
-                let c = core.clone();
-                tauri::async_runtime::spawn(async move {
-                    tokio::time::sleep(std::time::Duration::from_secs(30)).await;
-                    if captae_core::subtitle::backfill_cues(&c, 500).await > 0 {
-                        c.emit_library();
-                    }
-                });
-            }
-            // 订阅：定时查有没有新的（subs_cmds.rs）
-            subs_cmds::schedule(core.clone());
+            // 后台的三件事（核心库 ops::background，间隔写在那里）：启动 20 秒后补上还没归类的素材、30 秒后给旧素材回填逐句字幕（搜台词用）、
+            // 订阅先对一遍账，60 秒后查到期的，之后每 10 分钟一次。里面要起 tokio 任务，setup 跑在主线程上、不在运行时里，所以包一层 block_on
+            let _ = tauri::async_runtime::block_on(async { ops::background::start(core.clone()) });
             // core 事件 → 页面
             let mut rx = core.subscribe();
             let h = app.handle().clone();

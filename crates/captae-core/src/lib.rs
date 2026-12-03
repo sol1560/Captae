@@ -31,6 +31,8 @@ pub mod model;
 #[cfg(feature = "desktop")]
 pub mod native_host;
 pub mod net;
+// 各个入口（Tauri 命令、captae-api、captae-remote）共用的操作和后台工作，不依赖 desktop 特性
+pub mod ops;
 pub mod presets;
 pub mod probe;
 pub mod queue;

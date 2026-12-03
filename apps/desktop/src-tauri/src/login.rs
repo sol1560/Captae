@@ -1216,67 +1216,27 @@ pub fn login_close(app: AppHandle, job_id: Option<u64>) -> R<()> {
 /// 常见网站没登录也列出来（方便主动登录）；其他网站登录过、验证过的才列。
 #[tauri::command]
 pub async fn login_sites(app: AppHandle, st: State<'_, App>) -> R<Vec<Value>> {
-    let core = st.core.clone();
-    let all = all_cookies(&app).await.unwrap_or_else(|err| {
-        tracing::warn!("读登录存储失败：{err:#}");
-        vec![]
-    });
-    let logins = core.logins();
-    let now = now_secs();
-    let has = |domains: &[String]| all.iter().any(|c| !c.expired(now) && domains.iter().any(|d| c.related_to(d)));
-    let mut rows = vec![];
-    for s in login::SITES {
-        let logged = login::logged_in(s.id, &all, now);
-        let rec = logins.get(s.id).cloned();
-        if !(s.featured || logged || rec.is_some()) {
-            continue;
-        }
-        // 登录着、但 Captae 没记下来（比如在别的网站的登录流程里顺带登录了）：补一条，下载时才会带
-        if logged && rec.is_none() {
-            core.login_mark(s.id, How::Login, None);
-        }
-        let domains: Vec<String> = s.domains.iter().map(|d| d.to_string()).collect();
-        let state = if logged {
-            "in"
-        } else if rec.as_ref().is_some_and(|r| r.how == How::Verify) && has(&domains) {
-            "verified"
-        } else {
-            "out"
-        };
-        // 登录以后有什么用：核心库 SITES 里的原文（tr_key! 标过），按现在的语言显示。name 是存着的原文，界面自己翻译（tAny）
-        let gain = captae_core::i18n::dynamic(s.gain);
-        let note = match (state, &rec) {
-            ("out", Some(r)) if r.how == How::Login => tr!("登录已经失效，重新登录一次"),
-            ("verified", _) => tr!("验证过"),
-            _ => gain.clone(),
-        };
-        rows.push(json!({"site": s.id, "name": s.name, "state": state, "gain": gain, "at": rec.and_then(|r| r.at), "note": note}));
-    }
-    for r in logins.sites.iter().filter(|r| r.site.starts_with("host:")) {
-        let domains = login::key_domains(&r.site);
-        if !has(&domains) {
-            continue;
-        }
-        let state = if r.how == How::Login { "in" } else { "verified" };
-        rows.push(json!({"site": r.site, "name": login::key_name(&r.site), "state": state, "gain": "", "at": r.at, "note": if state == "in" { tr!("登录过") } else { tr!("验证过") }}));
-    }
-    Ok(rows)
+    Ok(captae_core::ops::login::sites(&st.core, Some(&DesktopJar(app))).await)
 }
 
 /// 退出 / 清除：删掉这个网站在登录存储里的 cookies（YouTube 连 Google 的一起），Captae 也忘掉它
 #[tauri::command]
 pub async fn login_logout(app: AppHandle, st: State<'_, App>, site: String) -> R<Value> {
-    let mut domains = login::key_domains(&site);
-    if domains.is_empty() {
-        return Err(tr!("不认识的网站：{site}", site = site));
+    captae_core::ops::login::logout(&st.core, Some(&DesktopJar(app)), &site).await.map_err(e)
+}
+
+/// 登录窗口的 cookie 存储给「已登录的网站」用的那两件事（列出来要读全部 cookies、退出要按域名删），逻辑在核心库的 `ops::login`
+struct DesktopJar(AppHandle);
+
+impl captae_core::ops::login::LoginJar for DesktopJar {
+    fn all(&self) -> captae_core::ops::login::Fut<Vec<Cookie>> {
+        let app = self.0.clone();
+        Box::pin(async move { all_cookies(&app).await })
     }
-    if let Some(s) = login::site_by_id(&site) {
-        domains.extend(s.logout_also.iter().map(|d| d.to_string()));
+    fn delete(&self, domains: Vec<String>) -> captae_core::ops::login::Fut<usize> {
+        let app = self.0.clone();
+        Box::pin(async move { delete_cookies(&app, domains).await })
     }
-    let n = delete_cookies(&app, domains).await.map_err(e)?;
-    st.core.login_forget(&site);
-    tracing::info!("已清除 {site} 的登录状态（{n} 个 cookie）");
-    Ok(json!({"site": site, "removed": n}))
 }
 
 // ------------------------------------------------------------------ 命令（登录窗口的工具条）

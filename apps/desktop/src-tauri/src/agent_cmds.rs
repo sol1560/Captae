@@ -2,7 +2,7 @@
 
 use super::{e, mcp_command, App, R};
 use captae_core::mcp;
-use captae_core::presets::{self, Preset};
+use captae_core::presets::Preset;
 use captae_core::tr;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -92,39 +92,9 @@ pub async fn export_skill(app: AppHandle) -> R<Option<String>> {
 /// 立即返回任务编号；每一步的开始和结果通过 `preset_step` 事件推给页面，整体进度走普通的 task 事件。
 #[tauri::command]
 pub async fn preset_trial(app: AppHandle, st: State<'_, App>, preset: Preset, asset_id: Option<i64>) -> R<Value> {
-    let core = st.core.clone();
-    let asset = match asset_id {
-        Some(id) => core.lib.get(id).map_err(e)?.ok_or_else(|| tr!("素材不存在"))?,
-        None => {
-            let q = captae_core::library::Query { limit: Some(50), ..Default::default() };
-            let (items, _) = core.lib.query(&q).map_err(e)?;
-            items.into_iter().find(|a| a.exists && a.kind != "image").ok_or_else(|| tr!("素材库里还没有能用来试运行的视频或音频"))?
-        }
-    };
-    if !asset.exists {
-        return Err(tr!("文件已经不在了：{path}", path = asset.path.display()));
-    }
-    let aid = asset.id;
-    let id = core.new_task_id();
-    let title = tr!("试运行「{name}」· {title}", name = preset.name, title = asset.title);
-    tauri::async_runtime::spawn(async move {
-        let c2 = core.clone();
-        let _ = core
-            .run_task_as(id, "preset", title, Some(aid), |rep| async move {
-                let n = preset.steps.len().max(1) as f64;
-                let r = presets::run_steps(&c2, &preset, aid, true, |s| {
-                    let _ = app.emit("captae://event", json!({"type": "preset_step", "task": id, "step": s}));
-                    if s.status != "run" {
-                        rep.pct((s.index + 1) as f64 / n);
-                    }
-                })
-                .await;
-                match r.failed {
-                    Some(f) => Err(anyhow::anyhow!(f)),
-                    None => Ok(serde_json::to_value(r)?),
-                }
-            })
-            .await;
-    });
-    Ok(json!({"task": id, "assetId": aid, "title": asset.title}))
+    captae_core::ops::tasks::preset_trial(&st.core, preset, asset_id, move |task, step| {
+        let _ = app.emit("captae://event", captae_core::ops::tasks::preset_step_event(task, step));
+    })
+    .await
+    .map_err(e)
 }

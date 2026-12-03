@@ -852,23 +852,9 @@ pub struct CheckReq {
 }
 
 /// 这个链接是不是已经下载过：回 {found, assetId, title, where, dur, kind}。
+/// 逻辑在 `ops::library::downloaded`（不在 desktop 特性下面，下载页输入框、HTTP 接口也用它）
 pub fn check(lib: &Library, paths: &Paths, r: &CheckReq) -> Result<Value> {
-    let mut hit = None;
-    for u in &r.urls {
-        if let Some(a) = lib.find_by_url(u, false)? {
-            hit = Some(a);
-            break;
-        }
-    }
-    if hit.is_none() {
-        if let Some(p) = &r.page_url {
-            hit = lib.find_by_url(p, true)?;
-        }
-    }
-    Ok(match hit {
-        Some(a) => json!({"found": true, "assetId": a.id, "title": a.title, "where": paths.human_dir(&a.path), "dur": a.dur, "kind": a.kind}),
-        None => json!({"found": false}),
-    })
+    crate::ops::library::downloaded(lib, paths, &r.urls, r.page_url.as_deref())
 }
 
 /// 插件卡片和面板要用的任务字段（宿主的 jobs 回复）。录直播带上 `rec` 里的几项：在录（`since` 开始录的时刻、`max` 最多录多少秒）、
