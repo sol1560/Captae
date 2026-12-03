@@ -63,11 +63,11 @@ Bonjour 服务类型 `_captae._tcp`，实例名是电脑名，TXT：`v=1`（协�
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/v1/info` | 不用令牌：`{app, v, version, name}` |
+| GET | `/v1/info` | 不用令牌：`{app, v, version, name, caps}`。`caps` 是 1.0 第 4 阶段加的：这台电脑会什么（见下面「能力」），0.5.0 没有这一项 |
 | POST | `/v1/pair` | 扫码：`{code, name, platform}` → `{token, device, name}` |
 | POST | `/v1/pair/start`、`/v1/pair/finish` | 6 位数（SPAKE2，`client::pair_code` 里做好了） |
 | GET | `/v1/me` | `{device, name, computer, version}` |
-| GET / POST | `/v1/jobs` | 任务列表 / 加任务 `{url, quality?, format?, audio_only?, preset?}`，多了别的字段整个拒掉 |
+| GET / POST | `/v1/jobs` | 任务列表 / 加任务 `{url, quality?, format?, audio_only?, preset?, section?}`，多了别的字段整个拒掉。`section`（只下一段，1.0 第 4 阶段）是 `{start, end?, precise?}`，秒 |
 | POST | `/v1/jobs/{id}/action` | `{action}`：toggle / pause / resume / now / up / down / cancel / remove / retry / segretry / pickgo / stop |
 | POST | `/v1/jobs/{id}/variant` | `{index}`：M3U8 选清晰度 |
 | POST | `/v1/jobs/{id}/entries` | `{ids}`：播放列表选条目 |
@@ -77,11 +77,25 @@ Bonjour 服务类型 `_captae._tcp`，实例名是电脑名，TXT：`v=1`（协�
 | GET | `/v1/categories` | 1.0 加的，只读：`{items: [{id, name, desc, sort, count, …}], none}`，`none` 是未分类的条数 |
 | GET | `/v1/cues` | 1.0 加的，只读：`?id=<素材编号>&lang=<可选>` → `{lang, langs, cues: [{start, end, text}]}`。不给 `lang` 是原文那一份；素材没有逐句字幕时 `cues` 是空的；没有这条素材是 404 |
 | GET | `/v1/cues/search` | 1.0 加的，只读（搜台词）：`?q=<要找的字>&kind=<video\|audio，可选>&per=<每个素材给前几句，默认 3，最多 20>` → `{total, assets, groups: [{asset, lines: [{start, end, text}], more}]}`，最多 50 个素材；`asset` 和 `/v1/library` 里的一样 |
-| GET | `/v1/events` | WebSocket |
+| GET / PUT | `/v1/library/{id}/edl` | 1.0 第 4 阶段：读写剪辑方案 `{v, segments: [{id, start, end}], cut: [秒], pad}`（`docs/DESIGN.md` 6.2）。`PUT` 整份换掉，回整理过的一份 |
+| GET | `/v1/library/{id}/keyframes` | `?from&to`（可选）→ `{keys: [秒], total, from, to}` |
+| GET | `/v1/library/{id}/frame` | `?tier=<每张隔多少毫秒>&idx=<第几张>` → 一张 JPEG（时间轴的小图） |
+| GET | `/v1/library/{id}/waveform` | `?n=<几个，默认 150>&from&to` → `{peaks: [0–1]}` |
+| GET | `/v1/library/{id}/playable` | 手机的系统播放器能不能放：`{play: direct / remux / no, reason?, container, video?, video_tag?, pix_fmt?, audio?, bytes}` |
+| POST | `/v1/library/{id}/prepare` | 换个封装的那一份（`remux` 时用）：`{state: ready / running, pct, bytes?}`，没好就再问 |
+| GET | `/v1/library/{id}/stream` | 带 `Range` 取换好封装的那一份（和 `/file` 一样的写法） |
+| GET / POST | `/v1/exports` | 手机发起的导出，新的在前 / 按存着的剪辑方案导出 `{id, lossless?, join?, only?}` → `{task}`，马上回、后台接着做 |
+| POST | `/v1/exports/{任务}/cancel` | `{ok}`。只认手机发起的导出，别的后台任务 404 |
+| GET | `/v1/events` | WebSocket。1.0 第 4 阶段多一种：`{"type": "export", "task": {id, assetId, title, pct, st: run / ok / err / cancel, note, step: [第几段, 共几段], err, files, secs, ranges, assetIds}}` |
+
+**能力**（`/v1/info` 的 `caps`，名字在 `proto::cap`）：`categories`、`cues`、`cues_search`、`section`、`edl`、`timeline`（关键帧、小图、带范围的波形）、`export`、`playable`；
+`frames_search`（画面搜索）留了名字，电脑端现在不报。客户端的 `Client::caps()` 读它，`captae-mobile` 的 `RemoteHub` 每条新方法先看它再发请求（`crates/captae-mobile/REMOTE.md` 第 13 节）。
+回给手机的东西里没有电脑上的路径：出错的说明里带路径的换成一句不带路径的（`ops::lan::scrub`），导出的结果只给素材编号。
 
 其余一律 403 `NOT_ALLOWED`：改设置、读 cookies / 登录状态、AI 助手、删素材、插件那套接口都没有。
 
-**新旧搭配**：协议版本还是 1，上面标着「1.0 加的」那几项是加出来的，旧客户端不用它们时什么都不变。新客户端连到旧的电脑端（0.5.0 和更早的）时：
+**新旧搭配**：协议版本还是 1，上面标着「1.0 加的」「1.0 第 4 阶段」那几项是加出来的，旧客户端不用它们时什么都不变。新客户端先看 `caps`，电脑没报的不调、不带（0.5.0 没有 `caps`，就是一样都不会）。
+真的调到了旧的电脑端（0.5.0 和更早的）时：
 `/v1/categories`、`/v1/cues`、`/v1/cues/search` 回 403 `NOT_ALLOWED`（当成「这台电脑还不支持」，把入口藏掉）；`/v1/library` 带了 `category` 回 400 `BAD_REQUEST`（旧的电脑端不认的参数整个拒掉），
 所以不筛分类时不要带这个参数（`LibQuery.category` 为 `None` 时不会发出去）。电脑端的版本在 `/v1/info`、`/v1/me` 的 `version` 里。
 
