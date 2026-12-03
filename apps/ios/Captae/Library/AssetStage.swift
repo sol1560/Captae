@@ -67,6 +67,10 @@ private struct StageContent: View {
   /// 标题已经写在导航栏里了（只显示一格、又有竖栏时，标题那一行空着，正好放）
   private var titleInBar: Bool { mode == .single && edge != nil }
   private var playing: Bool { ref.same(model.stage.current) }
+  /// 剪辑页正开在这一格上面（它是推进同一个导航栈里的）
+  private var underEdit: Bool {
+    (model.libraryPath + model.searchPath).contains { if case .edit = $0 { true } else { false } }
+  }
   private var cues: [Cue] { model.cues(for: ref) }
   /// 电脑上的这一条点了播放、还没放起来（正在问能不能放、正在换封装、放不了）
   private var prep: StagePrep? { ref.same(model.stage.prepFor) ? model.stage.prep : nil }
@@ -171,7 +175,8 @@ private struct StageContent: View {
 
   @ViewBuilder
   private var preview: some View {
-    if playing {
+    // 剪辑页开在上面时这里不挂播放器：同一个播放器同时挂在两处，iPad（iOS 26.5）上实测剪辑页那一块就不出画面
+    if playing && !underEdit {
       // 系统播放器：控制条、画中画、隔空播放都是系统的
       VideoPlayer(player: model.stage.player)
         .countCreation("播放画面")
