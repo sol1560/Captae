@@ -67,7 +67,8 @@ export function assetMenu(a: Asset, h: MenuHandlers): DropdownMenuItem[] {
     : [];
 
   return [
-    { label: isWeb(a) ? t("在浏览器中打开") : WEB ? t("在新标签页打开") : t("用默认程序打开"), icon: SquareArrowUpRight02Icon, onSelect: () => openFile(a) },
+    // 网页版里复刻的整站没有「打开」（回放服务还没挂到服务器上）
+    ...(WEB && a.type === "site" ? [] : [{ label: isWeb(a) ? t("在浏览器中打开") : WEB ? t("在新标签页打开") : t("用默认程序打开"), icon: SquareArrowUpRight02Icon, onSelect: () => openFile(a) }]),
     { label: t(REVEAL), icon: WEB ? Download04Icon : Folder01Icon, onSelect: () => revealFile(a) },
     // 复制文件本身（像在访达里 ⌘C）：可以粘贴到剪映、Final Cut、访达、微信里
     ...(!isWeb(a) && a.exists && !WEB ? [{ label: t("复制文件"), description: t(COPY_FILES_TIP), icon: Copy01Icon, onSelect: () => copyFiles([a]) }] : []),

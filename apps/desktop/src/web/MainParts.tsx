@@ -2,7 +2,6 @@
 // - ServerRow：侧栏底部原来「AI 助手」那一行，换成这台服务器的状态（连没连着、还剩多少空间）
 // - WebOffline：连不上服务器时主区里的说明（桌面端那句「退出 Captae 再打开」在这里不对）
 // - SaveButton / CantPlay：素材详情里「在访达中显示」换成「下载到这台设备」；这台浏览器放不了的编码
-// - AgentNote：AI 助手页里「连接」那几块换成一句说明
 // 这些都是不透明的内容，照 docs/design/README.md：状态色只上小图标和小字。
 import { Download04Icon } from "@hugeicons/core-free-icons";
 import { Button } from "@/components/ui/button";
@@ -113,21 +112,6 @@ export function serverPath(path: string): string {
 /** 「位置」那一行：在服务器的哪个目录里（本地盘是目录，对象存储是桶里的前缀） */
 export function placeOnServer(path: string): string {
   return t("服务器 › {dir}", { dir: serverPath(path).replace(/[/\\][^/\\]*$/, "") });
-}
-
-/* ---------------- AI 助手页 ---------------- */
-
-/** 「允许使用、连接你的 AI 助手、AI 最近做了什么、AI 可以用的功能」这几块在网页版里先换成一句说明：
- *  它们做的是改这台电脑上别的程序的配置文件，服务器上没有这回事（验证 S3 5.3：整页要重新想）。预设照旧能用 */
-export function AgentNote() {
-  return (
-    <section className="cp-sec">
-      <div className="cp-pane wb-agentnote">
-        <b>{t("AI 助手还连不到这台服务器")}</b>
-        <p>{t("桌面端是把 Captae 写进 Claude、Cursor 的设置里，让它们在这台电脑上直接调用。服务器上的做法还没有定，1.0 的网页版先不提供。右边的预设照常能用。")}</p>
-      </div>
-    </section>
-  );
 }
 
 /** 「上次检查：…」这类时间的说法，设置里几处都用 */

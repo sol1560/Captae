@@ -47,6 +47,7 @@ import {
   useTrialSteps,
   type Trial,
 } from "./act";
+import { WEB } from "@/web/env";
 import { isDownload, isMove, joinSentences, pickDir, shortPath, STEP_OPTS, stepIcon, stepLabel, type AgentInfo, type AssetLite, type StepResult } from "./model";
 
 const SPRING = { type: "spring", duration: 0.4, bounce: 0 } as const;
@@ -85,7 +86,8 @@ export function Presets({ ref, info }: { ref?: Ref<HTMLElement>; info: AgentInfo
             {t("新建")}
           </Button>
         </span>
-        <p className="wide">{t("把常做的几步存下来，下次一键完成；AI 助手也能按名字使用")}</p>
+        {/* 网页版 1.0 没有 AI 助手连服务器：不提它，下面「AI 助手也能用」的开关也不出 */}
+        <p className="wide">{WEB ? t("把常做的几步存下来，下次一键完成") : t("把常做的几步存下来，下次一键完成；AI 助手也能按名字使用")}</p>
       </div>
       {presets.length ? (
         <div className="cp-presets">
@@ -118,7 +120,7 @@ export function Presets({ ref, info }: { ref?: Ref<HTMLElement>; info: AgentInfo
                   <PresetSteps p={p} results={trial?.task != null ? stepsByTask[trial.task] : undefined} known={known} info={info} onPickDir={() => chooseDir(p, info)} />
                   <Collapse open={!!trial}>{trial && <TrialNote name={p.name} trial={trial} />}</Collapse>
                   <div className="cp-preset-f">
-                    <Switch size="sm" label={t("AI 助手也能用")} checked={p.agent} onChange={(e) => update(p.name, { agent: e.target.checked })} />
+                    {WEB ? <span /> : <Switch size="sm" label={t("AI 助手也能用")} checked={p.agent} onChange={(e) => update(p.name, { agent: e.target.checked })} />}
                     <Button
                       variant="secondary"
                       size="sm"

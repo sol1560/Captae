@@ -6,6 +6,7 @@ import { clock, dur, home, mb } from "@/lib/format";
 import { MOVIES_CAPTAE } from "@/lib/os";
 import type { Job, Section, Settings } from "@/lib/types";
 import type { Step } from "@/parts";
+import { WEB } from "@/web/env";
 
 export type Tab = "run" | "done" | "fail";
 
@@ -215,6 +216,18 @@ export function failInfo(j: Job): { title: string; hint?: string; action: FailAc
   // site 是存下来的原文（判断是不是 YouTube 用它），按钮上显示翻译过的 name
   const site = siteLabel(j.plat, j.url, f?.site);
   const name = tAny(site);
+  // D 块 · 网页版：服务器上没有登录窗口，登录状态要从用户的浏览器交上来（设置 › 已登录的网站：上传 cookies.txt 或用插件交）。
+  // 按钮还是 login / verify 这两个动作（行上的图标、等登录的状态都认它），点了以后去哪在 act.ts 的 runFail 里分
+  if (WEB && (f?.action === "login" || f?.action === "verify"))
+    return {
+      title,
+      hint:
+        f.action === "login"
+          ? t("服务器上没有登录窗口。到「设置 › 已登录的网站」把{site}的登录状态交上来，再重试", { site: name })
+          : t("服务器上过不了这个验证。到「设置 › 已登录的网站」把{site}的登录状态交上来，或者在「网络」里换一个代理，再重试", { site: name }),
+      action: f.action,
+      label: t("去交登录状态"),
+    };
   switch (f?.action) {
     case "login":
       return {

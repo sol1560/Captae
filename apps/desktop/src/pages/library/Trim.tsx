@@ -1,9 +1,10 @@
 // 处理 · 剪辑：视频显示胶片条（library_frames 均匀取的 10 帧），音频显示真实波形（library_waveform）；
 // 两个把手拖出要的那一段（原生 range，跟手 1:1、方向键也能调，配方 j3），选区外压暗。
 // 视频还能选：精确剪切、去掉声音、换一段声音（素材库里的音乐，或电脑里的文件 pick_audio_file）。
+// 网页版里「电脑里的文件」服务器读不到：换成上传一个（走右下角那张上传卡，传完自动选上；web/Upload.tsx 的 uploadOne）。
 // 后端命令 task_trim，进度走 task 事件（kind = trim），画成步骤时间线；新片段自动进素材库。
 import { ScissorIcon } from "@hugeicons/core-free-icons";
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
@@ -17,6 +18,8 @@ import { useFrames } from "./data";
 import { Wave } from "./Grid";
 import { defaultRange, fileName, isVideo, secs, tc, type Asset, type LibPage } from "./model";
 import { OpBlock, StopButton } from "./Steps";
+import { WEB } from "@/web/env";
+import { uploadOne } from "@/web/Upload";
 
 /** 每条素材选过的片段（换素材再回来还在，和旧界面一样） */
 const ranges = new Map<number, [number, number]>();
@@ -52,7 +55,24 @@ export function Trim({ a }: { a: Asset }) {
   const len = Math.max(0, e - s);
   const pct = (x: number) => (x / d) * 100;
 
+  /** 网页版：选了这台设备上的一个声音文件，先传到服务器，传完选上。传的时候下拉框先写着「正在上传…」 */
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [sending, setSending] = useState<string | null>(null);
+  const upload = (f?: File | null) => {
+    if (!f) return;
+    setSending(f.name);
+    uploadOne(f)
+      .then((r) => setRa({ path: r.path, label: r.name }))
+      .catch(() => undefined)
+      .finally(() => setSending(null));
+  };
+
   const pick = (v: string) => {
+    if (v === "sending") return;
+    if (v === "pick" && WEB) {
+      fileInput.current?.click();
+      return;
+    }
     if (v === "pick") {
       invoke<string | null>("pick_audio_file")
         .then((p) => p && setRa({ path: p, label: fileName(p) }))
@@ -66,8 +86,9 @@ export function Trim({ a }: { a: Asset }) {
   const raOpts = [
     { value: "", label: t("不换") },
     ...audioLib.map((x) => ({ value: x.path, label: x.title, description: t("素材库里的") })),
-    ...(ra && !audioLib.some((x) => x.path === ra.path) ? [{ value: ra.path, label: ra.label, description: t("电脑里的") }] : []),
-    { value: "pick", label: t("从电脑里选…") },
+    ...(ra && !audioLib.some((x) => x.path === ra.path) ? [{ value: ra.path, label: ra.label, description: WEB ? t("刚上传的") : t("电脑里的") }] : []),
+    ...(sending ? [{ value: "sending", label: t("正在上传「{name}」…", { name: sending }) }] : []),
+    { value: "pick", label: WEB ? t("上传一个…") : t("从电脑里选…") },
   ];
 
   const start = () => {
@@ -150,12 +171,25 @@ export function Trim({ a }: { a: Asset }) {
           <Select
             size="sm"
             label={t("换一段声音")}
-            hint={ra ? t("新声音从头开始，不够长会补上静音") : t("用素材库里的音乐，或电脑里的文件")}
-            value={ra?.path ?? ""}
+            hint={ra ? t("新声音从头开始，不够长会补上静音") : WEB ? t("用素材库里的音乐，或者从这台设备上传一个") : t("用素材库里的音乐，或电脑里的文件")}
+            value={sending ? "sending" : (ra?.path ?? "")}
             disabled={busy}
             onChange={pick}
             options={raOpts}
           />
+          {WEB && (
+            <input
+              ref={fileInput}
+              type="file"
+              accept="audio/*"
+              hidden
+              onChange={(ev) => {
+                upload(ev.target.files?.[0]);
+                // 同一个文件再选一次也要有反应
+                ev.target.value = "";
+              }}
+            />
+          )}
         </div>
       )}
       <OpBlock op={op} />

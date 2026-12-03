@@ -23,7 +23,7 @@ import { serverOrigin, WEB_ST } from "../env";
 import { PROXY_ICON, ProxyField, proxyText, proxyValid } from "../ProxyField";
 import { claim, CLAIM_LEN, createPasskey, DEMO_RECOVERY, fmtClaim, hasPlatformKey, STILL, testProxy, type ProxyResult } from "./api";
 import type { Go } from "./index";
-import { WEB_ART } from "./scenes";
+import { PasskeyScene, ProxyScene, WEB_ART } from "./scenes";
 import { Note, Points, Shell, StatusRow } from "./Shell";
 
 /** 「继续」：和上手引导底栏的主按钮同一个（近黑胶囊） */
@@ -184,6 +184,8 @@ export function Recovery({ go, codes = DEMO_RECOVERY }: { go: Go; codes?: string
   return (
     <Shell
       art={WEB_ART.passkey}
+      // 到这一页通行密钥已经创建好了：片段上才打勾
+      scene={<PasskeyScene done />}
       step={1}
       low
       title={t("存好恢复码")}
@@ -237,6 +239,7 @@ export function ProxyStep({ go }: { go: Go }) {
   return (
     <Shell
       art={WEB_ART.proxy}
+      scene={<ProxyScene r={r} url={url} />}
       step={2}
       title={t("填一个代理")}
       lead={t("机房的 IP 读 YouTube，多半会被要求验证不是机器人，走代理能避开。服务器在自己家里的话可以先跳过。")}

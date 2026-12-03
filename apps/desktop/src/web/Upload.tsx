@@ -32,7 +32,14 @@ type Drag = { kind: "files" } | { kind: "link"; url: string } | null;
 const DEMO = webParam("upload");
 const MB = 1e6;
 let items: UploadItem[] =
-  DEMO === "run" || DEMO === "err" || DEMO === "done"
+  DEMO === "long"
+    ? // 长标题专门拍一张：一条很长的中文名、一条很长的英文文件名（没有空格）
+      [
+        { id: 1, name: "【4K 修复版】Sintel 完整版短片：Blender 基金会第三部开放电影，中英双语字幕，附导演评论音轨和四十分钟的制作花絮.mkv", size: 1840 * MB, sent: 1840 * MB, st: "done" },
+        { id: 2, name: "Tears.of.Steel.2012.Blender.Foundation.Mango.Open.Movie.2160p.UHD.HDR10.HEVC.10bit.DTS-HD.MA.5.1.Directors.Commentary.Remastered-OPENMOVIE.mkv", size: 2600 * MB, sent: 1170 * MB, st: "run", eta: 72 },
+        { id: 3, name: "采访原片 2026-11-30 第二机位（未剪，含现场收音和备用机位的同期声，导出前先对一遍时间码）.mov", size: 6200 * MB, sent: 0, st: "err", err: "太大了：单个文件最多 4 GB" },
+      ]
+    : DEMO === "run" || DEMO === "err" || DEMO === "done"
     ? [
         { id: 1, name: "Sintel · 4K 母版.mkv", size: 1840 * MB, sent: 1840 * MB, st: "done" },
         DEMO === "err"
@@ -48,6 +55,20 @@ const set = (next: UploadItem[]) => {
   subs.forEach((f) => f());
 };
 const patch = (id: number, p: Partial<UploadItem>) => set(items.map((x) => (x.id === id ? { ...x, ...p } : x)));
+
+/** 等着某一个文件传完的人（剪辑里「换一段声音」上传的那个）：传完告诉它文件在服务器上的路径；取消了、从卡片里清掉了就算了 */
+const waiters = new Map<number, { ok: (r: { path: string; name: string }) => void; no: () => void }>();
+function settle() {
+  for (const [id, w] of waiters) {
+    const x = items.find((i) => i.id === id);
+    if (x && x.st !== "done") continue;
+    waiters.delete(id);
+    // 演示里没有真的传，路径照服务器上音乐目录的样子编一个；正式版用服务器回的那个（放进素材库以后的路径）
+    if (x) w.ok({ path: x.path ?? `/data/Music/${x.name}`, name: x.name });
+    else w.no();
+  }
+}
+subs.add(settle);
 
 /** 演示里的「上传」：每 300ms 走一点。正式版换成真的请求，进度从 xhr.upload.onprogress 来 */
 function run(id: number) {
@@ -71,12 +92,23 @@ function next() {
   const done = items.filter((x) => x.st === "done").length;
   if (done && !items.some((x) => x.st === "err")) {
     notify(t("放进素材库{n}个", { n: done }), undefined, { label: t("查看"), run: () => go("library") });
+    // 先让等着的人拿到结果（清空以后就找不到那一条了）
+    settle();
     set([]);
   }
 }
 export function startUpload(files: File[]) {
   set([...items, ...files.map((f) => ({ id: ++seq, name: f.name, size: f.size, sent: 0, st: "wait" as const }))]);
   next();
+}
+/** 传一个文件，传完给出它在服务器上的路径。进度、取消、没传上的原因都在右下角那张上传卡里，和拖进来的文件排同一个队。
+ *  取消了就不再有下文（返回的 Promise 以 CANCELLED 结束） */
+export function uploadOne(file: File): Promise<{ path: string; name: string }> {
+  const id = ++seq;
+  const p = new Promise<{ path: string; name: string }>((ok, no) => waiters.set(id, { ok, no: () => no(new Error("CANCELLED")) }));
+  set([...items, { id, name: file.name, size: file.size, sent: 0, st: "wait" }]);
+  next();
+  return p;
 }
 const cancel = (id: number) => {
   set(items.filter((x) => x.id !== id));
