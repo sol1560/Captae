@@ -1,10 +1,10 @@
 //! 接口的测试：对着临时目录里的 `Core` 起一个只听 127.0.0.1 的服务，用 HTTP 客户端去调。
-//! 覆盖：59 条命令每条至少调一次、权限表（没登记的 403、手机调不了主人才能调的）、按入口多管的那层参数、
+//! 覆盖：60 条命令每条至少调一次、权限表（没登记的 403、手机调不了主人才能调的）、按入口多管的那层参数、
 //! `/files` 的越界路径、`/events` 收得到任务事件。
 //!
 //! 要外部工具的命令：本机有 ffmpeg / ffprobe 时真的跑（和核心库的端到端测试一样）；yt-dlp、Python 用假程序（sh 脚本），
 //! 不联网、不装东西。没有 ffmpeg 时那几条命令照样调一次，只核对它确实进到了命令里（回的是命令自己的失败，不是 403 / 参数不对）。
-//! 假程序是 sh 脚本，所以「59 条命令每条调一次」那一项只在 unix 跑（和核心库里写成大段 sh 的测试一样）；别的几项各平台都跑。
+//! 假程序是 sh 脚本，所以「60 条命令每条调一次」那一项只在 unix 跑（和核心库里写成大段 sh 的测试一样）；别的几项各平台都跑。
 
 // Windows 上那一项不编译，只给它用的几个帮手（假的登录存储、生成测试视频……）就没人用了，不为这个报警告
 #![cfg_attr(not(unix), allow(dead_code, unused_mut, unused_imports))]
@@ -26,7 +26,7 @@ struct T {
     http: reqwest::Client,
     /// `http://127.0.0.1:<端口>`
     base: String,
-    /// 调过哪些命令（最后核对 59 条都调过）
+    /// 调过哪些命令（最后核对 60 条都调过）
     called: Mutex<BTreeSet<String>>,
 }
 
@@ -227,9 +227,9 @@ fn cookie(domain: &str, name: &str) -> captae_core::login::Cookie {
     serde_json::from_value(json!({"domain": domain, "name": name, "value": "v", "path": "/", "secure": true, "expirationDate": 4102444800.0_f64})).unwrap()
 }
 
-// ------------------------------------------------------------------ 59 条命令
+// ------------------------------------------------------------------ 60 条命令
 
-/// 59 条命令每条至少调一次（`Web` 入口：主人，全部能调），能核对结果的核对结果
+/// 60 条命令每条至少调一次（`Web` 入口：主人，全部能调），能核对结果的核对结果
 #[cfg(unix)]
 #[tokio::test]
 async fn every_command_is_called() {
@@ -272,6 +272,11 @@ async fn every_command_is_called() {
     ws.next_where("装语音转文字的任务结束", |v| v["type"] == "task" && v["task"]["kind"] == "setup" && v["task"]["st"] == "err").await;
     let eng = t.call("engine_status", json!({})).await.ok();
     assert!(eng.is_object() && eng["autoUpdate"] == false, "{eng}");
+    // Captae Engine 卡：五个组成部分都列着，站点解析的版本跟着 Captae
+    let parts = t.call("engine_parts", json!({})).await.ok();
+    let keys: Vec<&str> = parts["parts"].as_array().unwrap().iter().filter_map(|p| p["key"].as_str()).collect();
+    assert!(["sites", "ytdlp", "ffmpeg", "aria2", "deno"].iter().all(|k| keys.contains(k)), "{parts}");
+    assert_eq!((parts["version"].as_str(), parts["autoUpdate"].as_bool()), (Some(env!("CARGO_PKG_VERSION")), Some(false)), "{parts}");
     // 检查更新：代理指到没人听的端口，查不到；回的是一份报告（里面写着没查成），不是接口错误
     let rep = t.call("engine_update", json!({"force": false})).await.ok();
     assert!(rep.is_object(), "{rep}");
@@ -477,7 +482,7 @@ async fn every_command_is_called() {
     assert_eq!(yt(&t.call("login_sites", json!({})).await.ok())["state"], "out");
     assert!(t.call("login_logout", json!({"site": "不是网站"})).await.failed().contains("不是网站"));
 
-    // ---------------- 最后：移除一条素材；59 条都调过
+    // ---------------- 最后：移除一条素材；60 条都调过
     t.call("library_remove", json!({"id": did})).await.ok();
     assert!(t.core.lib.get(did).unwrap().is_none() && dl.is_file(), "只去掉记录，不碰文件");
     t.call("library_remove", json!({"id": did})).await.failed();
@@ -495,7 +500,7 @@ async fn every_command_is_wired() {
     let core = open_core(dir.path()).await;
     let api = Api::new(core, Entry::Desktop);
     // 这几条不要参数、又要跑一会儿或者要联网的，上面那个测试里调过，这里跳过
-    let slow = ["deps_status", "install_whisper", "engine_status", "engine_update", "categorize_propose", "categorize_rest", "llm_test", "sub_check"];
+    let slow = ["deps_status", "install_whisper", "engine_status", "engine_parts", "engine_update", "categorize_propose", "categorize_rest", "llm_test", "sub_check"];
     for c in COMMANDS.iter().filter(|c| !slow.contains(&c.name)) {
         if let Err(f) = crate::cmds::run(&api, c.name, &crate::cmds::Args(json!({}))).await {
             assert_ne!(f.code(), "NOT_ALLOWED", "{} 在权限表里，cmds::run 里没接上", c.name);
@@ -513,7 +518,7 @@ async fn entries_and_allow_list() {
     let lan = setup(Entry::Lan).await;
     let desktop = setup(Entry::Desktop).await;
 
-    // 桌面端另外 43 条命令、随便编的名字：三个入口都是 403
+    // 桌面端另外 44 条命令、随便编的名字：三个入口都是 403
     for t in [&web, &lan, &desktop] {
         for (cmd, _) in ELSEWHERE {
             t.call(cmd, json!({})).await.forbidden();
@@ -522,7 +527,7 @@ async fn entries_and_allow_list() {
             t.call(cmd, json!({})).await.forbidden();
         }
     }
-    // 表里的 59 条：手机只调得到登记了 Lan 的那 9 条，别的全是 403；连请求体不是 JSON 也先看权限
+    // 表里的 60 条：手机只调得到登记了 Lan 的那 9 条，别的全是 403；连请求体不是 JSON 也先看权限
     let mut lan_ok = vec![];
     for c in COMMANDS {
         let r = lan.http.post(format!("{}/api/{}", lan.base, c.name)).body("{不是 JSON").send().await.unwrap();

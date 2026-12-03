@@ -46,7 +46,7 @@ const fn anyone(name: &'static str) -> Cmd {
     Cmd { name, entries: ANYONE }
 }
 
-/// 进接口的 59 条命令（S3 验证时归的类：原型里实现过的 26 条，加上「搬过去就能用」的 33 条）。
+/// 进接口的 60 条命令（S3 验证时归的类：原型里实现过的 26 条，加上「搬过去就能用」的 33 条；1.0 新加的 `engine_parts` 1 条）。
 /// 加一条命令：在这里登记它和能调它的入口，在 `cmds.rs` 的 `run` 里接上；不登记的调不到
 pub const COMMANDS: &[Cmd] = &[
     // ---- 启动、设置、状态
@@ -57,6 +57,7 @@ pub const COMMANDS: &[Cmd] = &[
     owner("deps_status"),
     owner("install_whisper"),
     owner("engine_status"),
+    owner("engine_parts"),
     owner("engine_update"),
     owner("proxy_status"),
     // ---- 下载任务
@@ -129,11 +130,12 @@ pub fn full_access(entry: Entry) -> bool {
     matches!(entry, Desktop | Web)
 }
 
-/// 桌面端另外 43 条 Tauri 命令不在表里（等于拒绝）：它们要的是用户面前那台电脑的窗口、访达、剪贴板、浏览器，在服务器上没有意义。
+/// 桌面端另外 44 条 Tauri 命令不在表里（等于拒绝）：它们要的是用户面前那台电脑的窗口、访达、剪贴板、浏览器，在服务器上没有意义。
 /// 这里记着每一条在网页版（第 3 阶段）换成什么，`(命令, 换成什么)`
 pub const ELSEWHERE: &[(&str, &str)] = &[
     ("reveal", "没有访达。素材详情里换成「下载到这台设备」（GET /files?p=…&dl=1）"),
     ("open_path", "同上；网页、图片这类在浏览器的新标签页里打开（GET /files?p=…）"),
+    ("open_licenses", "没有本机文件夹可开。许可证全文由服务器给一页（第 3 阶段随镜像带上 licenses/）"),
     ("open_url", "前端直接 window.open，不问服务器"),
     ("copy_text", "浏览器的剪贴板接口 navigator.clipboard（要 HTTPS 或 localhost）"),
     ("read_clipboard", "浏览器的剪贴板接口；读不了时让用户自己粘贴"),
@@ -183,19 +185,19 @@ mod tests {
 
     #[test]
     fn table_is_sane() {
-        assert_eq!(COMMANDS.len(), 59, "S3 归的类：26 + 33");
-        assert_eq!(ELSEWHERE.len(), 43, "S3 归的类：服务器上没有意义的 43 条");
+        assert_eq!(COMMANDS.len(), 60, "S3 归的类 26 + 33，加 1.0 新加的 engine_parts");
+        assert_eq!(ELSEWHERE.len(), 44, "S3 归的类：服务器上没有意义的 43 条，加 1.0 新加的 open_licenses");
         let mut names: Vec<&str> = COMMANDS.iter().map(|c| c.name).chain(ELSEWHERE.iter().map(|c| c.0)).collect();
         names.sort_unstable();
         let n = names.len();
         names.dedup();
-        assert_eq!((n, names.len()), (102, 102), "102 条 Tauri 命令每条只归一类");
+        assert_eq!((n, names.len()), (104, 104), "104 条 Tauri 命令每条只归一类");
         // 桌面端什么都能调；手机能调的网页版都能调
         for c in COMMANDS {
             assert!(c.entries.contains(&Desktop), "{}", c.name);
             assert!(!c.entries.contains(&Lan) || c.entries.contains(&Web), "{}", c.name);
         }
-        // 43 条谁都调不到
+        // 44 条谁都调不到
         for (name, how) in ELSEWHERE {
             assert!(!how.is_empty());
             for e in [Desktop, Lan, Web] {

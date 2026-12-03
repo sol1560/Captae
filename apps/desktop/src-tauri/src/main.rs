@@ -395,6 +395,19 @@ async fn engine_status(st: State<'_, App>) -> R<Value> {
     Ok(ops::app::engine_status(&st.core).await)
 }
 
+/// 设置里 Captae Engine 卡的数据：各组成部分的版本、来源、许可证，yt-dlp 的更新情况。
+#[tauri::command]
+async fn engine_parts(st: State<'_, App>) -> R<captae_core::updater::EngineParts> {
+    Ok(ops::app::engine_parts(&st.core).await)
+}
+
+/// 「看许可证全文」：打开安装包里放许可证的那个文件夹。路径是 Captae 自己找的，不收页面传来的。
+#[tauri::command]
+fn open_licenses(st: State<'_, App>) -> R<()> {
+    let dir = st.core.toolbox().licenses_dir().ok_or_else(|| tr!("没有找到许可证文件，重新安装 Captae 可以修好"))?;
+    tauri_plugin_opener::open_path(dir, None::<&str>).map_err(e)
+}
+
 /// 「检查更新」：查 GitHub 上 yt-dlp 的最新版，有就下载、验签、自检后换上。`force` 为真时同一版本也重装一遍。
 #[tauri::command]
 async fn engine_update(st: State<'_, App>, force: Option<bool>) -> R<captae_core::updater::Report> {
@@ -764,7 +777,7 @@ fn invoke_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'stat
             agent_cmds::mcp_status, agent_cmds::agent_info, agent_cmds::mcp_config_plan, agent_cmds::mcp_config_write,
             agent_cmds::pick_folder, agent_cmds::export_skill, agent_cmds::preset_trial,
             ext_cmds::extension_status, ext_cmds::extension_register, ext_cmds::extension_test,
-            engine_status, engine_update, proxy_status, choose_entries,
+            engine_status, engine_parts, open_licenses, engine_update, proxy_status, choose_entries,
             login::login_open, login::login_close, login::login_sites, login::login_logout,
             login::login_bar_state, login::login_done, login::login_cancel, login::login_browser, login::login_show_extension,
             task_cmds::task_cancel,

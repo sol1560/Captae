@@ -73,6 +73,11 @@ pub async fn engine_status(core: &Core) -> Value {
     crate::updater::status(&core.toolbox(), &core.paths.data, core.settings().auto_update).await
 }
 
+/// `engine_parts`：设置里 Captae Engine 卡要的数据：各组成部分（站点解析、yt-dlp、FFmpeg、aria2、deno）的版本、来源、许可证，yt-dlp 的更新情况。
+pub async fn engine_parts(core: &Core) -> crate::updater::EngineParts {
+    crate::updater::parts(&core.toolbox(), &core.paths.data, core.settings().auto_update).await
+}
+
 /// `engine_update`：「检查更新」：查 GitHub 上 yt-dlp 的最新版，有就下载、验签、自检后换上。`force` 为真时同一版本也重装一遍。
 pub async fn engine_update(core: &Core, force: bool) -> crate::updater::Report {
     use crate::updater::{check, How};

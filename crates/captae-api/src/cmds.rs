@@ -79,6 +79,7 @@ pub(crate) async fn run(api: &Api, cmd: &str, a: &Args) -> Result<Value, Fail> {
         "deps_status" => Ok(ops::app::deps_status(c).await),
         "install_whisper" => j(ops::app::install_whisper(c, a.opt("model")?).await?),
         "engine_status" => Ok(ops::app::engine_status(c).await),
+        "engine_parts" => j(ops::app::engine_parts(c).await),
         "engine_update" => j(ops::app::engine_update(c, a.opt("force")?.unwrap_or(false)).await),
         "proxy_status" => Ok(ops::app::proxy_status(c)),
 

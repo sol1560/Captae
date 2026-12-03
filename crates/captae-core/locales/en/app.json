@@ -105,6 +105,7 @@
   "验证过": "Verified",
   "登录过": "Signed in",
   "没有找到插件文件夹": "Couldn't find the extension folder",
+  "没有找到许可证文件，重新安装 Captae 可以修好": "Couldn't find the license files. Reinstalling Captae will fix this",
   "没有找到 {name}，请先安装它，或者换一个浏览器": "Couldn't find {name}. Install it first, or choose another browser",
   "只能打开网页链接": "Only web links can be opened",
   "文件还没有生成": "The file hasn't been created yet",
