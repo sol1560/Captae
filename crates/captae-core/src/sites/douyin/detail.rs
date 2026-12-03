@@ -73,7 +73,7 @@ pub fn ways(tools: &Toolbox) -> Vec<Via> {
 pub async fn fetch(cx: &Cx<'_>, ways: &[Via], id: &str, note: bool) -> Result<String, Miss> {
     if ways.contains(&Via::Page) {
         return match webpage::reader() {
-            Some(r) => from_page(r, cx.req.note, id, &page_url(Via::Page, id, note), ErrorCode::NeedVerify).await,
+            Some(r) => from_page(r, cx.req.note, id, &page_url(id), ErrorCode::NeedVerify).await,
             None => Err(Miss::NoReader),
         };
     }
@@ -94,7 +94,7 @@ pub async fn fetch(cx: &Cx<'_>, ways: &[Via], id: &str, note: bool) -> Result<St
                 Box::pin(async move {
                     let bin = cdp::browser_path().ok_or("no browser")?;
                     let reader = Arc::new(cdp::CdpReader::new(bin, cx.tools.data_dir.as_deref()).block(BROWSER_BLOCK));
-                    match from_page(reader, cx.req.note, id, &page_url(Via::Browser, id, note), ErrorCode::Blocked).await {
+                    match from_page(reader, cx.req.note, id, &page_url(id), ErrorCode::Blocked).await {
                         Ok(b) => Ok(b),
                         Err(Miss::NoReader) => Err("headless browser won't open".to_string()),
                         Err(Miss::Failed(f)) => Err(f.raw),
@@ -146,15 +146,12 @@ async fn gave_up(http: &reqwest::Client, origin: &str, id: &str, note: bool, had
     f
 }
 
-/// 在网页里打开哪个地址
-fn page_url(via: Via, id: &str, note: bool) -> String {
-    // 无界面浏览器（Chromium）里图集也要打开 /video/<编号>：/note/<编号> 的数据是服务器直接写在网页里的，网页根本不请求详情接口；
-    // 用视频页的地址打开时网页先请求详情（回复里带 images），然后自己跳去 /note/（S5，2026-12-03）
-    if note && via == Via::Page {
-        format!("https://www.douyin.com/note/{id}")
-    } else {
-        format!("https://www.douyin.com/video/{id}")
-    }
+/// 在网页里打开哪个地址。图集也打开 `/video/<编号>`：`/note/<编号>` 的数据是服务器直接写在网页里的，网页根本不请求详情接口；
+/// 用视频页的地址打开时网页先请求详情（回复里带 images），然后自己跳去 `/note/`。
+/// 2026-12-03 两边都实测过：S5 在 Chromium 里，1.0 第 1 阶段在桌面端的隐藏网页（WKWebView）里，
+/// 两条公开图集用 `/note/` 各开 3 次、等满 20 秒，一次详情请求都没有（0.5.0 的抖音图集在桌面端其实读不到）
+fn page_url(id: &str) -> String {
+    format!("https://www.douyin.com/video/{id}")
 }
 
 /// 在网页里读：打开 `page`，接住网页自己请求到的这个编号的详情。被拦就重新打开，最多 [`ATTEMPTS`] 次。
@@ -304,12 +301,10 @@ mod tests {
         }
     }
 
-    /// 图集在无界面浏览器里打开的是视频页的地址
+    /// 图集和视频一样，打开的是视频页的地址（/note/ 的网页不请求详情接口）
     #[test]
     fn which_page() {
-        assert_eq!(page_url(Via::Browser, "7714497066131233706", true), "https://www.douyin.com/video/7714497066131233706");
-        assert_eq!(page_url(Via::Browser, "7714497066131233706", false), "https://www.douyin.com/video/7714497066131233706");
-        assert_eq!(page_url(Via::Page, "7714497066131233706", false), "https://www.douyin.com/video/7714497066131233706");
+        assert_eq!(page_url("7714497066131233706"), "https://www.douyin.com/video/7714497066131233706");
     }
 
     /// 都不行：说清楚这台机器上要什么，并从爬虫页补上标题、作者、封面
