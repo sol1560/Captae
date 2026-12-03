@@ -21,11 +21,15 @@ function load() {
   ).finally(() => subs.forEach((f) => f()));
 }
 
-/** 服务器状态：第一次用时取，之后一分钟看一次（剩余空间会变） */
+/** 服务器状态：第一次用时取，之后一分钟看一次（剩余空间会变）。标签页看不见时不看（和事件连接一个道理：
+ *  定时去问会让按用量计费的服务器一直醒着，见 events.ts），看得见了马上补看一次 */
 export function useServer(): ServerStatus | null | undefined {
   useEffect(() => {
     if (cur === undefined) load();
-    if (!timer) timer = window.setInterval(load, 60_000);
+    if (!timer) {
+      timer = window.setInterval(() => !document.hidden && load(), 60_000);
+      document.addEventListener("visibilitychange", () => !document.hidden && load());
+    }
   }, []);
   return useSyncExternalStore(
     (f) => {

@@ -47,6 +47,9 @@ function initial(auto: boolean): AppUpdateStatus {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** 演示里 Captae 现在的版本（「关于 Captae」那一行写的那个）。Captae Engine 卡的版本号跟着它（mock-d1.ts） */
+export const mockAppVersion = () => (MODE === "updated" ? NEXT : NOW);
+
 export const updateHandlers: Record<string, MockHandler> = (() => {
   let st: AppUpdateStatus | null = null;
   const cur = (auto: boolean) => (st ??= initial(auto));

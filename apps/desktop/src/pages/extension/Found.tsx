@@ -3,7 +3,7 @@
 // 动效：新发现的一条插在最上面，进场照下载列表（opacity + 上方 8px，弹簧 0.4s 不回弹，其余行让位，配方 c1）；
 // 「不要了」退场 opacity + scale .95、150ms（c3）；换种类不播（功能性数据不重播）。
 // 「插件能做什么」：静态说明。
-import { ClipboardIcon, Copy01Icon, Delete02Icon, Download04Icon, Globe02Icon, Layers01Icon, LinkSquare02Icon, MoreHorizontalIcon, PlayListIcon, SearchList01Icon } from "@hugeicons/core-free-icons";
+import { ClipboardIcon, Copy01Icon, Delete02Icon, Download04Icon, Globe02Icon, Layers01Icon, LinkSquare02Icon, MoreHorizontalIcon, PlayListIcon, SearchList01Icon, SquareLock02Icon } from "@hugeicons/core-free-icons";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { memo, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,7 @@ import type { Sniffed } from "@/lib/types";
 import { Icon, type HugeIcon } from "@/parts";
 import { copyWithToast, downloadSniffed } from "@/shell/actions";
 import { kindOf, sniffIcon, type Kind } from "./model";
+import { WEB } from "@/web/env";
 
 const SPRING = { type: "spring", duration: 0.4, bounce: 0 } as const;
 const EXIT = { duration: 0.15, ease: [0.23, 1, 0.32, 1] } as const;
@@ -128,14 +129,25 @@ const FEATS: [HugeIcon, Key, Key][] = [
   [Layers01Icon, N_("发现的都会出现在 Captae 里"), N_("左边的「浏览器里发现的」和这一页，点一下就能下载")],
 ];
 
+/** 网页版里的说法（D 块）：东西是下到服务器上的，不是「存到电脑上」；「发给 AI」「复制链接时问一句」是连着本机 Captae 才有的，这里不列；
+ *  「发现的」出现在这台服务器的网页里。登录状态怎么交是连服务器才有的一条 */
+const WEB_FEATS: [HugeIcon, Key, Key][] = [
+  [Download04Icon, N_("视频上多一个「下载」"), N_("选清晰度，由这台服务器去下、存在服务器上")],
+  [PlayListIcon, N_("工具栏里列出这个页面能下载的"), N_("视频、声音、图片，还有网页里的在线视频（M3U8）")],
+  [LinkSquare02Icon, N_("右键菜单"), N_("在链接、视频、图片上点右键「用 Captae 下载」")],
+  [SquareLock02Icon, N_("把登录状态交给服务器"), N_("要登录才能看的视频，在插件面板里点一下交上来，每个网站单独确认")],
+  [Layers01Icon, N_("发现的都会出现在这里"), N_("左边的「浏览器里发现的」和这一页，点一下就发到服务器下载")],
+];
+
 export function Features() {
+  const feats = WEB ? WEB_FEATS : FEATS;
   return (
     <section className="cp-sec">
       <div className="cp-sec-h">
         <h2>{t("插件能做什么")}</h2>
       </div>
       <ul className="cp-pane cp-group cp-feats">
-        {FEATS.map(([icon, title, desc]) => (
+        {feats.map(([icon, title, desc]) => (
           <li key={title}>
             <Icon icon={icon} size={16} />
             <div>

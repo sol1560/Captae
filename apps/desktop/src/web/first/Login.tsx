@@ -249,6 +249,8 @@ export function PasswordSetup({ go }: { go: Go }) {
         />
         <TextField size="lg" type="password" label={t("再输一次")} error={b && a !== b ? t("两次输入的不一样") : undefined} value={b} autoComplete="new-password" onChange={(e) => setB(e.target.value)} />
       </div>
+      {/* 访问密码这条路没有恢复码（恢复码是跟着通行密钥给的）：在设的时候就说清楚忘了怎么办 */}
+      <Note>{t("访问密码没有恢复码。忘了的话这里找不回来，只能到部署这台服务器的地方改环境变量，重新设一个。")}</Note>
       <Note>{t("以后配上 https，可以在设置里换成通行密钥。")}</Note>
     </Shell>
   );

@@ -674,7 +674,23 @@ export function Library() {
       />
     );
 
+  /** 点了搜索结果里的一句台词、一张小图：选中那条素材，右栏的小预览从那一秒播 */
+  const playAt = useCallback(
+    (a: Asset, at: number) => {
+      selectById(a.id);
+      setSheet(true);
+      setSeek({ id: a.id, at, n: Date.now() });
+    },
+    [selectById],
+  );
+
   const bigAsset = big && selected?.id === big.id ? selected : null;
+  // 进放大后的预览时侧栏自动收起，出来时放回去（Window.tsx 读 bigView）；另一种对照用的版式（盖一层）不收
+  const bigOn = !!(big && bigAsset && !big.layer);
+  useEffect(() => {
+    setState({ bigView: bigOn }, true);
+  }, [bigOn]);
+  useEffect(() => () => setState({ bigView: false }, true), []);
   const workspace = (w: boolean) =>
     big &&
     bigAsset && (
@@ -753,11 +769,8 @@ export function Library() {
                 selectById(a.id);
                 setSheet(true);
               }}
-              // 点一句：放大，停在那一句（1.0；以前是在右栏的小预览里从那一秒播）
-              onPlay={(a, at) => {
-                selectById(a.id);
-                setBig({ id: a.id, mode: "view", tab: "lines", at });
-              }}
+              // 点一句：在右栏的小预览里从那一秒播（和 0.5.0 一样，方便连着看几条结果）；要放大再点预览上的「放大」
+              onPlay={playAt}
             />
           )}
           {filters.q && (
@@ -769,10 +782,7 @@ export function Library() {
                 selectById(a.id);
                 setSheet(true);
               }}
-              onPlay={(a, at) => {
-                selectById(a.id);
-                setBig({ id: a.id, mode: "view", tab: "lines", at });
-              }}
+              onPlay={playAt}
             />
           )}
           {hasMore && (

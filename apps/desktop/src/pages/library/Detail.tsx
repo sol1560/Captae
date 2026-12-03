@@ -281,7 +281,10 @@ function Actions({ a, onAskTrash, onAskRemove, onTool }: DetailProps) {
     );
   return (
     <div className="cp-dactions">
-      <TipIcon size="sm" variant="secondary" icon={SquareArrowUpRight02Icon} label={isWeb(a) ? t("在浏览器中打开") : WEB ? t("在新标签页打开") : t("用默认程序打开")} onClick={() => openFile(a)} />
+      {/* 网页版：复刻的整站先不给「打开」（回放服务挂到服务器上是第 3 阶段的事），定格版是单个文件，照样能看 */}
+      {!(WEB && isSite(a)) && (
+        <TipIcon size="sm" variant="secondary" icon={SquareArrowUpRight02Icon} label={isWeb(a) ? t("在浏览器中打开") : WEB ? t("在新标签页打开") : t("用默认程序打开")} onClick={() => openFile(a)} />
+      )}
       {WEB ? <SaveButton a={a} /> : <TipIcon size="sm" variant="secondary" icon={Folder01Icon} label={t(REVEAL)} onClick={() => revealFile(a)} />}
       {isSite(a) && <SiteButtons a={a} />}
       {!isImage(a) && !isWeb(a) && !WEB && <ShareButton a={a} />}
@@ -296,7 +299,8 @@ function Actions({ a, onAskTrash, onAskRemove, onTool }: DetailProps) {
   );
 }
 
-/** 复刻的整站：第一页的定格版存成了才给「打开定格版」；有 AI 写的工程（插件里「用 AI 复刻成可改的工程」写的）才给预览、在访达中显示 */
+/** 复刻的整站：第一页的定格版存成了才给「打开定格版」；有 AI 写的工程（插件里「用 AI 复刻成可改的工程」写的）才给预览、在访达中显示。
+ *  网页版只有定格版（在新标签页打开）；AI 复刻的工程要回放服务，先藏着 */
 function SiteButtons({ a }: { a: Asset }) {
   const [snap, setSnap] = useState<string | null>(null);
   const [dir, setDir] = useState<string | null>(null);
@@ -317,7 +321,7 @@ function SiteButtons({ a }: { a: Asset }) {
   return (
     <>
       {snap && <TipIcon size="sm" variant="secondary" icon={File01Icon} label={t("打开定格版（原网站的代码回放不了时看它）")} onClick={() => openSnapshot(snap)} />}
-      {dir && (
+      {dir && !WEB && (
         <>
           <TipIcon size="sm" variant="secondary" icon={AiBrain01Icon} label={t("预览 AI 复刻的工程")} onClick={() => openProject(a)} />
           <TipIcon size="sm" variant="secondary" icon={FolderCodeIcon} label={t("在访达中显示 AI 复刻的工程")} onClick={() => revealProject(dir)} />

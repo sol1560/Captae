@@ -103,6 +103,13 @@ export function hideChecklist() {
   });
 }
 
+/** 网页版设置里的「上手清单 › 重新查看」（网页版没有上手引导，桌面端那个入口藏了）：把关掉的清单放回侧栏。
+ *  几项都做完了的，清掉打的勾从头来（不然放回来也是空的：做完的清单不显示） */
+export function showChecklist() {
+  const all = doneCount(st.ob) === ITEMS.length;
+  setOb({ items: all ? {} : st.ob.items, hidden: false });
+}
+
 /** 设置里的「重新查看上手引导」：清掉「看过了」和清单的「关掉了」，打开引导（会顺手关掉设置） */
 export function restartOnboarding() {
   setPref("onboarded", false);

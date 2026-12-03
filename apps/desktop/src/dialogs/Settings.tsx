@@ -1,4 +1,4 @@
-// 设置弹窗（第二版）：旧界面的设置项全部保留，新增「已登录的网站」「网络」「下载引擎」（来自这次的登录和可靠性工作）。
+// 设置弹窗（第二版）：旧界面的设置项全部保留，新增「已登录的网站」「网络」「Captae Engine」（1.0 以前叫「下载引擎」，卡片在 SettingsEngine.tsx）。
 // 分组用浅灰圆角块装设置行（macOS 系统设置的写法），不用彩色标签。
 // 弹窗用 affectUI 的 Dialog，进退场用它自带的（退场曲线在 theme.css 里换成了 ease-out）。
 // 「已登录的网站」「检查更新」「代理现状」的命令由第一、第二阶段提供：后端还没有这些命令时，对应的那一块不显示。
@@ -17,7 +17,7 @@ import { notify } from "@/lib/notify";
 import { blockedText, checkUpdate, downloadUpdate, openRelease, requestRestart } from "@/lib/appUpdate";
 import { effectiveLang, getSystemLang, loadDeps, onEvent, setSettings, useApp } from "@/lib/store";
 import { notesOf, upcomingNotes } from "@/lib/releaseNotes";
-import type { AppUpdateStatus, EngineReport, EngineStatus, LoginSite, ProxyStatus, Settings } from "@/lib/types";
+import type { AppUpdateStatus, LoginSite, ProxyStatus, Settings } from "@/lib/types";
 import { installWhisper, modelInfo, useWhisper, WHISPER_MODELS } from "@/lib/whisper";
 import { Collapse, Icon, ProgressBar, SiteIcon } from "@/parts";
 import { restartOnboarding } from "@/dialogs/Onboarding";
@@ -577,101 +577,6 @@ function AboutCaptae({ s }: { s: Settings }) {
 
 /* ---------------- 下载引擎 ---------------- */
 
-const DEP_NAME: Record<string, string> = { ffmpeg: "ffmpeg", aria2: "aria2", deno: "deno", python: "Python" };
-
-/** 「deno 2.9.8 (stable, release, aarch64-apple-darwin)」「ffmpeg version 8.0.1 Copyright…」只留版本号 */
-function shortVersion(v?: string | null): string {
-  const m = (v ?? "").match(/\d+(\.\d+)+/);
-  return m ? m[0] : (v ?? "");
-}
-
-/** 1.0 以前的「下载引擎」那一块。设置里已经换成 SettingsEngine.tsx 的 EngineCard；Captae Engine 的后端命令（engine_parts）接上以后删掉这个 */
-export function Engines({ s, open }: { s: Settings; open: boolean }) {
-  const deps = useApp((st) => st.deps);
-  // undefined：还没查；null：后端还没有这个命令（第一阶段做完以前）
-  const [eng, setEng] = useState<EngineStatus | null | undefined>(undefined);
-  const [checking, setChecking] = useState(false);
-  const loadEng = () =>
-    invoke<EngineStatus>("engine_status")
-      .then(setEng)
-      .catch(() => setEng(null));
-  useEffect(() => {
-    if (open) loadEng();
-  }, [open]);
-  const yt = deps?.find((d) => d.key === "ytdlp");
-  const version = eng?.version ?? yt?.version;
-  const custom = eng?.source === "custom";
-  const sub = !version
-    ? deps
-      ? t("没找到下载组件，重新安装 Captae 可以修好")
-      : t("正在检查…")
-    : custom
-      ? t("用的是你在设置里指定的 yt-dlp，不会自动更新")
-      : eng?.checking
-        ? t("正在检查更新…")
-        : eng?.latest && eng.latest !== version
-          ? t("有新版{version}", { version: eng.latest })
-          : eng?.lastError
-            ? t("上次没检查成：{error}", { error: eng.lastError })
-            : eng?.lastCheck
-              ? t("已经是最新的 · 上次检查：{when}", { when: whenLabel(eng.lastCheck) })
-              : t("网站改版以后，要新版的下载引擎才读得到视频");
-  const check = () => {
-    setChecking(true);
-    invoke<EngineReport>("engine_update")
-      .then((r) => {
-        if (r.result === "updated") notify(t("下载引擎已更新到{version}", { version: r.active ?? r.latest ?? "" }), t("之后的下载都用新版本"));
-        else if (r.result === "latest") notify(t("已经是最新的"), `yt-dlp ${r.current ?? version ?? ""}`);
-        else notify(r.result === "skipped" ? t("这次没有检查") : t("没有更新"), r.message);
-      })
-      .catch((e) => notify(t("没有检查成"), errText(e)))
-      .finally(() => {
-        setChecking(false);
-        loadEng();
-        loadDeps();
-      });
-  };
-  // JS 运行时：yt-dlp 读 YouTube 要用（安装包自带 deno；设置里指定的、系统里的 node / bun 也行）
-  const js = deps?.find((d) => d.key === "deno");
-  const jsKind = eng?.jsRuntime?.kind ?? "deno";
-  const others = (deps ?? []).filter((d) => d.key !== "ytdlp" && d.key !== "whisper" && d.key !== "deno");
-  return (
-    <>
-      <Row title={`yt-dlp${version ? ` ${version}` : ""}`} sub={sub}>
-        {eng !== null && !custom && (
-          <Button variant="secondary" size="sm" className="cp-pill" loading={checking || !!eng?.checking} onClick={check}>
-            {t("检查更新")}
-          </Button>
-        )}
-      </Row>
-      <div className="cp-set-sw">
-        <Switch
-          placement="end"
-          label={t("自动更新下载引擎")}
-          description={t("网站改版后旧版本会读不到视频。每天查一次，核对官方签名后才换，新版出问题会自动换回旧版")}
-          checked={s.autoUpdate ?? true}
-          onChange={(e) => setSettings({ autoUpdate: e.target.checked })}
-        />
-      </div>
-      {(js || others.length > 0) && (
-        <div className="cp-engines">
-          {js && (
-            <span data-bad={!js.ok || undefined}>
-              {jsKind} {js.ok ? shortVersion(js.version) : t("没找到")}
-              <small>{js.ok ? t("读取 YouTube 用") : t("YouTube 可能读不了")}</small>
-            </span>
-          )}
-          {others.map((d) => (
-            <span key={d.key} data-bad={!d.ok || undefined}>
-              {DEP_NAME[d.key] ?? d.key} {d.ok ? shortVersion(d.version) : t("没找到")}
-            </span>
-          ))}
-        </div>
-      )}
-    </>
-  );
-}
-
 /* ---------------- 字幕：语音转文字、翻译 ---------------- */
 
 function Whisper() {
@@ -894,6 +799,6 @@ function LazyField({
   );
 }
 
-// —— D2 网页版 开始：网页版的设置（web/Settings.tsx）直接用这里的几块（语言、下载引擎、AI 模型、一行的版式），不另抄一份
-export { AiModel as SetAiModel, Engines as SetEngines, Language as SetLanguage, Row as SetRow };
+// —— D2 网页版 开始：网页版的设置（web/Settings.tsx）直接用这里的几块（语言、AI 模型、语音转文字、一行的版式），不另抄一份
+export { AiModel as SetAiModel, Language as SetLanguage, Row as SetRow, Whisper as SetWhisper };
 // —— D2 网页版 结束

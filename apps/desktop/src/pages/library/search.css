@@ -78,6 +78,15 @@
   padding: 0;
   list-style: none;
 }
+/* 图片那一张卡片：图片不像一条视频里的帧那样有「这条里还有 N 张」可收，放不下就换行 */
+.lib-fr-row[data-wrap] {
+  grid-auto-rows: auto;
+  row-gap: 6px;
+  overflow: visible;
+}
+.lib-fr-images .lib-fr-title {
+  cursor: default;
+}
 .lib-fr {
   position: relative;
   display: block;

@@ -89,7 +89,10 @@ final class StageSession {
   var position: Double = 0
   /// 设计稿：停在这一秒，不真的播（截图稳定）
   var still = false
+  /// 现在这条片子的画面多大（读到了才有）。剪辑页按它的比例摆画面，四周是页面的底色，不垫黑底
+  var videoSize: CGSize?
   @ObservationIgnored private var observer: Any?
+  @ObservationIgnored private var sizeWatch: NSKeyValueObservation?
 
   init() {
     player = AVPlayer()
@@ -106,7 +109,17 @@ final class StageSession {
   /// 开始放这一条。`url` 是文件或者电脑、服务器上的地址（边下边播）
   func play(_ ref: AssetRef, url: URL?, paused: Bool = false) {
     if !ref.same(current) {
-      player.replaceCurrentItem(with: url.map { AVPlayerItem(url: $0) })
+      let item = url.map { AVPlayerItem(url: $0) }
+      player.replaceCurrentItem(with: item)
+      videoSize = nil
+      // 画面的大小要等片子读到了才知道（声音没有画面，一直是 0）
+      sizeWatch = item?.observe(\.presentationSize, options: [.initial, .new]) { [weak self] item, _ in
+        let size = item.presentationSize
+        Task { @MainActor in
+          guard let self, size.width > 0, size.height > 0 else { return }
+          self.videoSize = size
+        }
+      }
     }
     current = ref
     if let t = ref.seek {
@@ -125,6 +138,8 @@ final class StageSession {
   func stop() {
     player.pause()
     player.replaceCurrentItem(with: nil)
+    sizeWatch = nil
+    videoSize = nil
     current = nil
     position = 0
   }

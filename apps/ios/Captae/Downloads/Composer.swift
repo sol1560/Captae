@@ -164,14 +164,14 @@ struct ComposerCard: View {
         target = .phone
         redirectedSite = nil
       } label: {
-        Label(cjk("在", model.phoneLabel, "上下"), systemImage: target == .phone ? "checkmark" : "iphone")
+        Label(cjk("在", model.phoneLabel, "上下"), systemImage: target == .phone ? "checkmark" : model.deviceIcon)
       }
     } label: {
       // 放得下就写全「发到 Sol 的 MacBook Pro」；放不下换成电脑图标 + 名字；再不行截掉名字末尾
       ViewThatFits(in: .horizontal) {
         Chip(icon: nil, text: targetText)
-        Chip(icon: target == .computer ? "laptopcomputer" : "iphone", text: targetName)
-        Chip(icon: target == .computer ? "laptopcomputer" : "iphone", text: targetName, truncate: true)
+        Chip(icon: target == .computer ? "laptopcomputer" : model.deviceIcon, text: targetName)
+        Chip(icon: target == .computer ? "laptopcomputer" : model.deviceIcon, text: targetName, truncate: true)
       }
     }
     .accessibilityLabel("下载到哪里")

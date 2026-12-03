@@ -41,6 +41,7 @@ import tos1 from "./img/tos-01.jpg";
 import tos5 from "./img/tos-05.jpg";
 import webSintel from "./img/web-sintel.jpg";
 import { localizer } from "./mock-i18n";
+import { LONG, LONG_EN, LONG_ZH } from "./mock-long";
 
 export const IMG = { bbb, edEmo, edPlat, sintel1, sintel3, tos1, tos5, webSintel };
 
@@ -191,7 +192,17 @@ const TOS_VARS = [
   { r: "854x356", p: "480p", b: 1_100_000, mb: 112 },
 ];
 
+/** &long：长标题（mock-long.ts），换在前两条在下的任务上 */
 function demoJobs(): Job[] {
+  const L = demoJobs0();
+  if (!LONG) return L;
+  const a = L.find((j) => j.id === 22);
+  const b = L.find((j) => j.id === 23);
+  if (a) a.title = LONG_EN;
+  if (b) b.title = LONG_ZH;
+  return L;
+}
+function demoJobs0(): Job[] {
   const t = T0;
   return [
     job({

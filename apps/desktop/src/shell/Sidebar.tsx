@@ -86,6 +86,8 @@ export function Sidebar({ onToggle }: { onToggle: () => void }) {
     ["agent", AiBrain01Icon, t("AI 助手"), ""],
     ["extension", PuzzleIcon, t("浏览器插件"), ""],
   ];
+  // 网页版 1.0 不做 AI 助手连服务器：侧栏里没有这一项（预设还在下面那一组里，「管理」去的是只有预设的那一页，pages/Agent.tsx）
+  const navShown = WEB ? nav.filter(([id]) => id !== "agent") : nav;
 
   // 「AI 助手」那一行的真实连接状态（mcp_status，30 秒看一次）
   const mcpOn = settings?.mcpOn ?? true;
@@ -121,7 +123,7 @@ export function Sidebar({ onToggle }: { onToggle: () => void }) {
         </div>
 
         <nav className="cp-nav" aria-label={t("页面")}>
-          {nav.map(([id, icon, label, count]) => (
+          {navShown.map(([id, icon, label, count]) => (
             <button
               key={id}
               className="cp-nav-item"

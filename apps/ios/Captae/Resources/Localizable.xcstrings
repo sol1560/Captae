@@ -167,6 +167,23 @@
     "M3U8 测试流" : {},
     "Sintel 预告片" : {},
     "YouTube、B 站、X、抖音等上千个网站都可以，M3U8 和直链也行" : {},
+    "device.phone.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手机"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Phone"
+          }
+        }
+      }
+    },
     "http://127.0.0.1:7890" : {},
     "iPhone Duo 合上：灵动岛沿右侧那一列竖着，摄像头在上" : {
       "localizations" : {
@@ -587,7 +604,16 @@
     "同时下载" : {},
     "和电脑配对" : {},
     "回到同一个 Wi-Fi 后自动发过去" : {},
-    "回到同一个 Wi-Fi 后自动发过去。急着要的话，可以改成在这台手机上下" : {},
+    "回到同一个 Wi-Fi 后自动发过去。急着要的话，可以改成在这台%@上下" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sent automatically once you’re back on the same Wi-Fi. In a hurry? Download on this %@ instead"
+          }
+        }
+      }
+    },
     "回到同一个 Wi-Fi，打开电脑上的 Captae" : {},
     "图里没认出二维码" : {
       "localizations" : {
@@ -609,9 +635,18 @@
         }
       }
     },
+    "在%@上下" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download on this %@"
+          }
+        }
+      }
+    },
     "在「文件」中查看" : {},
     "在同一个 Wi-Fi 里 · 输入电脑上的 6 位数配对" : {},
-    "在手机上下" : {},
     "在电脑上下" : {},
     "在电脑上打开 Captae › 设置 › 手机，打开「让手机连接」" : {},
     "在电脑上打开 Captae › 设置 › 手机，打开「让手机连接」就能看到" : {},
@@ -627,7 +662,16 @@
     },
     "在电脑上的浏览器里打开，用 Captae 插件下" : {},
     "在电脑上看到的 6 位数" : {},
-    "在电脑上，这台手机叫「%@」，配对过的手机可以在电脑的「设置 › 手机」里撤销" : {},
+    "在电脑上，这台%@叫「%@」，可以在电脑的「设置 › 手机」里撤销配对" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On the computer, this %1$@ is called “%2$@”. You can unpair it under “Settings › Phones” on the computer"
+          }
+        }
+      }
+    },
     "在线" : {
       "localizations" : {
         "en" : {
@@ -694,6 +738,16 @@
       }
     },
     "存到" : {},
+    "存到%@的进度" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Progress of saving to this %@"
+          }
+        }
+      }
+    },
     "存到了「文件」› Captae" : {
       "localizations" : {
         "en" : {
@@ -769,7 +823,16 @@
     "开源许可" : {},
     "快好了，正在生成视频文件" : {},
     "总进度" : {},
-    "手机" : {},
+    "手机" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "phone"
+          }
+        }
+      }
+    },
     "打开 Captae 以后发到" : {
       "localizations" : {
         "en" : {
@@ -886,12 +949,12 @@
         }
       }
     },
-    "撤销以后，这台手机不能再把链接发给这台电脑，也看不到它的素材库，等它上线的任务一起去掉。要再用就重新配对。电脑那边「已配对的手机」里还有这台手机，到电脑的「设置 › 手机」里撤销" : {
+    "撤销以后，这台%@不能再把链接发给这台电脑，也看不到它的素材库，等它上线的任务一起去掉。要再用就重新配对。电脑那边「已配对的手机」里还留着它，到电脑的「设置 › 手机」里撤销" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "After unpairing, this phone can't send links to this computer or see its library, and downloads waiting for it are removed. Pair again to use it. The computer still lists this phone under Paired Phones; remove it in Settings › Phones on the computer."
+            "value" : "After you remove it, this %@ can’t send links to this computer or see its library, and tasks waiting for it are dropped. Pair again to use it. It still appears under “Paired phones” on the computer; remove it there under “Settings › Phones”"
           }
         }
       }
@@ -1059,12 +1122,12 @@
         }
       }
     },
-    "没能存到手机" : {
+    "没能存到%@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Couldn't save to phone"
+            "value" : "Couldn’t save to this %@"
           }
         }
       }
@@ -1099,12 +1162,12 @@
         }
       }
     },
-    "没能开始存到手机" : {
+    "没能开始存到%@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Couldn't start saving to phone"
+            "value" : "Couldn’t start saving to this %@"
           }
         }
       }
@@ -1291,7 +1354,16 @@
     },
     "现在连不上，回到同一个 Wi-Fi 后自动发过去" : {},
     "生成视频文件" : {},
-    "用这台手机扫电脑上的二维码" : {},
+    "用这台%@扫电脑上的二维码" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan the QR code on your computer with this %@"
+          }
+        }
+      }
+    },
     "电脑" : {},
     "电脑上有登录状态，交给电脑下" : {},
     "电脑和服务器" : {
@@ -1341,7 +1413,16 @@
       }
     },
     "的视频在电脑上下" : {},
-    "直链和 M3U8 在这台手机上下，YouTube、B 站这类网站交给电脑下" : {},
+    "直链和 M3U8 在这台%@上下，YouTube、B 站这类网站交给电脑下" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Direct links and M3U8 download on this %@. Sites like YouTube and Bilibili go to your computer"
+          }
+        }
+      }
+    },
     "相册" : {
       "localizations" : {
         "en" : {
@@ -1519,12 +1600,12 @@
         }
       }
     },
-    "要重新配对：在电脑上被撤销了，或者这台手机的钥匙串清掉了" : {
+    "要重新配对：在电脑上被撤销了，或者这台%@的钥匙串清掉了" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Needs pairing again: it was removed on the computer, or this phone's keychain was cleared"
+            "value" : "Pair again: it was removed on the computer, or this %@’s keychain was cleared"
           }
         }
       }
@@ -1599,7 +1680,16 @@
       }
     },
     "还没读到标题" : {},
-    "这 %lld 个改成在这台手机上下" : {},
+    "这 %lld 个改成在这台%@上下" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download these %1$lld on this %2$@ instead"
+          }
+        }
+      }
+    },
     "这不是 Captae 的配对二维码" : {
       "localizations" : {
         "en" : {
@@ -1621,12 +1711,12 @@
         }
       }
     },
-    "这台手机只下直链和 M3U8，这一条留着等电脑" : {
+    "这台%@只下直链和 M3U8，这一条留着等电脑" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This phone only downloads direct links and M3U8. This one waits for your computer."
+            "value" : "This %@ only downloads direct links and M3U8. This one waits for the computer"
           }
         }
       }
@@ -1736,8 +1826,26 @@
         }
       }
     },
-    "都改成在这台手机上下" : {},
-    "配好以后，手机上的链接可以交给电脑下，也能看电脑上的素材库" : {},
+    "都改成在这台%@上下" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download them all on this %@ instead"
+          }
+        }
+      }
+    },
+    "配好以后，%@上的链接可以交给电脑下，也能看电脑上的素材库" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Once paired, you can hand links on this %@ to your computer and browse the computer’s library"
+          }
+        }
+      }
+    },
     "配好以后，链接可以直接发给这台电脑下，也能看它的素材库" : {
       "localizations" : {
         "en" : {

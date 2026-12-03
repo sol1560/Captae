@@ -75,7 +75,7 @@ struct ShareCard: View {
         } else if let computer = computerName {
           Picker("下载到哪里", selection: $target) {
             Text("电脑").tag(ShareChoice.Target.computer)
-            Text("手机").tag(ShareChoice.Target.phone)
+            Text(verbatim: ThisDevice.title).tag(ShareChoice.Target.phone)
           }
           .pickerStyle(.segmented)
           .disabled(reading)

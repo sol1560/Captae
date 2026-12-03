@@ -42,10 +42,11 @@ struct LibraryView: View {
   }
 
   var body: some View {
-    PaneSplit(mode: $mode, showsSecondary: model.librarySelection != nil) {
+    PaneSplit(mode: $mode, showsSecondary: model.librarySelection != nil, onBack: { model.librarySelection = nil }) {
       LibraryGrid()
     } secondary: {
-      AssetStage(ref: model.librarySelection)
+      // 窄的时候收回去的那一小段里还画着刚才那条（Design/PaneSplit.swift 的 Lingering）
+      Lingering(value: model.librarySelection, single: mode == .single) { AssetStage(ref: $0) }
     }
     .pageBackground()
     .deviceTitle(detail: detail)

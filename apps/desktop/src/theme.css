@@ -216,6 +216,12 @@ button {
 .ui-text-field {
   --ui-tf-ease: var(--ease-out-quint);
 }
+/* 文本框里的图标前缀（搜索框的放大镜）：affectUI 让前后缀先于输入的字收窄（那是给长的文字前缀用的）。
+ * 框窄、里面有字、又多出清除按钮时，图标那一格被挤得只剩一半，放大镜看着像半个圆弧。图标不跟着收窄 */
+.ui-tf__affix:has(> svg) {
+  flex: none;
+  overflow: visible;
+}
 .ui-switch,
 .ui-sw {
   --ui-sw-ease: var(--ease-out-quint);
@@ -2085,18 +2091,6 @@ button {
 .cp-site .st.on {
   color: var(--ok);
 }
-.cp-engines {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  padding: 12px 0;
-  font-size: 12.5px;
-  color: var(--ink-2);
-}
-.cp-engines small {
-  color: var(--ink-3);
-  margin-left: 4px;
-}
 
 /* ---------------- 新界面补充 ---------------- */
 .cp-progress[data-tone="err"] > i {
@@ -2814,9 +2808,6 @@ button {
   font-size: 12px;
   color: var(--ink-3);
   white-space: nowrap;
-}
-.cp-engines [data-bad] {
-  color: var(--err);
 }
 /* 详情里「这个视频在一个播放列表里」 */
 .cp-dplaylist {

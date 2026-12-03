@@ -9,6 +9,8 @@ import { go } from "@/lib/route";
 import { addJob, jobAction } from "@/lib/store";
 import type { Job } from "@/lib/types";
 import { copyWithToast, openDialog, openLogin } from "@/shell/actions";
+import { WEB } from "@/web/env";
+import { setWebSettingsAt } from "@/web/server";
 import { errorText, recBusy, recording, type FailAction, type View } from "./model";
 
 /** 用户点过「重试」的任务：再失败时状态块抖一次（配方 b3） */
@@ -39,6 +41,12 @@ export function runFail(j: Job, a: FailAction) {
   switch (a) {
     case "login":
     case "verify":
+      // 网页版：不开登录窗口（服务器上开了用户也看不见），去「设置 › 已登录的网站」交登录状态
+      if (WEB) {
+        setWebSettingsAt("cookies");
+        openDialog("settings");
+        break;
+      }
       openLogin(j, a);
       break;
     case "retry":

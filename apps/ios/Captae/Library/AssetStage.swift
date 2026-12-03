@@ -11,14 +11,21 @@ import SwiftUI
 struct AssetStage: View {
   /// 看的是哪一条；nil = 还没选
   var ref: AssetRef?
+  @Environment(\.paneMode) private var mode
+
+  /// 只显示一格时这一格是整个滑进滑出的（Design/PaneSplit.swift）：里面的内容直接换，不在滑的途中再自己淡入淡出一遍
+  /// （一个容器只做一次入场）。并排时照旧交叉淡化
+  private var swap: AnyTransition { mode == .single ? .identity : .opacity }
 
   var body: some View {
     if let ref {
       StageContent(ref: ref)
         // 换了一条素材才重建；开合、转向不重建
         .id("\(ref.source)/\(ref.asset.id)")
+        .transition(swap)
     } else {
       StageEmpty()
+        .transition(swap)
     }
   }
 }
@@ -476,7 +483,7 @@ private struct SavingProgress: View {
           .monospacedDigit()
           .foregroundStyle(Palette.ink)
       }
-      ProgressBar(value: progress.fraction, label: "存到手机的进度")
+      ProgressBar(value: progress.fraction, label: ThisDevice.line { String(localized: "存到\($0)的进度") })
       HStack {
         Text("\(Fmt.mb(total * progress.fraction)) / \(Fmt.mb(total))\(remaining)")
           .font(.cpMeta)

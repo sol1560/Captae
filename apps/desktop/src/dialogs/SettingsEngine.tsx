@@ -17,6 +17,7 @@ import { loadDeps, setSettings } from "@/lib/store";
 import type { Settings } from "@/lib/types";
 import { Collapse, ProgressBar } from "@/parts";
 import type { FrameIndex } from "@/pages/library/FrameHits";
+import { WEB } from "@/web/env";
 import "./settings-engine.css";
 
 /* ---------------- Captae Engine ---------------- */
@@ -183,11 +184,18 @@ export function EngineCard({ s, open }: { s: Settings; open: boolean }) {
                   </div>
                 ))}
               </dl>
-              <p>{t("这几个工具是各自独立的程序，原样随 Captae 一起装，Captae 只是调用它们。许可证全文装在这台电脑上；FFmpeg、aria2、yt-dlp 的源码和每个版本的安装包放在一起。")}</p>
+              <p>
+                {WEB
+                  ? t("这几个工具是各自独立的程序，原样放在镜像里，Captae 只是调用它们。许可证全文和它们一起放在镜像里；FFmpeg、aria2、yt-dlp 的源码和每个版本的发布放在一起。")
+                  : t("这几个工具是各自独立的程序，原样随 Captae 一起装，Captae 只是调用它们。许可证全文装在这台电脑上；FFmpeg、aria2、yt-dlp 的源码和每个版本的安装包放在一起。")}
+              </p>
               <div className="acts">
-                <Button variant="secondary" size="sm" className="cp-pill" onClick={() => invoke("open_licenses").catch((e) => notify(t("没有打开"), errText(e)))}>
-                  {t("看许可证全文")}
-                </Button>
+                {/* 网页版：许可证全文在服务器上，没有「在这台电脑上打开文件夹」这回事 */}
+                {!WEB && (
+                  <Button variant="secondary" size="sm" className="cp-pill" onClick={() => invoke("open_licenses").catch((e) => notify(t("没有打开"), errText(e)))}>
+                    {t("看许可证全文")}
+                  </Button>
+                )}
                 <Button variant="ghost" size="sm" onClick={() => openUrl(RELEASES).catch(() => undefined)}>
                   {t("去拿源码")}
                 </Button>

@@ -350,6 +350,41 @@
 .wb-f-key .ok {
   margin-left: 8px;
 }
+/* 片段跟着状态变：没测、测试中是中性的灰，结果出来才上色（状态色只上小图标） */
+.cp-frag .idle {
+  flex: none;
+  color: var(--ink-3);
+}
+.cp-frag .warn {
+  flex: none;
+  color: var(--warn);
+}
+.cp-frag .err {
+  flex: none;
+  color: var(--err);
+}
+.wb-f-addr[data-example] {
+  color: var(--ink-3);
+}
+/* 手机上卡片窄：片段不伸出头图（各自从 left 起，右边留 36px） */
+.wb-f-addr {
+  max-width: calc(100% - 72px);
+  box-sizing: border-box;
+}
+.wb-f-net {
+  max-width: calc(100% - 128px);
+  box-sizing: border-box;
+}
+.wb-f-addr,
+.wb-f-net b,
+.wb-f-net span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-f-net > div {
+  min-width: 0;
+}
 /* 代理地址和测试结果 */
 .wb-f-addr {
   left: 36px;
@@ -629,19 +664,9 @@
   gap: 6px;
 }
 
-/* ---------------- AI 助手页的说明卡 ---------------- */
-.wb-agentnote {
-  padding: 14px 16px;
-}
-.wb-agentnote b {
-  font-size: 13.5px;
-  font-weight: 600;
-}
-.wb-agentnote p {
-  margin: 4px 0 0;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--ink-3);
+/* ---------------- 网页版的「预设」页（#/agent 在网页版里只剩预设）：一列，不拉满 ---------------- */
+.cp-page-grid[data-single] {
+  grid-template-columns: minmax(0, 640px);
 }
 
 /* ---------------- 右下角的上传卡（浮在内容上：玻璃） ---------------- */
@@ -676,6 +701,8 @@
 }
 .wb-up ul {
   display: grid;
+  /* 一列，而且不许被里面的字撑宽：不写的话很长的文件名（不折行）会把这一行撑出卡片，进度和取消按钮跟着被顶出去 */
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   margin: 0;
   padding: 0;

@@ -27,6 +27,8 @@ export type ServerStatus = {
   };
   /** 登录用的是通行密钥还是访问密码（部署的人显式打开 CAPTAE_ALLOW_PASSWORD=1 才有后一种） */
   auth: "passkey" | "password";
+  /** 这个镜像带不带语音转文字。默认镜像不带（带 Python 的是可选的镜像变体），不带时设置里「字幕」那一组只写一句说明和怎么换镜像 */
+  whisper?: boolean;
 };
 
 /** passkey_list：设置里「通行密钥」 */
@@ -48,4 +50,4 @@ export type ExtDevice = { id: string; browser: string; os: string; version: stri
 export type Playable = { ok: true } | { ok: false; why: "video" | "audio"; vcodec: string; acodec: string };
 
 /** 上传的一个文件 */
-export type UploadItem = { id: number; name: string; size: number; sent: number; st: "wait" | "run" | "done" | "err"; err?: string; /** 剩余秒数 */ eta?: number | null };
+export type UploadItem = { id: number; name: string; size: number; sent: number; st: "wait" | "run" | "done" | "err"; err?: string; /** 剩余秒数 */ eta?: number | null; /** 传完以后它在服务器上的路径（服务器回的） */ path?: string };

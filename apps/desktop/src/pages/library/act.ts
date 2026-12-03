@@ -208,8 +208,10 @@ export function cancelOp(a: Asset, k: OpKind, op: Op) {
 /* ---------------- 打开、显示、复制 ---------------- */
 
 export function openFile(a: Asset) {
-  // D2 网页版：没有「默认程序」，在新标签页里打开服务器上的这个文件（复刻的整站照旧，回放挂在同一个地址下）
+  // D2 网页版：没有「默认程序」，在新标签页里打开服务器上的这个文件
   if (WEB && a.type !== "site") return openInTab(a.path);
+  // 网页版里复刻的整站还回放不了（回放服务挂到服务器上是第 3 阶段的事）：按钮和菜单项都藏了，双击走到这里时说一句
+  if (WEB) return notify(t("网页版还不能回放复刻的网站"), t("有定格版的话，可以在右边的详情里打开"));
   // 复刻的整站：Captae 起回放服务，用默认浏览器打开（site.rs）
   if (a.type === "site") {
     invoke("site_open", { id: a.id }).catch((e) => notify(t("复刻的网站没能打开"), errText(e)));
@@ -226,6 +228,8 @@ export function revealProject(dir: string) {
 }
 /** 复刻的整站里第一页的定格版（存网页那样的单个 .html，原站的代码回放不了时看它）。路径由 site_snapshot 给（真有这个文件才给，见 Detail.tsx 的 SiteButtons） */
 export function openSnapshot(path: string) {
+  // 网页版：定格版是服务器上的一个 .html，在新标签页打开
+  if (WEB) return openInTab(path);
   invoke("open_path", { path }).catch((e) => notify(t("这个复刻没有定格版"), errText(e)));
 }
 export function revealFile(a: Asset) {

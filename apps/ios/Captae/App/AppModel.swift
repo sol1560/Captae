@@ -305,9 +305,9 @@ final class AppModel {
   /// 「这台 iPhone」「这台 iPad」
   var phoneLabel: String { cjk("这台", phoneName) }
   /// 这台设备的图标
-  var deviceIcon: String { UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone" }
+  var deviceIcon: String { ThisDevice.icon }
   /// 句子里说这台设备的那个词：「手机」或者「iPad」（「存到手机」「存到 iPad」）
-  var deviceNoun: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : String(localized: "手机") }
+  var deviceNoun: String { ThisDevice.noun }
 
   var computerItems: [DownloadItem] { items.filter { $0.placement == .computer } }
   /// 一台电脑上的任务和等它上线的（演示数据、没配对时存下的待发任务没有设备 id，算在现在看的那台上）

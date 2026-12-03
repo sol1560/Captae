@@ -13,6 +13,7 @@
 // 想一打开就选中某一条，用真实的跳转地址：#/library?asset=124
 import type { Asset, SubInfo, Track } from "@/pages/library/model";
 import type { MockCtx, MockHandler } from "./mock";
+import { LONG, LONG_EN, LONG_ZH } from "./mock-long";
 import { catFilter, decorate } from "./mock-categories";
 
 const qs = new URLSearchParams(location.search);
@@ -489,6 +490,13 @@ function lib(ctx: MockCtx): Map<number, Asset> {
       const hand = handmade(ctx.img);
       const low = Math.min(...hand.map((s) => s.id));
       for (const s of [...hand, ...generated(ctx.img, low - 1)]) db.set(s.id, make(s));
+      // &long：长标题（看网格卡片、详情会不会被挤坏）：前两条换成一条很长的中文标题、一条很长的英文文件名
+      if (LONG) {
+        const a = db.get(128);
+        const b = db.get(127);
+        if (a) a.title = LONG_ZH;
+        if (b) b.title = LONG_EN;
+      }
     }
   }
   // 下载页里刚下完的任务（演示后端给它们分了新的 assetId）也放进来

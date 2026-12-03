@@ -25,10 +25,10 @@ struct SearchView: View {
 
   var body: some View {
     @Bindable var model = model
-    PaneSplit(mode: $mode, showsSecondary: model.searchSelection != nil) {
+    PaneSplit(mode: $mode, showsSecondary: model.searchSelection != nil, onBack: { model.searchSelection = nil }) {
       SearchResults()
     } secondary: {
-      AssetStage(ref: model.searchSelection)
+      Lingering(value: model.searchSelection, single: mode == .single) { AssetStage(ref: $0) }
     }
     .pageBackground()
     .navigationTitle(detail.map { edge != nil ? $0.title : "" } ?? String(localized: "搜索"))

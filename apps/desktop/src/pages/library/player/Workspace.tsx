@@ -202,6 +202,7 @@ export function Workspace({ a, mode, onMode, tab, onTab, at, wide, onClose }: Wo
               onSegments={(segments) => setEdl({ ...edl, segments })}
               keys={keys}
               lossless={lossless}
+              fps={p.info?.fps}
               cues={cues}
               markIn={markIn}
               onMarkIn={doMarkIn}

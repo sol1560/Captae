@@ -1,27 +1,31 @@
 // 网页版的设置（1.0 设计稿 D2）：还是系统设置式的分组、白卡里一行一项（dialogs/Settings.tsx 的写法），只是组不一样。
 // 网页版特有或变了的：保存位置（只读）、通行密钥、已登录的网站（上传 cookies.txt、插件交上来）、网络（代理带测试）、手机（不在同一个 Wi-Fi 也能用）、关于（镜像版本，怎么更新）。
-// 和桌面端一样的直接用桌面端的那几块：语言、同时下载、下载加速、下载引擎、AI 模型。
+// 和桌面端一样的直接用桌面端的那几块：语言、同时下载、下载加速、Captae Engine、AI 模型。
 // 桌面端有、这里没有的：复制链接时问我（剪贴板在用户的电脑上）、更改保存位置、用显卡加速转换、也读取浏览器里的登录状态、
-// 语音转文字（镜像里没有 Python，装不上，见 spikes/s3/RESULT.md 第 11 节）、AI 助手的总开关、自动更新 Captae、上手引导。
+// AI 助手的总开关、自动更新 Captae、上手引导（换成「上手清单 › 重新查看」，把侧栏关掉的清单放回来）。
+// 字幕 › 语音转文字：默认镜像不带（要 Python，做成可选的镜像变体）。服务器说没有（server_status 的 whisper）时只写一句
+// 「这台服务器没装语音转文字」和怎么换成带它的镜像；说有时照桌面端的样子。
 // 设计稿编号：W7-settings-storage、-storage-r2、-passkeys、-cookies、-proxy、-phone、-about。
 //
 // 动效（这一步不加）：行的增删直接换，不做动画（低频、只有几行，下面有提示条交代发生了什么，同「设置 › 手机」）；
 // 「怎么更新」展开收起用 parts 的 Collapse（配方 e：270ms / 200ms）；测试代理时那一句用 ShimmerText 扫光（配方 m）。
-import { Add01Icon, AlertCircleIcon, CheckmarkCircle02Icon, Delete02Icon, Key01Icon, Upload04Icon } from "@hugeicons/core-free-icons";
+import { Add01Icon, AlertCircleIcon, ArrowUpRight01Icon, CheckmarkCircle02Icon, Delete02Icon, Key01Icon, Upload04Icon } from "@hugeicons/core-free-icons";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { AlertDialog, Dialog } from "@/components/ui/dialog";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { lang, t, tAny } from "@/i18n";
-import { errText, invoke } from "@/lib/bridge";
+import { errText, invoke, openUrl } from "@/lib/bridge";
 import { dayLabel } from "@/lib/format";
 import { notify } from "@/lib/notify";
 import { go } from "@/lib/route";
 import { setSettings } from "@/lib/store";
 import type { Settings } from "@/lib/types";
 import { Collapse, Icon, SiteIcon } from "@/parts";
-import { SetAiModel, SetEngines, SetLanguage, SetRow as Row } from "@/dialogs/Settings";
+import { showChecklist } from "@/dialogs/onboarding/state";
+import { SetAiModel, SetLanguage, SetRow as Row, SetWhisper } from "@/dialogs/Settings";
+import { EngineCard } from "@/dialogs/SettingsEngine";
 import { Phones } from "@/dialogs/SettingsPhones";
 import { openDialog } from "@/shell/actions";
 import { webParam } from "./env";
@@ -90,10 +94,7 @@ export function WebSettingsBody({ s, open }: { s: Settings; open: boolean }) {
         <ProxySet s={s} />
       </div>
 
-      <h3 className="cp-set-h">{t("下载引擎")}</h3>
-      <div className="cp-group">
-        <SetEngines s={s} open={open} />
-      </div>
+      <EngineCard s={s} open={open} />
 
       <h3 className="cp-set-h" id="set-ai">
         {t("AI 模型")}
@@ -120,11 +121,57 @@ export function WebSettingsBody({ s, open }: { s: Settings; open: boolean }) {
         </div>
       </div>
 
+      <Speech />
+
       <span id="set-phone" />
       <Phones open={open} />
 
       <About open={open} />
+
+      <h3 className="cp-set-h">{t("帮助")}</h3>
+      <div className="cp-group">
+        <Row title={t("上手清单")} sub={t("侧栏里那张清单关掉以后，从这里放回来")}>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="cp-pill"
+            onClick={() => {
+              showChecklist();
+              openDialog(null);
+            }}
+          >
+            {t("重新查看")}
+          </Button>
+        </Row>
+      </div>
     </div>
+  );
+}
+
+/* ---------------- 字幕：语音转文字（默认镜像不带） ---------------- */
+
+/** 部署说明里讲镜像变体的那一节（文档还没写，位置先定在这里） */
+const DOC_WHISPER = "https://github.com/sol1560/Captae/blob/main/docs/DEPLOY.md#speech-to-text";
+
+function Speech() {
+  const s = useServer();
+  // 还没问到服务器：先不画这一组，免得先闪一下「没装」
+  if (!s) return null;
+  return (
+    <>
+      <h3 className="cp-set-h">{t("字幕")}</h3>
+      <div className="cp-group">
+        {s.whisper ? (
+          <SetWhisper />
+        ) : (
+          <Row title={t("这台服务器没装语音转文字")} sub={t("默认的镜像不带它（要多装一套 Python，镜像会大不少）。换成带语音转文字的镜像重新部署一次就有，素材和设置都不动。网站自带的字幕不受影响")}>
+            <Button variant="secondary" size="sm" className="cp-pill" iconRight={<Icon icon={ArrowUpRight01Icon} size={14} />} onClick={() => openUrl(DOC_WHISPER).catch(() => undefined)}>
+              {t("怎么换")}
+            </Button>
+          </Row>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -533,6 +580,8 @@ function About({ open }: { open: boolean }) {
             {t("检查更新")}
           </Button>
         </div>
+        {/* 事件连接什么时候断：web/events.ts。按用量计费、没人用就休眠的平台（Cloudflare）上，页面一直连着服务器就一直不睡 */}
+        <Row title={t("这一页不在眼前时会断开")} sub={t("切到别的标签页、把浏览器收起来以后，这一页不再连着服务器，回来时自动连上、补上这段时间的变化。下载照常在服务器上进行。按用量计费的平台上，这样没人看的时候服务器才能休眠")} />
         <div className="cp-set-notes">
           <button className="cp-link" aria-expanded={how || !!a.latest} onClick={() => setHow((o) => !o)}>
             {how || a.latest ? t("怎么更新") : t("怎么更新到新版本")}

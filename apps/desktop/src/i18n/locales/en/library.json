@@ -507,5 +507,13 @@
   "字幕里写": "Subtitles show",
   "只要译文": "Translation only",
   "原文 + 译文": "Original + translation",
-  "另存一份新视频，原文件不变。译文在上，原文在下、小一号": "Saves a new video and leaves the original as is. Translation on top, original below in a smaller size"
+  "另存一份新视频，原文件不变。译文在上，原文在下、小一号": "Saves a new video and leaves the original as is. Translation on top, original below in a smaller size",
+  "图片§搜索结果里「画面相近的」那一组，图片素材的小标题": "Images",
+  "图片「{title}」，看这张图": "Image “{title}”, show this image",
+  "刚上传的": "Just uploaded",
+  "正在上传「{name}」…": "Uploading “{name}”…",
+  "上传一个…": "Upload one…",
+  "用素材库里的音乐，或者从这台设备上传一个": "Use music from the Library, or upload one from this device",
+  "网页版还不能回放复刻的网站": "The web version can’t replay cloned sites yet",
+  "有定格版的话，可以在右边的详情里打开": "If there’s a snapshot, you can open it from the details on the right"
 }

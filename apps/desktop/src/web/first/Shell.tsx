@@ -20,6 +20,8 @@ export const SETUP_STEPS = 4;
 
 export type ShellProps = {
   art: Art;
+  /** 头图上的界面片段要跟着这一页的状态变时传进来（代理测没测、通行密钥创建没有）；不传就用 art 自己的 */
+  scene?: ReactNode;
   /** 第一次打开的第几步（从 0 数）；登录页这类不是分步的不传，底栏中间就不画步骤点 */
   step?: number;
   title: string;
@@ -34,7 +36,7 @@ export type ShellProps = {
   onSubmit?: () => void;
 };
 
-export function Shell({ art, step, title, lead, children, back, next, low, onSubmit }: ShellProps) {
+export function Shell({ art, scene, step, title, lead, children, back, next, low, onSubmit }: ShellProps) {
   const id = useId();
   return (
     <div className="cp wb">
@@ -57,7 +59,7 @@ export function Shell({ art, step, title, lead, children, back, next, low, onSub
         <div className="cp-ob-art">
           <img src={art.image} alt="" draggable={false} data-on style={art.at ? { objectPosition: art.at } : undefined} />
           <div className="cp-ob-scene" aria-hidden data-on>
-            <art.Scene />
+            {scene ?? <art.Scene />}
           </div>
         </div>
         <div className="cp-ob-body wb-body">
