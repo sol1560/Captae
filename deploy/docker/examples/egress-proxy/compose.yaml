@@ -1,0 +1,56 @@
+# 兜底：Captae 的容器自己连不到任何地方，往外的请求全经一个不放行内网地址的代理。说明：docs/DEPLOY.md「不让它碰内网」
+#
+# 为什么要：Captae 自己会拦内网和云平台元数据地址，但下载工具（yt-dlp、ffmpeg）自己跟的跳转、自己做的第二次域名解析它管不到。
+# 这里 captae 只接在一个出不去的网络（inner）上；代理（egress）两头都接，它在自己这头解析域名，
+# 解析出来是内网、回环、链路本地（169.254.169.254 这类元数据地址）的一律拒绝。
+#
+#   docker compose up -d
+#   docker compose logs captae | grep CAPTAE_CLAIM_CODE
+#   第一次打开走到「代理」那一页时填 http://egress:3128，点「测试」；以后在「设置 › 网络」里也能改
+#   （要再套一层自己的上游代理：在 squid.conf 末尾照里面的注释加 cache_peer）
+#
+# 这一份只管出口。https 照 examples/caddy、cloudflare-tunnel、tailscale 的做法加在前面：
+# 把那边的 caddy / cloudflared 服务抄过来，networks 写 [inner, outer]。
+services:
+  captae:
+    image: ${CAPTAE_IMAGE:-ghcr.io/sol1560/captae-server:latest}
+    restart: unless-stopped
+    networks:
+      - inner
+    volumes:
+      - captae-data:/data
+    environment:
+      CAPTAE_ORIGIN: ${CAPTAE_ORIGIN:-http://localhost:8787}
+    stop_grace_period: 10s
+
+  # 进来的口：captae 在出不去的网络上，端口不能直接发布到宿主机，由这个小转发替它开（只在这台机器上开）
+  door:
+    image: alpine/socat:latest
+    restart: unless-stopped
+    command: TCP-LISTEN:8787,fork,reuseaddr TCP:captae:8787
+    networks:
+      - inner
+      - outer
+    ports:
+      - "127.0.0.1:8787:8787"
+    depends_on:
+      - captae
+
+  # 出去的口
+  egress:
+    image: ubuntu/squid:latest
+    restart: unless-stopped
+    networks:
+      - inner
+      - outer
+    volumes:
+      - ./squid.conf:/etc/squid/squid.conf:ro
+
+networks:
+  # internal：这个网络上的容器没有通到外面的路由
+  inner:
+    internal: true
+  outer:
+
+volumes:
+  captae-data:
