@@ -364,16 +364,6 @@
         }
       }
     },
-    "不留白" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No padding"
-          }
-        }
-      }
-    },
     "不重新编码，原文件不动" : {
       "localizations" : {
         "en" : {
@@ -850,6 +840,16 @@
       }
     },
     "在电脑上下" : {},
+    "在电脑上导出" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export on Computer"
+          }
+        }
+      }
+    },
     "在电脑上打开 Captae › 设置 › 手机，打开「让手机连接」" : {},
     "在电脑上打开 Captae › 设置 › 手机，打开「让手机连接」就能看到" : {},
     "在电脑上打开 Captae › 设置 › 手机，扫那里的二维码" : {
@@ -1182,6 +1182,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Export cuts"
+          }
+        }
+      }
+    },
+    "按字幕剪时的留白" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Padding when cutting by transcript"
           }
         }
       }
@@ -1926,16 +1936,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Padding"
-          }
-        }
-      }
-    },
-    "留白 %@ 秒" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Padding %@ s"
           }
         }
       }

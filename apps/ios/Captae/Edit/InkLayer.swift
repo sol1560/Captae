@@ -1,7 +1,7 @@
 // 逐句字幕上的笔画：手指或 Apple Pencil 在列表上画，松手以后认成「划掉这一句」或者「圈住这几句」（Edit/Ink.swift）。
 // 和列表上下滚动怎么分：起笔先走 10 点再看方向。横着起笔的是笔画，这一笔画完之前列表不滚；竖着起笔的是滚动，笔画不管。
 // 手指和笔是同一条规矩（只看位置，不看是谁画的）：圈也要横着起笔。
-// 做法：一个自己的手势识别器，列表的滚动手势等它判完（判成不是笔画就马上放行）。
+// 做法：一个自己的手势识别器，列表的滚动手势、系统「在内容上往右滑返回」的手势都等它判完（判成不是笔画就马上放行）。
 // Apple Pencil Pro 多的三样（都只是额外的，不依赖）：捏一下出工具盘、双击换工具（`PencilProHost`）、悬停预览那一帧（时间轴上，Edit/EditView.swift）。
 // 模拟器上接不了笔：这三样和真笔画的笔画都没验证，见 work/1.0/p4/a/RESULT.md。
 import Observation
@@ -34,6 +34,16 @@ final class InkRecognizer: UIGestureRecognizer {
       state = .failed
       return
     }
+    // 贴着这一页左边缘起手的是「滑回上一页」（从右往左写的语言里是右边缘），不是笔画
+    if let page = view?.window {
+      let x = t.location(in: page).x
+      let rtl = page.effectiveUserInterfaceLayoutDirection == .rightToLeft
+      let edge = rtl ? page.bounds.width - page.safeAreaInsets.right - x : x - page.safeAreaInsets.left
+      if edge < 28 {
+        state = .failed
+        return
+      }
+    }
     origin = t.location(in: view)
   }
 
@@ -57,9 +67,16 @@ final class InkRecognizer: UIGestureRecognizer {
     state = state == .possible ? .failed : .cancelled
   }
 
-  /// 列表的滚动手势等这一个判完：判成笔画就不滚，判成不是就马上滚
+  /// 别的拖动手势等这一个判完：判成笔画它们就不动，判成不是（竖着起笔、贴着边缘起手）就马上放行。
+  /// 一个是列表的上下滚动；一个是导航的滑回上一页（iOS 26 起不只是屏幕边缘，在内容上往右滑也返回：
+  /// 实测不拦的话，在一句字幕上从左往右划一道，页面就退回去了。它是系统私有的一种拖动手势，只能按「是拖动手势」认）
+  /// 不让别的手势把它挤掉，方向由它自己判（竖着起笔、贴着边缘起手时自己放弃）。
+  /// 实测不这样的话：手指一动，SwiftUI 自己的手势识别器（管按钮按下这些的）先开始、把它挤掉，
+  /// 等着它的滚动和滑回手势跟着放行，在一句字幕上往右划一道就成了退回上一页
+  override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
+
   override func shouldBeRequiredToFail(by other: UIGestureRecognizer) -> Bool {
-    other is UIPanGestureRecognizer && other.view is UIScrollView
+    other is UIPanGestureRecognizer
   }
 }
 

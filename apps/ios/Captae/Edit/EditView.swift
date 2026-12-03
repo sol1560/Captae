@@ -65,7 +65,7 @@ struct EditView: View {
           .disabled(model.edit.undo.isEmpty)
         Button("重做", systemImage: "arrow.uturn.forward") { model.editRedo(ref) }
           .disabled(model.edit.redo.isEmpty)
-        ZoomMenu(ref: ref)
+        EditMenu(ref: ref)
       }
     }
     .task(id: model.key(ref)) {
@@ -97,8 +97,8 @@ func editSeek(_ model: AppModel, _ t: Double) {
   model.stage.seek(t)
 }
 
-/// 工具栏里的「时间轴」菜单：放大、缩小、看整条
-private struct ZoomMenu: View {
+/// 工具栏里的「时间轴」菜单：放大、缩小、看整条；按字幕剪时的留白
+private struct EditMenu: View {
   var ref: AssetRef
   @Environment(AppModel.self) private var model
 
@@ -112,6 +112,16 @@ private struct ZoomMenu: View {
         .disabled(model.edit.viewTo == 0)
       Button("看整条", systemImage: "arrow.left.and.right") { model.zoomTimeline(total: total, by: 0) }
         .disabled(model.edit.viewTo == 0)
+      // 留白：按字幕删句子、只留几句时，留下的句子前后各多留几秒（只管之后的操作，已经减过的不重算）
+      Section("按字幕剪时的留白") {
+        Picker("留白", selection: Binding(get: { model.edit.pad }, set: { v in model.editChange(ref) { $0.pad = v } })) {
+          Text("不留").tag(0.0)
+          Text("0.3 秒").tag(0.3)
+          Text("0.5 秒").tag(0.5)
+          Text("1 秒").tag(1.0)
+        }
+      }
+      .disabled(!model.edit.loaded && !model.isDemo)
     }
   }
 }
@@ -855,11 +865,7 @@ private struct EditScript: View {
           }
         }
         VStack(alignment: .leading, spacing: 8) {
-          HStack(alignment: .firstTextBaseline, spacing: 8) {
-            SectionLabel(title: "逐句字幕", detail: cues.isEmpty ? nil : String(localized: "点一句跳到那里，选几句可以一起删"))
-            Spacer(minLength: 0)
-            if !cues.isEmpty { padMenu }
-          }
+          SectionLabel(title: "逐句字幕", detail: cues.isEmpty ? nil : String(localized: "点一句跳到那里，选几句可以一起删"))
           if cues.isEmpty {
             Text(verbatim: ref.source == .computer ? String(localized: "这条素材还没有字幕。在电脑上生成以后，这里可以按句子剪") : String(localized: "这条素材没有字幕。时间轴上照样可以标出要留的几段"))
               .font(.cpMeta)
@@ -933,31 +939,6 @@ private struct EditScript: View {
     }
   }
 
-  /// 留白：留下的句子前后各多留几秒（只管之后的操作，已经减过的不重算）
-  private var padMenu: some View {
-    Menu {
-      Picker("留白", selection: Binding(get: { model.edit.pad }, set: { v in model.editChange(ref) { $0.pad = v } })) {
-        Text("不留").tag(0.0)
-        Text("0.3 秒").tag(0.3)
-        Text("0.5 秒").tag(0.5)
-        Text("1 秒").tag(1.0)
-      }
-    } label: {
-      HStack(spacing: 4) {
-        Text(verbatim: model.edit.pad == 0 ? String(localized: "不留白") : String(localized: "留白 \(model.edit.pad.formatted()) 秒"))
-        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
-      }
-      .font(.cpSmall)
-      .foregroundStyle(Palette.ink2)
-      .padding(.horizontal, 9)
-      .padding(.vertical, 5)
-      .background(Palette.well, in: .capsule)
-      .contentShape(.capsule)
-    }
-    .accessibilityLabel(Text("留白"))
-    .disabled(!model.edit.loaded && !model.isDemo)
-  }
-
   // MARK: 底下那一条
 
   /// 这一条现在是哪种样子（换的时候做一次状态互换）
@@ -1017,7 +998,12 @@ private struct EditScript: View {
       Button {
         model.startExport(ref)
       } label: {
-        Text(verbatim: exportTitle)
+        // 电脑的名字长、放不下时换成短的说法，不截成「在 Sol 的 MacBook…」
+        ViewThatFits(in: .horizontal) {
+          Text(verbatim: exportTitle)
+          Text(verbatim: ref.source == .computer ? String(localized: "在电脑上导出") : String(localized: "导出"))
+          Text("导出")
+        }
           .font(.cpMetaMedium)
           .foregroundStyle(.white)
           .lineLimit(1)

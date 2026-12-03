@@ -70,11 +70,11 @@ private struct StageContent: View {
   private var cues: [Cue] { model.cues(for: ref) }
   /// 电脑上的这一条点了播放、还没放起来（正在问能不能放、正在换封装、放不了）
   private var prep: StagePrep? { ref.same(model.stage.prepFor) ? model.stage.prep : nil }
-  /// 正在说的是哪一句（跟着它滚）
+  /// 说到哪一句了（跟着它滚）：正在说的，两句之间的空当里是刚说完的那一句
   private var speaking: Int? {
     guard playing else { return nil }
     let t = model.stage.position
-    return cues.first { t >= $0.start && t < $0.end }?.id
+    return cues.last { $0.start <= t }?.id
   }
   private var saving: SavingState? { model.saving[asset.id] }
   private var hasFile: Bool { source == .phone && FileManager.default.fileExists(atPath: asset.path) }
