@@ -88,7 +88,7 @@ async fn read_up_to(resp: reqwest::Response, n: usize, url: &str) -> Result<Vec<
 }
 
 /// 这条分段列表的分片目录：`<数据目录>/work/hls-<链接的 SHA-256 前 32 位>`
-pub(crate) fn work_dir(paths: &crate::config::Paths, media_url: &str) -> PathBuf {
+pub fn work_dir(paths: &crate::config::Paths, media_url: &str) -> PathBuf {
     paths.work.join(format!("hls-{}", crate::util::url_digest(media_url)))
 }
 
@@ -98,8 +98,10 @@ pub(crate) fn legacy_work_dir(paths: &crate::config::Paths, media_url: &str) -> 
 }
 
 /// 认领分片目录：里面记着是哪条链接的（`owner.json`）。是自己的（暂停后继续、重开 Captae）留着接着用；
-/// 不是（没有记号、记的是别的链接）整个清空再用，里面的分片不当成自己下好的
-async fn claim_work(work: &Path, media_url: &str, audio_url: Option<&str>) -> Result<()> {
+/// 不是（没有记号、记的是别的链接）整个清空再用，里面的分片不当成自己下好的。
+/// 公开是给端到端测试用的（tests/e2e.rs 要摆出「这条列表下到一半」的样子）
+#[doc(hidden)]
+pub async fn claim_work(work: &Path, media_url: &str, audio_url: Option<&str>) -> Result<()> {
     let owner = serde_json::json!({"media": media_url, "audio": audio_url}).to_string();
     let mark = work.join("owner.json");
     if tokio::fs::read_to_string(&mark).await.ok().as_deref() == Some(owner.as_str()) {

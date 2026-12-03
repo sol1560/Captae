@@ -3332,7 +3332,6 @@ mod tests {
     }
 
     /// 用真的 ffmpeg 做几秒测试画面（没有 ffmpeg 的机器上跳过这几个测试）
-    #[cfg(unix)]
     fn make_media(args: &[&str], out: &Path) -> bool {
         let Some(ff) = crate::tools::which("ffmpeg") else { return false };
         std::process::Command::new(ff).args(["-hide_banner", "-loglevel", "error", "-y"]).args(args).arg(out).status().is_ok_and(|s| s.success()) && out.exists()
@@ -3551,12 +3550,18 @@ mod tests {
         let desk = open("desktop", false).await;
         assert!(!desk.server_mode() && !desk.block_internal());
         desk.patch_settings(&serde_json::json!({"proxyMode": "none", "ffmpegPath": ff})).unwrap();
-        if crate::tools::which("aria2c").is_some() {
+        // aria2 1.36（Ubuntu 22.04 的 apt 版）不认核心库给它的 --no-want-digest-header，直链本来就下不了（HANDOFF 里记着的老问题），那里跳过这一项
+        let aria2_ok = crate::tools::which("aria2c").and_then(|p| std::process::Command::new(p).arg("--version").output().ok()).is_some_and(|o| {
+            let v = String::from_utf8_lossy(&o.stdout).lines().next().unwrap_or("").to_string();
+            let mut n = v.rsplit(' ').next().unwrap_or("").split('.').filter_map(|x| x.parse::<u32>().ok());
+            (n.next().unwrap_or(0), n.next().unwrap_or(0)) >= (1, 37)
+        });
+        if aria2_ok {
             let j = run_job(&desk, AddRequest { url: secret.clone(), ..Default::default() }).await;
             assert_eq!(j.state, JobState::Done, "桌面端下回环地址上的文件应该照旧能下：{:?} {:?}", j.fail, j.log);
             assert!(hits.load(SeqCst) > n1);
         } else {
-            eprintln!("没有 aria2c，桌面端直链那一项跳过");
+            eprintln!("没有 aria2c（或者是不认新参数的 1.36），桌面端直链那一项跳过");
         }
         // 浏览器插件交来的（网页给的地址）：桌面端也拒。三种读法、三种标记
         let n2 = hits.load(SeqCst);
@@ -3589,7 +3594,7 @@ mod tests {
         ok && std::fs::write(d.join("master.m3u8"), "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=200000,RESOLUTION=160x90\nv.m3u8\n").is_ok()
     }
 
-    /// S3 第 8.2 节（extras.mjs 的 C 项）：手动填 socks5 代理时，直链、M3U8 都经过代理（代理上有连接记录），不再悄悄直连。
+    /// S3 第 8.2 节（extras.mjs 的 C 项）：手动填 socks5 代理时，直链、M3U8、图集都经过代理（代理上有连接记录），不再悄悄直连。
     /// 测试里的域名只有代理那头认得（本机解析不出来），所以直连的话根本下不下来；带用户名密码的代理也走得通，密码不出现在状态、任务记录里
     #[tokio::test]
     async fn socks_proxy_carries_direct_links_and_hls() {
@@ -3604,9 +3609,12 @@ mod tests {
         std::fs::create_dir_all(&www).unwrap();
         std::fs::write(www.join("clip.mp4"), &mp4).unwrap();
         assert!(tiny_hls(&www));
+        for n in ["1.jpg", "2.jpg"] {
+            assert!(make_media(&["-f", "lavfi", "-i", "testsrc2=size=64x64:rate=1", "-frames:v", "1"], &www.join(n)));
+        }
         let (addr, hits) = testkit::site_dir(www).await;
         let ff = crate::tools::which("ffmpeg").unwrap().display().to_string();
-        let names = vec![("dl-q.captae.test", addr), ("198.51.100.7", addr)];
+        let names = vec![("dl-q.captae.test", addr), ("img-q.captae.test", addr), ("198.51.100.7", addr)];
         let (port, log) = testkit::socks5(None, names.clone()).await;
         let (port_auth, log_auth) = testkit::socks5(Some(("captae", "p@ss:w0rd")), names).await;
         let through = |log: &std::sync::Arc<Mutex<Vec<String>>>, host: &str| log.lock().unwrap().iter().filter(|l| l.starts_with(&format!("CONNECT {host}:"))).count();
@@ -3627,6 +3635,17 @@ mod tests {
         assert_eq!(j.state, JobState::Done, "socks5h 下 M3U8 没下成：{:?} {:?}", j.fail, j.log);
         assert!(hits.load(SeqCst) - n0 >= 5, "主列表、分段列表、3 段");
         assert!(through(&log, "dl-q.captae.test") > before, "M3U8 没经过代理");
+        // 2.5 图集：每一张都经过代理（用的是同一个客户端，engine/gallery.rs）。图放在另一个名字下：同一个名字的连接会被接着用，代理上看不出新的记录
+        let img = |n: &str| crate::engine::gallery::Item { url: format!("http://img-q.captae.test/{n}"), alt: None, live: None };
+        let g = crate::engine::gallery::Gallery { title: "t".into(), author: None, page: "http://img-q.captae.test/post".into(), site: "小红书".into(), referer: "http://img-q.captae.test/".into(), items: vec![img("1.jpg"), img("2.jpg")] };
+        let env = crate::engine::gallery::Env { http: core.http(), jar: login::Auth::default().jar(), tools: core.toolbox() };
+        let pics = dir.path().join("pics");
+        std::fs::create_dir_all(&pics).unwrap();
+        let n0 = hits.load(SeqCst);
+        let got = crate::engine::gallery::download(&env, &g, &pics, |_, _, _| {}).await;
+        assert!(got.iter().all(|x| x.is_some()), "socks5h 下图集没下全");
+        assert_eq!(hits.load(SeqCst) - n0, 2);
+        assert!(through(&log, "img-q.captae.test") > 0, "图集没经过代理：{:?}", log.lock().unwrap());
         // 3. socks5（本机解析域名，这里用写明 IP 的地址）
         core.patch_settings(&serde_json::json!({"proxyUrl": format!("socks5://127.0.0.1:{port}")})).unwrap();
         let j = run_job(&core, AddRequest { url: "http://198.51.100.7/clip.mp4".into(), ..Default::default() }).await;
