@@ -2427,6 +2427,9 @@ impl Core {
         let Ok(v) = serde_json::from_slice::<Vec<serde_json::Value>>(&b) else { return };
         for x in v {
             let Ok(mut req) = serde_json::from_value::<AddRequest>(x["req"].clone()) else { continue };
+            // 恢复出来的不插队（`add` 里带这个标记的按顺序排）。只在加的这一下借用它，加完放回原来的值：它同时是「地址是网页给的」的记号
+            // （`AddRequest::from_web`），留着的话主人自己加的内网地址（家里 NAS 上的直链）重开以后一律被拦，接着下不了
+            let sniffed = req.from_sniff;
             req.from_sniff = true;
             // 时间段过不了核对（旧版本存下的、或者改过规则）时去掉时间段再加，不把整条任务丢掉
             let added = match self.add(req.clone()) {
@@ -2441,6 +2444,7 @@ impl Core {
                 let held = x["held"].as_bool() == Some(true);
                 let st = saved["state"].as_str().unwrap_or("");
                 self.handle(j.id).update(|j| {
+                    j.req.from_sniff = sniffed;
                     j.boost = false;
                     if let Some(t) = title {
                         j.untitled = saved["untitled"].as_bool().unwrap_or_else(|| t.contains("正在读取"));
@@ -3020,6 +3024,29 @@ mod tests {
         let whole = by("整个").expect("时间段不合规的任务也恢复了");
         assert!(whole.section.is_none() && whole.req.section.is_none());
         assert_eq!(by("一段").unwrap().section, Some(Section { start: 3.0, end: Some(9.0), precise: false }));
+    }
+
+    /// 恢复出来的任务不带上「地址是网页给的」的记号：主人自己加的还是主人自己加的（重开以后接着下内网里的直链时不被拦），
+    /// 浏览器插件嗅探来的还是嗅探来的。存回 queue.json 的也是原来的值
+    #[tokio::test]
+    async fn restore_keeps_who_added_the_job() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::portable(dir.path());
+        paths.ensure().unwrap();
+        std::fs::write(paths.settings(), br#"{"autoUpdate": false, "ytdlpPath": "/nonexistent/captae-test/yt-dlp", "aria2Path": "/nonexistent/captae-test/aria2c"}"#).unwrap();
+        let saved = serde_json::json!([
+            {"req": {"url": "http://192.168.1.20/a.mp4", "origin": "ui"}, "title": "自己加的", "job": {"state": "pause", "phase": "dl", "log": []}},
+            {"req": {"url": "https://example.invalid/b.mp4", "from_sniff": true, "origin": "ui"}, "title": "嗅探来的", "job": {"state": "pause", "phase": "dl", "log": []}}
+        ]);
+        std::fs::write(paths.data.join("queue.json"), serde_json::to_vec(&saved).unwrap()).unwrap();
+        let core = Core::open(Options { paths: paths.clone(), sidecar_dir: None, restore: true }).await.unwrap();
+        let by = |t: &str| core.jobs().into_iter().find(|j| j.title == t).unwrap();
+        assert!(!by("自己加的").req.from_sniff && !by("自己加的").req.from_web());
+        assert!(by("嗅探来的").req.from_sniff && by("嗅探来的").req.from_web());
+        core.persist_queue();
+        let q: Vec<serde_json::Value> = serde_json::from_slice(&std::fs::read(paths.data.join("queue.json")).unwrap()).unwrap();
+        let sniff = |t: &str| q.iter().find(|x| x["title"] == t).map(|x| x["req"]["from_sniff"].as_bool().unwrap_or(false));
+        assert_eq!((sniff("自己加的"), sniff("嗅探来的")), (Some(false), Some(true)));
     }
 
     #[tokio::test]
