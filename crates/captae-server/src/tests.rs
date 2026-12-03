@@ -1357,3 +1357,112 @@ async fn playable_is_decided_by_codec_not_extension() {
     let p = t.srv.core.lib.add(&NewAsset { kind: "image".into(), title: "p".into(), path: pic, format: "PNG".into(), size: 1, ..Default::default() }).unwrap();
     assert!(c.cmd("library_get", json!({"id": p})).await.ok().get("play").is_none());
 }
+
+// ------------------------------------------------------------------ 停止以后接着下（P3-C）
+
+/// 一个只听 127.0.0.1 的慢网站：`/slow.bin` 是 64 MB，认 Range，每一路一秒只给 64 KB 上下（测试期间下不完）
+async fn slow_site() -> SocketAddr {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    const SIZE: u64 = 64 << 20;
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = l.accept().await {
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 8192];
+                let n = s.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
+                let head = req.starts_with("head ");
+                let range = req.lines().find_map(|l| l.strip_prefix("range: bytes=")).and_then(|r| {
+                    let (a, b) = r.trim().split_once('-')?;
+                    Some((a.parse::<u64>().ok()?, b.parse::<u64>().ok().unwrap_or(SIZE - 1).min(SIZE - 1)))
+                });
+                let (status, a, b) = match range {
+                    Some((a, b)) => ("206 Partial Content", a, b),
+                    None => ("200 OK", 0, SIZE - 1),
+                };
+                let mut h = format!("HTTP/1.1 {status}\r\nContent-Type: video/mp4\r\nAccept-Ranges: bytes\r\nContent-Length: {}\r\nConnection: close\r\n", b - a + 1);
+                if range.is_some() {
+                    h.push_str(&format!("Content-Range: bytes {a}-{b}/{SIZE}\r\n"));
+                }
+                h.push_str("\r\n");
+                if s.write_all(h.as_bytes()).await.is_err() || head {
+                    return;
+                }
+                let chunk = [7u8; 16 << 10];
+                let mut left = b - a + 1;
+                while left > 0 {
+                    let n = left.min(chunk.len() as u64) as usize;
+                    if s.write_all(&chunk[..n]).await.is_err() {
+                        return;
+                    }
+                    left -= n as u64;
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+            });
+        }
+    });
+    addr
+}
+
+/// 等到任务列表满足条件（最多 15 秒）
+async fn wait_jobs(t: &T, what: &str, ok: impl Fn(&[captae_core::model::Job]) -> bool) {
+    for _ in 0..300 {
+        if ok(&t.srv.core.jobs()) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("等了 15 秒：{what}。现在：{:?}", t.srv.core.jobs().iter().map(|j| (j.id, j.state, j.got)).collect::<Vec<_>>());
+}
+
+/// 收到停止信号时正在下的任务：做上记号，下次启动自己接着下（重启容器、换镜像，服务器上没有人守着点「继续」）。
+/// 没收到信号就没了的（硬停、断电）和主人自己暂停着的：没有记号，照桌面端的做法暂停着等人点。
+/// 「接着下」以后真的从断的地方下完、校验值一样，在容器里的脚本里验（真的两个进程）：这里两个服务器在同一个进程里，
+/// 核心库「正在退出」的标记是整个进程一份，调过一次 `shutdown` 以后下载不会再有进展，所以只看状态和记号
+#[tokio::test]
+async fn jobs_running_at_shutdown_resume_on_next_start() {
+    use captae_core::model::JobState;
+    let site = slow_site().await;
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("home/data");
+    std::fs::create_dir_all(&data).unwrap();
+    // 假网站在回环上：这一条测试里不拦内网、不走代理
+    std::fs::write(data.join("settings.json"), r#"{"autoUpdate": false, "blockInternal": false}"#).unwrap();
+    let queue = |t: &T| -> Vec<Value> { serde_json::from_slice(&std::fs::read(t.home().join("data/queue.json")).unwrap()).unwrap() };
+    let states = |t: &T, url: &str| t.srv.core.jobs().iter().filter(|j| j.url == url).map(|j| j.state).collect::<Vec<_>>();
+    let t = start_at(dir, PW, |_| {}).await;
+    let c = t.owner().await;
+    let first = format!("http://{site}/slow.bin?n=1");
+    let r = c.cmd("add_job", json!({"req": {"url": first, "origin": "ui"}})).await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    wait_jobs(&t, "第一条下起来", |js| js.iter().any(|j| j.state == JobState::Run && j.got > 0.0)).await;
+
+    // 没收到停止信号就没了：没有记号，再起来暂停着，起了后台也不自己开始
+    let t = t.restart(PW).await;
+    assert_eq!(states(&t, &first), [JobState::Pause]);
+    t.srv.start_background();
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(states(&t, &first), [JobState::Pause], "硬停以后的任务等人点继续");
+
+    // 再加一条，下起来；第一条还暂停着（等于主人自己暂停的）。然后正常停止
+    let c = t.client();
+    assert_eq!(c.post("/auth/password/login", json!({"password": PASSWORD})).await.status, 200);
+    let second = format!("http://{site}/slow.bin?n=2");
+    let r = c.cmd("add_job", json!({"req": {"url": second, "origin": "ui"}})).await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    wait_jobs(&t, "第二条下起来", |js| js.iter().any(|j| j.url == second && j.state == JobState::Run && j.got > 0.0)).await;
+    let s2 = t.srv.clone();
+    tokio::task::spawn_blocking(move || s2.shutdown()).await.unwrap();
+    let q = queue(&t);
+    assert!(q.iter().any(|x| x["req"]["url"] == second.as_str() && x["held"] == true), "停止时正在下的那一条在 queue.json 里有记号：{q:?}");
+    assert!(q.iter().any(|x| x["req"]["url"] == first.as_str() && x.get("held").is_none()), "暂停着的那一条没有记号：{q:?}");
+
+    // 再起来：恢复出来都是暂停着的；起后台那一步只把有记号的接着下，记号去掉
+    let t = t.restart(PW).await;
+    assert_eq!((states(&t, &first), states(&t, &second)), (vec![JobState::Pause], vec![JobState::Pause]));
+    t.srv.start_background();
+    wait_jobs(&t, "有记号的接着下", |js| js.iter().any(|j| j.url == second && matches!(j.state, JobState::Run | JobState::Queue))).await;
+    assert_eq!(states(&t, &first), [JobState::Pause], "没有记号的还暂停着");
+    assert!(queue(&t).iter().all(|x| x.get("held").is_none()), "接着下以后记号去掉了");
+}
