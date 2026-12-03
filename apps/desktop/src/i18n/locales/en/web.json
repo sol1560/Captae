@@ -303,5 +303,6 @@
   "原来的密码": "Current password",
   "新的密码": "New password",
   "太大了，cookies.txt 一般只有几百 KB": "Too large. A cookies.txt file is usually a few hundred KB",
-  "没传上（{status}）": "Upload failed ({status})"
+  "没传上（{status}）": "Upload failed ({status})",
+  "太大了：单个文件最多 {size}": "Too large: a single file can be up to {size}"
 }

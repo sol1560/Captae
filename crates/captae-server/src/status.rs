@@ -70,6 +70,8 @@ pub async fn server_status(s: &Srv, ctx: &Ctx) -> Result<Value, Fail> {
         "auth": s.auth.method(),
         // 访问密码：部署的人开没开、设没设过（设过的话，最后一把通行密钥也可以删）
         "password": {"allowed": s.cfg.allow_password, "set": s.cfg.allow_password && s.auth.has_password()},
+        // 上传单个文件最多多大（字节）：界面发之前先比一下，太大的不用传到一半才知道
+        "uploadMax": s.cfg.upload_max,
         "whisper": has_whisper(s).await,
     }))
 }

@@ -23,6 +23,7 @@ import { go } from "@/lib/route";
 import { addJob } from "@/lib/store";
 import { Icon, ProgressBar } from "@/parts";
 import { MOCK, webParam } from "./env";
+import { serverNow, size } from "./server";
 import type { UploadItem } from "./types";
 import "./web.css";
 
@@ -76,7 +77,14 @@ const files = new Map<number, File>();
 const xhrs = new Map<number, XMLHttpRequest>();
 
 /** 传一个文件：进度从 xhr.upload.onprogress 来，剩余时间按到现在的平均速度估 */
-function send(id: number, f: File) {
+function send(id: number, f: File): void {
+  // 太大的不发：服务器说过单个文件最多多大（它那头照样会拦，这里只是不用传到一半才知道）
+  const max = serverNow()?.uploadMax;
+  if (max && f.size > max) {
+    patch(id, { st: "err", sent: 0, err: t("太大了：单个文件最多 {size}", { size: size(max) }) });
+    next();
+    return;
+  }
   patch(id, { st: "run", sent: 0, eta: null });
   const x = new XMLHttpRequest();
   xhrs.set(id, x);
@@ -116,7 +124,7 @@ function send(id: number, f: File) {
 }
 
 /** 开始传排到的这一个。演示里没有服务器：每 300ms 走一点 */
-function run(id: number) {
+function run(id: number): void {
   const f = files.get(id);
   if (!MOCK && f) return send(id, f);
   patch(id, { st: "run" });
@@ -132,7 +140,7 @@ function run(id: number) {
   }, 300);
 }
 /** 一个一个传；都传完了说一声，带「查看」 */
-function next() {
+function next(): void {
   if (items.some((x) => x.st === "run")) return;
   const w = items.find((x) => x.st === "wait");
   if (w) return run(w.id);

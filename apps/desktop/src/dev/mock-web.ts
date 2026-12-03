@@ -36,6 +36,7 @@ const status = (): ServerStatus => ({
     : { kind: "local", path: "/data", used: LOW ? 126.2 * GB : 86.4 * GB, free: LOW ? 1.8 * GB : 41.6 * GB, total: 128 * GB, files: 130 },
   auth: q.get("auth") === "password" ? "password" : "passkey",
   password: { allowed: q.get("auth") === "password", set: q.get("auth") === "password" },
+  uploadMax: 4 * 1024 ** 3,
   // 默认镜像不带语音转文字；&whisper=on 是换成了带它的镜像
   whisper: q.get("whisper") === "on",
 });

@@ -29,6 +29,8 @@ export type ServerStatus = {
   auth: "passkey" | "password";
   /** 访问密码：allowed 部署的人打开了（CAPTAE_ALLOW_PASSWORD=1）；set 设过。设过密码时，最后一把通行密钥也可以删 */
   password?: { allowed: boolean; set: boolean };
+  /** 上传单个文件最多多大（字节）。界面发之前先比一下 */
+  uploadMax?: number;
   /** 这个镜像带不带语音转文字。默认镜像不带（带 Python 的是可选的镜像变体），不带时设置里「字幕」那一组只写一句说明和怎么换镜像 */
   whisper?: boolean;
 };

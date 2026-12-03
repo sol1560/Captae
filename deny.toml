@@ -63,6 +63,7 @@ exceptions = [
     { allow = ["AGPL-3.0-or-later"], crate = "captae-mobile" },
     { allow = ["AGPL-3.0-or-later"], crate = "captae-remote" },
     { allow = ["AGPL-3.0-or-later"], crate = "captae-api" },
+    { allow = ["AGPL-3.0-or-later"], crate = "captae-server" },
 ]
 
 [bans]

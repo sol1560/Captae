@@ -42,6 +42,9 @@ export function useServer(): ServerStatus | null | undefined {
   );
 }
 
+/** 现在手上的服务器状态（不在组件里时用；还没查到、连不上都是 null） */
+export const serverNow = (): ServerStatus | null => cur ?? null;
+
 /** 空间快满了：本地盘剩不到 5 GB 或不到一成 */
 export function lowSpace(s: ServerStatus): boolean {
   const { free, total } = s.storage;
