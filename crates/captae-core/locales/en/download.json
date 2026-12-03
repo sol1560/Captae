@@ -431,6 +431,7 @@
   "保存位置里已经有这个文件（之前下过），没有重新下载，直接用它": "This file is already in the save folder from an earlier download, so it wasn't downloaded again",
   "没有能读这个链接的模块": "Nothing here can read this link",
   "直接请求没读到视频信息，换无界面浏览器再试一次": "Couldn't read the video info with a direct request. Trying again with the headless browser",
+  "网页里没读到视频信息，换直接请求再试一次": "Couldn't read the video info in the page. Trying a direct request instead",
   "抖音这次没给出视频信息，过一会儿再试；一直不行的话用 Captae 桌面端下": "Douyin didn't return the video info this time. Try again in a while. If it keeps failing, download it with the Captae desktop app",
   "抖音没给出视频信息。这台机器上读抖音要 Captae 桌面端，或者带浏览器的服务器镜像": "Douyin didn't return the video info. Reading Douyin on this machine needs the Captae desktop app, or the server image that includes a browser"
 }

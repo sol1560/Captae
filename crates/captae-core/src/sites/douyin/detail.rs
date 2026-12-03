@@ -2,7 +2,8 @@
 //!
 //! 要的是详情接口 `/aweme/v1/web/aweme/detail/?aweme_id=<编号>` 的回复原文。按这台机器上有什么依次试（[`ways`]）：
 //!
-//! 1. [`Via::Page`]：桌面端的隐藏网页（`webpage::reader()`）。打开视频页，接住网页自己请求到的详情。有它就只用它，和以前一样
+//! 1. [`Via::Page`]：桌面端的隐藏网页（`webpage::reader()`）。打开视频页，接住网页自己请求到的详情。有它就先用它；
+//!    开了 [`ATTEMPTS`] 次都没拿到（被拦的那段时间）而这台机器有 deno 时，退到下面第 2 种再试一次（`or_signed`）
 //! 2. [`Via::Signed`]：没有桌面端时，用附带的 deno 执行抖音网页自己的签名脚本，再直接请求详情接口（`sign.rs`）。读一次 1 秒多，不用浏览器
 //! 3. [`Via::Browser`]：上一种连着失败、而这台机器配了无界面浏览器（环境变量 `CAPTAE_BROWSER`）时，在浏览器里打开视频页读（`webpage/cdp.rs`），
 //!    不让网页加载 `*bdms*`
@@ -72,10 +73,14 @@ pub fn ways(tools: &Toolbox) -> Vec<Via> {
 /// 取一条视频或图集的详情，返回接口的回复原文（已经用 [`usable`] 看过）
 pub async fn fetch(cx: &Cx<'_>, ways: &[Via], id: &str, note: bool) -> Result<String, Miss> {
     if ways.contains(&Via::Page) {
-        return match webpage::reader() {
+        let first = match webpage::reader() {
             Some(r) => from_page(r, cx.req.note, id, &page_url(id), ErrorCode::NeedVerify).await,
             None => Err(Miss::NoReader),
         };
+        // 隐藏网页里的详情请求被抖音拦下的那段时间（开 ATTEMPTS 次都没拿到），直接请求那一路常常照样能读（2026-12-03 实测：
+        // 同一时刻桌面端 2 条都报「要验证」，命令行 4 秒读到）。所以桌面端也退一步试它；它也不行，照旧报网页那一路的「要验证」
+        let signed: Option<BoxFuture<'_, Result<String, String>>> = sign::Signer::new(cx.tools, cx.http).map(|s| Box::pin(async move { s.fetch(id).await }) as BoxFuture<'_, _>);
+        return or_signed(first, signed, cx.req.note).await;
     }
     let mut tries: Vec<(Via, BoxFuture<'_, Result<String, String>>)> = vec![];
     for via in ways {
@@ -109,6 +114,21 @@ pub async fn fetch(cx: &Cx<'_>, ways: &[Via], id: &str, note: bool) -> Result<St
         Err(why) => {
             let origin = sign::test_origin().unwrap_or_else(|| sign::ORIGIN.to_string());
             Err(Miss::Failed(gave_up(cx.http, &origin, id, note, ways.contains(&Via::Browser), &why).await))
+        }
+    }
+}
+
+/// 隐藏网页没给出详情（不是「打不开」）时退到直接请求；直接请求也不行，返回网页那一路的失败（「要验证」，用户还能去网页里打开一次）
+async fn or_signed(first: Result<String, Miss>, signed: Option<BoxFuture<'_, Result<String, String>>>, note: &(dyn Fn(String) + Send + Sync)) -> Result<String, Miss> {
+    let (Err(Miss::Failed(f)), Some(signed)) = (&first, signed) else {
+        return first;
+    };
+    note(tr!("网页里没读到视频信息，换直接请求再试一次"));
+    match signed.await {
+        Ok(body) => Ok(body),
+        Err(e) => {
+            tracing::warn!("抖音：隐藏网页没取到详情（{}），直接请求也没取到：{e}", f.raw);
+            first
         }
     }
 }
@@ -229,6 +249,28 @@ mod tests {
         notes.lock().unwrap().clear();
         let got = in_order(vec![(Via::Signed, Box::pin(async { Err("HTTP 403".to_string()) }))], &note).await;
         assert_eq!(got, Err(vec!["Signed: HTTP 403".to_string()]));
+        assert!(notes.lock().unwrap().is_empty());
+    }
+
+    /// 桌面端：隐藏网页没给出详情时退到直接请求；打不开网页、已经取到的不退；直接请求也不行，报的还是网页那一路的「要验证」
+    #[tokio::test]
+    async fn desktop_falls_back_to_signed() {
+        let notes = Mutex::new(Vec::<String>::new());
+        let note = |s: String| notes.lock().unwrap().push(s);
+        let blocked = || Err(Miss::Failed(Failure::new(ErrorCode::NeedVerify, "抖音要先在网页里打开一次", "blocked 3 times")));
+        let ok = || -> Option<BoxFuture<'static, Result<String, String>>> { Some(Box::pin(async { Ok("from deno".to_string()) })) };
+        let bad = || -> Option<BoxFuture<'static, Result<String, String>>> { Some(Box::pin(async { Err("HTTP 403".to_string()) })) };
+        // 网页被拦、直接请求读到
+        assert!(matches!(or_signed(blocked(), ok(), &note).await, Ok(b) if b == "from deno"));
+        assert_eq!(notes.lock().unwrap().as_slice(), ["网页里没读到视频信息，换直接请求再试一次"]);
+        // 两边都不行：还是「要验证」
+        assert!(matches!(or_signed(blocked(), bad(), &note).await, Err(Miss::Failed(f)) if f.code == ErrorCode::NeedVerify));
+        // 没有 deno：原样
+        assert!(matches!(or_signed(blocked(), None, &note).await, Err(Miss::Failed(f)) if f.code == ErrorCode::NeedVerify));
+        // 网页取到了、网页打不开：都不碰直接请求
+        notes.lock().unwrap().clear();
+        assert!(matches!(or_signed(Ok("from page".to_string()), bad(), &note).await, Ok(b) if b == "from page"));
+        assert!(matches!(or_signed(Err(Miss::NoReader), ok(), &note).await, Err(Miss::NoReader)));
         assert!(notes.lock().unwrap().is_empty());
     }
 
