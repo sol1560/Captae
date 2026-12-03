@@ -530,7 +530,8 @@ async fn everything_needs_a_session_except_the_allow_list() {
     }
     // 服务器自己的命令和 captae-api 的命令不重名；桌面端才有的命令在这里也调不到
     //（`extension_status` 例外：桌面端同名的命令问的是本机的连接程序，这里按设备令牌回同一个形状，界面不用分）
-    for cmd in cmds::SERVER_COMMANDS.iter().filter(|c| **c != "extension_status") {
+    //（`library_trash` 也是：界面上「删除」调的就是它，在服务器上是直接删）
+    for cmd in cmds::SERVER_COMMANDS.iter().filter(|c| !["extension_status", "library_trash"].contains(*c)) {
         assert!(!captae_api::COMMANDS.iter().any(|c| c.name == *cmd) && !captae_api::ELSEWHERE.iter().any(|c| c.0 == *cmd), "{cmd}");
     }
     assert_eq!(owner.cmd("extension_status", json!({})).await.ok()["connected"], false);
@@ -1197,6 +1198,11 @@ async fn files_are_sandboxed_and_stay_inside() {
     assert_eq!(c.cmd("library_delete", json!({"id": id})).await.status, 200);
     assert!(!mp4.exists() && t.srv.core.lib.get(id).unwrap().is_none());
     assert_eq!(c.cmd("library_delete", json!({"id": 99999})).await.status, 400);
+    // 界面上「删除」调的名字（library_trash）：一样是直接删
+    let mp3 = file(&home.join("Music"), "b.mp3", "0123456789");
+    let id3 = t.srv.core.lib.add(&NewAsset { kind: "audio".into(), title: "b".into(), path: mp3.clone(), format: "MP3".into(), size: 10, ..Default::default() }).unwrap();
+    assert_eq!(c.cmd("library_trash", json!({"id": id3})).await.status, 200);
+    assert!(!mp3.exists() && t.srv.core.lib.get(id3).unwrap().is_none());
 }
 
 // ------------------------------------------------------------------ 网页版才有的命令

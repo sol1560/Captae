@@ -11,7 +11,7 @@
 //! | `session_logout` | 退出登录 |
 //! | `cookies_list`、`cookies_upload`、`cookies_remove` | 已登录的网站：列出、上传 cookies.txt、删掉 |
 //! | `ext_devices`、`ext_revoke`、`ext_approve`、`extension_status` | 连上来的浏览器插件：列出、撤销、允许一个来连接的；有没有插件连着 |
-//! | `library_delete` | 删文件（服务器上没有废纸篓） |
+//! | `library_delete`、`library_trash` | 删文件（服务器上没有废纸篓；后一个是界面上「删除」调的名字，桌面端同名的命令是移到废纸篓） |
 //!
 //! 另外有几条 `captae-api` 的命令在这里多做一点（[`run`] 的后半段）：`boot`（页面告诉服务器浏览器的语言）、
 //! `set_settings`（语言跟着浏览器）、`library_get` / `library_query`（带上「这台浏览器放不放得了」）。
@@ -45,6 +45,7 @@ pub const SERVER_COMMANDS: &[&str] = &[
     "ext_approve",
     "extension_status",
     "library_delete",
+    "library_trash",
 ];
 
 /// 一条命令的结果：返回值，可能还要改 Cookie（退出登录）
@@ -166,7 +167,8 @@ pub async fn run(s: &Srv, cmd: &str, args: Value, ctx: &Ctx) -> Result<Reply, Fa
         }
 
         // ---------------- 素材库
-        "library_delete" => {
+        // 界面上「删除」调的是桌面端那条命令的名字 `library_trash`（确认以后、能撤销的那几秒过了才调）：在服务器上就是直接删
+        "library_delete" | "library_trash" => {
             let id = args.get("id").and_then(Value::as_i64).ok_or_else(|| Fail::BadRequest(tr!("这条命令的参数 {name} 不对", name = "id")))?;
             library_delete(s, id).await?;
             Value::Null

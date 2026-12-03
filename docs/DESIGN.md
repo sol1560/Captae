@@ -1607,7 +1607,8 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
 
 **服务器才有的命令不进 `captae-api` 的权限表**（那张表核对的是桌面端的全部命令）：`cmds::SERVER_COMMANDS`，都要会话。
 `server_status`、`server_about`、`server_check_update`、`proxy_test`、`passkey_list`、`passkey_add_start`、`passkey_add_finish`、`passkey_remove`、`recovery_status`、`recovery_regen`、
-`password_change`、`session_logout`、`cookies_list`、`cookies_upload`、`cookies_remove`、`ext_devices`、`ext_revoke`、`ext_approve`、`extension_status`、`library_delete`。
+`password_change`、`session_logout`、`cookies_list`、`cookies_upload`、`cookies_remove`、`ext_devices`、`ext_revoke`、`ext_approve`、`extension_status`、`library_delete`、`library_trash`。
+其中 `extension_status`、`library_trash` 和桌面端的命令同名（界面调的就是这两个名字）：服务器先查自己的，回的是服务器上的意思（有没有插件拿着设备令牌连着；直接删文件）。
 返回的形状见 `apps/desktop/src/web/types.ts`，演示数据（`src/dev/mock-web.ts`）是同一个形状。
 另外四条 `captae-api` 的命令在这里多做一点：`boot`（页面带上浏览器的语言 `lang`，回的 `systemLang` 就是它；设置里没指定语言时服务器生成的文字也用它，记在库里）、
 `set_settings`（改回「跟随浏览器」时用记下的那个）、`library_get` / `library_query`（素材带上 `play`）。
@@ -1686,7 +1687,7 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
   结果按素材缓存（`asset_cache` 的 `play`，带着文件的大小和修改时间）。取一条素材时当场看，取一页时只带看过的、没看过的放到后台去看。界面怎么画不在这一块。
 - **上传**（`POST /upload?name=…`，请求体就是文件）：只收视频、声音、图片；边收边写进 `<数据目录>/data/work/upload/`，收完才挪进保存位置、入库；
   超了上限、取消、断开时半成品删掉；文件名只取最后一段、清掉路径符号，同名的加 (2)。
-- **删除**：没有废纸篓，`library_delete` 直接删文件和记录（只删保存位置下面的）。
+- **删除**：没有废纸篓，`library_delete`（界面调的名字是 `library_trash`）直接删文件和记录（只删保存位置下面的）。先确认、几秒内能撤销是界面做的：过了那几秒才调。
 - **测试代理**（`proxy_test`）：先连代理本身，再问出口（`https://ipinfo.io/json`，问不到退到 Cloudflare 的 `/cdn-cgi/trace`；都不要密钥），最后用下载时那条路（yt-dlp 带同一个代理）读一条 YouTube 公开视频。
   回 `ok` / `connect` / `verify` 三种。地点是「国家代码 · 城市」，界面按自己的语言把国家代码换成名字。不填代理就是测服务器直连。
 - **查新版**（`server_check_update`）：读桌面端应用内更新用的那份清单（GitHub Release 的 `latest.json`）里的版本号，走设置里的代理，查不到不算错。容器里不自己更新，界面说明怎么换镜像。
