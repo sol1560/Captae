@@ -56,10 +56,10 @@ CARGO_ENCODED_RUSTFLAGS="$(IFS=$'\x1f'; echo "${rust_flags[*]}")"
 export CARGO_ENCODED_RUSTFLAGS
 export CFLAGS="${CFLAGS:-} ${c_flags[*]}"
 export CXXFLAGS="${CXXFLAGS:-} ${c_flags[*]}"
-# Rust 和 cc 编的 C 代码（SQLite、ring 这些）都按 macOS 12.0 编，和 Info.plist 写的最低系统（tauri.conf.json 的 bundle.macOS.minimumSystemVersion）、
+# Rust 和 cc 编的 C 代码（SQLite、ring 这些）都按 macOS 12.3 编，和 Info.plist 写的最低系统（tauri.conf.json 的 bundle.macOS.minimumSystemVersion）、
 # fetch-sidecars.sh 的 MACOS_MIN 一样。不设的话 cc 用这台电脑上 Xcode SDK 的版本（现在是 27.2），哪天某个 C 库用上新系统才有的函数，
 # 老一点的 Mac 上就会像 issue #3 的 aria2c 一样启动不了（2026-11-29 比较过：按 SDK 编和按 11.0 编的命令行引用的系统符号一样，0.3.0 还没碰上）
-export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-12.0}"
+export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-12.3}"
 
 # ---------- 签名和公证用哪张证书、什么凭据（先定下来，免得编译了半天才发现不对） ----------
 # shellcheck disable=SC1091

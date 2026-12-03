@@ -193,11 +193,12 @@ yt-dlp、aria2、ffmpeg、HTTP 状态码、io、网络库的报错都先归类�
   任何一步失败都只记进 `engines/yt-dlp/state.json`，继续用原来的版本。设置 › 关于里能看版本、上次检查时间，能手动「检查更新」。命令行 `captae update` / `captae engine` 也行。
 - **根证书**：附带的 ffmpeg（静态构建，OpenSSL）找不到系统根证书，启动 ffmpeg、ffprobe、yt-dlp、aria2c 时设 `SSL_CERT_FILE=/etc/ssl/cert.pem`（macOS 自带的根证书包），照样校验证书。
 - **aria2c 从源码编**（没有官方 arm64 构建）：`fetch-sidecars.sh` 和 Linux 版一样用官方源码包编 aria2 1.37.0，OpenSSL 3.5（`no-module`，legacy 提供者编进 libcrypto）、
-  c-ares、zlib、Expat、SQLite 都编成静态库链进去，只动态依赖系统自带的库（libSystem、libc++、Security 框架）。按 `MACOS_MIN`（12.0，官方 ffmpeg、deno 构建要求的系统）编，
+  c-ares、zlib、Expat、SQLite 都编成静态库链进去，只动态依赖系统自带的库（libSystem、libc++、Security 框架）。按 `MACOS_MIN`（1.0 起是 12.3，见下；0.5.0 及以前是 12.0，官方 ffmpeg、deno 构建要求的系统）编，
   加 `-Werror=unguarded-availability`：用到比它新的系统函数时直接编译失败（c-ares 的 configure 因此不用 macOS 27 才有的 `pipe2`）。
   OpenSSL 的配置目录是 `/etc/ssl`，默认证书包就是 macOS 自带的 `/etc/ssl/cert.pem`，上一条的 `SSL_CERT_FILE` 也照样设。
-  最低系统统一是 12.0：Info.plist（`tauri.conf.json` 的 `bundle.macOS.minimumSystemVersion`，0.3.0 及以前是 Tauri 默认的 10.13）、`build-release.sh` 编 Rust 和 C 代码的
-  `MACOSX_DEPLOYMENT_TARGET`（不设的话 cc 按 Xcode SDK 的版本编）、附带程序，`check-bundle.sh` 核对。
+  最低系统统一是 12.3（0.4.0–0.5.0 是 12.0；1.0 提到 12.3 的原因在 6.3：搜画面链接的 ONNX Runtime 静态库硬引用了 12.3 才有的 libc++ 符号）：Info.plist（`tauri.conf.json` 的 `bundle.macOS.minimumSystemVersion`，0.3.0 及以前是 Tauri 默认的 10.13）、`build-release.sh` 编 Rust 和 C 代码的
+  `MACOSX_DEPLOYMENT_TARGET`（不设的话 cc 按 Xcode SDK 的版本编）、附带程序，`check-bundle.sh` 核对；它另外对着 `scripts/libcxx-availability.txt` 查程序硬引用的 libc++ 符号里有没有比最低系统新的（程序自己标的最低系统看不出预编译静态库带进来的这种问题）。
+  **发 1.0 时要注意**：macOS 12.0–12.2 上装着 0.5.0 的人收到应用内更新以后会打不开（0.5.0 装更新之前不看系统版本）。
   以前（0.3.0 及以前）拷的是 Homebrew 的 aria2c 和它的动态库，踩过三个坑，都是因为 Homebrew 的东西只为打包那台电脑准备：
   - Homebrew 按打包那台电脑的系统版本编（要求 macOS 26、27），更早的系统上一启动就 `Symbol not found: _pipe2`（issue #3，macOS 15.7.8）。
     现在 `fetch-sidecars.sh` 和 `check-bundle.sh` 都检查包里每个程序和库要求的系统不高于 `MACOS_MIN`。
@@ -732,7 +733,7 @@ AI 助手 `download` 的 `start` / `end` / `precise`（秒或「1:23」，错的
   换成 fp16 的模型是 0.98 以上。S2 测试集在那上面重算，主集前 1 / 前 5 是中文 67% / 73%、英文 53% / 87%（macOS：80% / 87%、93% / 100%）。
   Captae 不发 Linux arm64 的包；**x86_64（Linux、Windows）上 int8 准不准还没有在真机上量过**，要量（设 `CAPTAE_TEST_VISION_MODELS` 执行 `vision::` 的测试，加 `--nocapture` 看数；
   没设这个变量时那 7 条只打印一行「跳过」就算通过，不加 `--nocapture` 看不出来）。
-  **macOS 12.0–12.2 上起不来**（推出来的，没有老系统可试）：`ort` 的静态库是按 13.4 编的，带进来 18 个 libc++ 里 12.3 才有的符号（`<sstream>`、`<fstream>` 的显式实例化），硬引用；
+  **所以 1.0 的最低系统是 macOS 12.3**（2026-12-03 从 12.0 提上来）。按 12.0 编的话 12.0–12.2 上起不来（推出来的，没有老系统可试）：`ort` 的静态库是按 13.4 编的，带进来 18 个 libc++ 里 12.3 才有的符号（`<sstream>`、`<fstream>` 的显式实例化），硬引用；
   12.3 以上没有发现缺的。细节和几种改法在维护者本机的 `work/1.0/p2/d/RESULT.md`。
 - **特性开关**：算向量的部分（`ort`、`tokenizers`、`image`）在核心库的 `vision` 特性后面，默认开（桌面端、命令行）；手机端、`default-features = false` 的 `captae-api`、`captae-remote` 不开。
   不开时 `vision` 模块照样编（表、队列、查询的算术都不依赖它），只是 `available` 为假。

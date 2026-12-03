@@ -1,0 +1,17 @@
+# 系统的 libc++（/usr/lib/libc++.1.dylib）里哪些符号是哪个 macOS 版本才有的。scripts/check-bundle.sh 用它查：
+# 安装包里的程序硬引用（不是弱引用）了比最低系统（fetch-sidecars.sh 的 MACOS_MIN）新的符号，老系统上一启动就报 Symbol not found 退出。
+# 程序自己标的最低系统看不出这种问题：预编译的静态库（比如搜画面用的 ONNX Runtime，按 13.4 编的）链接进来以后，程序照样标着 MACOS_MIN。
+# 2026-12-03 就这样漏过一次：18 个 12.3 才有的符号，12.0–12.2 上起不来（docs/DESIGN.md 6.3）。
+#
+# 出处：Xcode 27.2 的 SDK，usr/include/c++/v1/__configuration/availability.h 的对照表（_LIBCPP_INTRODUCED_IN_LLVM_xx 各对应哪个 macOS）。
+# 只列了那张表里能对上符号名的几类，不是全部：升级 Xcode、换预编译库以后对着那张表补。
+# 一行：<macOS 版本> <对 nm 打出来的符号名（带开头的下划线）的正则> # 说明
+12.3 ^__Z(N|NK|TTN|TVN)St3__1[0-9]+basic_(stringbuf|filebuf|ifstream|ofstream|fstream|stringstream|istringstream|ostringstream)Ic # <sstream>、<fstream> 放进动态库的那批显式实例化（LLVM 12）
+13.3 ^__ZNSt3__122__libcpp_verbose_abortEPKcz # 出错时的 __libcpp_verbose_abort（LLVM 15）
+13.3 ^__ZNSt3__18to_charsEPcS0_[fde] # 浮点数的 std::to_chars（LLVM 14，和 15 同一个系统版本）
+14.0 ^__ZNK?St3__13pmr # std::pmr（LLVM 16）
+15.0 ^___cxa_init_primary_exception$ # std::make_exception_ptr 用的（LLVM 18）
+15.0 ^__ZNSt3__1[0-9]+__is_(posix|windows)_terminal # <print>（LLVM 18）
+15.4 ^__ZNK?St3__16chrono.*(tzdb|time_zone|locate_zone|current_zone) # 时区数据库（LLVM 19）
+15.4 ^__ZT[VI]NSt3__119bad_expected_accessIvEE # std::bad_expected_access 的虚表放进动态库（LLVM 19）
+26.0 ^__ZNSt3__1[0-9]+__from_chars_floating_point # 浮点数的 std::from_chars（LLVM 20）

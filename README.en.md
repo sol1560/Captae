@@ -78,7 +78,7 @@ On that page you can turn off AI access entirely or turn off individual tools. O
 
 ## Download
 
-Get the latest version from [Releases](https://github.com/sol1560/Captae/releases/latest): the `.dmg` for macOS 12 or later (Apple Silicon), the `-setup.exe` for Windows 10 / 11 (x64), and the `.deb` and `.AppImage` for Linux (x86_64).
+Get the latest version from [Releases](https://github.com/sol1560/Captae/releases/latest): the `.dmg` for macOS 12.3 or later (Apple Silicon), the `-setup.exe` for Windows 10 / 11 (x64), and the `.deb` and `.AppImage` for Linux (x86_64).
 The same page lists the SHA256 of each file and has the source archives of the bundled GPL programs (FFmpeg, aria2, yt-dlp).
 
 The interface comes in 8 languages (简体中文, English, 繁體中文, 日本語, 한국어, Deutsch, Español, Français). Everything other than Simplified Chinese was translated by AI and hasn't been reviewed by native speakers yet.

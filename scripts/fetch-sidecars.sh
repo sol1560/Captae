@@ -39,10 +39,11 @@ DENO_VER="2.9.8"
 DENO_BASE="https://github.com/denoland/deno/releases/download/v$DENO_VER"
 # GitHub release 页面给的摘要（2026-11-23 核对），和官方 .sha256sum 文件两边都要对上
 DENO_SHA256="9f0bf660393da2eaff044cdc7444cb08c73f235849b61d224d825a194ce7c98e"
-# 安装包能跑的最低系统：官方的 ffmpeg、deno 构建要求 macOS 12.0（vtool -show-build 看的 minos）。Info.plist 也写它
+# 安装包能跑的最低系统。官方的 ffmpeg、deno 构建要求 macOS 12.0（vtool -show-build 看的 minos）；1.0 起是 12.3：搜画面链接的 ONNX Runtime 静态库
+# 硬引用了 12.3 才有的 libc++ 符号，12.0–12.2 上整个程序起不来（docs/DESIGN.md 6.3，check-bundle.sh 第 5 节对着 libcxx-availability.txt 查）。Info.plist 也写它
 # （apps/desktop/src-tauri/tauri.conf.json 的 bundle.macOS.minimumSystemVersion，check-bundle.sh 核对两边一致），build-release.sh 也按它编。
 # 自己编的 aria2c 按它编；最后检查所有附带程序和库要求的系统都不高于它（Homebrew 的东西要求打包这台电脑的系统版本，混进来就查得出）
-MACOS_MIN="12.0"
+MACOS_MIN="12.3"
 # aria2 和它静态链进去的库：和 scripts/fetch-sidecars-linux.sh 用同一组官方源码包（地址、校验值 2026-11-24 核对），换版本两边一起换
 ARIA2_VER="1.37.0"
 ARIA2_URL="https://github.com/aria2/aria2/releases/download/release-$ARIA2_VER/aria2-$ARIA2_VER.tar.xz"

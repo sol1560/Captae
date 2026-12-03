@@ -319,6 +319,23 @@ for bin in "$main" "$C/MacOS/captae" "$C/MacOS/aria2c" "$C/Frameworks/libmpv.2.d
   if [[ "${n:-0}" == 0 ]]; then pass "$(basename "$bin") 里没有本机主目录的路径"; else fail "$(basename "$bin") 里有 $n 处本机主目录的路径（里面有用户名）：用 scripts/build-release.sh 打包，编译时会去掉"; fi
 done
 
+# 硬引用的 libc++ 符号不能比最低系统新（对照表 scripts/libcxx-availability.txt，里面写了为什么要查、出处、只列了哪几类）。
+# 弱引用的不算：老系统上是空的，程序自己判断着用。
+avail="$ROOT/scripts/libcxx-availability.txt"
+if [[ ! -f "$avail" || -z "$want_minos" ]]; then
+  fail "没法查 libc++ 符号：${avail} 不在，或者读不到 MACOS_MIN"
+else
+  for bin in "$main" "$C/MacOS/captae" "$C/MacOS/aria2c" "$C/Frameworks/libmpv.2.dylib"; do
+    [[ -f "$bin" ]] || continue
+    bad="$(nm -um "$bin" 2>/dev/null | grep -v 'weak external' | awk '{print $(NF-2)}' | awk -v min="$want_minos" -v table="$avail" '
+      function newer(a, b,   x, y, i) { split(a, x, "."); split(b, y, "."); for (i = 1; i <= 3; i++) if (x[i] + 0 != y[i] + 0) return x[i] + 0 > y[i] + 0; return 0 }
+      BEGIN { while ((getline line < table) > 0) { if (line ~ /^#/ || line ~ /^[[:space:]]*$/) continue; split(line, f, " "); if (newer(f[1], min)) { n++; ver[n] = f[1]; re[n] = f[2] } } }
+      { for (i = 1; i <= n; i++) if ($0 ~ re[i]) { hit[ver[i]]++; break } }
+      END { for (v in hit) printf "%s 个 macOS %s 才有的；", hit[v], v }')"
+    if [[ -z "$bad" ]]; then pass "$(basename "$bin") 硬引用的 libc++ 符号里没有比 macOS ${want_minos} 新的（按对照表）"; else fail "$(basename "$bin") 硬引用了比 macOS ${want_minos} 新的 libc++ 符号：${bad}老系统上会起不来。nm -um 看是哪些、哪个库带进来的"; fi
+  done
+fi
+
 # ---------- 6. 插件文件夹 ----------
 section "6. 浏览器插件文件夹（Contents/Resources/extension）"
 ext="$C/Resources/extension"

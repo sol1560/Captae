@@ -63,7 +63,7 @@
       "gen/infoplist/de.lproj/InfoPlist.strings": "de.lproj/InfoPlist.strings"
     },
     "macOS": {
-      "minimumSystemVersion": "12.0"
+      "minimumSystemVersion": "12.3"
     }
   },
   "plugins": {
