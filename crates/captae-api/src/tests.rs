@@ -12,7 +12,7 @@
 use crate::{Api, Caller, Entry, COMMANDS, ELSEWHERE};
 use captae_core::library::NewAsset;
 use captae_core::ops::login::{Fut, LoginJar};
-use captae_core::{Core, Options, Paths};
+use captae_core::{tr, Core, Options, Paths};
 use futures_util::StreamExt;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -397,7 +397,8 @@ async fn every_command_is_called() {
         t.call("task_concat", json!({"ids": [a, b]})).await.ran();
         t.call("task_cut_lines", json!({"lines": [{"id": a, "start": 0.2, "end": 0.8}]})).await.ran();
     }
-    assert!(t.call("task_concat", json!({"ids": [a]})).await.failed().contains('两'), "至少选两段");
+    // 给人看的话跟着界面语言走（CI、容器里是英文），和词表里的那一句比，不按中文字判断
+    assert_eq!(t.call("task_concat", json!({"ids": [a]})).await.failed(), tr!("至少选两段视频"));
     t.call("task_cut_lines", json!({"lines": []})).await.failed();
     t.call("task_trim", json!({"id": a, "opts": {"start": 1.0, "end": 0.5}})).await.failed();
     t.call("task_convert", json!({"id": 9999, "format": "MP3"})).await.failed();
@@ -416,7 +417,7 @@ async fn every_command_is_called() {
     let step = ws.next_where("预设试运行的一步", |v| v["type"] == "preset_step" && v["task"] == trial["task"]).await;
     assert_eq!((step["step"]["index"].as_u64(), step["step"]["step"].as_str()), (Some(0), Some("转为 MP3")));
     ws.next_where("试运行结束", |v| v["type"] == "task" && v["task"]["id"] == trial["task"] && v["task"]["st"] != "run").await;
-    assert!(t.call("preset_trial", json!({"preset": {"name": "试", "steps": []}, "asset_id": 9999})).await.failed().contains("素材"));
+    assert_eq!(t.call("preset_trial", json!({"preset": {"name": "试", "steps": []}, "asset_id": 9999})).await.failed(), tr!("素材不存在"));
 
     // ---------------- 分类
     let c1 = t.call("category_save", json!({"name": "教程"})).await.ok().as_i64().unwrap();
@@ -452,7 +453,7 @@ async fn every_command_is_called() {
     assert_eq!((sub["title"].as_str(), sub["kind"].as_str(), sub["mode"].as_str(), sub["fresh"].as_i64()), (Some("测试列表"), Some("playlist"), Some("notify"), Some(0)), "{v}");
     let sub_id = sub["id"].as_i64().unwrap();
     ws.next_where("订阅变了", |v| v["type"] == "subs").await;
-    assert!(t.call("sub_add", json!({"url": "https://www.youtube.com/playlist?list=PLtest"})).await.failed().contains("订阅"));
+    assert_eq!(t.call("sub_add", json!({"url": "https://www.youtube.com/playlist?list=PLtest"})).await.failed(), tr!("已经订阅过了"));
     let v = t.call("sub_update", json!({"id": sub_id, "mode": "auto", "fmt": "mp3"})).await.ok();
     assert_eq!((v["subs"][0]["mode"].as_str(), v["subs"][0]["fmt"].as_str()), (Some("auto"), Some("mp3")));
     let v = t.call("sub_check", json!({"id": sub_id})).await.ok();
