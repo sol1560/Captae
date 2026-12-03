@@ -189,11 +189,29 @@ pub struct Failure {
     /// 去掉结尾「可以用浏览器插件在网页里下」这类提示的短说法：插件里显示它（用户已经在插件里了）。只有带这种提示的说法才有
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brief: Option<String>,
+    /// 没读出来、但已经知道的信息（标题、作者、封面）：失败的任务照样写得出标题。
+    /// 抖音在这台机器上取不到详情时从给搜索引擎看的网页里补上（sites/douyin/crawler.rs）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub known: Option<Known>,
+}
+
+/// 读取失败时已经知道的信息，见 [`Failure::known`]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Known {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uploader: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbnail: Option<String>,
+    /// 秒
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration: Option<f64>,
 }
 
 impl Failure {
     pub fn new(code: ErrorCode, message: impl Into<String>, raw: impl Into<String>) -> Failure {
-        Failure { code, message: message.into(), raw: tail(&raw.into()), starts_at: None, site: None, reason: None, brief: None }
+        Failure { code, message: message.into(), raw: tail(&raw.into()), starts_at: None, site: None, reason: None, brief: None, known: None }
     }
 
     pub fn with_reason(mut self, reason: &str) -> Failure {
@@ -220,6 +238,9 @@ impl Failure {
         }
         if let Some(b) = &self.brief {
             v["brief"] = json!(b);
+        }
+        if let Some(k) = &self.known {
+            v["known"] = json!(k);
         }
         v
     }
@@ -1354,7 +1375,7 @@ pub fn classify_aria2(exit: Option<i32>, output: &str, url: &str) -> Failure {
     if raw.is_empty() {
         raw = format!("aria2c exit {}", exit.unwrap_or(-1));
     }
-    Failure { code, message, raw, starts_at: None, site: None, reason, brief }
+    Failure { code, message, raw, starts_at: None, site: None, reason, brief, known: None }
 }
 
 /// ffmpeg 的输出 → 分类（合并分片、转格式、截取样片时用）。

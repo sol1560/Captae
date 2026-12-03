@@ -1094,6 +1094,16 @@ impl Core {
                             res = ytdlp::probe_url(&ctx.tools, &ctx.http, &pr).await;
                         }
                     }
+                    // 没读出来、但知道标题和封面的（抖音在这台机器上取不到详情时，sites/douyin/detail.rs）：先写到任务上
+                    if let Some(k) = res.as_ref().err().and_then(|f| f.known.as_ref()) {
+                        h.update(|j| {
+                            if let Some(t) = k.title.as_ref().filter(|t| !t.trim().is_empty()) {
+                                j.title = t.clone();
+                                j.untitled = false;
+                            }
+                            j.thumb = j.thumb.take().or_else(|| k.thumbnail.clone());
+                        });
+                    }
                     match res? {
                         ytdlp::Probed::Channels(v) => {
                             // 视频号：存下来，下载那一步走直链、下完解密（run_channels）。重试时是重新解析的：先和上次的比

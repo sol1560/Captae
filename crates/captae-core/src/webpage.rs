@@ -6,7 +6,10 @@
 //! - 接住地址里含 [`APIS`] 某一段的 fetch / XHR 回应，让页面跳到 `https://captae-page.invalid/…`，回应原文放在地址里；
 //!   桌面端在导航检查里认出这个地址（[`parse_report`]）、拦下来（网页不动），交给 [`Capture::judge`] 看能不能用
 //!
-//! 命令行、MCP 自己起的进程、手机端没有这块 webview（[`reader`] 是 None），照旧交给下载引擎。
+//! 命令行、MCP 自己起的进程、服务器、手机端没有这块 webview（[`reader`] 是 None）。没有桌面端的机器上，
+//! [`cdp`] 用无界面浏览器实现同一个 [`Reader`]（要配浏览器的路径），抖音拿它当退路（`sites/douyin/detail.rs`）。
+
+pub mod cdp;
 
 use anyhow::Result;
 use base64::Engine;

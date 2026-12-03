@@ -42,7 +42,7 @@ fn pick_url(list: &Value) -> Option<String> {
 
 /// 标题：简介从第一个话题（#…）或 @人 处截断，太长再截；截完是空的就用原文，原文也是空的用视频编号。
 /// 话题常紧挨着前文（「撞个满怀。#虎扑俯卧撑」）；前面紧挨着英文字母、数字的 # 和 @ 不算（「C#」、邮箱）
-fn title_of(desc: &str, id: &str) -> String {
+pub(super) fn title_of(desc: &str, id: &str) -> String {
     let mut prev: Option<char> = None;
     let mut cut = desc.len();
     for (i, c) in desc.char_indices() {

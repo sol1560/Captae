@@ -11,7 +11,9 @@
 //! 一种取法都没有的机器（手机端；没有 deno 也没配浏览器的命令行）上 [`Site::ready`] 是 false，照旧交给 yt-dlp。
 
 pub mod convert;
+pub mod crawler;
 pub mod detail;
+pub mod sign;
 
 pub use convert::{to_gallery, to_info, usable};
 
