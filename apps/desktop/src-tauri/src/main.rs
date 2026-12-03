@@ -29,6 +29,8 @@ mod ext_cmds;
 mod login;
 mod media_server;
 mod page_reader;
+// 1.0：素材库的播放器（macOS 上是 libmpv + 原生画面层）
+mod player;
 mod remote_cmds;
 #[cfg(target_os = "macos")]
 mod menu;
@@ -550,6 +552,9 @@ fn main() {
                 }
             });
             app.manage(App { core });
+            // 播放器（player/）：mpv 到第一次打开素材时才加载；这里只登记状态，macOS 上顺带核对主窗口的 webview 不画背景
+            app.manage(player::Player::new(app.handle()));
+            player::init(app.handle());
             // AppImage：启动时就把插件文件夹拷到数据目录（换了新版的 AppImage 时更新它），插件从这里重新加载自己
             #[cfg(target_os = "linux")]
             let _ = extension_dir(app.handle());
@@ -656,6 +661,8 @@ fn main() {
             // 在这个回调返回之前做完（返回以后系统才结束进程），见 docs/DESIGN.md 第 11 节「退出」
             // 录直播的原始数据是边写边能读的格式，留在原处，下次打开时整理好（queue.rs 的 recover_recording）
             if let tauri::RunEvent::Exit = ev {
+                // 播放器先收：摘掉原生画面层、让 mpv 退出再销毁（顺序见 player/mac.rs）
+                player::shutdown(app);
                 cleanup_on_exit(app);
                 // 有下好的新版：正常退出时装上，下次打开就是新版（收到结束信号、关机时不装，见 app_update::on_exit）
                 app_update::on_exit(app, QUITTING.load(std::sync::atomic::Ordering::SeqCst));
@@ -785,7 +792,9 @@ fn invoke_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'stat
             login::login_bar_state, login::login_done, login::login_cancel, login::login_browser, login::login_show_extension,
             task_cmds::task_cancel,
             remote_cmds::remote_status, remote_cmds::remote_enable, remote_cmds::remote_pairing, remote_cmds::remote_revoke,
-            app_update::app_update_status, app_update::app_update_check, app_update::app_update_download, app_update::app_update_restart
+            app_update::app_update_status, app_update::app_update_check, app_update::app_update_download, app_update::app_update_restart,
+            // 1.0 第 2 阶段 A 块：播放器
+            player::player_open, player::player_close, player::player_cmd, player::player_rect, player::player_shot
         ]);
     move |invoke| {
         let (label, cmd) = (invoke.message.webview_ref().label().to_string(), invoke.message.command().to_string());

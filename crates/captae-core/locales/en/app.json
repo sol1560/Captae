@@ -215,5 +215,8 @@
     "other": "Join into one clip ({n} lines)"
   },
   "剪出这一句": "Cut out this line",
-  "文件已经不在了": "File is missing"
+  "文件已经不在了": "File is missing",
+  "这条素材没有在播放": "This item isn't playing",
+  "没能截下这一帧：{err}": "Couldn't capture this frame: {err}",
+  "已经换了一条素材": "A different item is open now"
 }

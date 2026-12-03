@@ -15,6 +15,7 @@
 //! - [`login`]：设置里「已登录的网站」
 //! - [`lan`]：给局域网里的手机看的样子（去掉电脑上的路径）和手机能带的字段
 //! - [`background`]：启动后在后台做的三件事（订阅定时检查、补归类、补逐句字幕）
+//! - [`player`]：桌面端播放器（libmpv）里和 Tauri 无关的部分：按素材查路径、外挂字幕、轨道的叫法、截一帧进素材库
 
 pub mod app;
 pub mod background;
@@ -22,6 +23,8 @@ pub mod category;
 pub mod lan;
 pub mod library;
 pub mod login;
+// 1.0 第 2 阶段 A 块：播放器
+pub mod player;
 pub mod subs;
 pub mod tasks;
 #[cfg(test)]

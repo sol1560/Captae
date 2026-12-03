@@ -1,0 +1,424 @@
+// Captae 播放器的原生画面层（macOS）：主窗口里、webview 下面的一个视图，自己托管一个 CAOpenGLLayer，mpv 经渲染接口（mpv_render_context，OpenGL）画进去。
+// 控制条是网页画的，浮在上面；鼠标都归网页（这个视图的 hitTest: 返回 nil）。做法和量到的数见 docs/DESIGN.md 第 9.4 节。
+//
+// 结构参考 IINA（GPL-3.0，https://github.com/iina/iina）的 iina/ViewLayer.swift、iina/VideoView.swift、iina/MPVController.swift：
+//   - CAOpenGLLayer 子类，自己建 CGL 上下文交给图层（先要半浮点的颜色缓冲给 10bit 用，不行退回 8bit）
+//   - mpv 的更新回调里把 display 派到专门的串行队列
+//   - canDraw 里用 mpv_render_context_update 问有没有新帧，CVDisplayLink 回调里 mpv_render_context_report_swap
+//   - 图层设 sRGB（不设的话半浮点缓冲里的值被系统当成线性的，画面发灰，实测平均偏 37 个色阶）
+// 没有照抄代码，照它的结构用 Objective-C 重写的。Captae 是 AGPL-3.0-or-later。
+//
+// libmpv 是运行时才加载的（找不到时播放器整个不可用、应用照常启动），所以这里不链接它：
+// mpv 的函数由 Rust 那头（player/mpv.rs）加载好以后把指针交过来。下面这几个结构和编号照 mpv 的头文件 render.h、render_gl.h（ISC 许可）写的。
+
+#import <Cocoa/Cocoa.h>
+#import <CoreVideo/CoreVideo.h>
+#import <OpenGL/OpenGL.h>
+#import <OpenGL/gl3.h>
+#import <QuartzCore/QuartzCore.h>
+#import <WebKit/WebKit.h>
+#include <stdatomic.h>
+
+// ───────────────────────── mpv 渲染接口里用到的那一点 ─────────────────────────
+
+typedef struct mpv_render_context mpv_render_context;
+typedef struct {
+    int type;
+    void *data;
+} mpv_render_param;
+typedef struct {
+    void *(*get_proc_address)(void *ctx, const char *name);
+    void *get_proc_address_ctx;
+} mpv_opengl_init_params;
+typedef struct {
+    int fbo;
+    int w, h;
+    int internal_format;
+} mpv_opengl_fbo;
+enum {
+    MPV_RENDER_PARAM_INVALID = 0,
+    MPV_RENDER_PARAM_API_TYPE = 1,
+    MPV_RENDER_PARAM_OPENGL_INIT_PARAMS = 2,
+    MPV_RENDER_PARAM_OPENGL_FBO = 3,
+    MPV_RENDER_PARAM_FLIP_Y = 4,
+    MPV_RENDER_PARAM_DEPTH = 5,
+    MPV_RENDER_PARAM_ADVANCED_CONTROL = 10,
+    MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME = 12,
+    MPV_RENDER_PARAM_SKIP_RENDERING = 13,
+};
+#define MPV_RENDER_UPDATE_FRAME 1ULL
+
+/// Rust 那头加载好的 mpv 函数（和 player/mpv.rs 的 RenderFns 一一对应）
+typedef struct {
+    int (*create)(mpv_render_context **res, void *mpv, mpv_render_param *params);
+    void (*set_update_callback)(mpv_render_context *ctx, void (*cb)(void *), void *ud);
+    uint64_t (*update)(mpv_render_context *ctx);
+    int (*render)(mpv_render_context *ctx, mpv_render_param *params);
+    void (*report_swap)(mpv_render_context *ctx);
+    void (*free)(mpv_render_context *ctx);
+} CapRenderFns;
+
+/// 窗口看得见 / 看不见了（被完全挡住、最小化、锁屏、显示器睡了）。在主线程上调
+typedef void (*CapVisibleFn)(int visible, void *ud);
+
+// ───────────────────────── 图层 ─────────────────────────
+
+@interface CapGLLayer : CAOpenGLLayer {
+@public
+    CapRenderFns fns;
+    mpv_render_context *rc;
+    CGLPixelFormatObj pf;
+    CGLContextObj cgl;
+    dispatch_queue_t q;
+    NSLock *displayLock;
+    CVDisplayLinkRef link;
+    atomic_bool forceRender;
+    atomic_bool closing;
+    int bitDepth;                 // 上下文实际是 8 还是 16（半浮点）
+    // 下面三个只在 displayLock 里读写
+    BOOL noBlock;                 // 这一次是补画（大小变了），不等「这一帧该显示的时刻」
+    BOOL sawCanDraw;              // 这一次 display 里系统有没有来问 canDraw（图层这会儿画不画得了）
+    // 统计（测试时读）
+    atomic_ullong drawCount;      // 真正画了多少次
+    atomic_ullong skipCount;      // 图层画不了（窗口看不见、视图藏着）、把帧从 mpv 那里收走没画的次数
+}
+@end
+
+static void *cap_get_proc(void *ctx, const char *name) {
+    // 和 IINA 一样从 OpenGL.framework 里按名字找函数
+    CFStringRef s = CFStringCreateWithCString(kCFAllocatorDefault, name, kCFStringEncodingASCII);
+    void *p = CFBundleGetFunctionPointerForName(CFBundleGetBundleWithIdentifier(CFSTR("com.apple.opengl")), s);
+    CFRelease(s);
+    return p;
+}
+
+@interface CapGLLayer ()
+- (void)drawOnQueue;
+@end
+static void cap_on_mpv_update(void *ctx);
+static CVReturn cap_on_display_link(CVDisplayLinkRef l, const CVTimeStamp *now, const CVTimeStamp *out, CVOptionFlags fi, CVOptionFlags *fo, void *ctx);
+
+@implementation CapGLLayer
+
+- (instancetype)initWithMpv:(void *)mpv fns:(const CapRenderFns *)f error:(int *)err {
+    self = [super init];
+    if (!self) return nil;
+    fns = *f;
+    displayLock = [NSLock new];
+    q = dispatch_queue_create("app.captae.player.gl", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0));
+    self.asynchronous = NO;
+    self.opaque = YES;
+    // 大小变了不让系统在主线程上同步重画：那样主线程要等绘制队列手里的锁，而绘制队列可能正卡在 mpv「等到这一帧该显示的时刻」里
+    // （30 帧每秒的片子一等 33 毫秒），改位置的调用全堵在后面，画面就跟不上网页（实测最长错位 0.5 秒）。
+    // 改成在绘制队列上补画一次（setBounds:），补画之前图层把旧内容拉伸到新大小（画面区域的宽高比不变，拉伸出来就是对的）
+    self.needsDisplayOnBoundsChange = NO;
+    self.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
+    self.backgroundColor = CGColorGetConstantColor(kCGColorBlack);
+    CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    self.colorspace = cs;
+    CGColorSpaceRelease(cs);
+
+    CGLPixelFormatAttribute a10[] = {
+        kCGLPFAOpenGLProfile, (CGLPixelFormatAttribute)kCGLOGLPVersion_3_2_Core,
+        kCGLPFAAccelerated, kCGLPFADoubleBuffer, kCGLPFAAllowOfflineRenderers, kCGLPFASupportsAutomaticGraphicsSwitching,
+        kCGLPFAColorSize, (CGLPixelFormatAttribute)64, kCGLPFAColorFloat, (CGLPixelFormatAttribute)0};
+    CGLPixelFormatAttribute a8[] = {
+        kCGLPFAOpenGLProfile, (CGLPixelFormatAttribute)kCGLOGLPVersion_3_2_Core,
+        kCGLPFAAccelerated, kCGLPFADoubleBuffer, kCGLPFAAllowOfflineRenderers, kCGLPFASupportsAutomaticGraphicsSwitching,
+        (CGLPixelFormatAttribute)0};
+    GLint n = 0;
+    CGLError e = CGLChoosePixelFormat(a10, &pf, &n);
+    bitDepth = 16;
+    if (e != kCGLNoError || !pf) {
+        e = CGLChoosePixelFormat(a8, &pf, &n);
+        bitDepth = 8;
+    }
+    if (e != kCGLNoError || !pf) {
+        if (err) *err = -1000 - (int)e;
+        return nil;
+    }
+    e = CGLCreateContext(pf, NULL, &cgl);
+    if (e != kCGLNoError || !cgl) {
+        if (err) *err = -2000 - (int)e;
+        return nil;
+    }
+    GLint one = 1;
+    CGLSetParameter(cgl, kCGLCPSwapInterval, &one);
+    CGLEnable(cgl, kCGLCEMPEngine);
+    CGLSetCurrentContext(cgl);
+    mpv_opengl_init_params gl = {.get_proc_address = cap_get_proc, .get_proc_address_ctx = NULL};
+    int advanced = 1;
+    mpv_render_param params[] = {
+        {MPV_RENDER_PARAM_API_TYPE, (void *)"opengl"},
+        {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl},
+        {MPV_RENDER_PARAM_ADVANCED_CONTROL, &advanced},
+        {MPV_RENDER_PARAM_INVALID, NULL}};
+    int r = fns.create(&rc, mpv, params);
+    CGLSetCurrentContext(NULL);
+    if (r < 0) {
+        rc = NULL;
+        if (err) *err = r;
+        return nil;
+    }
+    fns.set_update_callback(rc, cap_on_mpv_update, (__bridge void *)self);
+
+    // CVDisplayLink 从 macOS 15 起标为弃用（建议 NSView.displayLink，那个要 macOS 14），Captae 最低 12.0，照 IINA 先用它
+    CVDisplayLinkCreateWithActiveCGDisplays(&link);
+    if (link) {
+        CVDisplayLinkSetOutputCallback(link, cap_on_display_link, (__bridge void *)self);
+        CVDisplayLinkStart(link);
+    }
+    if (err) *err = 0;
+    return self;
+}
+
+static void cap_on_mpv_update(void *ctx) {
+    CapGLLayer *layer = (__bridge CapGLLayer *)ctx;
+    if (atomic_load(&layer->closing)) return;
+    dispatch_async(layer->q, ^{ [layer drawOnQueue]; });
+}
+
+static CVReturn cap_on_display_link(CVDisplayLinkRef l, const CVTimeStamp *now, const CVTimeStamp *out, CVOptionFlags fi, CVOptionFlags *fo, void *ctx) {
+    CapGLLayer *layer = (__bridge CapGLLayer *)ctx;
+    if (layer->rc && !atomic_load(&layer->closing)) layer->fns.report_swap(layer->rc);
+    return kCVReturnSuccess;
+}
+
+/// 在绘制队列上：让图层画一次。图层这会儿画不了（窗口看不见、视图藏着）时系统不来问 canDraw，这一帧就一直留在 mpv 手里，
+/// 它会等到超时、记成掉帧；这时自己把这一帧收走、不画
+- (void)drawOnQueue {
+    if (atomic_load(&closing)) return;
+    [displayLock lock];
+    sawCanDraw = NO;
+    [super display];
+    BOOL saw = sawCanDraw;
+    if (!saw && rc && !atomic_load(&closing)) {
+        CGLSetCurrentContext(cgl);
+        uint64_t flags = fns.update(rc);
+        if (flags & MPV_RENDER_UPDATE_FRAME) {
+            int skip = 1;
+            mpv_render_param params[] = {{MPV_RENDER_PARAM_SKIP_RENDERING, &skip}, {MPV_RENDER_PARAM_INVALID, NULL}};
+            fns.render(rc, params);
+            atomic_fetch_add(&skipCount, 1);
+        }
+        CGLSetCurrentContext(NULL);
+    }
+    [displayLock unlock];
+    // 不在主线程上 display，要自己把这次隐式事务推出去，不然要等下一轮主循环
+    [CATransaction flush];
+}
+
+- (CGLPixelFormatObj)copyCGLPixelFormatForDisplayMask:(uint32_t)mask { return CGLRetainPixelFormat(pf); }
+- (CGLContextObj)copyCGLContextForPixelFormat:(CGLPixelFormatObj)p { return CGLRetainContext(cgl); }
+
+- (void)setBounds:(CGRect)b {
+    BOOL changed = !CGSizeEqualToSize(b.size, self.bounds.size);
+    [super setBounds:b];
+    if (!changed || atomic_load(&closing)) return;
+    atomic_store(&forceRender, true);   // 大小变了，没有新帧也要按新大小重画当前帧
+    dispatch_async(q, ^{ [self drawOnQueue]; });
+}
+
+/// 别处（系统、主线程）直接调 display 时也走同一把锁
+- (void)display {
+    [displayLock lock];
+    [super display];
+    [displayLock unlock];
+}
+
+- (BOOL)canDrawInCGLContext:(CGLContextObj)ctx pixelFormat:(CGLPixelFormatObj)p forLayerTime:(CFTimeInterval)t displayTime:(const CVTimeStamp *)ts {
+    sawCanDraw = YES;
+    if (!rc || atomic_load(&closing)) return NO;
+    BOOL force = atomic_exchange(&forceRender, false);
+    uint64_t flags = fns.update(rc);
+    BOOL frame = (flags & MPV_RENDER_UPDATE_FRAME) != 0;
+    noBlock = force && !frame;
+    return force || frame;
+}
+
+- (void)drawInCGLContext:(CGLContextObj)ctx pixelFormat:(CGLPixelFormatObj)p forLayerTime:(CFTimeInterval)t displayTime:(const CVTimeStamp *)ts {
+    GLint fbo = 0;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &fbo);
+    GLint vp[4] = {0, 0, 0, 0};
+    glGetIntegerv(GL_VIEWPORT, vp);
+    mpv_opengl_fbo f = {.fbo = fbo, .w = vp[2], .h = vp[3], .internal_format = 0};
+    int flip = 1;
+    int depth = bitDepth;
+    int block = noBlock ? 0 : 1;
+    mpv_render_param params[] = {
+        {MPV_RENDER_PARAM_OPENGL_FBO, &f},
+        {MPV_RENDER_PARAM_FLIP_Y, &flip},
+        {MPV_RENDER_PARAM_DEPTH, &depth},
+        {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block},
+        {MPV_RENDER_PARAM_INVALID, NULL}};
+    fns.render(rc, params);
+    glFlush();
+    atomic_fetch_add(&drawCount, 1);
+}
+
+/// 关掉：先摘掉更新回调、等绘制队列空、在它的 GL 上下文里释放渲染上下文。之后 mpv 才能退出
+- (void)shutdown {
+    atomic_store(&closing, true);
+    if (link) {
+        CVDisplayLinkStop(link);
+        CVDisplayLinkRelease(link);
+        link = NULL;
+    }
+    if (rc) fns.set_update_callback(rc, NULL, NULL);
+    dispatch_sync(q, ^{});
+    [displayLock lock];
+    if (rc) {
+        CGLSetCurrentContext(cgl);
+        fns.free(rc);
+        CGLSetCurrentContext(NULL);
+        rc = NULL;
+    }
+    [displayLock unlock];
+}
+
+- (void)dealloc {
+    if (cgl) CGLReleaseContext(cgl);
+    if (pf) CGLReleasePixelFormat(pf);
+}
+@end
+
+// ───────────────────────── 视图 ─────────────────────────
+
+@interface CapVideoView : NSView
+@property(nonatomic, strong) CapGLLayer *gl;
+@property(nonatomic, weak) WKWebView *web;
+@property(nonatomic) CapVisibleFn onVisible;
+@property(nonatomic) void *onVisibleData;
+@property(nonatomic) int lastVisible;
+@end
+
+@implementation CapVideoView
+- (BOOL)isOpaque { return YES; }
+- (NSView *)hitTest:(NSPoint)p { return nil; }   // 鼠标都让给上面的网页
+- (void)viewDidChangeBackingProperties {
+    [super viewDidChangeBackingProperties];
+    if (self.window && self.layer) self.layer.contentsScale = self.window.backingScaleFactor;
+}
+- (void)occlusionChanged:(NSNotification *)n {
+    NSWindow *w = self.window;
+    if (!w) return;
+    int v = (w.occlusionState & NSWindowOcclusionStateVisible) != 0 && !w.isMiniaturized;
+    if (v == self.lastVisible) return;
+    self.lastVisible = v;
+    if (self.onVisible) self.onVisible(v, self.onVisibleData);
+}
+@end
+
+/// 网页给的是视口左上角为原点的坐标；AppKit 的视图默认左下角为原点。
+/// 还要加上标题栏那一段：tao 建的窗口不管标题栏什么样式都是 fullSizeContentView，标题栏是普通样式时 WebKit 自己把网页内容往下让出标题栏的高度，
+/// 网页的 y=0 不在视图顶边（Captae 主窗口是 Overlay 样式，这一段是 0）。用「视图高度 − 网页的 innerHeight」算，不用 safeAreaInsets（两种样式下它都是 32）
+static NSRect cap_rect_in_parent(NSView *parent, WKWebView *web, double x, double y, double w, double h, double viewportH) {
+    double top = (web && viewportH > 0) ? MAX(0, web.bounds.size.height - viewportH) : 0;
+    y += top;
+    if (parent.isFlipped) return NSMakeRect(x, y, w, h);
+    return NSMakeRect(x, parent.bounds.size.height - y - h, w, h);
+}
+
+/// 在主线程调用。把画面视图放进 webview 的父视图里、webview 的下面，先藏着（网页报了位置才显示）。
+/// 成功返回视图指针（调用方拿着，最后交给 cap_player_detach），失败返回 NULL、err 里是错误码（负的小数字是 mpv 的错误码）
+void *cap_player_attach(void *wk, void *mpv, const CapRenderFns *fns, CapVisibleFn onVisible, void *ud, int *err) {
+    WKWebView *web = (__bridge WKWebView *)wk;
+    NSView *parent = web.superview;
+    if (!parent) {
+        if (err) *err = -1;
+        return NULL;
+    }
+    CapGLLayer *layer = [[CapGLLayer alloc] initWithMpv:mpv fns:fns error:err];
+    if (!layer) return NULL;
+    CapVideoView *v = [[CapVideoView alloc] initWithFrame:NSMakeRect(0, 0, 16, 9)];
+    v.gl = layer;
+    v.web = web;
+    v.onVisible = onVisible;
+    v.onVisibleData = ud;
+    v.layer = layer;          // 先给图层再 wantsLayer：自己托管图层
+    v.wantsLayer = YES;
+    v.wantsBestResolutionOpenGLSurface = YES;
+    layer.contentsScale = web.window.backingScaleFactor;
+    v.hidden = YES;
+    // 贴着父视图的顶边：窗口变高变矮时，它到顶边的距离不变（和网页内容一样）。父视图不是翻转坐标时默认贴着底边，
+    // 窗口一变高矮、网页还没报新位置，画面就先上下跳一下
+    v.autoresizingMask = parent.isFlipped ? NSViewNotSizable : NSViewMinYMargin;
+    [parent addSubview:v positioned:NSWindowBelow relativeTo:web];
+    NSWindow *win = web.window;
+    v.lastVisible = win ? ((win.occlusionState & NSWindowOcclusionStateVisible) != 0 && !win.isMiniaturized) : 0;
+    if (win) {
+        NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
+        [nc addObserver:v selector:@selector(occlusionChanged:) name:NSWindowDidChangeOcclusionStateNotification object:win];
+        [nc addObserver:v selector:@selector(occlusionChanged:) name:NSWindowDidMiniaturizeNotification object:win];
+        [nc addObserver:v selector:@selector(occlusionChanged:) name:NSWindowDidDeminiaturizeNotification object:win];
+    }
+    return (__bridge_retained void *)v;
+}
+
+/// 在主线程调用。坐标是网页里的（左上角原点，CSS 像素 = 点）；宽或高不到 1 就藏起来
+void cap_player_set_rect(void *view, double x, double y, double w, double h, double viewportH) {
+    CapVideoView *v = (__bridge CapVideoView *)view;
+    NSView *parent = v.superview;
+    if (!parent) return;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];   // 不要隐式动画，不然会慢慢滑过去
+    if (w < 1 || h < 1) {
+        v.hidden = YES;
+    } else {
+        v.frame = cap_rect_in_parent(parent, v.web, x, y, w, h, viewportH);
+        v.hidden = NO;
+    }
+    [CATransaction commit];
+}
+
+/// 窗口现在看不看得见（1 / 0）
+int cap_player_visible(void *view) {
+    CapVideoView *v = (__bridge CapVideoView *)view;
+    return v.lastVisible;
+}
+
+/// out：画了多少次、图层画不了时收走没画的次数、颜色缓冲是 8 还是 16 位、视图藏没藏着、视图的 x y 宽 高（父视图坐标，左下角原点）
+void cap_player_stats(void *view, double *out) {
+    CapVideoView *v = (__bridge CapVideoView *)view;
+    out[0] = (double)atomic_load(&v.gl->drawCount);
+    out[1] = (double)atomic_load(&v.gl->skipCount);
+    out[2] = v.gl->bitDepth;
+    out[3] = v.hidden ? 1 : 0;
+    out[4] = v.frame.origin.x;
+    out[5] = v.frame.origin.y;
+    out[6] = v.frame.size.width;
+    out[7] = v.frame.size.height;
+}
+
+/// 在主线程调用。之后这个指针不能再用
+void cap_player_detach(void *view) {
+    CapVideoView *v = (__bridge_transfer CapVideoView *)view;
+    [NSNotificationCenter.defaultCenter removeObserver:v];
+    v.onVisible = NULL;
+    [v.gl shutdown];
+    [v removeFromSuperview];
+}
+
+/// 读 / 改 WKWebView 的 drawsBackground（私有的 KVC 键，wry 用的是同一个）。set < 0 只读。返回改之前的值（1 画背景，0 不画，-1 读不到）。
+/// 主窗口在 tauri.conf.json 里配了背景色，wry 0.57 建 webview 时就把它关了；原生画面层靠这个才透得上来，所以启动时核对一次（player/mod.rs）
+int cap_webview_draws_background(void *wk, int set) {
+    WKWebView *web = (__bridge WKWebView *)wk;
+    int before = -1;
+    @try {
+        id v = [web valueForKey:@"drawsBackground"];
+        if ([v respondsToSelector:@selector(boolValue)]) before = [v boolValue] ? 1 : 0;
+        if (set >= 0) [web setValue:@(set != 0) forKey:@"drawsBackground"];
+    } @catch (NSException *e) {
+        before = -1;
+    }
+    return before;
+}
+
+/// 验证画面用（只在调试版里调）：这个点（网页坐标）上最上面的原生视图是哪个类，用来确认鼠标归网页
+void cap_debug_hit_class(void *wk, double x, double y, char *buf, size_t n) {
+    WKWebView *web = (__bridge WKWebView *)wk;
+    NSView *parent = web.superview;
+    NSPoint p = parent.isFlipped ? NSMakePoint(x, y) : NSMakePoint(x, parent.bounds.size.height - y);
+    NSView *hit = [parent hitTest:[parent convertPoint:p toView:parent.superview]];
+    strlcpy(buf, hit ? NSStringFromClass(hit.class).UTF8String : "nil", n);
+}

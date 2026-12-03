@@ -38,7 +38,26 @@ fn infoplist_strings() {
     }
 }
 
+/// macOS：编译播放器的原生画面层（src/player/native.m）。libmpv 不在这里链接，运行时才加载（src/player/mpv.rs）
+fn player_native() {
+    println!("cargo:rerun-if-changed=src/player/native.m");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
+        return;
+    }
+    cc::Build::new()
+        .file("src/player/native.m")
+        .flag("-fobjc-arc")
+        // macOS 上 OpenGL（10.14 起）和 CVDisplayLink（15 起）都标了弃用，mpv 的渲染接口在 macOS 上只有 OpenGL 这一条路，见 docs/DESIGN.md 第 9.4 节
+        .flag("-Wno-deprecated-declarations")
+        .flag("-Wno-unused-parameter")
+        .compile("captae_player_native");
+    for f in ["Cocoa", "QuartzCore", "OpenGL", "CoreVideo", "WebKit"] {
+        println!("cargo:rustc-link-lib=framework={f}");
+    }
+}
+
 fn main() {
     infoplist_strings();
+    player_native();
     tauri_build::build()
 }

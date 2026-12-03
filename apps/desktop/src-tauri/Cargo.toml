@@ -13,6 +13,8 @@ path = "src/main.rs"
 tauri-build = { version = "2", features = [] }
 # 读词表，生成 Info.plist 的各语言说明（build.rs）
 serde_json.workspace = true
+# macOS：编译播放器的原生画面层（src/player/native.m，一小块 Objective-C）。依赖树里本来就有这个包，MIT OR Apache-2.0
+cc = "1"
 
 [dependencies]
 captae-core = { path = "../../../crates/captae-core" }
@@ -52,6 +54,8 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "block2", "WKWebsiteDataStore", "WKHTTPCookieStore"] }
 # 剪贴板提示只看系统剪贴板的变更次数（NSPasteboard.changeCount），不读内容（见 src/clip_ask.rs）。clipboard-rs 本来就在用这个包
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard"] }
+# 播放器运行时加载 libmpv（dlopen / dlsym，src/player/mpv.rs）。依赖树里本来就有，MIT OR Apache-2.0
+libc = "0.2"
 
 # Windows：剪贴板提示看剪贴板的序号（GetClipboardSequenceNumber，见 src/clip_ask.rs）；打开浏览器的扩展程序页面时从注册表的 App Paths 找浏览器（winreg）。
 # 版本和核心库、tokio 用的一样（windows-sys 0.61、winreg 0.55），MIT OR Apache-2.0 / MIT
