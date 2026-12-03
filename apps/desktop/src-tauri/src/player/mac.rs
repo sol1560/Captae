@@ -35,6 +35,8 @@ extern "C" {
     #[cfg(debug_assertions)]
     fn cap_debug_hit_class(wk: *mut c_void, x: f64, y: f64, buf: *mut c_char, n: usize);
     #[cfg(debug_assertions)]
+    fn cap_debug_mouse(wk: *mut c_void, kind: c_int, x: f64, y: f64);
+    #[cfg(debug_assertions)]
     fn cap_debug_block_activation();
     #[cfg(debug_assertions)]
     fn cap_debug_window_setup(wk: *mut c_void) -> std::ffi::c_long;
@@ -634,6 +636,14 @@ impl Engine {
                 debug_resize(&self.app, w, h, ms);
                 #[cfg(not(debug_assertions))]
                 let _ = (w, h, ms);
+            }
+            Cmd::TestMouse { kind, x, y } => {
+                #[cfg(debug_assertions)]
+                if let Some(win) = self.app.get_webview_window("main") {
+                    let _ = win.with_webview(move |wv| unsafe { cap_debug_mouse(wv.inner() as *mut c_void, kind, x, y) });
+                }
+                #[cfg(not(debug_assertions))]
+                let _ = (kind, x, y);
             }
             Cmd::TestMini { on } => {
                 #[cfg(debug_assertions)]

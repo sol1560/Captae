@@ -467,6 +467,20 @@ void cap_debug_window_resize(void *wk, double w, double h) {
     [nw setFrame:f display:YES animate:NO];
 }
 
+/// 合成一次鼠标事件直接交给 webview（不经过系统，不动真的鼠标指针，不激活窗口）。kind：0 按下，1 抬起。坐标是网页里的（左上角原点）。
+/// 用来验证「控制条浮在画面上能点」：事件走的是 webview 自己的命中和分发，原生画面层在它下面
+void cap_debug_mouse(void *wk, int kind, double x, double y) {
+    WKWebView *web = (__bridge WKWebView *)wk;
+    NSWindow *w = web.window;
+    if (!w) return;
+    NSPoint inView = web.isFlipped ? NSMakePoint(x, y) : NSMakePoint(x, web.bounds.size.height - y);
+    NSPoint inWin = [web convertPoint:inView toView:nil];
+    NSEvent *e = [NSEvent mouseEventWithType:(kind == 0 ? NSEventTypeLeftMouseDown : NSEventTypeLeftMouseUp) location:inWin modifierFlags:0
+                                   timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:w.windowNumber context:nil eventNumber:0
+                                  clickCount:1 pressure:(kind == 0 ? 1 : 0)];
+    if (kind == 0) [web mouseDown:e]; else [web mouseUp:e];
+}
+
 /// 这个点（网页坐标）上最上面的原生视图是哪个类，用来确认鼠标归网页
 void cap_debug_hit_class(void *wk, double x, double y, char *buf, size_t n) {
     WKWebView *web = (__bridge WKWebView *)wk;

@@ -253,11 +253,7 @@
 .pl-seek:focus-visible::-webkit-slider-thumb {
   box-shadow: 0 0 0 2px var(--accent), 0 1px 3px rgba(0, 0, 0, 0.3);
 }
-@media (prefers-reduced-motion: reduce) {
-  .pl-bar {
-    transition-duration: 1ms;
-  }
-}
+/* 减少动态效果：控制条只动透明度，没有位移和缩放，照常淡入淡出（骨架里原来把退场改成了 1ms，进场还是 150ms，两头不一样，去掉了） */
 
 /* 右栏小预览：还没点播放时是封面 + 播放按钮（原来的样子）；点了以后换成播放器 */
 .lib-preview .pl {
