@@ -737,7 +737,7 @@ pub(crate) mod tests {
         assert!(f.seen.lock().unwrap()[0].contains("sig=p34"));
     }
 
-    /// 签名进程什么权限都没有：读文件、读环境变量、联网、起进程都被拒绝，Deno 这个全局对象也拿掉了；死循环的脚本会被结束
+    /// 签名进程什么权限都没有：读文件、写文件、读环境变量、联网、起进程、取远程模块都被拒绝
     #[tokio::test]
     async fn sandbox_has_no_permissions() {
         let Some(deno) = deno() else { return };
@@ -758,10 +758,10 @@ console.log("CAPTAE-SIGN|" + JSON.stringify(out));
             assert!(v[k].as_str().is_some_and(|s| s != "allowed"), "{k}: {v}");
         }
         assert!(!std::path::Path::new("captae-sandbox-test.txt").exists());
-        // sign_env.js 把 Deno 拿掉以后，脚本连试都没法试
-        let cfg = serde_json::json!({"script": "globalThis.__d = typeof Deno; XMLHttpRequest.prototype.open = function (m, u) { this._u = u + '&x-secsdk-web-signature=' + globalThis.__d; };",
+        // 脚本里没人接的 Promise 出错、定时器里抛的错不会让签名进程退出（和浏览器里一样），照样签得出来
+        let cfg = serde_json::json!({"script": "Promise.reject(new Error('stray')); setTimeout(() => { throw new Error('late'); }, 0); import('node:process').then(() => {}, () => {}); XMLHttpRequest.prototype.open = function (m, u) { this._u = u + '&x-secsdk-web-signature=still-signed'; };",
             "scriptUrl": "https://a.example/s.js", "projectId": "34", "api": "https://www.douyin.com/aweme/v1/web/aweme/detail/?aweme_id=1", "page": "https://www.douyin.com/video/1", "ua": UA, "cookie": "a=b", "waitMs": 500});
         let out = run_sandboxed(&deno, &format!("const CFG = {cfg};\n{ENV_JS}")).await.unwrap();
-        assert!(out.contains("x-secsdk-web-signature=undefined"), "{out}");
+        assert!(out.contains("\"ok\":true") && out.contains("x-secsdk-web-signature=still-signed"), "{out}");
     }
 }

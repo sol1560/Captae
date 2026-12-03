@@ -180,10 +180,11 @@ if (!("__proto__" in Object.prototype)) {
   });
 }
 const define = (k, v) => Object.defineProperty(g, k, { value: v, configurable: true, writable: true });
-// 浏览器里没有 Deno 这个全局对象：拿掉（它的功能本来也都没有权限）
-try {
-  delete g.Deno;
-} catch (_e) { /* 拿不掉就留着 */ }
+// Deno 这个全局对象留着不动：它的功能都没有权限，脚本拿去也做不了什么；拿掉的话 deno 自己的内部代码会出错
+// （deno 2.9.8 里 node: 模块初始化时要读它，拿掉以后报 ReferenceError，整个进程退出；2.8.2 没事。2026-12-03）。
+// 浏览器里没人接的 Promise 出错、定时器里抛的错只在控制台记一行，网页照常；deno 默认会让进程退出。照浏览器的来
+g.addEventListener("unhandledrejection", (e) => e.preventDefault());
+g.addEventListener("error", (e) => e.preventDefault());
 define("document", document);
 define("navigator", navigator);
 define("location", location);
@@ -199,9 +200,10 @@ define("chrome", { runtime: {}, loadTimes: noop, csi: noop, app: {} });
 define("Image", class { set src(_v) {} });
 define("MutationObserver", class { observe() {} disconnect() {} });
 define("requestAnimationFrame", (f) => setTimeout(() => f(performance.now()), 16));
+// 脚本往 window 上挂的事件处理不真的挂（load、beforeunload 这些在这里没有意义）。dispatchEvent 留着 deno 自己的：
+// 上面那两个处理要靠它收到事件
 define("addEventListener", noop);
 define("removeEventListener", noop);
-define("dispatchEvent", () => true);
 define("top", g); define("self", g); define("parent", g); define("frames", g);
 define("window", new Proxy(g, {
   get(t, p) {
