@@ -16,8 +16,8 @@ enum class ComputerMode { None, Online, Offline }
 
 /** 推进来的页（每个标签自己的返回栈里） */
 sealed interface Screen {
-  /** 素材详情：手机上的、电脑上的、正在存到手机（progress 0–1） */
-  data class AssetDetail(val asset: Asset, val remote: Boolean, val saving: Float? = null, val device: String? = null) : Screen
+  /** 素材详情：手机上的、电脑上的、正在存到手机（progress 0–1）。seek：一打开就从第几秒放（搜索的台词、画面命中点进来） */
+  data class AssetDetail(val asset: Asset, val remote: Boolean, val saving: Float? = null, val device: String? = null, val seek: Double? = null) : Screen
   data object Settings : Screen
   data object SettingsProxy : Screen
   data object SettingsAbout : Screen

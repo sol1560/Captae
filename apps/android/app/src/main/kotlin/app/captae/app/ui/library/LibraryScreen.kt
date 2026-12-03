@@ -53,7 +53,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.captae.app.demo.DemoData
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import app.captae.app.model.Asset
+import app.captae.app.model.Category
+import app.captae.glass.overlay.MenuButton
+import app.captae.glass.overlay.MenuOrder
+import app.captae.glass.overlay.menuPicker
 import app.captae.app.model.Computer
 import app.captae.app.ui.parts.SiteMark
 import app.captae.app.ui.parts.Thumb
@@ -75,12 +81,29 @@ import app.captae.glass.theme.weight
 /** 素材类型分段（桌面端素材库顶栏） */
 enum class Kind(@StringRes val label: Int, val wire: String?) { All(R.string.kind_all, null), Video(R.string.kind_video, "video"), Audio(R.string.kind_audio, "audio"), Image(R.string.kind_image, "image") }
 
+/** 素材库怎么排（1.0，照 iOS）：最近下载的在前（核心给的顺序）、按名字、按大小 */
+enum class LibSort(@StringRes val label: Int) { Recent(R.string.library_sort_recent), Name(R.string.library_sort_name), Size(R.string.library_sort_size) }
+
+/** 按选的排法排一段素材。名字照系统语言的习惯比（数字按大小、不分大小写）；大小是大的在前 */
+fun sortAssets(list: List<Asset>, sort: LibSort): List<Asset> = when (sort) {
+  LibSort.Recent -> list
+  LibSort.Name -> {
+    val collator = java.text.Collator.getInstance().apply { strength = java.text.Collator.SECONDARY }
+    list.sortedWith { a, b -> collator.compare(a.title, b.title) }
+  }
+  LibSort.Size -> list.sortedByDescending { it.bytes }
+}
+
 /**
  素材库（BRIEF 03，第二版）：按标题菜单选的设备显示，原来顶上的「这台手机 / 电脑」分段控件去掉了。
  - 全部设备：分两段（这台手机 · 6 项 / 电脑名 · 128 项）；选了某台就只看它；
  - 这台手机上没有素材、也没有电脑（03-empty）：一句话 + 去下载页；
  - 选了电脑、电脑不在线（03-offline）：上面一张说明卡，下面是上次看到的内容，变灰、点不了。
  搜索挪到了「搜索」标签（搜所有设备），这里不再放搜索框。
+ 1.0（照 iOS 的 `LibraryView.swift`）：类型分段下面一行，左边分类、右边排序，都是浅灰凹面的胶囊（内容层的，不是玻璃），点开是玻璃菜单。
+ - 分类是电脑上的（手机上的素材没有分类）：电脑没有分类、电脑端太旧不会分类时不出这一颗（categories 是空的）；
+   「全部设备」又配了不止一台时也不出（各台的分类不是同一套），选了哪台再按它的分类筛。筛是交给电脑筛的。
+ - 筛选、排序不动画（MOTION j）。
  */
 @Composable
 fun LibraryScreen(
@@ -90,6 +113,15 @@ fun LibraryScreen(
   kind: Kind,
   onKind: (Kind) -> Unit,
   onLoadMore: (() -> Unit)?,
+  /** 现在能按它筛的那台电脑的分类（空的 = 不出分类那一颗） */
+  categories: List<Category> = emptyList(),
+  /** 选了哪个分类（编号）；null = 全部分类 */
+  category: Long? = null,
+  onCategory: (Long?) -> Unit = {},
+  sort: LibSort = LibSort.Recent,
+  onSort: (LibSort) -> Unit = {},
+  /** 只看一台电脑、翻到底：再读它的下一页 */
+  onLoadMoreMac: ((String) -> Unit)? = null,
   /** 配对过的每台电脑一段（最近一次读到的内容） */
   macs: List<MacSection>,
   /** scope 是 Mac 时选的是哪台 */
@@ -107,6 +139,10 @@ fun LibraryScreen(
     LaunchedEffect(nearEnd, phone.size) { if (nearEnd && phone.size < phoneTotal) onLoadMore() }
   }
   val sel = macs.firstOrNull { it.mac.id == selected } ?: macs.firstOrNull()
+  if (onLoadMoreMac != null && scope == DeviceScope.Mac && sel != null && sel.mac.online) {
+    val nearEnd by remember(state) { derivedStateOf { state.layoutInfo.totalItemsCount > 0 && (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 8 } }
+    LaunchedEffect(nearEnd, sel.assets.size, sel.mac.id) { if (nearEnd && sel.assets.size < sel.total) onLoadMoreMac(sel.mac.id) }
+  }
   val shownMacs = when (scope) {
     DeviceScope.Phone -> emptyList()
     DeviceScope.Mac -> listOfNotNull(sel)
@@ -133,6 +169,7 @@ fun LibraryScreen(
       }
       if (singleOffline) full("offline") { OfflineNotice(sel.mac) }
       full("kind") { Segmented(Kind.entries, kind, label = { Str.get(it.label) }, onSelect = onKind, enabled = !singleOffline) }
+      full("filters") { Filters(categories, category, onCategory, sort, onSort) }
       val grouped = showPhone && showMac
       // 电脑那段在前（和下载页、iOS 一样）；全部设备时只放最新的 4 个，下面「查看全部 128 项 ›」切到电脑
       for (sec in shownMacs) {
@@ -149,7 +186,7 @@ fun LibraryScreen(
             online = if (grouped) mac.online else null,
           )
         }
-        val list = filter(sec.assets).let { if (grouped) it.take(4) else it }
+        val list = sortAssets(filter(sec.assets), sort).let { if (grouped) it.take(4) else it }
         items(list, key = { "m" + mac.id + ":" + it.id }) { a ->
           AssetTile(a, remote = true, macName = mac.name, dim = offline, onClick = if (offline) null else ({ onOpen(a, true, mac.id) }))
         }
@@ -159,12 +196,63 @@ fun LibraryScreen(
         full("h-phone") {
           SectionHeader(if (grouped) str(R.string.library_section, str(R.string.device_phone), phoneTotal) else str(R.string.library_count, phoneTotal), online = null)
         }
-        items(phone, key = { "p" + it.id }) { a -> AssetTile(a, remote = false, macName = macs.firstOrNull()?.mac?.name, onClick = { onOpen(a, false, null) }) }
+        items(sortAssets(phone, sort), key = { "p" + it.id }) { a -> AssetTile(a, remote = false, macName = macs.firstOrNull()?.mac?.name, onClick = { onOpen(a, false, null) }) }
         if (phone.isEmpty() && kind != Kind.All) full("none") {
           Text(str(R.string.library_none_kind), style = CaptaeType.subheadline, color = Palette.ink3, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
         }
       }
     }
+  }
+}
+
+/**
+ 类型分段下面的一行：左边分类（有才出）、右边排序。属于网格的控件跟着网格，不放进顶栏。
+ 两颗都是菜单（`:glass` 的 [MenuButton] + [menuPicker]，选中的打勾）；画出来 32 高，点按区 44 高
+ */
+@Composable
+private fun Filters(categories: List<Category>, category: Long?, onCategory: (Long?) -> Unit, sort: LibSort, onSort: (LibSort) -> Unit) {
+  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    if (categories.isNotEmpty()) {
+      val all = str(R.string.library_all_categories)
+      val current = categories.firstOrNull { it.id == category }
+      MenuButton(
+        listOf(menuPicker(listOf<Category?>(null) + categories, current, title = { it?.name ?: all }) { onCategory(it?.id) }),
+        modifier = Modifier.heightIn(min = 44.dp),
+        contentDescription = str(R.string.library_category_a11y),
+        order = MenuOrder.Fixed,
+      ) {
+        FilterChip(Sym.folder, current?.name ?: all, on = current != null)
+      }
+    }
+    Spacer(Modifier.weight(1f))
+    MenuButton(
+      listOf(menuPicker(LibSort.entries, sort, title = { Str.get(it.label) }) { onSort(it) }),
+      modifier = Modifier.heightIn(min = 44.dp),
+      contentDescription = str(R.string.library_sort_a11y),
+      order = MenuOrder.Fixed,
+    ) {
+      FilterChip(Sym.arrowUpArrowDown, str(sort.label), on = false)
+    }
+  }
+}
+
+/** 筛选胶囊：浅灰凹面里的图标 + 文字 + 小箭头。选了东西时字和图标加重、多一圈细边（照 iOS 的 `FilterChip`） */
+@Composable
+private fun FilterChip(sf: String, text: String, on: Boolean) {
+  val c = if (on) Palette.ink else Palette.ink2
+  Row(
+    Modifier
+      .heightIn(min = 32.dp)
+      .clip(androidx.compose.foundation.shape.CircleShape)
+      .background(Palette.well)
+      .then(if (on) Modifier.border(0.5.dp, Palette.line2, androidx.compose.foundation.shape.CircleShape) else Modifier)
+      .padding(horizontal = 10.dp, vertical = 6.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(5.dp),
+  ) {
+    Icon(sf, size = 14.dp, weight = FontWeight.Medium, tint = c)
+    Text(text, style = if (on) CaptaeType.footnote.weight(FontWeight.Medium) else CaptaeType.footnote, color = c, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+    Icon(Sym.chevronDown, size = 11.dp, weight = FontWeight.SemiBold, tint = c)
   }
 }
 

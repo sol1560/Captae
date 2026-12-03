@@ -222,9 +222,34 @@ data class Asset(
   val fileName: String = "",
   /** 电脑上的素材：哪台电脑（RemoteHub 的设备 id） */
   val device: String? = null,
+  /** 文件多大（字节）：按大小排、取时间轴小图时当版本号用 */
+  val bytes: Long = 0,
+  /** 多长（秒）：播放器还没读到时长之前先用它 */
+  val seconds: Double = 0.0,
+  /** 电脑素材库里的分类编号和名字（1.0）；没分类的、手机上的没有 */
+  val categoryId: Long? = null,
+  val category: String? = null,
+  /** 来源网页（没有就是下载的链接），带协议的完整地址：「分享链接」用 */
+  val link: String = "",
 ) {
   val res: String get() = if (width != null && height != null) "$width×$height" else ""
 }
+
+/** 一句字幕（1.0）：从第几秒到第几秒、说的什么 */
+@Immutable
+data class Cue(val start: Double, val end: Double, val text: String)
+
+/** 搜索：台词命中（哪条素材的哪一句；素材在哪台电脑上写在 asset.device 里） */
+@Immutable
+data class CueHit(val asset: Asset, val cue: Cue)
+
+/** 搜索：画面相近的（哪条素材的第几秒）。thumb 是那一帧的小图，取到了才有，没取到先垫素材的封面 */
+@Immutable
+data class FrameHit(val asset: Asset, val time: Double, val thumb: String? = null)
+
+/** 电脑素材库里的一个分类（1.0） */
+@Immutable
+data class Category(val id: Long, val name: String, val count: Int)
 
 /** 配对过的电脑 */
 @Immutable

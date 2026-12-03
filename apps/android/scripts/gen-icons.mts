@@ -78,6 +78,14 @@ const TABLE: Record<string, string> = {
   "info.circle": "InformationCircleIcon",
   "chevron.left.forwardslash.chevron.right": "SourceCodeIcon",
   "doc.text": "LicenseIcon",
+  // 1.0（手机跟上 1.0 的协议）：素材库的排序、搜索页的提示、放不了的说明、只下一段、播放器的前后 10 秒
+  "arrow.up.arrow.down": "ArrowUpDownIcon",
+  "text.alignleft": "TextAlignLeftIcon",
+  "captions.bubble": "SubtitleIcon",
+  "play.slash": "VideoOffIcon",
+  scissors: "ScissorIcon",
+  "gobackward.10": "GoBackward10SecIcon",
+  "goforward.10": "GoForward10SecIcon",
 };
 
 // 实心版（SF 的 .fill）：Hugeicons Free 只有描边，实心版用同一个图标改出来。

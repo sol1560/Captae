@@ -62,6 +62,8 @@ class MainActivity : ComponentActivity() {
           awaitCancellation()
         } finally {
           RemoteRuntime.background()
+          // 正在详情里放着的：到后台就暂停（这一版没有后台播放）
+          app.captae.app.play.Stage.background()
         }
       }
     }

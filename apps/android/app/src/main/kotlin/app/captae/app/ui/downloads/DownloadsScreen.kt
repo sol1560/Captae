@@ -85,7 +85,9 @@ fun DownloadsScreen(
   trailing: @Composable RowScope.() -> Unit,
   onOpen: (DownloadItem) -> Unit,
   onConnect: () -> Unit,
-  onSubmit: (url: String, macId: String?, FmtChoice) -> Unit = { _, _, _ -> },
+  onSubmit: (url: String, macId: String?, FmtChoice, SectionRange?) -> Unit = { _, _, _, _ -> },
+  /** 发到这台电脑时能不能只下一段（1.0） */
+  sectionAllowed: (macId: String?) -> Boolean = { false },
   onTry: (url: String) -> Unit = {},
 ) {
   // 每台电脑一组（BRIEF 2.1）；演示数据的电脑任务没有设备 id，算第一台的
@@ -99,7 +101,7 @@ fun DownloadsScreen(
   }
   if (shown.isEmpty()) {
     GlassScaffold(navigation = navigation, trailing = trailing, topEdgeEffect = false) { padding ->
-      EmptyDownloads(macs, padding, onConnect, onSubmit, onTry)
+      EmptyDownloads(macs, padding, onConnect, onSubmit, onTry, sectionAllowed)
     }
     return
   }
@@ -182,7 +184,7 @@ private fun GroupHeader(title: String, status: String?, online: Boolean?) {
  所以是白卡不是玻璃）、「试试这些链接」三个胶囊。
  */
 @Composable
-private fun EmptyDownloads(macs: List<Computer>, padding: PaddingValues, onConnect: () -> Unit, onSubmit: (String, String?, FmtChoice) -> Unit, onTry: (String) -> Unit) {
+private fun EmptyDownloads(macs: List<Computer>, padding: PaddingValues, onConnect: () -> Unit, onSubmit: (String, String?, FmtChoice, SectionRange?) -> Unit, onTry: (String) -> Unit, sectionAllowed: (String?) -> Boolean) {
   Box(
     Modifier
       .fillMaxSize()
@@ -200,7 +202,7 @@ private fun EmptyDownloads(macs: List<Computer>, padding: PaddingValues, onConne
       Spacer(Modifier.height(6.dp))
       Text(str(R.string.empty_sub), style = CaptaeType.subheadline, color = Palette.ink3, textAlign = TextAlign.Center)
       Spacer(Modifier.height(24.dp))
-      ComposerCard(macs = macs, inSheet = false, onConnect = onConnect, onSubmit = onSubmit)
+      ComposerCard(macs = macs, inSheet = false, onConnect = onConnect, onSubmit = onSubmit, sectionAllowed = sectionAllowed)
       Spacer(Modifier.height(16.dp))
       Text(str(R.string.empty_tries), style = CaptaeType.footnote, color = Palette.ink3)
       Spacer(Modifier.height(8.dp))
