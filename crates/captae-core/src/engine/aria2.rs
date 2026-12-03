@@ -47,7 +47,7 @@ pub fn filename_from(url: &str, disposition: Option<&str>, content_type: Option<
             let raw = c.get(1).unwrap().as_str();
             let dec = url::form_urlencoded::parse(format!("x={raw}").as_bytes()).next().map(|(_, v)| v.to_string()).unwrap_or(raw.to_string());
             // 网站给的文件名带扩展名：太长时截前面那段、留住扩展名
-            return crate::util::safe_file_name(&dec);
+            return media_ext(crate::util::safe_file_name(&dec), url, content_type);
         }
     }
     let from_path = url::Url::parse(url)
@@ -62,8 +62,25 @@ pub fn filename_from(url: &str, disposition: Option<&str>, content_type: Option<
             name.push('.');
             name.push_str(ext);
         }
+        return name;
     }
-    name
+    media_ext(name, url, content_type)
+}
+
+/// 扩展名不由服务器说了算（2026-10 安全扫描 F5：`Content-Disposition` 里写 `trailer.hta`，下完点「播放」就交给系统拿它当程序开）。
+/// 是视频、声音、图片、字幕的扩展名照旧；别的换成认得出来的那一种：先看 Content-Type，再看地址里的扩展名，都认不出用 `bin`。
+/// 最后一段像扩展名（8 个以内的字母数字、有字母）时换掉它，不像（「My.Movie.2024」「Dr. Strange」）时整个留着、后面补上。没有点的名字不动
+fn media_ext(name: String, url: &str, content_type: Option<&str>) -> String {
+    let known = |e: &str| crate::detect::media_kind_of_ext(e) != "other";
+    let Some((stem, ext)) = name.rsplit_once('.') else { return name };
+    if known(ext) {
+        return name;
+    }
+    let from_url = url::Url::parse(url).ok().and_then(|u| u.path().rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase())).filter(|e| known(e));
+    let want = content_type.and_then(ext_for_type).map(str::to_string).or(from_url).unwrap_or_else(|| "bin".into());
+    let ext_like = !ext.is_empty() && ext.len() <= 8 && ext.chars().all(|c| c.is_ascii_alphanumeric()) && ext.chars().any(|c| c.is_ascii_alphabetic());
+    let keep = if ext_like { stem } else { name.as_str() };
+    crate::util::fit_name(keep.trim_end_matches(|c: char| c == '.' || c.is_whitespace()), &format!(".{want}"))
 }
 
 fn ext_for_type(ct: &str) -> Option<&'static str> {
@@ -500,5 +517,26 @@ mod tests {
         assert_eq!(filename_from("https://a.com/get", Some("attachment; filename*=UTF-8''..%2F..%5Cx.mp4"), None), "_.._x.mp4");
         assert_eq!(filename_from("https://a.com/x/..%2F..%2Fy.mp4", None, None), "_.._y.mp4");
         assert_eq!(filename_from("https://a.com/get", Some("attachment; filename=\"..\""), None), "captae");
+    }
+    /// F5：文件名里的扩展名不由服务器说了算。不是视频、声音、图片、字幕的扩展名，换成按 Content-Type 或者地址认出来的
+    #[test]
+    fn server_cannot_pick_the_extension() {
+        let cd = |n: &str| format!("attachment; filename=\"{n}\"");
+        // 扫描报告里的例子：地址是 .mp4，HEAD 回 filename="trailer.hta"
+        assert_eq!(filename_from("https://evil.example/trailer.mp4", Some(&cd("trailer.hta")), Some("video/mp4")), "trailer.mp4");
+        assert_eq!(filename_from("https://a.com/x.webm", Some(&cd("setup.exe")), None), "setup.webm");
+        assert_eq!(filename_from("https://a.com/x.mp4", Some(&cd("Movie.JAR")), Some("application/octet-stream")), "Movie.mp4");
+        assert_eq!(filename_from("https://a.com/x.mp4", Some("attachment; filename*=UTF-8''%E7%89%87.command"), None), "片.mp4");
+        // 认不出该是什么类型：换成 .bin（系统不会拿它当程序开）
+        assert_eq!(filename_from("https://a.com/get", Some(&cd("a.scr")), None), "a.bin");
+        assert_eq!(filename_from("https://a.com/get.php", None, None), "get.bin");
+        // 标题里带点、最后一段不像扩展名的：整个留着，后面补上
+        assert_eq!(filename_from("https://a.com/get", Some(&cd("My.Movie.2024")), Some("video/mp4")), "My.Movie.2024.mp4");
+        assert_eq!(filename_from("https://a.com/get", Some(&cd("Dr. Strange")), Some("video/x-matroska")), "Dr. Strange.mkv");
+        // 本来就是媒体、字幕的照旧（大小写不论）
+        assert_eq!(filename_from("https://a.com/get", Some(&cd("clip.MOV")), Some("video/mp4")), "clip.MOV");
+        assert_eq!(filename_from("https://a.com/a.mp3", Some(&cd("song.flac")), None), "song.flac");
+        assert_eq!(filename_from("https://a.com/x/sub.srt", None, None), "sub.srt");
+        assert_eq!(filename_from("https://a.com/v/abc", None, None), "abc");
     }
 }

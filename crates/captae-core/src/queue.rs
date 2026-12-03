@@ -311,6 +311,37 @@ impl Core {
         c
     }
 
+    /// 「播放」「打开」能不能把这个路径交给系统的默认程序（桌面端 `open_path`）。返回解开符号链接以后的真路径
+    /// 两条都要满足（2026-10 安全扫描 F5：原来什么路径都开，下到的文件扩展名又由服务器定，等于服务器挑程序来开它）：
+    /// - 在素材库里（这个文件是一条素材，或者在复刻整站的文件夹里），或者在保存位置下面（设置里选的，影片、音乐、图片、文稿下的 Captae）；
+    /// - 是视频、声音、图片、字幕、文字稿（txt、md、pdf）。`.html` 只认存下的网页那条素材和复刻整站里的定格版。
+    /// 文件夹不开（macOS 的 .app 也是文件夹）：要看文件夹用「在访达中显示」
+    pub fn openable(&self, path: &Path) -> Result<PathBuf> {
+        let no = || anyhow!(tr!("Captae 只打开素材库里的视频、声音、图片和文稿"));
+        let real = path.canonicalize().map_err(|_| anyhow!(tr!("文件不见了")))?;
+        if !real.is_file() {
+            return Err(no());
+        }
+        let asset = [real.as_path(), path].into_iter().find_map(|p| self.lib.by_path(p).ok().flatten());
+        // 复刻整站：素材记的是文件夹，定格版在它里面
+        let in_site = || real.ancestors().skip(1).any(|d| self.lib.by_path(d).ok().flatten().is_some_and(|a| a.kind == "site"));
+        let ext = real.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+        if matches!(ext.as_str(), "html" | "htm") {
+            return if asset.as_ref().is_some_and(|a| a.kind == "page") || in_site() { Ok(real) } else { Err(no()) };
+        }
+        if crate::detect::media_kind_of_ext(&ext) == "other" && !matches!(ext.as_str(), "txt" | "md" | "pdf") {
+            return Err(no());
+        }
+        let s = self.settings();
+        let roots = [Some(PathBuf::from(&s.save_dir)).filter(|p| p.is_absolute()), Some(self.paths.movies.clone()), Some(self.paths.music.clone()), Some(self.paths.pictures.clone()), Some(self.paths.documents.clone())];
+        let under_root = roots.into_iter().flatten().filter_map(|r| r.canonicalize().ok()).any(|r| real.starts_with(&r));
+        if asset.is_some() || under_root || in_site() {
+            Ok(real)
+        } else {
+            Err(no())
+        }
+    }
+
     /// 是不是服务器模式（`open_server` 打开的）
     pub fn server_mode(&self) -> bool {
         self.server
@@ -426,13 +457,24 @@ impl Core {
         let moved = login::take_cookie_header(&mut req.headers, &req.url);
         req.cookies.extend(moved);
         req.cookies.retain(login::Cookie::writable);
-        // 预设里的下载参数
+        // 预设里的下载参数。AI 助手交来的（origin 是 `agent:<客户端>`）只能用用户许 AI 用的预设：查在这里，download、preset_run、
+        // 以后别的工具，哪条路进来的都管到（2026-10 安全扫描 F7、F9：原来只有 preset_run 自己查）。
+        // 不存在的和不许用的回同一句话，试不出用户有哪些预设
+        let from_agent = req.origin.as_deref().is_some_and(|o| o.starts_with("agent:"));
         let preset = match &req.preset {
+            Some(n) if from_agent => Some(self.preset(n).filter(|p| p.agent).ok_or_else(|| anyhow!("PRESET_NOT_FOUND: {}", tr!("没有叫「{name}」的预设，或者用户没有允许 AI 使用它", name = n)))?),
             Some(n) => Some(self.preset(n).ok_or_else(|| anyhow!(tr!("没有叫「{name}」的预设", name = n)))?),
             None => None,
         };
         if let Some(p) = &preset {
             p.apply_download(&mut req);
+        }
+        // 格式、清晰度只收认得的（2026-10 安全扫描 F1：这两样原样拼进任务的格式那一栏，AI 助手传什么就是什么）
+        if let Some(f) = req.format.as_deref().filter(|f| *f != "保持原格式") {
+            crate::ffmpeg::target(f)?;
+        }
+        if let Some(q) = req.quality.as_deref().filter(|q| !known_quality(q)) {
+            bail!(tr!("不认识的清晰度「{quality}」，写成 1080p、720p 这样", quality = q.chars().take(24).collect::<String>()));
         }
         if let Some(sec) = &req.section {
             sec.check().map_err(|m| anyhow!(m))?;
@@ -821,7 +863,9 @@ impl Core {
 
     fn cleanup_partial(&self, j: &Job) {
         for v in j.vars.iter().map(|v| v.uri.as_str()).chain(std::iter::once(j.url.as_str())) {
-            let _ = std::fs::remove_dir_all(self.paths.work.join(format!("hls-{}", crate::util::url_key(v))));
+            let _ = std::fs::remove_dir_all(hls::work_dir(&self.paths, v));
+            // 0.5.0 及以前按另一种名字放的
+            let _ = std::fs::remove_dir_all(hls::legacy_work_dir(&self.paths, v));
         }
         // 取消录直播：录到的都不要了（M3U8 引擎的中间目录；yt-dlp 的在 remove_tmp 里删，电台流就是下面的 j.path）
         if let Some(raw) = j.rec.as_ref().and_then(|r| r.raw.as_ref()) {
@@ -2476,6 +2520,17 @@ impl Core {
 }
 
 /// yt-dlp 读到的信息存在这里，下载时 `--load-info-json` 用。多视频帖子的每个条目各存一份。
+/// 清晰度认得的写法：空着、「最高可用」、`1080p` / `1080`、`4K`、M3U8 没写分辨率时的 `800 kbps`
+fn known_quality(q: &str) -> bool {
+    let q = q.trim();
+    if q.is_empty() || q == "最高可用" {
+        return true;
+    }
+    let digits = |s: &str| !s.is_empty() && s.len() <= 6 && s.chars().all(|c| c.is_ascii_digit());
+    let lower = q.to_ascii_lowercase();
+    digits(&lower) || lower.strip_suffix('p').is_some_and(digits) || lower.strip_suffix('k').is_some_and(digits) || lower.strip_suffix("kbps").is_some_and(|n| digits(n.trim_end()))
+}
+
 /// yt-dlp 这次下载会不会让 ffmpeg 自己去读网络地址（是的话返回这一步叫什么）：
 /// 只下一段（`--download-sections` 由 ffmpeg 下）；录直播、而且这一路是 M3U8 / RTMP 这类（yt-dlp 自己的 M3U8 下载器不录直播，交给 ffmpeg）。
 /// `protocol` 是读取信息时 yt-dlp 给的（`m3u8_native`、`https`、`http_dash_segments`……），读不到按会用 ffmpeg 算
@@ -3637,5 +3692,155 @@ mod tests {
         core.patch_settings(&serde_json::json!({"proxyUrl": "http://127.0.0.1:9"})).unwrap();
         let j = run_job(&core, AddRequest { url: "https://example.com/watch/3".into(), section: Some(Section { start: 5.0, end: Some(10.0), precise: false }), output_dir: Some(out.clone()), ..Default::default() }).await;
         assert!(vod_ran.exists() && !no_socks(&j), "{:?}", j.fail);
+    }
+    // ---------------------------------------------------------------- 2026-10 安全扫描里的几条（F1、F5、F7 / F9、F13 / F14）
+
+    /// 不联网的 Core：yt-dlp 指到一个不存在的程序，加进去的任务马上失败，不会真去读网站
+    async fn offline_core(dir: &Path) -> Core {
+        let paths = Paths::portable(dir);
+        paths.ensure().unwrap();
+        let core = Core::open(Options { paths, sidecar_dir: None, restore: false }).await.unwrap();
+        core.patch_settings(&serde_json::json!({"proxyMode": "none", "ytdlpPath": dir.join("no-yt-dlp").display().to_string()})).unwrap();
+        core
+    }
+
+    /// F7、F9：AI 助手的 download（和 preset_run 带 url）不能用用户没许 AI 用的预设；查在 `Core::add` 里，哪条路进来的 agent 请求都管到。
+    /// 不存在的和不许用的回同一句话，试不出有哪些预设。界面、命令行照旧能用
+    #[tokio::test]
+    async fn agent_cannot_use_withheld_presets() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = offline_core(dir.path()).await;
+        let withheld = core.presets().into_iter().find(|p| !p.agent).expect("默认预设里有一个不许 AI 用的").name;
+        let allowed = core.presets().into_iter().find(|p| p.agent).unwrap().name;
+        let url = "https://example.com/watch/1";
+        let agent = |preset: &str| AddRequest { url: url.into(), preset: Some(preset.into()), origin: Some("agent:claude".into()), ..Default::default() };
+        let e1 = core.add(agent(&withheld)).unwrap_err().to_string();
+        assert!(e1.starts_with("PRESET_NOT_FOUND: "), "{e1}");
+        let e2 = core.add(agent("没有这个预设")).unwrap_err().to_string();
+        assert_eq!(e1.replace(&withheld, "X"), e2.replace("没有这个预设", "X"), "不存在的和不许用的要回同一句话");
+        assert!(core.jobs().is_empty(), "被拒的不该进队列");
+        // 经工具调用进来的两条路
+        for (tool, args) in [("download", serde_json::json!({"url": url, "preset": withheld, "wait": false})), ("preset_run", serde_json::json!({"url": url, "name": withheld}))] {
+            let e = crate::agent::call(&core, "claude", tool, args).await.unwrap_err().to_string();
+            assert!(e.starts_with("PRESET_NOT_FOUND: "), "{tool}: {e}");
+            assert_eq!(e, e1, "{tool}");
+        }
+        assert!(core.jobs().is_empty());
+        // 许 AI 用的预设、用户自己在界面上用不许 AI 用的预设：照旧
+        for req in [agent(&allowed), AddRequest { url: url.into(), preset: Some(withheld.clone()), origin: Some("ui".into()), ..Default::default() }, AddRequest { url: url.into(), preset: Some(withheld.clone()), ..Default::default() }] {
+            let j = core.add(req).unwrap();
+            let _ = core.act(j.id, JobAction::Cancel);
+        }
+    }
+
+    /// F1：格式、清晰度只收认得的（原来照原样拼进任务的格式那一栏）
+    #[tokio::test]
+    async fn add_checks_format_and_quality() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = offline_core(dir.path()).await;
+        let url = "https://example.com/watch/1";
+        let req = |format: Option<&str>, quality: Option<&str>| AddRequest { url: url.into(), format: format.map(str::to_string), quality: quality.map(str::to_string), origin: Some("agent:x".into()), ..Default::default() };
+        let long = "1".repeat(40);
+        for (f, q) in [(Some("<img src=x onerror=alert(1)>"), None), (Some("MP4<b>"), None), (Some("exe"), None), (None, Some("<svg/onload=1>")), (None, Some("1080p<i>")), (None, Some(long.as_str())), (Some("MP4"), Some("最高"))] {
+            assert!(core.add(req(f, q)).is_err(), "没拒 {f:?} {q:?}");
+        }
+        assert!(core.jobs().is_empty());
+        for (f, q) in [(None, None), (Some("MP4"), Some("1080p")), (Some("mp4"), Some("720P")), (Some("WebM"), Some("最高可用")), (Some("MKV"), Some("2160p")), (Some("保持原格式"), Some("")), (Some("ProRes 422"), Some("4K")), (Some("MP3"), Some("800 kbps")), (Some("AAC"), None), (Some("FLAC"), Some("1080"))] {
+            let j = core.add(req(f, q)).unwrap_or_else(|e| panic!("不该拒 {f:?} {q:?}：{e}"));
+            assert!(!j.fmt.contains('<'), "{}", j.fmt);
+            let _ = core.act(j.id, JobAction::Cancel);
+        }
+        // 预设步骤里写的清晰度也过同一道
+        let mut ps = core.presets();
+        ps.push(Preset { name: "怪预设".into(), steps: vec!["下载 <b>1080p</b>".into()], agent: true, dir: None });
+        core.set_presets(ps).unwrap();
+        assert!(core.add(AddRequest { url: url.into(), preset: Some("怪预设".into()), ..Default::default() }).is_err());
+    }
+
+    /// F5：「播放」只打开素材库里的、保存位置下面的媒体和文档；别的路径、别的类型（服务器起的 .hta、.command、.app）不交给系统默认程序
+    #[tokio::test]
+    async fn open_only_library_media() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let core = offline_core(&root.join("home")).await;
+        let movies = core.paths.movies.clone();
+        let put = |p: PathBuf| {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, b"x").unwrap();
+            p
+        };
+        let asset = |kind: &str, p: &Path| core.lib.add(&NewAsset { kind: kind.into(), title: "t".into(), path: p.to_path_buf(), ..Default::default() }).unwrap();
+        // 保存位置下面的媒体、字幕、文字稿：能开
+        for n in ["a.mp4", "b.MP3", "c.jpg", "d.srt", "e.txt", "sub/f.mkv"] {
+            let p = put(movies.join(n));
+            assert_eq!(core.openable(&p).unwrap_or_else(|e| panic!("{n}：{e}")), p);
+        }
+        // 保存位置下面、但不是媒体：不开
+        for n in ["trailer.hta", "run.command", "x.exe", "y.jar", "z.sh", "noext", "w.mp4.lnk", "page.html", "q.desktop"] {
+            let p = put(movies.join(n));
+            assert!(core.openable(&p).is_err(), "{n} 不该能打开");
+        }
+        std::fs::create_dir_all(movies.join("Evil.app")).unwrap();
+        assert!(core.openable(&movies.join("Evil.app")).is_err(), "文件夹（macOS 的 .app）不该能打开");
+        assert!(core.openable(&movies).is_err());
+        // 别处的文件：不在素材库里不开，进了素材库才开
+        let out = put(root.join("elsewhere/clip.mp4"));
+        assert!(core.openable(&out).is_err());
+        assert!(core.openable(Path::new("/etc/passwd")).is_err() && core.openable(&root.join("nope.mp4")).is_err());
+        asset("video", &out);
+        assert_eq!(core.openable(&out).unwrap(), out);
+        // 素材库里记着、可是类型不对的（旧版本下到的 .hta）：不开
+        let bad = put(root.join("elsewhere/old.hta"));
+        asset("video", &bad);
+        assert!(core.openable(&bad).is_err());
+        // 符号链接按它指到的真文件算
+        #[cfg(unix)]
+        {
+            let secret = put(root.join("elsewhere/secret.mp4"));
+            let script = put(root.join("elsewhere/run.sh"));
+            std::os::unix::fs::symlink(&secret, movies.join("link1.mp4")).unwrap();
+            std::os::unix::fs::symlink(&script, movies.join("link2.mp4")).unwrap();
+            assert!(core.openable(&movies.join("link1.mp4")).is_err(), "指到保存位置外面、不在素材库里的文件");
+            assert!(core.openable(&movies.join("link2.mp4")).is_err());
+        }
+        // 存下的网页（素材库里的 page）、复刻整站里的定格版：能开；别的 .html 不开
+        let page = put(core.paths.documents.join("存下的网页.html"));
+        asset("page", &page);
+        assert_eq!(core.openable(&page).unwrap(), page);
+        let site = core.paths.documents.join("站点 2026-12-03");
+        let snap = put(site.join("snapshots/p01.html"));
+        let js = put(site.join("files/ex.com/app.js"));
+        asset("site", &site);
+        assert_eq!(core.openable(&snap).unwrap(), snap);
+        assert!(core.openable(&js).is_err());
+    }
+
+    /// F13、F14：M3U8 的分片目录原来按链接的 FNV-1a 哈希命名（构造得出同名的另一条链接），目录里已有的 `NNNNN.seg` 一律当成自己下好的。
+    /// 这里直接在旧名字的目录里放几片假的：改之前它们被当成下好的分片拼进成品（成品是坏的），改之后不认、旧目录删掉、照常下完
+    #[tokio::test]
+    async fn planted_segments_are_not_reused() {
+        use crate::net::testkit;
+        let dir = tempfile::tempdir().unwrap();
+        let www = dir.path().join("www");
+        std::fs::create_dir_all(&www).unwrap();
+        if !tiny_hls(&www) || crate::tools::which("ffprobe").is_none() {
+            eprintln!("没有 ffmpeg（或者不带 libx264），跳过");
+            return;
+        }
+        let (addr, hits) = testkit::site_dir(www).await;
+        let paths = Paths::portable(&dir.path().join("home"));
+        paths.ensure().unwrap();
+        let core = Core::open(Options { paths: paths.clone(), sidecar_dir: None, restore: false }).await.unwrap();
+        core.patch_settings(&serde_json::json!({"proxyMode": "none", "ffmpegPath": crate::tools::which("ffmpeg").unwrap().display().to_string()})).unwrap();
+        let media = format!("http://{addr}/hls/v.m3u8");
+        let legacy = paths.work.join(format!("hls-{}", crate::util::url_key(&media)));
+        std::fs::create_dir_all(legacy.join("v")).unwrap();
+        for i in 0..3 {
+            std::fs::write(legacy.join("v").join(format!("{i:05}.seg")), b"planted by another job").unwrap();
+        }
+        let j = run_job(&core, AddRequest { url: format!("http://{addr}/hls/master.m3u8"), ..Default::default() }).await;
+        assert_eq!(j.state, JobState::Done, "{:?} {:?}", j.fail, j.log);
+        assert!(hits.load(std::sync::atomic::Ordering::SeqCst) >= 5, "3 个分片都该真的去下");
+        assert!(!legacy.exists(), "旧名字的目录不再用，删掉");
     }
 }
