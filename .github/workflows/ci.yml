@@ -49,7 +49,9 @@ jobs:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg aria2
-      - run: cargo test -p captae-core -p captae-cli
+      # 跳过 engine::remux 的两个：它们拿本机 ffprobe 读出来的起点和源文件比，ffmpeg 4.4 的 ffprobe 读分段式 MP4 的起点和新版不一样
+      # （差一倍：0.024 对 0.047），在这个版本上一直不过（HANDOFF.md 里记着的老问题）。这两个由 macOS 那一组跑（ffmpeg 8）
+      - run: cargo test -p captae-core -p captae-cli -- --skip engine::remux::tests::fmp4_segments --skip engine::remux::tests::fmp4_separate_audio
 
   # 依赖审计：Rust 依赖里已知的漏洞、没人维护的包、许可证、来源（配置和逐条豁免的理由在 deny.toml）；npm 的运行时依赖（不含只在开发时用的）
   audit:

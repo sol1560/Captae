@@ -279,9 +279,11 @@
   const IMAGE_POST = { t: N_('这是图片帖'), tone: 'warn', ico: 'info', hint: N_('点工具栏上的 Captae 图标，从「这个页面能下载的」里选要的图片。') };
   // reason 是后端给的细分（errors.rs）；看文字那条照顾旧版 Captae
   const isImagePost = f => !!f && f.code === 'unsupported' && (f.reason === 'image_post' || /图片帖/.test(f.message || ''));
+  /* 网页里的地址指到这台电脑上、内网里（reason: internal_address，net.rs）：网页给的地址 Captae 一律不去读。错误码是 unavailable，标题另说，不说「视频不在了」 */
+  const INTERNAL = { t: N_('Captae 不读这个地址'), tone: 'warn', ico: 'shield' };
   /** 失败的标题、下一步（按现在的语言）和图标 */
   const failOf = f => {
-    const k = isImagePost(f) ? IMAGE_POST : FAIL[f && f.code] || FAIL.unknown;
+    const k = isImagePost(f) ? IMAGE_POST : f && f.reason === 'internal_address' ? INTERNAL : FAIL[f && f.code] || FAIL.unknown;
     return { ...k, t: tr(k.t), hint: k.hint ? tr(k.hint) : '' };
   };
   /* 桌面端的说法后半句「可以用浏览器插件在网页里下」是说给在 Captae 里粘贴链接的人听的；已经在插件里了，去掉这半句，下一步看提示 */
