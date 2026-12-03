@@ -17,6 +17,7 @@
 #import <OpenGL/gl3.h>
 #import <QuartzCore/QuartzCore.h>
 #import <WebKit/WebKit.h>
+#import <objc/runtime.h>
 #include <stdatomic.h>
 
 // ───────────────────────── mpv 渲染接口里用到的那一点 ─────────────────────────
@@ -414,7 +415,43 @@ int cap_webview_draws_background(void *wk, int set) {
     return before;
 }
 
-/// 验证画面用（只在调试版里调）：这个点（网页坐标）上最上面的原生视图是哪个类，用来确认鼠标归网页
+// ───────────────────────── 下面几个只在调试版里调（别人正用着的电脑上验证画面，docs/DESIGN.md 第 11 节） ─────────────────────────
+
+/// 窗口显示出来但不抢焦点：tao 在应用启动完成时固定调 -[NSApplication activateIgnoringOtherApps:]，Tauri 没把它的开关露出来，
+/// 这里把这两个方法换成空的（S1 验证时的办法）。要在应用启动之前调
+static void cap_noop_activate(id self, SEL _cmd, BOOL flag) {}
+static void cap_noop_activate0(id self, SEL _cmd) {}
+void cap_debug_block_activation(void) {
+    Method m = class_getInstanceMethod([NSApplication class], @selector(activateIgnoringOtherApps:));
+    if (m) method_setImplementation(m, (IMP)cap_noop_activate);
+    Method m2 = class_getInstanceMethod([NSApplication class], NSSelectorFromString(@"activate"));
+    if (m2) method_setImplementation(m2, (IMP)cap_noop_activate0);
+}
+
+/// 台前调度开着时，没激活的应用的窗口会被收进侧边条：让窗口留在桌面上。返回窗口号（按窗口取画面用）
+long cap_debug_window_setup(void *wk) {
+    WKWebView *web = (__bridge WKWebView *)wk;
+    NSWindow *w = web.window;
+    if (!w) return 0;
+    if (@available(macOS 13.0, *)) w.collectionBehavior = w.collectionBehavior | NSWindowCollectionBehaviorCanJoinAllApplications;
+    return (long)w.windowNumber;
+}
+
+/// 改窗口内容区的大小，左上角不动、不带动画（一步步调它就是在模拟拖窗口边）
+void cap_debug_window_resize(void *wk, double w, double h) {
+    WKWebView *web = (__bridge WKWebView *)wk;
+    NSWindow *nw = web.window;
+    if (!nw) return;
+    NSRect f = nw.frame;
+    NSRect c = [nw contentRectForFrameRect:f];
+    double dw = w - c.size.width, dh = h - c.size.height;
+    f.size.width += dw;
+    f.size.height += dh;
+    f.origin.y -= dh;
+    [nw setFrame:f display:YES animate:NO];
+}
+
+/// 这个点（网页坐标）上最上面的原生视图是哪个类，用来确认鼠标归网页
 void cap_debug_hit_class(void *wk, double x, double y, char *buf, size_t n) {
     WKWebView *web = (__bridge WKWebView *)wk;
     NSView *parent = web.superview;

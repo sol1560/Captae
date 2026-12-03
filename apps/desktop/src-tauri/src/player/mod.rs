@@ -96,6 +96,10 @@ pub enum Cmd {
     Info,
     /// 只在调试版里管用：这个点（网页坐标）上最上面的原生视图是哪个类（验证鼠标归网页、不归画面层）。正式版回 null
     Hit { x: f64, y: f64 },
+    /// 只在调试版里管用：用 ms 毫秒一步步把主窗口内容区改到这么大（模拟拖窗口边，量位置同步用）。正式版什么都不做
+    TestWindow { w: f64, h: f64, ms: u64 },
+    /// 只在调试版里管用：把主窗口最小化 / 放回来（验证窗口看不见时停下、看得见了接着播）
+    TestMini { on: bool },
 }
 
 /// 播放器的状态，交给 Tauri 管（`app.manage`）
@@ -113,6 +117,12 @@ impl Player {
             mac: mac::Mac::new(app.clone()),
         }
     }
+}
+
+/// 调试版的测试开关 CAPTAE_TEST_NO_ACTIVATE（窗口显示出来但不抢焦点）：要在应用启动之前调，main 一开头。正式版里是空的
+pub fn before_launch() {
+    #[cfg(all(debug_assertions, target_os = "macos"))]
+    mac::debug_before_launch();
 }
 
 /// 启动时调一次（主线程）：核对主窗口的 webview 是不是照旧不画背景。见 [`mac::check_webview`]

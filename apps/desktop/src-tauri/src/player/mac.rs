@@ -14,7 +14,9 @@ use crate::{e, R};
 use captae_core::ops::player::{self as core_player, AudioTrack, ExtSub, Source, SubTrack};
 use captae_core::tr;
 use serde_json::{json, Value};
-use std::ffi::{c_char, c_int, c_void, CStr};
+#[cfg(debug_assertions)]
+use std::ffi::c_char;
+use std::ffi::{c_int, c_void, CStr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -30,6 +32,40 @@ extern "C" {
     fn cap_webview_draws_background(wk: *mut c_void, set: c_int) -> c_int;
     #[cfg(debug_assertions)]
     fn cap_debug_hit_class(wk: *mut c_void, x: f64, y: f64, buf: *mut c_char, n: usize);
+    #[cfg(debug_assertions)]
+    fn cap_debug_block_activation();
+    #[cfg(debug_assertions)]
+    fn cap_debug_window_setup(wk: *mut c_void) -> std::ffi::c_long;
+    #[cfg(debug_assertions)]
+    fn cap_debug_window_resize(wk: *mut c_void, w: f64, h: f64);
+}
+
+/// 调试版的测试开关 CAPTAE_TEST_NO_ACTIVATE：窗口显示出来但不抢焦点、台前调度下不被收进侧边条（验证画面时用，见 docs/DESIGN.md 第 11 节）。
+/// 要在应用启动之前调（main 一开头）
+#[cfg(debug_assertions)]
+pub fn debug_before_launch() {
+    if std::env::var_os("CAPTAE_TEST_NO_ACTIVATE").is_some() {
+        unsafe { cap_debug_block_activation() };
+    }
+}
+
+/// 调试版：主窗口的窗口号（按窗口取画面用）。顺带让它在台前调度下留在桌面上
+#[cfg(debug_assertions)]
+static DEBUG_WINDOW: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// 调试版：一步步改主窗口内容区的大小（每步 1/60 秒），模拟拖窗口边
+#[cfg(debug_assertions)]
+fn debug_resize(app: &AppHandle, w: f64, h: f64, ms: u64) {
+    let Some(win) = app.get_webview_window("main") else { return };
+    let scale = win.scale_factor().unwrap_or(1.0);
+    let Ok(now) = win.inner_size().map(|s| s.to_logical::<f64>(scale)) else { return };
+    let n = (ms as f64 / 16.667).round().max(1.0) as u64;
+    for i in 1..=n {
+        let k = i as f64 / n as f64;
+        let (cw, ch) = ((now.width + (w - now.width) * k).round(), (now.height + (h - now.height) * k).round());
+        let _ = win.with_webview(move |wv| unsafe { cap_debug_window_resize(wv.inner() as *mut c_void, cw, ch) });
+        std::thread::sleep(Duration::from_micros(16_667));
+    }
 }
 
 /// 事件名：页面在 `lib/bridge.ts` 里听它
@@ -581,12 +617,32 @@ impl Engine {
                 #[cfg(not(debug_assertions))]
                 let _ = (x, y);
             }
+            Cmd::TestWindow { w, h, ms } => {
+                #[cfg(debug_assertions)]
+                debug_resize(&self.app, w, h, ms);
+                #[cfg(not(debug_assertions))]
+                let _ = (w, h, ms);
+            }
+            Cmd::TestMini { on } => {
+                #[cfg(debug_assertions)]
+                if let Some(win) = self.app.get_webview_window("main") {
+                    let _ = if on { win.minimize() } else { win.unminimize() };
+                }
+                #[cfg(not(debug_assertions))]
+                let _ = on;
+            }
         }
         Ok(Value::Null)
     }
 
     /// 在主线程上调
     fn set_rect(&self, x: f64, y: f64, w: f64, h: f64, vh: f64) {
+        // 调试版的测试开关 CAPTAE_TEST_PLAYER_OFFSET=<点>：原生层故意偏这么多（横竖都偏）。量位置同步的方法先拿它做对照，确认量得出错位
+        #[cfg(debug_assertions)]
+        let (x, y) = {
+            let off: f64 = std::env::var("CAPTAE_TEST_PLAYER_OFFSET").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+            (x + off, y + off)
+        };
         let v = self.view.load(Ordering::SeqCst);
         if !v.is_null() {
             unsafe { cap_player_set_rect(v, x, y, w, h, vh) };
@@ -786,8 +842,16 @@ impl Engine {
             "viewFrame": [stats[4], stats[5], stats[6], stats[7]],
             "tracks": g("track-list").and_then(|s| serde_json::from_str::<Value>(&s).ok()),
             "restarts": l.restarts,
+            "window": debug_window(),
         })
     }
+}
+
+fn debug_window() -> i64 {
+    #[cfg(debug_assertions)]
+    return DEBUG_WINDOW.load(Ordering::SeqCst);
+    #[cfg(not(debug_assertions))]
+    0
 }
 
 /// 启动时（主线程）核对：主窗口的 webview 不画背景。
@@ -797,6 +861,10 @@ impl Engine {
 pub fn check_webview(app: &AppHandle) {
     let Some(win) = app.get_webview_window("main") else { return };
     let _ = win.with_webview(|wv| {
+        #[cfg(debug_assertions)]
+        if std::env::var_os("CAPTAE_TEST_NO_ACTIVATE").is_some() {
+            DEBUG_WINDOW.store(unsafe { cap_debug_window_setup(wv.inner() as *mut c_void) } as i64, Ordering::SeqCst);
+        }
         let before = unsafe { cap_webview_draws_background(wv.inner() as *mut c_void, -1) };
         if before != 0 {
             tracing::warn!("主窗口的 webview 在画背景（drawsBackground = {before}）：wry 的行为变了，播放器的画面会被它盖住，见 docs/DESIGN.md 第 9.4 节");

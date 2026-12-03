@@ -456,6 +456,8 @@ fn main() {
     let start_page = args.iter().position(|a| a == "--page").and_then(|i| args.get(i + 1)).cloned();
     // 界面语言：macOS 的菜单栏在 setup 之前就建好装上（menu.rs），先按设置定下来（Core::open 里会按同一份设置再定一次）
     captae_core::i18n::apply(&data_paths().map(|p| Settings::load(&p.settings()).language).unwrap_or_default());
+    // 播放器的调试开关（只在调试版里有内容，见 player::before_launch）
+    player::before_launch();
     let builder = tauri::Builder::default();
     // macOS：菜单栏换成自己建的、跟着界面语言走的（Tauri 默认的那份是写死的英文）；其他平台没有菜单栏，保持现状
     #[cfg(target_os = "macos")]
