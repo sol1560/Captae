@@ -442,8 +442,9 @@ mod tests {
         assert_eq!(keys, (0..10).map(|k| k as f64 * 2.0).collect::<Vec<_>>(), "两秒一个关键帧");
         let files = |v: &Value| -> Vec<PathBuf> { serde_json::from_value(v["paths"].clone()).unwrap() };
         let near = |got: f64, want: f64, what: &str| assert!((got - want).abs() < 0.25, "{what}：{got} 秒，应该是 {want} 秒左右");
-        // 无损是照搬原来的包：每段的结尾多带两三帧（B 帧的顺序）、声音按帧的边界切，一段会长出 0.1–0.2 秒
-        let near_copy = |got: f64, want: f64, segs: f64, what: &str| assert!(got > want - 0.1 && got < want + 0.25 * segs, "{what}：{got} 秒，应该是 {want} 秒多一点");
+        // 无损是照搬原来的包：每段的结尾多带两三帧（B 帧的顺序）、声音按帧的边界切，一段会长出一点：
+        // ffmpeg 8 上 0.1–0.2 秒，Ubuntu 22.04 带的 ffmpeg 4.4 上到 0.26 秒。不会短
+        let near_copy = |got: f64, want: f64, segs: f64, what: &str| assert!(got > want - 0.1 && got < want + 0.4 * segs, "{what}：{got} 秒，应该是 {want} 秒多一点");
 
         // 无损、拼成一条：每段从前面最近的关键帧开始（0、4、12 秒），3 + 4.2 + 2 = 9.2 秒
         let r = export_edl(&core, id, ExportOpts { lossless: true, join: true, only: None }).await.unwrap();
