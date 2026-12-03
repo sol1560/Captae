@@ -246,6 +246,8 @@ export async function boot() {
     await loadAndSetLang(l).catch(() => undefined);
     setState({ ready: true, offline: errText(e), lang: l }, true);
   }
+  // 网页版没有本机的 AI 助手，也没有应用内更新：这两样不问（定时去问还会让按用量计费的服务器一直醒着）
+  if (WEB) return;
   pollMcp();
   setInterval(() => {
     if (!document.hidden) pollMcp();
@@ -253,6 +255,22 @@ export async function boot() {
   invoke<AppUpdateStatus>("app_update_status")
     .then((st) => setState({ appUpdate: st }))
     .catch(() => undefined);
+}
+
+/** 网页版：事件连接断过又连上（标签页看不见时会断开，web/link.ts）。断开那段时间的事件没收到，重新取一遍快照对上：
+ *  任务整个换成快照里的（断开期间删掉的任务不会再留着），素材库的数量和分类重新要，再告诉各页面「素材库变了」让它们自己刷新。
+ *  取不到就算了，界面留着原来的样子，下一次连上再对 */
+export async function resync() {
+  try {
+    const b = await invoke<Boot>("boot");
+    const jobs: Record<number, Job> = {};
+    for (const j of b.jobs) jobs[j.id] = j;
+    setState({ offline: null, settings: b.settings, jobs, sniffed: b.sniffed, presets: b.presets, libraryCount: b.libraryCount, tools: b.tools, calls: b.calls }, true);
+    switchLang(effectiveLang(b.settings));
+    handle({ type: "library" } as CaptaeEvent);
+  } catch (e) {
+    console.error(e);
+  }
 }
 
 /** AI 助手的连接状态：MCP 进程写的状态文件，30 秒看一次 */

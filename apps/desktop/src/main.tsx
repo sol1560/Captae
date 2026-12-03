@@ -15,7 +15,7 @@ import { openDialog, type DialogName } from "./shell/actions";
 import { LoginBar } from "./shell/LoginBar";
 import { Window } from "./shell/Window";
 // D2 网页版：只引用几个常量，登录前的页面用到时才加载（见 start 里的那一段）
-import { WEB_PAGE } from "./web/env";
+import { WEB, WEB_PAGE } from "./web/env";
 
 setCatalogs(import.meta.glob("./i18n/locales/*/*.json", { import: "default" }));
 
@@ -62,6 +62,8 @@ async function start() {
       <Root />
     </StrictMode>,
   );
+  // 网页版：事件连接跟着标签页看不看得见开合（web/link.ts）。桌面端的事件是 Tauri 进程里的，没有这回事
+  if (WEB) void import("./web/link").then((m) => m.startWebLink());
 }
 
 function Root() {
