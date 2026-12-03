@@ -104,7 +104,10 @@ fn find_lib() -> Result<PathBuf, String> {
 
 /// 调试版的测试开关：窗口看不见时也照常播（藏着窗口的测试版永远「看不见」，不设它一播就被停下）
 fn test_background() -> bool {
-    cfg!(debug_assertions) && std::env::var_os("CAPTAE_TEST_PLAYER_BG").is_some()
+    #[cfg(debug_assertions)]
+    return std::env::var_os("CAPTAE_TEST_PLAYER_BG").is_some();
+    #[cfg(not(debug_assertions))]
+    false
 }
 
 #[derive(Debug, Clone, PartialEq)]
