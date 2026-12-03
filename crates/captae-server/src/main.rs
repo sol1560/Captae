@@ -7,7 +7,29 @@ use std::time::{Duration, Instant};
 /// 收到停止信号以后最多再等多久就退出（平台只给 5 秒左右，留够余量）
 const QUIT_WITHIN: Duration = Duration::from_millis(2500);
 
+/// `captae-server healthcheck`：问一下本机正在跑的那个服务器的 `/healthz`，通了退出 0，不通退出 1。
+/// 给镜像的健康检查用（镜像里不另装 curl）。监听地址照同一组环境变量算
+fn healthcheck() -> i32 {
+    use std::io::{Read, Write};
+    let port = Config::from_env(|k| std::env::var(k).ok()).map(|c| c.listen.port()).unwrap_or(8787);
+    let ask = || -> std::io::Result<bool> {
+        let mut s = std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_secs(3))?;
+        s.set_read_timeout(Some(Duration::from_secs(3)))?;
+        s.write_all(b"GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")?;
+        let mut buf = [0u8; 64];
+        let n = s.read(&mut buf)?;
+        Ok(buf[..n].starts_with(b"HTTP/1.1 200"))
+    };
+    match ask() {
+        Ok(true) => 0,
+        _ => 1,
+    }
+}
+
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("healthcheck") {
+        std::process::exit(healthcheck());
+    }
     let started = Instant::now();
     let level = std::env::var("CAPTAE_LOG").ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(|| "info".into());
     tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_new(&level).unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"))).with_target(false).with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout())).init();

@@ -246,16 +246,21 @@ if ! version_is "$OUT/aria2c.version" "$ARIA2_ID" || [[ ! -x "$OUT/bin/aria2c" ]
 fi
 
 # ---------- captae 命令行 ----------
-# 打正式包时由 build-release-linux.sh 设好去掉本机路径的编译参数（CARGO_ENCODED_RUSTFLAGS）再调用这里
-echo "编译 captae 命令行 …"
-(cd "$ROOT" && cargo build --release -p captae-cli --quiet)
-install -m 755 "${CARGO_TARGET_DIR:-$ROOT/target}/release/captae" "$OUT/bin/captae"
+# 打正式包时由 build-release-linux.sh 设好去掉本机路径的编译参数（CARGO_ENCODED_RUSTFLAGS）再调用这里。
+# CAPTAE_SIDECARS_ONLY=1（服务器镜像 deploy/docker/Dockerfile 用）：只准备外部程序，不编命令行（那里没有 Rust，服务器程序另外交叉编）
+CHECK_TOOLS="yt-dlp deno ffmpeg ffprobe aria2c"
+if [[ "${CAPTAE_SIDECARS_ONLY:-}" != 1 ]]; then
+  echo "编译 captae 命令行 …"
+  (cd "$ROOT" && cargo build --release -p captae-cli --quiet)
+  install -m 755 "${CARGO_TARGET_DIR:-$ROOT/target}/release/captae" "$OUT/bin/captae"
+  CHECK_TOOLS="$CHECK_TOOLS captae"
+fi
 
 # ---------- 检查：干净的 PATH 和环境下都跑得起来 ----------
 echo "检查 …"
 HOMETMP="$TMP/home"
 mkdir -p "$HOMETMP"
-for tool in yt-dlp deno ffmpeg ffprobe aria2c captae; do
+for tool in $CHECK_TOOLS; do
   f="$OUT/bin/$tool"
   [[ $tool == yt-dlp ]] && f="$OUT/yt-dlp/$YTDLP_EXE"
   case $tool in

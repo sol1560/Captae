@@ -1,0 +1,16 @@
+# 构建上下文是仓库根目录：只留镜像要的（清单、crates、界面源码、脚本、许可证）
+.git
+**/target
+**/target-*
+**/node_modules
+apps/desktop/dist
+apps/desktop/dist-*
+apps/desktop/src-tauri/binaries
+apps/desktop/src-tauri/gen
+apps/ios
+apps/android
+extension
+work
+keys
+docs
+**/.DS_Store

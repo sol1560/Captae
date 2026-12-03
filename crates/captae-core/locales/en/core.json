@@ -409,5 +409,7 @@
   },
   "正在导出第 {k} 段，共 {n} 段": "Exporting clip {k} of {n}",
   "正在导出": "Exporting",
-  "只有视频有画面": "Only videos have frames"
+  "只有视频有画面": "Only videos have frames",
+  "分 {n} 路下载": "Downloading in {n} parts",
+  "这个服务器不让分几路下，改成一路从头下": "This server doesn’t allow downloading in parts. Starting over with one connection"
 }
