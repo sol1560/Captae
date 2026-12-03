@@ -3,6 +3,7 @@
 // 动效：换素材是高频操作，鼠标点只做 120ms 透明度交叉淡化，键盘上下键直接换、不动画（配方 e2）；分节展开收起用 Collapse。
 // 拼接按第一段记：第一段的「处理」最上面是拼接的进度和「取消」（Steps.tsx ConcatOp）。
 import {
+  ArrowExpand01Icon,
   AiBrain01Icon,
   ArrowDown01Icon,
   Cancel01Icon,
@@ -32,6 +33,7 @@ import { fileSrc, invoke, native, platform } from "@/lib/bridge";
 import { bare, home } from "@/lib/format";
 import { getPref, setPref } from "@/lib/prefs";
 import { useApp } from "@/lib/store";
+import { Tooltip } from "@/components/ui/tooltip";
 import { Collapse, Icon, IconSwap, TipIcon } from "@/parts";
 import { addTag, convert, copyLink, moveToTrash, openFile, openProject, openSnapshot, openSource, redownload, removeTag, REVEAL, revealFile, revealProject, shareToAI, useOp } from "./act";
 import { Convert } from "./Convert";
@@ -43,9 +45,13 @@ import { assetMenu, type Tool } from "./menu";
 import { fullTime, isAudio, isImage, isMedia, isSite, isVideo, isWeb, placeOf, sitePages, sourceUrl, type Asset } from "./model";
 import { Subtitle } from "./Subtitle";
 import { Trim } from "./Trim";
+import { BACKEND } from "./player/engine";
 import { MiniPreview } from "./player/Mini";
 // 网页版：下载到这台设备、放不了的编码、位置写服务器上的（web/MainParts.tsx）
 import { WEB } from "@/web/env";
+
+/** 画面是网页下面的原生层（macOS 桌面端的 libmpv）：预览固定在详情卡上面，不跟着卡片里的内容滚 */
+const PIN = !WEB && BACKEND === "native";
 import { CantPlay, placeOnServer, playOf, SaveButton } from "@/web/MainParts";
 
 const EASE = [0.23, 1, 0.32, 1] as const;
@@ -84,16 +90,18 @@ export function Detail(p: DetailProps) {
   const { a } = p;
   return (
     <AnimatePresence mode="popLayout" initial={false} custom={p.instant}>
-      <motion.div key={a.id} className="cp-dcard lib-dcard" custom={p.instant} variants={SWAP} initial="hide" animate="show" exit="gone">
+      {/* lib-dpin（1.0 播放器）：画面是原生层时，预览固定在卡片上面、下面那一截（lib-dscroll）自己滚，见 player/hole.ts */}
+      <motion.div key={a.id} className={`cp-dcard lib-dcard${PIN ? " lib-dpin" : ""}`} custom={p.instant} variants={SWAP} initial="hide" animate="show" exit="gone">
         {p.onClose && (
           <div className="cp-dclose">
             <TipIcon size="sm" variant="secondary" icon={Cancel01Icon} label={t("关上详情")} onClick={p.onClose} />
           </div>
         )}
-        {WEB ? (
-          // 网页版用浏览器的 <video>（PLAN 第 3 节 D：libmpv 只在桌面端）
+        {WEB || BACKEND === "video" ? (
+          // 网页版用浏览器的 <video>（PLAN 第 3 节 D：libmpv 只在桌面端）；Windows、Linux 桌面端这一版也是（没有原生画面层），多一个「放大」
           <LegacyPreview
             a={a}
+            onBig={WEB ? undefined : p.onBig}
             seek={p.seek && p.seek.id === a.id ? p.seek : null}
             onSeeked={p.onSeeked}
             // 「转一份能放的」：直接转成浏览器都能放的 MP4（H.264 + AAC），进度在下面「处理 › 转换」里
@@ -105,6 +113,7 @@ export function Detail(p: DetailProps) {
         ) : (
           <MiniPreview a={a} seek={p.seek && p.seek.id === a.id ? p.seek : null} onSeeked={p.onSeeked} onBig={p.onBig} />
         )}
+        <div className="lib-dscroll">
         <div className="cp-dtitle lib-dtitle">{a.title}</div>
         {a.desc && <p className="cp-desc lib-desc">{a.desc}</p>}
         {!a.exists && (
@@ -149,6 +158,7 @@ export function Detail(p: DetailProps) {
             {!isMedia(a) || p.tool === "convert" ? <Convert a={a} /> : p.tool === "subtitle" ? <Subtitle a={a} /> : <Trim a={a} />}
           </Section>
         )}
+        </div>
       </motion.div>
     </AnimatePresence>
   );
@@ -180,7 +190,7 @@ function useMediaSrc(path: string, want: boolean): string {
 }
 
 /** 1.0 以前的小预览：系统的 <video>。桌面端换成 libmpv（player/Mini.tsx）以后，网页版和 Linux 上原生播放器不可用时还用它（PLAN 第 3 节 D） */
-export function LegacyPreview({ a, seek, onSeeked, onConvert }: { a: Asset; seek?: { at: number; n: number } | null; onSeeked?: () => void; onConvert?: () => void }) {
+export function LegacyPreview({ a, seek, onSeeked, onConvert, onBig }: { a: Asset; seek?: { at: number; n: number } | null; onSeeked?: () => void; onConvert?: () => void; onBig?: (a: Asset, at?: number) => void }) {
   const [play, setPlay] = useState(false);
   const [bad, setBad] = useState(false);
   const media = useRef<HTMLMediaElement | null>(null);
@@ -236,6 +246,14 @@ export function LegacyPreview({ a, seek, onSeeked, onConvert }: { a: Asset; seek
         <button className="cp-play lib-play" aria-label={t("在这里播放")} title="" onClick={() => setPlay(true)}>
           <Icon icon={PlayIcon} size={15} />
         </button>
+      )}
+      {/* Windows、Linux 桌面端：进放大后的预览（那里是 <video> 版的播放器壳）。按钮和 Mini.tsx 里的是同一个 */}
+      {canPlay && !play && onBig && (
+        <Tooltip content={t("放大")}>
+          <button className="cp-play lib-play lib-bigbtn" aria-label={t("放大")} onClick={() => onBig(a)}>
+            <Icon icon={ArrowExpand01Icon} size={15} />
+          </button>
+        </Tooltip>
       )}
       {!play && a.dur && <span className="dur">{a.dur}</span>}
       {bad && (

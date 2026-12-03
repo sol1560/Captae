@@ -16,7 +16,10 @@
     },
     "macOS": {
       "signingIdentity": "-",
-      "hardenedRuntime": false
+      "hardenedRuntime": false,
+      "frameworks": [
+        "binaries/libmpv/libmpv.2.dylib"
+      ]
     }
   }
 }

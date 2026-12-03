@@ -5,7 +5,9 @@
 #   2. 附带程序齐不齐：captae、yt-dlp、deno、ffmpeg、ffprobe、aria2c（依赖库都静态链在里面，只动态依赖系统的库），
 #      都跑得出版本（干净的 PATH、临时的 HOME 和 CAPTAE_HOME，用 sandbox-exec 挡住 /opt/homebrew 和 /usr/local，模拟没装 Homebrew 的 Mac），
 #      codesign -v 能过；版本和 fetch-sidecars.sh 写的一致；程序和库的加载路径里没有 Homebrew 的目录；
-#      每个程序和库要求的系统都不高于 fetch-sidecars.sh 的 MACOS_MIN（issue #3：Homebrew 版 aria2c 要求 macOS 26，老一点的 Mac 上起不来）
+#      每个程序和库要求的系统都不高于 fetch-sidecars.sh 的 MACOS_MIN（issue #3：Homebrew 版 aria2c 要求 macOS 26，老一点的 Mac 上起不来）；
+#      Contents/Frameworks 里的 libmpv（播放器运行时加载）：只动态依赖系统的库、没有指向 /opt/homebrew 和 /usr/local 的引用，
+#      在看不到 Homebrew 的环境里真的加载一次（scripts/mpvload.c，现编，要 Xcode 命令行工具）
 #   3. 签名和公证：整个 Captae.app 的签名封好没有（没封好的话，从网上下载后打开很可能被系统说成「已损坏」）；
 #      用 Developer ID 签的：每个程序和库同一个团队、hardened runtime、时间戳、公证结果钉在 app 和 dmg 上、Gatekeeper 认；只是本地签名的提醒一条
 #   4. 正式构建：嵌进桌面端的前端文件里没有演示数据（src/dev/），图片只有上手引导的剧照；
@@ -147,6 +149,9 @@ if [[ -x "$C/MacOS/aria2c" ]]; then
   bad="$(grep -v -E '^(/usr/lib/|/System/Library/)' <<<"$deps" || true)"
   if [[ -z "$bad" ]]; then pass "aria2c 只动态依赖系统的库：$(xargs -n1 basename <<<"$deps" | tr '\n' ' ')"; else fail "aria2c 动态依赖了系统以外的库：$(tr '\n' ' ' <<<"$bad")"; fi
 fi
+# 要查的地方：MacOS、Resources，加上 Frameworks（libmpv 在那里）
+machdirs=("$C/MacOS" "$C/Resources")
+[[ -d "$C/Frameworks" ]] && machdirs+=("$C/Frameworks")
 # 程序和库的加载路径里不能有 Homebrew 的目录（别人的 Mac 上没有）
 brewrefs=""
 nmach=0
@@ -155,7 +160,7 @@ while IFS= read -r -d '' f; do
   nmach=$((nmach + 1))
   refs="$(otool -L "$f" 2>/dev/null)"
   if grep -q -E '^[[:space:]]+/(opt/homebrew|usr/local)/' <<<"$refs"; then brewrefs="$brewrefs ${f#"$C"/}"; fi
-done < <(find "$C/MacOS" "$C/Resources" -type f -print0)
+done < <(find "${machdirs[@]}" -type f -print0)
 if [[ -z "$brewrefs" ]]; then
   pass "${nmach} 个程序和库的加载路径里都没有 Homebrew 的目录"
 else
@@ -174,7 +179,7 @@ else
     [[ "$(file -b "$f")" == *Mach-O* ]] || continue
     m="$(minos_of "$f")"
     if [[ -z "$m" ]] || newer "$m" "$macos_min"; then too_new="$too_new ${f#"$C"/}（${m:-看不出}）"; fi
-  done < <(find "$C/MacOS" "$C/Resources" -type f -print0)
+  done < <(find "${machdirs[@]}" -type f -print0)
   if [[ -z "$too_new" ]]; then
     pass "${nmach} 个程序和库要求的系统都不高于 macOS ${macos_min}"
   else
@@ -190,6 +195,26 @@ if grep -q " subtitles " <<<"$filters"; then
   pass "ffmpeg 带 libass（能烧录字幕）"
 else
   fail "ffmpeg 不支持字幕烧录（缺 libass）"
+fi
+# libmpv：播放器运行时从 Contents/Frameworks 加载它（找不到时播放器不可用、别的照常，所以缺了不会有人马上发现，这里要查）。
+# FFmpeg 的库、libass 这些都静态链在它里面：只该动态依赖系统自带的库；再在看不到 Homebrew 的环境里真的加载一次、建一个 mpv 实例
+mpvlib="$C/Frameworks/libmpv.2.dylib"
+if [[ ! -f "$mpvlib" ]]; then
+  fail "没有 Frameworks/libmpv.2.dylib（素材库里的预览会放不了）：先跑 scripts/fetch-sidecars.sh 再打包"
+else
+  deps="$(otool -L "$mpvlib" 2>/dev/null | tail -n +2 | awk '{print $1}' | grep -v -E '^(/usr/lib/|/System/Library/|@rpath/libmpv\.2\.dylib$)' || true)"
+  if [[ -z "$deps" ]]; then
+    pass "libmpv 只动态依赖系统自带的库和框架（$(mb "$(stat -f %z "$mpvlib")")）"
+  else
+    fail "libmpv 动态依赖了系统以外的库：$(tr '\n' ' ' <<<"$deps" | cut -c 1-300)"
+  fi
+  if clang -O1 -o "$SANDBOX/mpvload" "$ROOT/scripts/mpvload.c" 2>/dev/null && { codesign --force -s - "$SANDBOX/mpvload" 2>/dev/null || true; }; then
+    v="$(run "$SANDBOX/mpvload" "$mpvlib")"
+    want_mpv="$(want_of MPV_VER)"
+    if [[ "$v" == "mpv v${want_mpv}"* || "$v" == "mpv ${want_mpv}"* ]]; then pass "libmpv 能加载：${v}"; else fail "libmpv 加载不了，或者版本不是 fetch-sidecars.sh 写的 ${want_mpv}：${v:-没有输出}"; fi
+  else
+    warn "没法验证 libmpv 能不能加载：验证用的小程序（scripts/mpvload.c）没编出来，要 Xcode 命令行工具"
+  fi
 fi
 # 主程序是整个 app 的一部分，签名要连同整个 app 一起验（第 3 项）；这里只看它在不在，不运行它
 if [[ -x "$C/MacOS/$exe" ]]; then
@@ -220,7 +245,7 @@ if out="$(codesign --verify --deep --strict "$APP" 2>&1)"; then
       d="$(codesign -dv "$f" 2>&1)"
       [[ "$(sed -n 's/^TeamIdentifier=//p' <<<"$d")" == "$team" ]] || other="$other ${f#"$C"/}"
       if [[ "$kind" == *executable* ]] && ! grep -q 'flags=.*runtime' <<<"$d"; then noruntime="$noruntime ${f#"$C"/}"; fi
-    done < <(find "$C/MacOS" "$C/Resources" -type f -print0)
+    done < <(find "${machdirs[@]}" -type f -print0)
     if [[ -z "$other" ]]; then pass "包里 $nbin 个程序和库都是这个团队签的"; else fail "这些不是这个团队签的：$(cut -c 1-300 <<<"$other")"; fi
     if [[ -z "$noruntime" ]]; then pass "可执行文件都开着 hardened runtime"; else fail "这些可执行文件没开 hardened runtime：$(cut -c 1-300 <<<"$noruntime")"; fi
     if xcrun stapler validate "$APP" >/dev/null 2>&1; then pass "公证结果钉在 Captae.app 上（没网时第一次打开也认）"; else fail "Captae.app 上没有钉公证结果"; fi
@@ -287,8 +312,9 @@ for bin in "$main" "$C/MacOS/captae"; do
   if [[ -n "$hits" ]]; then fail "$(basename "$bin") 里有调试钩子：$hits"; else pass "$(basename "$bin") 里没有 CAPTAE_TEST_、login-test.json、clip-test.json、eval.js"; fi
 done
 # Rust 默认把源码路径写进程序（依赖在 ~/.cargo/registry/src/ 下），带着打包人的用户名。只数不打印，免得把用户名印出来。
-# aria2c 也是在打包这台电脑上编的（scripts/fetch-sidecars.sh），一起查
-for bin in "$main" "$C/MacOS/captae" "$C/MacOS/aria2c"; do
+# aria2c、libmpv 也是在打包这台电脑上编的（scripts/fetch-sidecars.sh），一起查
+for bin in "$main" "$C/MacOS/captae" "$C/MacOS/aria2c" "$C/Frameworks/libmpv.2.dylib"; do
+  [[ -f "$bin" ]] || continue
   n="$(strings -a "$bin" | grep -E '/Users/[^/[:space:]]+/' | grep -c -v '/Users/Shared/' || true)"
   if [[ "${n:-0}" == 0 ]]; then pass "$(basename "$bin") 里没有本机主目录的路径"; else fail "$(basename "$bin") 里有 $n 处本机主目录的路径（里面有用户名）：用 scripts/build-release.sh 打包，编译时会去掉"; fi
 done
@@ -315,7 +341,7 @@ if [[ -f "$res/THIRD_PARTY_NOTICES.md" ]]; then pass "THIRD_PARTY_NOTICES.md 在
 # Captae 自己是 AGPL-3.0：分发二进制要附许可证原文
 if cmp -s "$res/LICENSE" "$ROOT/LICENSE" 2>/dev/null; then pass "LICENSE（AGPL-3.0）在"; else fail "没有 LICENSE，或者和仓库里的不一样"; fi
 missing=""
-for d in yt-dlp ffmpeg aria2 deno; do [[ -d "$res/licenses/$d" ]] || missing="$missing $d"; done
+for d in yt-dlp ffmpeg aria2 deno libmpv; do [[ -d "$res/licenses/$d" ]] || missing="$missing $d"; done
 if [[ ! -f "$res/licenses/README.md" ]]; then fail "没有 licenses/README.md"; elif [[ -n "$missing" ]]; then fail "licenses/ 里缺：$missing"; else pass "licenses/ 在，附带程序各有自己的目录（$(ls "$res/licenses" | tr '\n' ' ')）"; fi
 if [[ -d "$ROOT/licenses" ]]; then
   if diff -rq "$res/licenses" "$ROOT/licenses" >/dev/null 2>&1 && diff -q "$res/THIRD_PARTY_NOTICES.md" "$ROOT/THIRD_PARTY_NOTICES.md" >/dev/null 2>&1; then

@@ -216,3 +216,69 @@ async fn logins_without_a_jar() {
     assert!(c.logins().get("youtube").is_none());
     assert!(login::logout(&c, None, "不是网站").await.is_err());
 }
+
+// ------------------------------------------------------------------ 播放器（1.0 第 2 阶段 A 块，ops::player）
+
+/// 打开前查素材：视频、声音放得了，图片不行、文件不在了不行；Captae 生成的字幕写成 SRT，换一条素材时上一条的清掉
+#[tokio::test]
+async fn player_source_and_external_subs() {
+    use crate::subtitle::Cue;
+    let dir = tempfile::tempdir().unwrap();
+    let c = core(dir.path()).await;
+    let v = add(&c, "video", "有字幕的", "a.mp4");
+    let m = add(&c, "audio", "一段声音", "b.mp3");
+    let img = add(&c, "image", "一张图", "c.png");
+    c.lib.set_cues(v, "zh", "whisper", &[Cue { start: 0.0, end: 1.5, text: "大家好".into() }, Cue { start: 2.0, end: 3.0, text: "开始".into() }]).unwrap();
+    c.lib.set_cues(v, "en", "translated", &[Cue { start: 0.0, end: 1.5, text: "Hello".into() }]).unwrap();
+
+    let s = player::source(&c, v).unwrap();
+    assert_eq!((s.kind, s.asset.id), ("video", v));
+    // 原文在前、翻译的在后（cue_langs 的顺序）
+    assert_eq!(s.ext_subs.iter().map(|x| x.lang.as_str()).collect::<Vec<_>>(), ["zh", "en"]);
+    let srt = std::fs::read_to_string(&s.ext_subs[0].path).unwrap();
+    assert!(srt.contains("00:00:00,000 --> 00:00:01,500\n大家好") && srt.contains("开始"), "{srt}");
+    assert!(s.ext_subs[0].path.starts_with(c.paths.work.join("player")));
+
+    // 换一条：没有字幕，上一条的 SRT 清掉了
+    let old = s.ext_subs[0].path.clone();
+    let s2 = player::source(&c, m).unwrap();
+    assert_eq!((s2.kind, s2.ext_subs.len()), ("audio", 0));
+    assert!(!old.exists());
+
+    assert!(player::source(&c, img).is_err(), "图片不在这里播放");
+    std::fs::remove_file(c.paths.movies.join("a.mp4")).unwrap();
+    assert!(player::source(&c, v).is_err(), "文件不在了");
+    assert!(player::source(&c, 99999).is_err());
+}
+
+/// 轨道在界面上的叫法、截下来的一帧放在哪
+#[tokio::test]
+async fn player_labels_and_shot_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let c = core(dir.path()).await;
+    crate::i18n::with_lang(crate::i18n::Lang::ZhCn, || {
+        assert_eq!(player::sub_lang_label("eng"), "英文");
+        assert_eq!(player::sub_lang_label("zh-Hans"), "中文");
+        assert_eq!(player::sub_lang_label("und"), "未知语言");
+        assert_eq!(player::sub_lang_label("xx"), "XX");
+        assert_eq!(player::audio_label(1, Some("eng"), None, Some(2)), "英语 · 立体声");
+        assert_eq!(player::audio_label(2, Some("jpn"), Some("导演评论"), Some(6)), "导演评论 · 日语 · 5.1 环绕声");
+        assert_eq!(player::audio_label(3, None, None, None), "音轨 3");
+        assert_eq!(player::audio_label(1, Some("und"), None, Some(1)), "单声道");
+        // 名字只是把声道、语言又说了一遍的不放
+        assert_eq!(player::audio_label(1, Some("eng"), Some("立体声"), Some(2)), "英语 · 立体声");
+        assert_eq!(player::audio_label(2, Some("eng"), Some("5.1 环绕"), Some(6)), "英语 · 5.1 环绕声");
+        assert_eq!(player::audio_label(1, Some("eng"), Some("English"), Some(2)), "英语 · 立体声");
+        assert_eq!(player::audio_label(1, Some("eng"), Some("Stereo"), Some(2)), "英语 · 立体声");
+        assert_eq!(player::audio_label(1, None, Some("Commentary"), None), "Commentary");
+    });
+    let v = add(&c, "video", "片子", "片子 4K.mp4");
+    let a = asset(&c, v).unwrap();
+    let p = player::shot_path(&c, &a, 83.7);
+    assert_eq!(p, c.paths.pictures.join("片子 4K 1.23.png"));
+    // 同一秒再截一张：不重名
+    std::fs::write(&p, b"x").unwrap();
+    assert_ne!(player::shot_path(&c, &a, 83.2), p);
+    // 没存下来的不进素材库
+    assert!(player::shot_done(&c, v, &c.paths.pictures.join("没有.png")).await.is_err());
+}

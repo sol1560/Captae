@@ -55,6 +55,21 @@ export function listenEvents(fn: (ev: CaptaeEvent) => void): () => void {
   return () => undefined;
 }
 
+/** 桌面端播放器的状态（事件 captae://player，只有 Captae 里有；结构见 pages/library/player/model.ts 的 PlayerPush）。返回取消订阅的函数 */
+export function listenPlayer<T>(fn: (s: T) => void): () => void {
+  if (!native) return () => undefined;
+  let off: (() => void) | null = null;
+  let dead = false;
+  listen<T>("captae://player", (e) => fn(e.payload)).then((u) => {
+    if (dead) u();
+    else off = u;
+  });
+  return () => {
+    dead = true;
+    off?.();
+  };
+}
+
 /** 本地文件路径 → <img>/<video> 能用的地址；网址原样返回 */
 export function fileSrc(p?: string | null): string {
   if (!p) return "";

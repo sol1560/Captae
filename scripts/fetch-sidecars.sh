@@ -18,8 +18,15 @@
 #
 # 所有文件放到 apps/desktop/src-tauri/binaries/，文件名带 Tauri 要求的目标后缀。
 # 用法：scripts/fetch-sidecars.sh        （已下载过的会跳过，加 --force 重新下载）
-# aria2 的源码包和编译结果缓存在 target/sidecar-cache/（CAPTAE_SIDECAR_CACHE 可改），换版本才重编。
-# 需要：Xcode 命令行工具、pkg-config（brew install pkg-config，只在编 aria2 时用，不进安装包）
+#   libmpv        素材库的播放器用（apps/desktop/src-tauri/src/player/）。Homebrew 的现成包最低要 macOS 27，所以也从官方源码包编：
+#                 mpv 0.42.0 加它用的 FFmpeg 库（只留解码、解封装、VideoToolbox 硬解，不带编码器和网络；和上面那个独立的 ffmpeg 程序是两回事）、
+#                 libass（字幕，带 FreeType、FriBidi、HarfBuzz）、dav1d（AV1 软解）、libplacebo（mpv 必需，只要 OpenGL 那部分）。
+#                 这些都静态链进一个 libmpv.2.dylib（约 20 MB），它只动态依赖系统自带的库；放在 binaries/libmpv/，打包时进 Contents/Frameworks。
+#                 是 GPL 版（mpv -Dgpl=true，FFmpeg 没开 --enable-gpl 也没开 nonfree，整体按 GPL-2.0-or-later），Captae 是 AGPL-3.0-or-later。
+#                 第一次编要几分钟。
+# aria2、libmpv 的源码包和编译结果缓存在 target/sidecar-cache/（CAPTAE_SIDECAR_CACHE 可改），换版本才重编。
+# 需要：Xcode 命令行工具、pkg-config（brew install pkg-config，只在编 aria2、libmpv 时用，不进安装包）、python3（3.9 以上）。
+# 编 libmpv 还要 meson、ninja 和 libplacebo 生成代码用的 jinja2、glad2：脚本自己用 python3 -m venv 装进缓存目录，不动系统和 Homebrew 的 Python
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -56,6 +63,41 @@ SQLITE_VER="3.54.1"
 SQLITE_DIR="sqlite-autoconf-3540100"
 SQLITE_URL="https://www.sqlite.org/2026/$SQLITE_DIR.tar.gz"
 SQLITE_SHA3="b6ced585c750916b1052667239a12c25a7ff34e7f06e1e6e01ecb0427657d9c4"
+# libmpv 和静态链进去的库：官方源码包（地址、校验值 2026-12-03 核对；校验值是那天下载下来算的 SHA256）
+MPV_VER="0.42.0"
+MPV_URL="https://github.com/mpv-player/mpv/archive/refs/tags/v$MPV_VER.tar.gz"
+MPV_SHA256="bcfebbfa2b65a6d88dc97ea18117831072373e38b5785a2afb874ed4df5070dd"
+LIBAV_VER="9.1"
+LIBAV_URL="https://ffmpeg.org/releases/ffmpeg-$LIBAV_VER.tar.xz"
+LIBAV_SHA256="1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433"
+PLACEBO_VER="7.387.0"
+PLACEBO_URL="https://code.videolan.org/videolan/libplacebo/-/archive/v$PLACEBO_VER/libplacebo-v$PLACEBO_VER.tar.gz"
+PLACEBO_SHA256="3bf5d72786682c194387c33d563872f6bfe202a9816f9dde6535a31a9b2e0d74"
+DAV1D_VER="1.5.5"
+DAV1D_URL="https://downloads.videolan.org/pub/videolan/dav1d/$DAV1D_VER/dav1d-$DAV1D_VER.tar.xz"
+DAV1D_SHA256="ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e"
+LIBASS_VER="0.17.5"
+LIBASS_URL="https://github.com/libass/libass/releases/download/$LIBASS_VER/libass-$LIBASS_VER.tar.xz"
+LIBASS_SHA256="2dca25c0e0c837ddf00b52011b3f82cac1e4ddd3ad018227806b0c2288864acc"
+FREETYPE_VER="2.15.0"
+FREETYPE_URL="https://download.savannah.gnu.org/releases/freetype/freetype-$FREETYPE_VER.tar.xz"
+FREETYPE_SHA256="93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5"
+FRIBIDI_VER="1.0.18"
+FRIBIDI_URL="https://github.com/fribidi/fribidi/releases/download/v$FRIBIDI_VER/fribidi-$FRIBIDI_VER.tar.xz"
+FRIBIDI_SHA256="1de5e8073d035388b71d0b2d452b1da1f8caeea8a7702997b401fe1b6250727f"
+HARFBUZZ_VER="15.2.0"
+HARFBUZZ_URL="https://github.com/harfbuzz/harfbuzz/releases/download/$HARFBUZZ_VER/harfbuzz-$HARFBUZZ_VER.tar.xz"
+HARFBUZZ_SHA256="e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb"
+# 只在编译 libplacebo 时用的两份头文件（它的源码包里没带子模块）：fast_float（字符串转浮点，只有头文件，编进 libplacebo）、
+# Vulkan-Headers（关掉了 Vulkan，它的公开头文件照样要引；只用头文件，不链接任何 Vulkan 的库）
+FASTFLOAT_VER="9.0.0"
+FASTFLOAT_URL="https://github.com/fastfloat/fast_float/archive/refs/tags/v$FASTFLOAT_VER.tar.gz"
+FASTFLOAT_SHA256="cfba46a91942ccf9261a442f3e07b7b3e08f59cf50cbcaeff2c442732f2441d7"
+VKHEADERS_VER="1.4.363"
+VKHEADERS_URL="https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v$VKHEADERS_VER.tar.gz"
+VKHEADERS_SHA256="cbaf687d3c59b9666fe080e7f8396b6b4f4d344a768ee6b337c59852f4526b68"
+# 编 libmpv 用的工具（装进缓存目录里的 venv）：版本写死
+LIBMPV_TOOLS="meson==1.9.1 ninja==1.13.2 Jinja2==3.1.6 MarkupSafe==3.0.4 glad2==2.0.8"
 CACHE="${CAPTAE_SIDECAR_CACHE:-$ROOT/target/sidecar-cache}"
 FORCE=0
 [[ "${1:-}" == "--force" ]] && FORCE=1
@@ -240,6 +282,148 @@ fi
 # 以前拷 Homebrew 版时带的动态库和 OpenSSL 模块，现在都静态链进 aria2c 了
 rm -rf "$BIN/aria2-libs"
 
+# ---------- libmpv（从官方源码包编，FFmpeg 的库、libass、dav1d、libplacebo 静态链进去） ----------
+build_libmpv() {
+  local work="$CACHE/libmpv-build-$TRIPLE" prefix tools jobs log f n
+  prefix="$work/prefix"
+  tools="$CACHE/libmpv-tools"
+  jobs="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+  for c in clang make perl pkg-config python3; do
+    command -v "$c" >/dev/null || { echo "编 libmpv 缺少 ${c}（Xcode 命令行工具：xcode-select --install；pkg-config：brew install pkg-config）" >&2; exit 1; }
+  done
+  # meson、ninja、jinja2、glad2 装进缓存目录里自己的 venv（版本写死在 LIBMPV_TOOLS），不动系统和 Homebrew 的 Python
+  if [[ "$(cat "$tools/.tools" 2>/dev/null)" != "$LIBMPV_TOOLS" ]]; then
+    echo "  准备编译工具（meson、ninja……装进 ${tools}）…"
+    rm -rf "$tools"
+    python3 -m venv "$tools"
+    # shellcheck disable=SC2086
+    "$tools/bin/pip" install --quiet --disable-pip-version-check $LIBMPV_TOOLS
+    echo "$LIBMPV_TOOLS" >"$tools/.tools"
+  fi
+  rm -rf "$work"
+  mkdir -p "$work/src" "$prefix/lib/pkgconfig" "$prefix/include"
+  echo "  下载源码包 …"
+  fetch "$FREETYPE_URL" "freetype-$FREETYPE_VER.tar.xz" "$FREETYPE_SHA256"
+  fetch "$FRIBIDI_URL" "fribidi-$FRIBIDI_VER.tar.xz" "$FRIBIDI_SHA256"
+  fetch "$HARFBUZZ_URL" "harfbuzz-$HARFBUZZ_VER.tar.xz" "$HARFBUZZ_SHA256"
+  fetch "$LIBASS_URL" "libass-$LIBASS_VER.tar.xz" "$LIBASS_SHA256"
+  fetch "$DAV1D_URL" "dav1d-$DAV1D_VER.tar.xz" "$DAV1D_SHA256"
+  fetch "$LIBAV_URL" "ffmpeg-$LIBAV_VER.tar.xz" "$LIBAV_SHA256"
+  fetch "$PLACEBO_URL" "libplacebo-$PLACEBO_VER.tar.gz" "$PLACEBO_SHA256"
+  fetch "$FASTFLOAT_URL" "fast_float-$FASTFLOAT_VER.tar.gz" "$FASTFLOAT_SHA256"
+  fetch "$VKHEADERS_URL" "Vulkan-Headers-$VKHEADERS_VER.tar.gz" "$VKHEADERS_SHA256"
+  fetch "$MPV_URL" "mpv-$MPV_VER.tar.gz" "$MPV_SHA256"
+  for f in "freetype-$FREETYPE_VER.tar.xz" "fribidi-$FRIBIDI_VER.tar.xz" "harfbuzz-$HARFBUZZ_VER.tar.xz" "libass-$LIBASS_VER.tar.xz" "dav1d-$DAV1D_VER.tar.xz" \
+    "ffmpeg-$LIBAV_VER.tar.xz" "libplacebo-$PLACEBO_VER.tar.gz" "fast_float-$FASTFLOAT_VER.tar.gz" "Vulkan-Headers-$VKHEADERS_VER.tar.gz" "mpv-$MPV_VER.tar.gz"; do
+    tar -xf "$CACHE/$f" -C "$work/src"
+  done
+  # libplacebo 的源码包里没有它的子模块：把这两份只有头文件的放到它找的地方
+  n="$work/src/libplacebo-v$PLACEBO_VER/3rdparty"
+  mkdir -p "$n/fast_float" "$n/Vulkan-Headers"
+  cp -R "$work/src/fast_float-$FASTFLOAT_VER/include" "$n/fast_float/"
+  cp -R "$work/src/Vulkan-Headers-$VKHEADERS_VER/include" "$work/src/Vulkan-Headers-$VKHEADERS_VER/registry" "$n/Vulkan-Headers/"
+  # mpv 那一步的 pkg-config 一律带 --static：刚编的库都只有静态的，它们自己依赖的库（Libs.private）也要带上。
+  # 不用 meson 的 prefer_static：那样连系统的 iconv 也去找静态库，找不到
+  printf '#!/bin/sh\nexec pkg-config --static "$@"\n' >"$work/pkg-config-static"
+  chmod +x "$work/pkg-config-static"
+  log="$work/build.log"
+  echo "  编译依赖库和 libmpv（日志：${log}）…"
+  (
+    # 只用系统自带的东西和 $prefix 里刚编的静态库（同 build_aria2）；明确用 Xcode 的编译器（meson 看到 PATH 里有 ccache 会自己套上）
+    unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH OBJC_INCLUDE_PATH LIBRARY_PATH PKG_CONFIG_PATH CFLAGS CXXFLAGS CPPFLAGS LDFLAGS OBJCFLAGS
+    export MACOSX_DEPLOYMENT_TARGET="$MACOS_MIN"
+    export CC=/usr/bin/clang CXX=/usr/bin/clang++ OBJC=/usr/bin/clang
+    export PATH="$tools/bin:$PATH"
+    export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig" PKG_CONFIG_PATH="$prefix/lib/pkgconfig"
+    # 用到比 MACOS_MIN 新的系统函数直接编译失败（同 aria2）；源码和中间目录的路径换掉，库里不留打包这台电脑的目录（里面有用户名）
+    flags="-O2 -mmacosx-version-min=$MACOS_MIN -Werror=unguarded-availability -ffile-prefix-map=$work/src=/libmpv-src -ffile-prefix-map=$prefix=/libmpv-deps"
+    mopts=(--prefix="$prefix" --libdir=lib --buildtype=release --default-library=static -Db_ndebug=true)
+    # 外面接了 ||，这里面 set -e 不起作用：每一步失败都要自己 exit 1
+    set -x
+    # FreeType：字幕的字形。不带 png、bzip2、brotli、harfbuzz（libass 自己调 HarfBuzz）。
+    # 也不要苹果的分层可变字体（HVF，macOS 15.4 才有的系统库 libhvf）：SDK 里有它的头文件时 FreeType 会自己用上，库里就多出一批弱引用的系统函数；
+    # 没有开关可关，直接告诉 configure 没找到那个头文件
+    (cd "$work/src/freetype-$FREETYPE_VER" && ./configure --prefix="$prefix" --disable-shared --enable-static \
+      --with-zlib=yes --with-bzip2=no --with-png=no --with-harfbuzz=no --with-brotli=no ac_cv_header_hvf_Scaler_h=no CFLAGS="$flags" && make -j"$jobs" && make install) || exit 1
+    # FriBidi：从右往左的文字
+    (cd "$work/src/fribidi-$FRIBIDI_VER" && CFLAGS="$flags" meson setup build "${mopts[@]}" -Ddocs=false -Dtests=false -Dbin=false \
+      && meson compile -C build && meson install -C build) || exit 1
+    # HarfBuzz：字形排版（libass 0.17 起必需）
+    (cd "$work/src/harfbuzz-$HARFBUZZ_VER" && CFLAGS="$flags" CXXFLAGS="$flags" meson setup build "${mopts[@]}" -Dfreetype=enabled -Dglib=disabled -Dgobject=disabled \
+      -Dcairo=disabled -Dicu=disabled -Dgraphite=disabled -Dcoretext=disabled -Dtests=disabled -Ddocs=disabled -Dutilities=disabled -Dbenchmark=disabled -Dintrospection=disabled \
+      && meson compile -C build && meson install -C build) || exit 1
+    # libass：字幕渲染。找字体用系统的 CoreText，不带 fontconfig
+    (cd "$work/src/libass-$LIBASS_VER" && ./configure --prefix="$prefix" --disable-shared --enable-static --disable-fontconfig --disable-libunibreak \
+      CFLAGS="$flags" && make -j"$jobs" && make install) || exit 1
+    # dav1d：AV1 软解（M3 以前的 Mac 没有 AV1 硬解）
+    (cd "$work/src/dav1d-$DAV1D_VER" && CFLAGS="$flags" meson setup build "${mopts[@]}" -Denable_tools=false -Denable_tests=false -Denable_examples=false \
+      && meson compile -C build && meson install -C build) || exit 1
+    # FFmpeg 的库：只留解码、解封装、VideoToolbox 硬解；不带编码器（除了截一帧用的 PNG）、封装器、网络、设备，没开 --enable-gpl / nonfree。
+    # 安装前缀写一个不存在的目录（configure 的参数会原样写进库里），先装到 $work/stage 再拷进 $prefix
+    (cd "$work/src/ffmpeg-$LIBAV_VER" && ./configure --prefix=/captae/libmpv-deps --cc=clang --arch=arm64 --target-os=darwin \
+      --enable-static --disable-shared --enable-pic --disable-programs --disable-doc --disable-debug --disable-autodetect \
+      --disable-avdevice --disable-network --disable-encoders --disable-muxers --disable-devices --disable-filters --disable-bsfs \
+      --enable-encoder=png --enable-filter=yadif,bwdif,scale,format,null,anull,aformat,aresample,setpts,asetpts,fps \
+      --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,aac_adtstoasc,extract_extradata,vp9_superframe,vp9_superframe_split,av1_frame_split,av1_frame_merge,mpeg4_unpack_bframes,dca_core,eac3_core,truehd_core,media100_to_mjpegb \
+      --enable-videotoolbox --enable-audiotoolbox --enable-zlib --enable-iconv --enable-libdav1d \
+      --pkg-config-flags=--static --extra-cflags="-mmacosx-version-min=$MACOS_MIN" --extra-ldflags="-mmacosx-version-min=$MACOS_MIN" \
+      && make -j"$jobs" && make install DESTDIR="$work/stage") || exit 1
+    cp -R "$work/stage/captae/libmpv-deps/include/." "$prefix/include/" && cp -R "$work/stage/captae/libmpv-deps/lib/." "$prefix/lib/" \
+      && sed -i '' "s#^prefix=.*#prefix=$prefix#" "$prefix"/lib/pkgconfig/libav*.pc "$prefix"/lib/pkgconfig/libsw*.pc || exit 1
+    # libplacebo：mpv 必需。只要 OpenGL 那部分，不带 Vulkan、着色器编译器、色彩管理
+    (cd "$work/src/libplacebo-v$PLACEBO_VER" && CFLAGS="$flags" CXXFLAGS="$flags" meson setup build "${mopts[@]}" -Dvulkan=disabled -Dopengl=enabled -Dd3d11=disabled \
+      -Dglslang=disabled -Dshaderc=disabled -Dlcms=disabled -Ddovi=disabled -Dlibdovi=disabled -Ddemos=false -Dunwind=disabled -Dxxhash=disabled \
+      && meson compile -C build && meson install -C build) || exit 1
+    # mpv：只要 libmpv（不要命令行播放器），画面走渲染接口（OpenGL），硬解 VideoToolbox。
+    # 不带 Lua / JS 脚本、Vulkan、各种可选的库，也不要 mpv 自己的 cocoa 部分（它自己开窗口、接媒体键、读剪贴板用的；Captae 只要 libmpv 的渲染接口，
+    # 这些用不上，放进别人的应用里还可能去碰 NSApplication）。
+    # 对 mpv 的构建脚本 meson.build 有三小段改动（许可证目录的 SOURCE.md 里也写着）：
+    # 1、2. VideoToolbox 零拷贝硬解（video/out/hwdec/hwdec_mac_gl.c）上游要求开着 gl-cocoa（也就是 cocoa），这个文件本身只用系统的 OpenGL / IOSurface，
+    #       和 cocoa 那部分无关，改成「有 OpenGL 框架就编」，并把 OpenGL 框架加进依赖。
+    #       不这么改的话：开 cocoa 关 Swift，mpv 0.42 有几处没加条件的调用，链接出来缺符号；开 Swift 关 Vulkan，video/out/mac/view.swift 要 Vulkan 才有的 MetalLayer，编不过。
+    # 3.    CoreAudio 输出要的两个字符串小函数在 osdep/utils-mac.c 里，上游只在开着 cocoa 时编它，改成开着 coreaudio 就编。
+    # 改没改上逐条核对，上游改了写法就停下来（换 mpv 版本时要重看）
+    (cd "$work/src/mpv-$MPV_VER" \
+      && perl -0pi -e "s/features\\['gl-cocoa'\\] or features\\['ios-gl'\\],(\\s*error_message: 'gl-cocoa nor ios-gl)/GL.found() or features['ios-gl'],\$1/" meson.build \
+      && perl -0pi -e "s/(if features\\['videotoolbox-gl'\\]\\n)(\\s*)(sources \\+= files\\('video\\/out\\/hwdec\\/hwdec_mac_gl.c'\\))/\$1\$2dependencies += GL\\n\$2\$3/" meson.build \
+      && perl -0pi -e "s/(if features\\['coreaudio'\\]\\n)(\\s*)(dependencies \\+= coreaudio\\n)/\$1\$2\$3\$2sources += files('osdep\\/utils-mac.c')\\n/" meson.build \
+      && grep -q "GL.found() or features\\['ios-gl'\\]" meson.build && grep -B1 "hwdec_mac_gl.c" meson.build | grep -q "dependencies += GL" \
+      && grep -A2 "if features\\['coreaudio'\\]" meson.build | grep -q "utils-mac.c") || exit 1
+    # 安装前缀同样写不存在的目录。缺符号直接算链接失败（mpv 的构建默认带 -undefined dynamic_lookup，缺了也能链出来，一加载才报）
+    (cd "$work/src/mpv-$MPV_VER" && PKG_CONFIG="$work/pkg-config-static" CFLAGS="$flags" OBJCFLAGS="$flags" LDFLAGS="-framework IOSurface -Wl,-undefined,error" \
+      meson setup build --prefix=/captae/libmpv --libdir=lib --buildtype=release --default-library=shared -Db_ndebug=true \
+      -Dgpl=true -Dcplayer=false -Dlibmpv=true -Dbuild-date=false -Dtests=false \
+      -Dcocoa=disabled -Dgl=enabled -Dgl-cocoa=auto -Dplain-gl=enabled -Dvideotoolbox-gl=enabled -Dvideotoolbox-pl=disabled \
+      -Dswift-build=disabled -Dmacos-cocoa-cb=disabled -Dmacos-media-player=disabled -Dmacos-touchbar=disabled \
+      -Dcoreaudio=enabled -Daudiounit=disabled -Davfoundation=disabled -Diconv=enabled -Dzlib=enabled \
+      -Dlua=disabled -Djavascript=disabled -Djpeg=disabled -Dlcms2=disabled -Dlibarchive=disabled -Dlibavdevice=disabled -Dlibbluray=disabled -Dlibcurl=disabled \
+      -Drubberband=disabled -Dsubrandr=disabled -Duchardet=disabled -Dvapoursynth=disabled -Dzimg=disabled -Dcdda=disabled -Ddvdnav=disabled -Ddvbin=disabled -Dcplugins=disabled \
+      -Dvulkan=disabled -Dshaderc=disabled -Dspirv-cross=disabled -Dcaca=disabled -Dsixel=disabled -Djack=disabled -Dopenal=disabled -Dpulse=disabled -Dsdl2-audio=disabled -Dsdl2-video=disabled \
+      -Dmanpage-build=disabled -Dhtml-build=disabled -Dpdf-build=disabled \
+      && meson compile -C build && meson install -C build --destdir "$work/stage-mpv") || exit 1
+    set +x
+  ) >"$log" 2>&1 || { echo "编译失败，最后 40 行：" >&2; tail -40 "$log" >&2; exit 1; }
+  install -m 644 "$work/stage-mpv/captae/libmpv/lib/libmpv.2.dylib" "$work/libmpv.2.dylib"
+  # 库自己的名字改成相对的（@rpath），去掉本地符号
+  install_name_tool -id "@rpath/libmpv.2.dylib" "$work/libmpv.2.dylib"
+  strip -x "$work/libmpv.2.dylib"
+  codesign --force --sign - "$work/libmpv.2.dylib"
+  echo "$LIBMPV_ID" >"$work/libmpv.version"
+}
+# 换了任何一个源码包的版本或 MACOS_MIN 都重编
+LIBMPV_ID="mpv-$MPV_VER ffmpeg-$LIBAV_VER libplacebo-$PLACEBO_VER dav1d-$DAV1D_VER libass-$LIBASS_VER freetype-$FREETYPE_VER fribidi-$FRIBIDI_VER harfbuzz-$HARFBUZZ_VER fast_float-$FASTFLOAT_VER vulkan-headers-$VKHEADERS_VER macos-$MACOS_MIN"
+if [[ $FORCE == 1 || ! -f "$BIN/libmpv/libmpv.2.dylib" || "$(cat "$BIN/libmpv.version" 2>/dev/null)" != "$LIBMPV_ID" ]]; then
+  echo "准备 libmpv $MPV_VER …"
+  mkdir -p "$CACHE" "$BIN/libmpv"
+  if [[ $FORCE == 1 || "$(cat "$CACHE/libmpv-build-$TRIPLE/libmpv.version" 2>/dev/null)" != "$LIBMPV_ID" ]]; then
+    build_libmpv
+  else
+    echo "  用缓存里编好的（${CACHE}/libmpv-build-${TRIPLE}）"
+  fi
+  install -m 644 "$CACHE/libmpv-build-$TRIPLE/libmpv.2.dylib" "$BIN/libmpv/libmpv.2.dylib"
+  echo "$LIBMPV_ID" >"$BIN/libmpv.version"
+fi
+
 # ---------- captae 命令行 ----------
 echo "编译 captae 命令行 …"
 (cd "$ROOT" && cargo build --release -p captae-cli --quiet)
@@ -290,6 +474,25 @@ weak="$(nm -m "$a" | awk '$1 == "(undefined)" && $2 == "weak" {print $4}' | tr '
 n="$(strings -a "$a" | grep -E '/Users/[^/[:space:]]+/' | grep -c -v '/Users/Shared/' || true)"
 [[ "${n:-0}" == 0 ]] || { echo "  aria2c 里有 $n 处本机主目录的路径（里面有用户名）" >&2; exit 1; }
 echo "  aria2c 只动态依赖系统的库：$(otool -L "$a" | tail -n +2 | awk '{print $1}' | xargs -n1 basename | tr '\n' ' ')"
+
+# libmpv 也是这里编的：只动态依赖系统自带的库（FFmpeg 的库、libass 这些都在它里面），没有弱引用的系统函数，没有本机主目录的路径；
+# 在看不到 Homebrew 的环境里真的加载一次、建一个 mpv 实例（scripts/mpvload.c；缺一个符号、少一个库都加载不了）
+m="$BIN/libmpv/libmpv.2.dylib"
+bad="$(otool -L "$m" | tail -n +2 | awk '{print $1}' | grep -v -E '^(/usr/lib/|/System/Library/|@rpath/libmpv\.2\.dylib$)' || true)"
+[[ -z "$bad" ]] || { echo "  libmpv 动态依赖了系统以外的库：$(tr '\n' ' ' <<<"$bad")" >&2; exit 1; }
+# 弱引用的系统函数：__availability_version_check 是编译器给「先问系统版本再调用」（__builtin_available）配的，本身不算；别的都不该有
+weak="$(nm -m "$m" 2>/dev/null | grep 'weak external .* (from ' | grep -v -c ' ___availability_version_check ' || true)"
+[[ "${weak:-0}" == 0 ]] || { echo "  libmpv 里有 $weak 个弱引用的系统函数（比 macOS $MACOS_MIN 新？）：$(nm -m "$m" | grep 'weak external .* (from ' | awk '{print $(NF-2)}' | head -5 | tr '\n' ' ')" >&2; exit 1; }
+n="$(LC_ALL=C grep -a -c -F "$HOME" "$m" || true)"
+[[ "${n:-0}" == 0 ]] || { echo "  libmpv 里有 $n 处本机主目录的路径（里面有用户名）" >&2; exit 1; }
+clang -O1 -mmacosx-version-min="$MACOS_MIN" -o "$TMP/mpvload" "$ROOT/scripts/mpvload.c"
+codesign --force -s - "$TMP/mpvload" 2>/dev/null || true
+if ! out="$(${nobrew[@]+"${nobrew[@]}"} env -i PATH=/usr/bin:/bin HOME="$HOME" "$TMP/mpvload" "$m" 2>&1 | head -1)"; then
+  echo "  libmpv 加载不了：$out" >&2
+  exit 1
+fi
+printf '  %-8s %s\n' "libmpv" "$out"
+echo "  libmpv 只动态依赖系统的库和框架（$(otool -L "$m" | tail -n +3 | wc -l | tr -d ' ') 个），$(awk -v b="$(stat -f %z "$m")" 'BEGIN { printf "%.1f", b / 1000000 }') MB"
 
 # 所有程序和库要求的系统都不能高于 MACOS_MIN（看 arm64 那份；老的 LC_VERSION_MIN_MACOSX 也认）
 # 不接 head：pipefail 下 awk 被 head 提前关掉管道会算失败，set -e 时整个脚本悄悄退出

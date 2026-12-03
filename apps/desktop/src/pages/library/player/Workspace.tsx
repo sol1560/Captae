@@ -1,4 +1,4 @@
-// 放大后的预览（1.0 设计稿 D1 的骨架）：素材库主区换成这一页。左边是画面，画面下面是时间轴；右边一栏是逐句字幕，
+// 放大后的预览：素材库主区换成这一页。播放器和右栏的小预览是同一个（engine.ts），进来时接着原来的位置和状态。左边是画面，画面下面是时间轴；右边一栏是逐句字幕，
 // 进了剪辑以后右边换成「片段 / 逐句」和导出栏。
 //
 // 版式为什么是「详情展开成一页」，不是「主区里盖一层」（两种都做了，as="layer" 是后一种，留给用户对照）：
@@ -61,8 +61,11 @@ export function Workspace({ a, mode, onMode, tab, onTab, at, wide, onClose }: Wo
   // 画面的宽高比：视频用它自己的（不知道就按 16:9），声音是一条扁的波形
   const ratio = video ? (a.width && a.height ? Math.max(0.4, Math.min(3, a.width / a.height)) : 16 / 9) : 3.2;
 
+  // 进来以后又点了别的一句、别的一张小图：跳过去。刚进来那一次不用（打开播放器时已经带着这一秒，usePlayer 的第二个参数）
+  const firstAt = useRef(true);
   useEffect(() => {
-    if (at != null) p.seek(at);
+    if (firstAt.current) firstAt.current = false;
+    else if (at != null) p.seek(at);
   }, [at]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const doMarkIn = () => setMarkIn(lossless && video ? snapTo(keys, p.pos) : p.pos);

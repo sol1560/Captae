@@ -15,11 +15,17 @@ Linux 在 `/usr/lib/Captae/licenses/`（AppImage 里在 `usr/lib/Captae/licenses
 | yt-dlp | 2026.10.26 | 源码 Unlicense；官方打包的目录版含 GPL-3.0-or-later 组件 | 官方 `yt-dlp_macos.zip`、`yt-dlp_win.zip`、`yt-dlp_linux.zip` | `yt-dlp/` |
 | deno | 2.9.8 | MIT | 官方二进制 | `deno/` |
 
-源码：每个版本的 GitHub Release 页（https://github.com/sol1560/Captae/releases ）和安装包放在一起，附上 FFmpeg、aria2、yt-dlp 对应版本的源码包；
-FFmpeg 静态链接的各个库的源码地址见 `ffmpeg/SOURCE.md` 里的构建脚本。
+另有一个不是独立程序的：**libmpv**（macOS 版，1.0 起）。它是动态库，Captae 的主程序在播放时把它加载进自己的进程（素材库里的播放器）。
+
+| 库 | 版本 | 许可证 | 构建 | 目录 |
+|---|---|---|---|---|
+| libmpv（mpv） | 0.42.0 | GPL-2.0-or-later（mpv 的 GPL 版）；静态链在里面的 FFmpeg 的库、libplacebo、FriBidi 是 LGPL-2.1-or-later，libass ISC，FreeType FTL，HarfBuzz MIT，dav1d BSD-2-Clause | macOS：本仓库脚本从源码编（`scripts/fetch-sidecars.sh`，对 mpv 的构建脚本有三小段改动，见目录里的 `SOURCE.md`）；Windows、Linux 这一版不带 | `libmpv/` |
+
+源码：每个版本的 GitHub Release 页（https://github.com/sol1560/Captae/releases ）和安装包放在一起，附上 FFmpeg、aria2、yt-dlp、mpv 对应版本的源码包；
+FFmpeg 静态链接的各个库的源码地址见 `ffmpeg/SOURCE.md` 里的构建脚本，libmpv 静态链接的各个库的源码地址见 `libmpv/SOURCE.md`。
 
 书面承诺：自本版本发布起三年内，任何人都可以通过项目的 GitHub Issues 索取上面 GPL 程序
-对应版本的完整源码（包括 FFmpeg 静态链接的各个库），我们会免费提供（或提供各子目录里列出的原始源码包地址的存档副本）。
+对应版本的完整源码（包括 FFmpeg、libmpv 静态链接的各个库），我们会免费提供（或提供各子目录里列出的原始源码包地址的存档副本）。
 
 ## 打包进 Captae 程序和插件里的
 
