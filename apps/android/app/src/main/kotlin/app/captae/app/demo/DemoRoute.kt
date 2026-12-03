@@ -49,7 +49,8 @@ enum class ShareMode { Reading, Ready, Offline }
 
 /**
  一屏的起始状态：哪个标签、看哪台设备、各页是什么状态、推进来的页、弹出来的东西。
- 启动参数 `captaeDemo=<编号>-<状态>`（BRIEF 5.1 的文件名）对应一个 Scene。
+ 启动参数 `captaeDemo=<编号>-<状态>`（BRIEF 5.1 的文件名）对应一个 Scene：对照表和演示数据一起只编进 debug 包（[DemoData.scene]，
+ `app/src/debug`）；release 包里那一份是空的（`app/src/release`），不认这个参数、不带演示用的标题和剧照。
  要真的操作才能截的几张（01-list-scrolled 往下滚、09-menu 点开设备菜单、11-context 长按）用同一个起始状态，截图脚本再去滚、点、长按。
  */
 @Immutable
@@ -66,68 +67,4 @@ data class Scene(
   val proxyManual: Boolean = false,
   /** 搜索页一打开就填好的词 */
   val query: String = "",
-) {
-  companion object {
-    const val EXTRA = "captaeDemo"
-    const val DEFAULT = "01-list"
-
-    /** YouTube 的演示链接（输入卡、分享卡片） */
-    const val YOUTUBE_URL = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
-
-    /** 第二版的全部状态（截图脚本照这个顺序跑；BRIEF 5.1） */
-    val ALL = listOf(
-      "01-empty", "01-list", "01-list-mac", "01-list-scrolled", "01-errors", "01-list-large",
-      "09-menu",
-      "10-composer", "10-composer-reading", "10-composer-offline",
-      "11-context",
-      "03-grid", "03-grid-mac", "03-offline", "03-empty",
-      "05-none", "05-online", "05-offline",
-      "12-search",
-      "02-running", "02-pick", "02-failed",
-      "04-video", "04-remote", "04-saving",
-      "06-scan", "06-code", "06-failed",
-      "07-main", "07-proxy", "07-about",
-      "08-reading", "08-ready", "08-offline",
-    )
-
-    /** 认不出的编号退回 01-list */
-    fun of(id: String?): Scene = when (id ?: DEFAULT) {
-      // 第一次打开、没配对：只有这台手机，空状态里内嵌输入卡
-      "01-empty" -> Scene(downloads = DownloadsMode.Empty, computer = ComputerMode.None)
-      // 01-list-scrolled、01-list-large、09-menu、11-context 都从 01-list 开始（滚、改字号、点、长按交给截图脚本）
-      "01-list", "01-list-scrolled", "01-list-large", "09-menu", "11-context" -> Scene()
-      "01-list-mac" -> Scene(device = DeviceScope.Mac)
-      "01-errors" -> Scene(downloads = DownloadsMode.Errors)
-      "10-composer" -> Scene(sheet = Sheet.Composer(YOUTUBE_URL))
-      "10-composer-reading" -> Scene(sheet = Sheet.Composer(YOUTUBE_URL, ComposerMode.Reading))
-      // iOS 上架版的 10-composer-redirect 在安卓没有（完整版手机上能下 YouTube）；同一个位置换成「选了发到电脑、电脑连不上」的提示（BRIEF 2.8 第 9 条）
-      "10-composer-offline" -> Scene(computer = ComputerMode.Offline, sheet = Sheet.Composer(YOUTUBE_URL, ComposerMode.Offline))
-      "02-running" -> Scene(sheet = Sheet.JobDetail(DemoData.sintelRunning))
-      "02-pick" -> Scene(sheet = Sheet.JobDetail(DemoData.tosPicking))
-      "02-failed" -> Scene(downloads = DownloadsMode.Errors, sheet = Sheet.JobDetail(DemoData.needLogin))
-      // 第一次用、什么都没有：没配对、没任务（下载条是「粘贴链接下载」）
-      "03-empty" -> Scene(tab = Tab.Library, library = LibraryMode.Empty, downloads = DownloadsMode.Empty, computer = ComputerMode.None)
-      "03-grid" -> Scene(tab = Tab.Library)
-      "03-grid-mac" -> Scene(tab = Tab.Library, device = DeviceScope.Mac)
-      "03-offline" -> Scene(tab = Tab.Library, device = DeviceScope.Mac, computer = ComputerMode.Offline)
-      "04-video" -> Scene(tab = Tab.Library, push = Screen.AssetDetail(DemoData.bbb, remote = false))
-      "04-remote" -> Scene(tab = Tab.Library, device = DeviceScope.Mac, push = Screen.AssetDetail(DemoData.remoteAsset, remote = true))
-      "04-saving" -> Scene(tab = Tab.Library, device = DeviceScope.Mac, push = Screen.AssetDetail(DemoData.remoteAsset, remote = true, saving = 0.62f))
-      "05-none" -> Scene(downloads = DownloadsMode.Empty, computer = ComputerMode.None, sheet = Sheet.Computers)
-      "05-online" -> Scene(sheet = Sheet.Computers)
-      "05-offline" -> Scene(computer = ComputerMode.Offline, sheet = Sheet.Computers)
-      "06-scan" -> Scene(downloads = DownloadsMode.Empty, computer = ComputerMode.None, push = Screen.PairScan)
-      // 输入配对码是全高的 sheet，下面垫着没配对时的下载页
-      "06-code" -> Scene(downloads = DownloadsMode.Empty, computer = ComputerMode.None, sheet = Sheet.PairCode())
-      "06-failed" -> Scene(downloads = DownloadsMode.Empty, computer = ComputerMode.None, sheet = Sheet.PairCode(failed = true))
-      "07-main" -> Scene(push = Screen.Settings)
-      "07-proxy" -> Scene(push = Screen.SettingsProxy, proxyManual = true)
-      "07-about" -> Scene(push = Screen.SettingsAbout)
-      "08-reading" -> Scene(sheet = Sheet.Share(ShareMode.Reading))
-      "08-ready" -> Scene(sheet = Sheet.Share(ShareMode.Ready))
-      "08-offline" -> Scene(computer = ComputerMode.Offline, sheet = Sheet.Share(ShareMode.Offline))
-      "12-search" -> Scene(tab = Tab.Search, query = "Sintel")
-      else -> Scene()
-    }
-  }
-}
+)

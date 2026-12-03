@@ -44,7 +44,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.captae.app.R
-import app.captae.app.demo.DemoData
 import app.captae.app.demo.DeviceScope
 import app.captae.app.model.Computer
 import app.captae.app.model.DownloadItem
@@ -210,7 +209,7 @@ private fun EmptyDownloads(macs: List<Computer>, padding: PaddingValues, onConne
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        for (t in DemoData.tries) TryChip(t) { onTry(t.url) }
+        for (t in TRIES) TryChip(t) { onTry(t.url) }
       }
     }
   }
@@ -218,7 +217,7 @@ private fun EmptyDownloads(macs: List<Computer>, padding: PaddingValues, onConne
 
 /** 「试试这些链接」的一个（桌面端 .cp-try、iOS 同款：灰色凹面胶囊、不描边不投影，站点图标或类型图标 + 名字） */
 @Composable
-private fun TryChip(t: DemoData.Try, onClick: () -> Unit) {
+private fun TryChip(t: Try, onClick: () -> Unit) {
   Row(
     Modifier
       .heightIn(min = 36.dp)
@@ -233,3 +232,12 @@ private fun TryChip(t: DemoData.Try, onClick: () -> Unit) {
     Text(t.label, style = CaptaeType.footnote.weight(FontWeight.Medium), color = Palette.ink, maxLines = 1)
   }
 }
+
+/** 空页面「试试这些链接」的一条（同桌面端 pages/Downloads.tsx 的 TRIES：Blender 开放电影）。正式页面上的内容，不是演示数据 */
+private class Try(val label: String, val url: String, val sf: String?, val site: String?)
+
+private val TRIES = listOf(
+  Try("Big Buck Bunny", "https://www.youtube.com/watch?v=aqz-KE-bpKQ", null, "youtube"),
+  Try("Sintel 预告片", "https://download.blender.org/durian/trailer/sintel_trailer-1080p.mp4", "film", null),
+  Try("M3U8 测试流", "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", "list.and.film", null),
+)

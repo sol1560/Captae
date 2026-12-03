@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
 import app.captae.app.R
+import app.captae.app.demo.DemoData
 import app.captae.glass.controls.Radius
 import app.captae.glass.icons.Icon
 import app.captae.glass.icons.Sym
@@ -99,17 +100,8 @@ fun CaptaeLogo(size: Dp = 44.dp, modifier: Modifier = Modifier) {
   }
 }
 
-/** 演示剧照：`still:<名字>` → res/drawable-nodpi/still_<名字>.jpg。真数据（文件路径、网址）走 [rememberCover] */
-fun stillRes(thumb: String?): Int? = when (thumb) {
-  "still:bbb_frank" -> R.drawable.still_bbb_frank
-  "still:ed_emo_proog" -> R.drawable.still_ed_emo_proog
-  "still:ed_platform" -> R.drawable.still_ed_platform
-  "still:sintel_1" -> R.drawable.still_sintel_1
-  "still:sintel_3" -> R.drawable.still_sintel_3
-  "still:tos_01" -> R.drawable.still_tos_01
-  "still:tos_05" -> R.drawable.still_tos_05
-  else -> null
-}
+/** 演示剧照（`still:<名字>`）对应的图：只有 debug 包里有（[DemoData.stillRes]），release 包里一律没有。真数据（文件路径、网址）走 [rememberCover] */
+fun stillRes(thumb: String?): Int? = DemoData.stillRes(thumb)
 
 /** 网站图标（Simple Icons，CC0；gen-icons.mts 从桌面端转的 VectorDrawable）：按 plat 找，找不到返回空（同桌面端 siteIconOf） */
 fun siteRes(plat: String?): Int? {

@@ -2,6 +2,7 @@ package app.captae.app.ui.settings
 
 import androidx.annotation.StringRes
 import app.captae.app.R
+import app.captae.app.demo.DemoData
 import app.captae.app.core.CaptaeRuntime
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -242,7 +243,7 @@ fun AboutScreen(onBack: () -> Unit) {
     GroupedSection {
       GroupedRow(str(R.string.set_source), sf = Sym.chevronLeftForwardslashChevronRight, value = "GitHub", chevron = true, onClick = {})
     }
-    GroupedSection(header = str(R.string.set_licenses), footer = str(R.string.about_stills_footer)) {
+    GroupedSection(header = str(R.string.set_licenses), footer = if (DemoData.HAS_STILLS) str(R.string.about_stills_footer) else null) {
       LICENSES.forEachIndexed { i, l ->
         if (i > 0) GroupedDivider()
         GroupedRow(l.name, subtitle = str(l.use), value = l.license, chevron = true, onClick = {})

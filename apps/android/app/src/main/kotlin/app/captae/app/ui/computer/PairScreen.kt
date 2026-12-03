@@ -229,7 +229,7 @@ fun PairCodeSheet(sheet: Sheet.PairCode?, onDismiss: () -> Unit, onRescan: () ->
     isPresented = sheet != null,
     onDismiss = onDismiss,
     detents = listOf(SheetDetent.Large),
-    header = { SheetHeader(title = last?.name ?: DemoData.mac.name, onClose = onDismiss) },
+    header = { SheetHeader(title = last?.name ?: DemoData.mac.name.ifEmpty { str(R.string.pair_code_title) }, onClose = onDismiss) },
   ) {
     val cur = last
     // 真数据：输满 6 位就去配对（SPAKE2，REMOTE.md 第 4 节）；失败时那一句话显示在下面，格子清空重输
