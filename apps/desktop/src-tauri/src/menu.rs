@@ -9,11 +9,19 @@
 //!   「服务」里面的项目。它们按 macOS 给 Captae 选的语言显示（Info.plist 的 CFBundleLocalizations，启动时定），
 //!   Captae 设置里的语言是「跟随系统」时和界面一致；在 Captae 里另选一种语言时它们不跟着变。
 //!
+//! - 「撤销」「重做」不用系统预设的那两项，是我们自己的菜单项（快捷键照旧 ⌘Z、⇧⌘Z）：主窗口的 webview 收不到和菜单项撞了的 ⌘ 键
+//!   （原因写在 `player::menu_undo`），剪辑页的撤销要由菜单转给页面；别的时候照系统的老办法把 undo: / redo: 发给第一响应者，
+//!   输入框、登录窗口里的 ⌘Z 和以前一样。少了一样：没东西可撤销时这两项不会变灰。
+//!
 //! 只在 macOS 上用（其他平台本来就没有这个菜单，保持现状）。
 
 use captae_core::tr;
-use tauri::menu::{AboutMetadata, Menu, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID};
+use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID};
 use tauri::{AppHandle, Wry};
+
+/// 我们自己的「撤销」「重做」两项的 id（菜单事件里认它）
+const UNDO_ID: &str = "captae-undo";
+const REDO_ID: &str = "captae-redo";
 
 /// 菜单栏每一项的文字（按现在的界面语言）。原文是 macOS 简体中文的叫法，英文照 Apple 的写法
 struct Labels {
@@ -120,8 +128,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 &l.edit,
                 true,
                 &[
-                    &PredefinedMenuItem::undo(app, Some(l.undo.as_str()))?,
-                    &PredefinedMenuItem::redo(app, Some(l.redo.as_str()))?,
+                    &MenuItem::with_id(app, UNDO_ID, &l.undo, true, Some("CmdOrCtrl+Z"))?,
+                    &MenuItem::with_id(app, REDO_ID, &l.redo, true, Some("CmdOrCtrl+Shift+Z"))?,
                     &PredefinedMenuItem::separator(app)?,
                     &PredefinedMenuItem::cut(app, Some(l.cut.as_str()))?,
                     &PredefinedMenuItem::copy(app, Some(l.copy.as_str()))?,
@@ -138,6 +146,12 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 
 /// 启动时（main.rs 的 `Builder::menu`）：建不成就先用 Tauri 默认的英文菜单，不因为菜单栏让程序打不开
 pub fn initial(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+    // 「撤销」「重做」被点了或者按了快捷键：交给播放器那头定（剪辑页开着就归页面，不然照系统的老办法）。只登记这一次，换语言重建菜单时 id 不变
+    app.on_menu_event(|app, ev| match ev.id().as_ref() {
+        UNDO_ID => crate::player::menu_undo(app, false),
+        REDO_ID => crate::player::menu_undo(app, true),
+        _ => {}
+    });
     build(app).or_else(|err| {
         tracing::warn!("菜单栏没建成，先用 Tauri 默认的：{err}");
         Menu::default(app)

@@ -31,7 +31,7 @@ import { Icon, SiteIcon, TipIcon } from "@/parts";
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
 import { secs, siteKey, siteName, type Asset } from "../model";
 import { exportEdl, useEdl, useKeyframes } from "./edit";
-import { fullscreenState, onFullscreen, setFullscreen } from "./engine";
+import { claimUndoKeys, fullscreenState, onFullscreen, setFullscreen } from "./engine";
 import { refitHole } from "./hole";
 import { nextId, snapTo, subLabel, total, type Edl } from "./model";
 import { playerKey, PlayerView } from "./Player";
@@ -186,6 +186,23 @@ export function Workspace({ a, mode, onMode, tab, onTab, at, wide, onClose }: Wo
     addEventListener("keydown", f);
     return () => removeEventListener("keydown", f);
   }, [onClose]);
+
+  // macOS：⌘Z、⇧⌘Z 先到菜单栏的「撤销」「重做」，页面收不到 keydown（上面那一段只在 Windows、Linux、演示构建里轮得到）。
+  // 剪辑时把这两个键要过来：菜单把它们转成事件发到这里。输入框里有焦点、弹窗开着时撤销的还是文字（和 keydown 那边的规矩一样）；全屏时不响应
+  useEffect(() => {
+    if (!edit) return;
+    return claimUndoKeys((redo) => {
+      const el = document.activeElement as HTMLElement | null;
+      if (el?.closest("input:not([type=range]):not([type=checkbox]), textarea, select, [contenteditable]") || document.querySelector("dialog[open]")) {
+        document.execCommand(redo ? "redo" : "undo");
+        return;
+      }
+      const L = live.current;
+      if (L.full) return;
+      if (redo) L.redo();
+      else L.undo();
+    });
+  }, [edit]);
 
   const n = edl.segments.length;
   const track = p.info?.subs.find((s) => s.id === p.sid) ?? p.info?.subs.find((s) => s.source === "captae") ?? null;

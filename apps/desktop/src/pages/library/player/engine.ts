@@ -346,6 +346,27 @@ export function setFullscreen(on: boolean) {
   void cmd({ op: "fullscreen", on });
 }
 
+/* ---------------- 菜单栏转过来的「撤销 / 重做」（macOS） ---------------- */
+
+/** macOS 上 ⌘Z、⇧⌘Z 先到菜单栏的「撤销」「重做」，页面收不到 keydown（原因见 src-tauri/src/player/mod.rs 的 menu_undo）。
+ *  剪辑页开着时告诉后端「这两个键归我」，菜单就把它们转成事件 captae://player-undo 发过来。Windows、Linux 没有这层菜单，照旧是 keydown。
+ *  f(redo)：true = 重做。返回收尾的函数（不再要了） */
+export function claimUndoKeys(f: (redo: boolean) => void): () => void {
+  if (!native || platform !== "mac") return () => undefined;
+  let off: (() => void) | null = null;
+  let dead = false;
+  void listen<{ redo: boolean }>("captae://player-undo", (e) => f(!!e.payload?.redo)).then((u) => {
+    if (dead) u();
+    else off = u;
+  });
+  void cmd({ op: "undoKeys", on: true });
+  return () => {
+    dead = true;
+    off?.();
+    void cmd({ op: "undoKeys", on: false });
+  };
+}
+
 /* ---------------- video 后端（Windows、Linux）：系统的 <video> ---------------- */
 
 let media: HTMLMediaElement | null = null;

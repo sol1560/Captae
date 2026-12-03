@@ -480,6 +480,20 @@ int cap_fs_observe(void *wk, CapFsFn fn) {
     return (w.styleMask & NSWindowStyleMaskFullScreen) ? 2 : 0;
 }
 
+// ───────────────────────── 菜单栏的「撤销 / 重做」（src/menu.rs） ─────────────────────────
+
+/// 这个 webview 所在的窗口是不是应用现在的键窗口（用户正在里面打字的那个）。在主线程调用
+int cap_window_is_key(void *wk) {
+    WKWebView *web = (__bridge WKWebView *)wk;
+    NSWindow *w = web.window;
+    return (w && NSApp.keyWindow == w) ? 1 : 0;
+}
+
+/// 照系统「撤销 / 重做」菜单项的老办法做：把 undo: / redo: 发给第一响应者（输入框、登录窗口里的网页自己撤销文字）。在主线程调用
+void cap_send_undo(int redo) {
+    [NSApp sendAction:(redo ? @selector(redo:) : @selector(undo:)) to:nil from:nil];
+}
+
 // ───────────────────────── 下面几个只在调试版里调（别人正用着的电脑上验证画面，docs/DESIGN.md 第 11 节） ─────────────────────────
 
 /// 窗口显示出来但不抢焦点：tao 在应用启动完成时固定调 -[NSApplication activateIgnoringOtherApps:]，Tauri 没把它的开关露出来，
@@ -516,18 +530,23 @@ void cap_debug_window_resize(void *wk, double w, double h) {
     [nw setFrame:f display:YES animate:NO];
 }
 
-/// 合成一次鼠标事件直接交给 webview（不经过系统，不动真的鼠标指针，不激活窗口）。kind：0 按下，1 抬起。坐标是网页里的（左上角原点）。
-/// 用来验证「控制条浮在画面上能点」：事件走的是 webview 自己的命中和分发，原生画面层在它下面
+/// 合成一次鼠标事件直接交给 webview（不经过系统，不动真的鼠标指针，不激活窗口）。kind：0 按下，1 抬起，2 移动（没按着），3 拖动（按着移动）。
+/// 坐标是网页里的（左上角原点）。用来验证「控制条浮在画面上能点」、悬停时的样子、拖进度条和时间轴上的段：
+/// 事件走的是 webview 自己的命中和分发，原生画面层在它下面
 void cap_debug_mouse(void *wk, int kind, double x, double y) {
     WKWebView *web = (__bridge WKWebView *)wk;
     NSWindow *w = web.window;
     if (!w) return;
     NSPoint inView = web.isFlipped ? NSMakePoint(x, y) : NSMakePoint(x, web.bounds.size.height - y);
     NSPoint inWin = [web convertPoint:inView toView:nil];
-    NSEvent *e = [NSEvent mouseEventWithType:(kind == 0 ? NSEventTypeLeftMouseDown : NSEventTypeLeftMouseUp) location:inWin modifierFlags:0
+    NSEventType ty = kind == 0 ? NSEventTypeLeftMouseDown : kind == 1 ? NSEventTypeLeftMouseUp : kind == 2 ? NSEventTypeMouseMoved : NSEventTypeLeftMouseDragged;
+    NSEvent *e = [NSEvent mouseEventWithType:ty location:inWin modifierFlags:0
                                    timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:w.windowNumber context:nil eventNumber:0
-                                  clickCount:1 pressure:(kind == 0 ? 1 : 0)];
-    if (kind == 0) [web mouseDown:e]; else [web mouseUp:e];
+                                  clickCount:(kind == 2 ? 0 : 1) pressure:((kind == 0 || kind == 3) ? 1 : 0)];
+    if (kind == 0) [web mouseDown:e];
+    else if (kind == 1) [web mouseUp:e];
+    else if (kind == 2) [web mouseMoved:e];
+    else [web mouseDragged:e];
 }
 
 /// 这个点（网页坐标）上最上面的原生视图是哪个类，用来确认鼠标归网页
@@ -542,12 +561,25 @@ void cap_debug_hit_class(void *wk, double x, double y, char *buf, size_t n) {
 /// 菜单栏里的菜单项真的发出了动作（不管是点的还是快捷键触发的）就记一笔：验证「⌘Z 有没有被系统菜单的撤销抢走」用
 static atomic_int cap_menu_actions;
 static char cap_menu_last[96];
-/// 往测试窗口自己发一次按键（按下再抬起），不经过系统、不动真键盘：事件放进本进程自己的事件队列，由 NSApplication 照平常的路分发
-/// （带 ⌘ 的先问窗口里的视图、再问菜单栏，和真按键一样）。合成的 DOM 事件不经过菜单，说明不了「菜单会不会抢走 ⌘Z」，所以要走这条路。
-/// 应用没激活时没有「键窗口」，带 ⌘ 的按键根本到不了页面：先让测试窗口在本应用里当键窗口（不激活应用，不抢用户的键盘焦点），焦点给 webview。
-/// keyCode 是 macOS 的虚拟键码（Z = 6）；flags：1 = ⌘，2 = ⇧
+/// 往测试窗口自己发一次按键（按下再抬起），不经过系统、不动真键盘。合成的 DOM 事件不经过菜单，说明不了「菜单会不会抢走 ⌘Z」，所以要有这个。
+///
+/// 真按键的路（Apple《Cocoa Event Handling Guide》的「Handling Key Equivalents」）：带 ⌘ 的按下，NSApplication 先问键窗口里的视图
+/// （performKeyEquivalent:，WKWebView 在这一步把按键交给页面），没人要才问菜单栏；页面没拦的，WebKit 把同一个事件再发一遍，这一遍才走到菜单栏。
+/// 难处：测试窗口不激活（别人正用着电脑），应用没激活时系统里没有键窗口，NSApplication 会跳过第一步直接问菜单栏、菜单发的动作也找不到第一响应者，
+/// 和用户真的在用时不是一回事（实测过：把事件放进队列让它自己分发，页面一次 ⌘Z 都收不到）。所以带 ⌘ 的按键这里替它走第一步：
+/// 1. 直接问 webview 要不要（[webview performKeyEquivalent:]，真的键窗口里轮到的就是它）；它不要，再问菜单栏；都不要，当普通按键发给窗口。
+/// 2. 发按键后的一秒里 -[NSApplication keyWindow] / mainWindow 回答测试窗口：WebKit 再发的那一遍走 NSApplication 原来的路到菜单栏，
+///    菜单发的动作（undo:）靠这个找到 webview（输入框里的 ⌘Z 就是这么撤销文字的）。
+/// 不带 ⌘ 的按键放进本进程自己的事件队列，照普通按键分发（它本来就不经过菜单）。都不激活应用、不抢用户的键盘焦点。
+/// keyCode 是 macOS 的虚拟键码（Z = 6）；flags：1 = ⌘，2 = ⇧，4 = 不发按键、直接点菜单栏里快捷键是这个的那一项。chars / raw 照真键盘的给法：按着 ⌘ 时 chars 是小写，raw（不算修饰键的那个字）带上 ⇧ 的大小写
+static __weak NSWindow *cap_fake_key_window;
+/// 最近一次带 ⌘ 的按键：1 webview 要了（交给页面）；2 webview 不要，菜单栏要了；3 都没要；5 直接点的菜单项；6 要点的菜单项没找到
+static atomic_int cap_key_path;
+/// 我们发的按键被 WebKit 再发了几遍（页面没拦）
+static atomic_int cap_key_resent;
+static double cap_key_ts;
 void cap_debug_key(void *wk, int keyCode, const char *chars, const char *raw, int flags) {
-    // 用块来听、不另写一个类：这一段只有调试版调得到，正式版链接时连同这个函数一起去掉
+    // 用块来听、来换，不另写一个类：这一段只有调试版调得到，正式版链接时连同这个函数一起去掉
     static id spy;
     if (!spy) {
         spy = [NSNotificationCenter.defaultCenter addObserverForName:NSMenuDidSendActionNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
@@ -555,23 +587,79 @@ void cap_debug_key(void *wk, int keyCode, const char *chars, const char *raw, in
             atomic_fetch_add(&cap_menu_actions, 1);
             strlcpy(cap_menu_last, (it.action ? NSStringFromSelector(it.action).UTF8String : "?"), sizeof(cap_menu_last));
         }];
+        for (NSString *name in @[@"keyWindow", @"mainWindow"]) {
+            Method m = class_getInstanceMethod([NSApplication class], NSSelectorFromString(name));
+            if (!m) continue;
+            NSWindow *(*orig)(id, SEL) = (NSWindow *(*)(id, SEL))method_getImplementation(m);
+            SEL sel = NSSelectorFromString(name);
+            method_setImplementation(m, imp_implementationWithBlock(^NSWindow *(id me) {
+                NSWindow *fake = cap_fake_key_window;
+                return fake ?: orig(me, sel);
+            }));
+        }
+        // 数一数 WebKit 把我们的按键再发了几遍（它调的是应用对象的 sendEvent:；tao 自己有一个子类）
+        Method sm = class_getInstanceMethod(object_getClass(NSApp), @selector(sendEvent:));
+        if (sm) {
+            void (*orig)(id, SEL, NSEvent *) = (void (*)(id, SEL, NSEvent *))method_getImplementation(sm);
+            method_setImplementation(sm, imp_implementationWithBlock(^(id me, NSEvent *e) {
+                if (e.type == NSEventTypeKeyDown && cap_key_ts != 0 && e.timestamp == cap_key_ts) atomic_fetch_add(&cap_key_resent, 1);
+                orig(me, @selector(sendEvent:), e);
+            }));
+        }
     }
     WKWebView *web = (__bridge WKWebView *)wk;
     NSWindow *w = web.window;
     if (!w) return;
-    if (!w.isKeyWindow) [w makeKeyWindow];
     if (w.firstResponder != web) [w makeFirstResponder:web];
+    cap_fake_key_window = w;
+    atomic_store(&cap_key_path, 0);
     NSEventModifierFlags mods = 0;
     if (flags & 1) mods |= NSEventModifierFlagCommand;
     if (flags & 2) mods |= NSEventModifierFlagShift;
     NSString *c = [NSString stringWithUTF8String:chars ?: ""];
     NSString *r = [NSString stringWithUTF8String:raw ?: ""];
     NSTimeInterval t = NSProcessInfo.processInfo.systemUptime;
-    for (int up = 0; up < 2; up++) {
-        NSEvent *e = [NSEvent keyEventWithType:(up ? NSEventTypeKeyUp : NSEventTypeKeyDown) location:NSZeroPoint modifierFlags:mods timestamp:t + up * 0.03
-                                  windowNumber:w.windowNumber context:nil characters:c charactersIgnoringModifiers:r isARepeat:NO keyCode:(unsigned short)keyCode];
-        if (e) [NSApp postEvent:e atStart:NO];
+    NSEvent *down = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:mods timestamp:t
+                                 windowNumber:w.windowNumber context:nil characters:c charactersIgnoringModifiers:r isARepeat:NO keyCode:(unsigned short)keyCode];
+    NSEvent *up = [NSEvent keyEventWithType:NSEventTypeKeyUp location:NSZeroPoint modifierFlags:mods timestamp:t + 0.03
+                               windowNumber:w.windowNumber context:nil characters:c charactersIgnoringModifiers:r isARepeat:NO keyCode:(unsigned short)keyCode];
+    if (!down || !up) return;
+    if (flags & 4) {
+        // 不发按键，直接「点」菜单栏里快捷键是这个的那一项（和用户用鼠标点、或者菜单认了快捷键以后做的是同一件事）。
+        // 合成的 ⇧⌘Z 菜单栏认不出来（实测；真键盘没这个问题），「重做」那一项就靠这个来验
+        NSEventModifierFlags want = mods & (NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption | NSEventModifierFlagControl);
+        for (NSMenuItem *top in NSApp.mainMenu.itemArray) {
+            NSMenu *sub = top.submenu;
+            for (NSInteger i = 0; i < sub.numberOfItems; i++) {
+                NSMenuItem *it = [sub itemAtIndex:i];
+                if ([it.keyEquivalent caseInsensitiveCompare:r] == NSOrderedSame && it.keyEquivalentModifierMask == want) {
+                    atomic_store(&cap_key_path, 5);
+                    [sub performActionForItemAtIndex:i];
+                    goto done;
+                }
+            }
+        }
+        atomic_store(&cap_key_path, 6);   // 菜单栏里没有这个快捷键
+    } else if (mods & NSEventModifierFlagCommand) {
+        cap_key_ts = down.timestamp;
+        if ([web performKeyEquivalent:down]) atomic_store(&cap_key_path, 1);
+        else if ([NSApp.mainMenu performKeyEquivalent:down]) atomic_store(&cap_key_path, 2);
+        else {
+            atomic_store(&cap_key_path, 3);
+            [w sendEvent:down];
+        }
+        [w sendEvent:up];
+    } else {
+        [NSApp postEvent:down atStart:NO];
+        [NSApp postEvent:up atStart:NO];
     }
+done:;
+    // 页面处理按键是异步的（WebKit 要问一圈网页进程，没拦的再发一遍给菜单）：留一秒再把键窗口还回去
+    static int gen;
+    int mine = ++gen;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (mine == gen) cap_fake_key_window = nil;   // 这一秒里又发了一次按键的话，由后面那一次来还
+    });
 }
 
 /// out：菜单项发过几次动作、测试窗口是不是键窗口、焦点是不是在 webview 上、应用是不是激活着；last 里是最近一次菜单动作的名字
@@ -579,9 +667,11 @@ void cap_debug_key_stat(void *wk, double *out, char *last, size_t n) {
     WKWebView *web = (__bridge WKWebView *)wk;
     NSWindow *w = web.window;
     out[0] = atomic_load(&cap_menu_actions);
-    out[1] = w.isKeyWindow ? 1 : 0;
+    out[1] = (NSApp.keyWindow == w) ? 1 : 0;
     out[2] = (w.firstResponder == web) ? 1 : 0;
     out[3] = NSApp.isActive ? 1 : 0;
+    out[4] = atomic_load(&cap_key_path);
+    out[5] = atomic_load(&cap_key_resent);
     strlcpy(last, cap_menu_last, n);
 }
 

@@ -60,7 +60,9 @@ export type PlayerCmd =
   /** 主窗口进、出全屏（放大后的预览里的「全屏」） */
   | { op: "fullscreen"; on: boolean }
   /** 主窗口现在是不是全屏：回 off / entering / on / exiting */
-  | { op: "fsState" };
+  | { op: "fsState" }
+  /** ⌘Z / ⇧⌘Z 归不归页面（剪辑页开着时归它；macOS 上这两个键先到菜单栏，由菜单转过来） */
+  | { op: "undoKeys"; on: boolean };
 
 // 剪辑方案的结构和算法在 edl.ts（和核心库同一套规则，两边用同一组例子核对）
 export { cutLines, keepLines, lineKept, nextId, NO_EDL, restoreLine, sorted, subtract, total, type Edl, type Segment } from "./edl";

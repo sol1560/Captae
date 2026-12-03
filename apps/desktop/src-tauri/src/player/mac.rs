@@ -27,6 +27,8 @@ extern "C" {
     fn cap_player_attach(wk: *mut c_void, mpv: *mut c_void, fns: *const mpv::RenderFns, on_visible: extern "C" fn(c_int, *mut c_void), ud: *mut c_void, err: *mut c_int) -> *mut c_void;
     fn cap_player_set_rect(view: *mut c_void, x: f64, y: f64, w: f64, h: f64, vh: f64, fill: c_int);
     fn cap_fs_observe(wk: *mut c_void, f: extern "C" fn(c_int)) -> c_int;
+    fn cap_window_is_key(wk: *mut c_void) -> c_int;
+    fn cap_send_undo(redo: c_int);
     fn cap_player_visible(view: *mut c_void) -> c_int;
     fn cap_player_stats(view: *mut c_void, out: *mut f64);
     fn cap_player_detach(view: *mut c_void);
@@ -669,7 +671,7 @@ impl Engine {
                 let _ = (kind, x, y);
             }
             // 全屏、调试用的按键和窗口信息在 mod.rs 里就处理掉了（它们管的是窗口，不用播放器开着），到不了这里
-            Cmd::Fullscreen { .. } | Cmd::FsState | Cmd::TestKey { .. } | Cmd::TestWin => {}
+            Cmd::Fullscreen { .. } | Cmd::FsState | Cmd::UndoKeys { .. } | Cmd::TestKey { .. } | Cmd::TestWin => {}
             Cmd::TestMini { on } => {
                 #[cfg(debug_assertions)]
                 if let Some(win) = self.app.get_webview_window("main") {
@@ -992,12 +994,30 @@ pub fn watch_fullscreen(app: &AppHandle) {
     });
 }
 
+/// 菜单栏的「撤销 / 重做」被点了、或者按了 ⌘Z / ⇧⌘Z（`menu.rs`，主线程）。
+/// `page_wants`：页面说过这两个键归它（剪辑页开着）。这时主窗口又正好是键窗口，就交给页面（事件 `captae://player-undo`）；
+/// 别的时候照系统的老办法发给第一响应者（输入框、登录窗口里的网页自己撤销文字）
+pub fn menu_undo(app: &AppHandle, redo: bool, page_wants: bool) {
+    let Some(win) = app.get_webview_window("main") else { return unsafe { cap_send_undo(redo as c_int) } };
+    let app2 = app.clone();
+    let sent = win.with_webview(move |wv| {
+        if page_wants && unsafe { cap_window_is_key(wv.inner() as *mut c_void) } != 0 {
+            let _ = app2.emit_to("main", "captae://player-undo", json!({ "redo": redo }));
+        } else {
+            unsafe { cap_send_undo(redo as c_int) };
+        }
+    });
+    if sent.is_err() {
+        unsafe { cap_send_undo(redo as c_int) };
+    }
+}
+
 /// 调试版：往测试窗口自己发一次按键（见 native.m 的 cap_debug_key）
 #[cfg(debug_assertions)]
-pub fn debug_key(app: &AppHandle, code: u16, chars: &str, raw: &str, meta: bool, shift: bool) {
+pub fn debug_key(app: &AppHandle, code: u16, chars: &str, raw: &str, meta: bool, shift: bool, menu: bool) {
     let Some(win) = app.get_webview_window("main") else { return };
     let (Ok(c), Ok(r)) = (std::ffi::CString::new(chars), std::ffi::CString::new(raw)) else { return };
-    let flags = (meta as c_int) | ((shift as c_int) << 1);
+    let flags = (meta as c_int) | ((shift as c_int) << 1) | ((menu as c_int) << 2);
     let _ = win.with_webview(move |wv| unsafe { cap_debug_key(wv.inner() as *mut c_void, code as c_int, c.as_ptr(), r.as_ptr(), flags) });
 }
 
@@ -1008,14 +1028,14 @@ pub fn debug_win(app: &AppHandle) -> Value {
     let (tx, rx) = std::sync::mpsc::channel();
     let sent = win.with_webview(move |wv| {
         let wk = wv.inner() as *mut c_void;
-        let (mut k, mut w, mut last) = ([0f64; 4], [0f64; 12], vec![0u8; 96]);
+        let (mut k, mut w, mut last) = ([0f64; 6], [0f64; 12], vec![0u8; 96]);
         let name = unsafe {
             cap_debug_key_stat(wk, k.as_mut_ptr(), last.as_mut_ptr() as *mut c_char, last.len());
             cap_debug_window_info(wk, w.as_mut_ptr());
             CStr::from_ptr(last.as_ptr() as *const c_char).to_string_lossy().into_owned()
         };
         let _ = tx.send(json!({
-            "menuActions": k[0], "menuLast": name, "isKey": k[1] != 0.0, "webFocused": k[2] != 0.0, "appActive": k[3] != 0.0,
+            "menuActions": k[0], "menuLast": name, "isKey": k[1] != 0.0, "webFocused": k[2] != 0.0, "appActive": k[3] != 0.0, "keyPath": k[4], "keyResent": k[5],
             "fullscreen": w[0] != 0.0, "onActiveSpace": w[1] != 0.0, "visible": w[2] != 0.0,
             "frame": [w[3], w[4], w[5], w[6]], "screen": [w[7], w[8]], "scale": w[9], "content": [w[10], w[11]],
             "window": debug_window(),

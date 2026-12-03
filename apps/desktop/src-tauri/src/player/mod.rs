@@ -18,7 +18,7 @@ use super::{e, App, R};
 use captae_core::ops::player::{AudioTrack, SubTrack};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use tauri::{Emitter, Manager, State};
 
 #[cfg(target_os = "macos")]
@@ -103,13 +103,16 @@ pub enum Cmd {
     Fullscreen { on: bool },
     /// 主窗口现在是不是全屏：回 "off" / "entering" / "on" / "exiting"
     FsState,
+    /// 页面说 ⌘Z / ⇧⌘Z 归不归它（剪辑页开着时归它）。见 [`menu_undo`]
+    UndoKeys { on: bool },
     /// 排查用：mpv 的版本、硬解、掉帧数、画了多少次、原生视图在哪
     Info,
     /// 只在调试版里管用：这个点（网页坐标）上最上面的原生视图是哪个类（验证鼠标归网页、不归画面层）。正式版回 null
     Hit { x: f64, y: f64 },
     /// 只在调试版里管用：用 ms 毫秒一步步把主窗口内容区改到这么大（模拟拖窗口边，量位置同步用）。正式版什么都不做
     TestWindow { w: f64, h: f64, ms: u64 },
-    /// 只在调试版里管用：合成一次鼠标按下（kind 0）或抬起（1）直接交给 webview，不动真的鼠标（验证控制条浮在画面上能点）
+    /// 只在调试版里管用：合成一次鼠标按下（kind 0）、抬起（1）、移动（2）、按着拖动（3）直接交给 webview，不动真的鼠标
+    /// （验证控制条浮在画面上能点、悬停时的样子、拖进度条和时间轴上的段）
     TestMouse { kind: i32, x: f64, y: f64 },
     /// 只在调试版里管用：把主窗口最小化 / 放回来（验证窗口看不见时停下、看得见了接着播）
     TestMini { on: bool },
@@ -123,6 +126,9 @@ pub enum Cmd {
         meta: bool,
         #[serde(default)]
         shift: bool,
+        /// 不发按键，直接「点」菜单栏里快捷键是这个的那一项
+        #[serde(default)]
+        menu: bool,
     },
     /// 只在调试版里管用：菜单栏的菜单项发过几次动作、测试窗口是不是键窗口、是不是全屏、在不在当前的桌面上……
     TestWin,
@@ -156,6 +162,22 @@ impl FsState {
             FsState::Exiting => "exiting",
         }
     }
+}
+
+/// 页面说过 ⌘Z / ⇧⌘Z 归它（剪辑页开着）
+static UNDO_KEYS: AtomicBool = AtomicBool::new(false);
+
+/// 菜单栏的「撤销 / 重做」（`menu.rs`；macOS 上 ⌘Z、⇧⌘Z 也走这里）。
+/// 为什么要绕这一下：主窗口的 webview 是按「子 webview」建的（Tauri 开了 unstable 特性，登录窗口要一个窗口放两块 webview），
+/// wry 对子 webview 把 `performKeyEquivalent:` 一律答「不要」（tauri#9426 的权宜之计，wry 0.57 的 `wry_web_view.rs`），
+/// 于是带 ⌘ 的按键先到菜单栏：菜单里有「撤销 ⌘Z」，页面根本收不到 ⌘Z 的 keydown，剪辑的撤销按了没反应（2026-12-03 在真窗口里实测）。
+/// 所以菜单里这两项不用系统预设的，改成我们自己的：剪辑页开着、主窗口又是键窗口时交给页面（由它定是撤销剪辑还是撤销输入框里的字），
+/// 别的时候照系统的老办法发给第一响应者
+pub fn menu_undo(app: &tauri::AppHandle, redo: bool) {
+    #[cfg(target_os = "macos")]
+    mac::menu_undo(app, redo, UNDO_KEYS.load(Ordering::SeqCst));
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, redo);
 }
 
 /// 现在的状态（macOS 上由窗口的通知更新，别的系统上每次让它进出以后更新）
@@ -275,9 +297,13 @@ pub async fn player_cmd(handle: tauri::AppHandle, player: State<'_, Player>, cmd
             return Ok(Value::Null);
         }
         Cmd::FsState => return Ok(Value::from(FsState::from(FS.load(Ordering::SeqCst)).name())),
+        Cmd::UndoKeys { on } => {
+            UNDO_KEYS.store(on, Ordering::SeqCst);
+            return Ok(Value::Null);
+        }
         #[cfg(all(debug_assertions, target_os = "macos"))]
-        Cmd::TestKey { code, ref chars, ref raw, meta, shift } => {
-            mac::debug_key(&handle, code, chars, raw, meta, shift);
+        Cmd::TestKey { code, ref chars, ref raw, meta, shift, menu } => {
+            mac::debug_key(&handle, code, chars, raw, meta, shift, menu);
             return Ok(Value::Null);
         }
         #[cfg(all(debug_assertions, target_os = "macos"))]
@@ -349,6 +375,7 @@ mod tests {
         let c: Cmd = serde_json::from_value(serde_json::json!({"op": "fullscreen", "on": true})).unwrap();
         assert!(matches!(c, Cmd::Fullscreen { on: true }));
         assert!(matches!(serde_json::from_value::<Cmd>(serde_json::json!({"op": "fsState"})).unwrap(), Cmd::FsState));
+        assert!(matches!(serde_json::from_value::<Cmd>(serde_json::json!({"op": "undoKeys", "on": true})).unwrap(), Cmd::UndoKeys { on: true }));
         let c: Cmd = serde_json::from_value(serde_json::json!({"op": "volume", "v": 35})).unwrap();
         assert!(matches!(c, Cmd::Volume { v } if v == 35.0));
         assert!(matches!(serde_json::from_value::<Cmd>(serde_json::json!({"op": "mute", "on": true})).unwrap(), Cmd::Mute { on: true }));
