@@ -992,11 +992,15 @@ pub struct EngineParts {
     pub licenses_dir: Option<PathBuf>,
 }
 
-/// 程序 `--version` 第一行里的版本号：「ffmpeg version 9.0.2 Copyright…」「aria2 version 1.37.0」「deno 2.9.8 (stable, …)」「2026.10.26」「v22.11.0」
+/// 程序 `--version` 第一行里的版本号：「ffmpeg version 9.0.2-https://… Copyright…」「aria2 version 1.37.0」「deno 2.9.8 (stable, …)」「2026.10.26」「v22.11.0」
 pub fn version_in(line: &str) -> Option<String> {
     let toks: Vec<&str> = line.split_whitespace().collect();
     let t = toks.iter().position(|t| t.eq_ignore_ascii_case("version")).and_then(|i| toks.get(i + 1)).or_else(|| toks.iter().find(|t| t.trim_start_matches('v').starts_with(|c: char| c.is_ascii_digit())))?;
     let t = t.trim_matches(|c: char| !c.is_ascii_alphanumeric()).trim_start_matches('v');
+    // 数字开头的版本号后面跟着打包的人加的后缀（「9.0.2-https://www.martin-riedl.de」「7.1-tessus」）：从后面不是数字的那个「-」起不要
+    let b = t.as_bytes();
+    let cut = (0..b.len()).find(|&i| b[i] == b'-' && !b.get(i + 1).is_some_and(u8::is_ascii_digit)).filter(|_| b.first().is_some_and(u8::is_ascii_digit));
+    let t = &t[..cut.unwrap_or(t.len())];
     (!t.is_empty() && t.len() <= 40).then(|| t.to_string())
 }
 
@@ -1080,6 +1084,10 @@ mod tests {
     fn version_lines() {
         for (line, want) in [
             ("ffmpeg version 9.0.2 Copyright (c) 2000-2026 the FFmpeg developers", "9.0.2"),
+            // 安装包附带的 macOS 构建、Ubuntu 22.04 自带的
+            ("ffmpeg version 9.0.2-https://www.martin-riedl.de Copyright (c) 2000-2026 the FFmpeg developers", "9.0.2"),
+            ("ffmpeg version 4.4.2-0ubuntu0.22.04.1 Copyright (c) 2000-2021 the FFmpeg developers", "4.4.2-0ubuntu0.22.04.1"),
+            ("ffmpeg version 7.1-tessus Copyright", "7.1"),
             ("ffmpeg version N-118193-g5f38c82536-20261130 Copyright (c) 2000-2026", "N-118193-g5f38c82536-20261130"),
             ("aria2 version 1.37.0", "1.37.0"),
             ("deno 2.9.8 (stable, release, aarch64-apple-darwin)", "2.9.8"),
