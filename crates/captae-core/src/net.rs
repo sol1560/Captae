@@ -656,6 +656,11 @@ pub async fn guard_url(tools: &crate::tools::Toolbox, url: &str) -> anyhow::Resu
     Ok(())
 }
 
+/// 这一步要靠 ffmpeg（或者 aria2c）自己去读网络地址，它不支持 socks 代理：明说做不了，不悄悄直连。`step` 是这一步叫什么
+pub fn no_socks(step: &str, url: &str) -> crate::errors::Failure {
+    crate::errors::Failure::new(crate::errors::ErrorCode::Unsupported, crate::tr!("{step}这一步不支持 socks 代理，换成 http 代理再试", step = step), format!("ffmpeg cannot use a socks proxy: {url}")).with_reason("socks_proxy")
+}
+
 /// 被拦时给人看的那句话
 pub fn blocked_failure(url: &str) -> crate::errors::Failure {
     crate::errors::Failure::new(crate::errors::ErrorCode::Unavailable, crate::tr!("这个地址在这台机器上或内网里，Captae 不读这类地址"), format!("internal address blocked: {url}")).with_reason("internal_address")

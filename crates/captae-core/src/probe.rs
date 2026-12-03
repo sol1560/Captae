@@ -121,6 +121,9 @@ pub async fn probe_ext(tools: &Toolbox, http: &reqwest::Client, url: &str, heade
 async fn probe_with(tools: &Toolbox, http: &reqwest::Client, url: &str, headers: &BTreeMap<String, String>, auth: &Auth) -> Result<ProbeInfo> {
     // 跳转包装、B 站语言前缀、Dropbox 分享页、Commons 文件页先理顺（detect::canonical）
     let url = &crate::detect::canonical(url);
+    // 内网地址：要拦时（`tools.block_internal`，调用方按模式和来源填）先查，查在缓存前面——
+    // 桌面端自己读过的内网地址，插件再来问也不拿缓存里的回它。`http` 由调用方给带检查的那一个（Core::http_for）
+    crate::net::guard_url(tools, url).await?;
     // 带了 cookies 的结果另外缓存（登录以后能看到的清晰度可能更多）
     let key = if auth.is_empty() { url.to_string() } else { format!("{url}#login") };
     if let Some(v) = cached(&key) {

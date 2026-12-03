@@ -416,6 +416,7 @@ async fn range_get(http: &reqwest::Client, url: &str, headers: &BTreeMap<String,
 /// `-fs` 只看已经写进文件的大小，攒着的那些最后一起写出来（Dropbox 的 4K 文件 3 MB 样片写出了 166 MB，正好约 10 秒）。
 /// 所以先用 ffprobe 读出码率，算出要几秒，用 `-t` 截；`-fs` 只留着放宽到 3 倍兜着。读不出码率时照旧只用 `-fs`
 async fn ffmpeg_cut(tools: &Toolbox, url: &str, headers: &BTreeMap<String, String>, max: u64, out: &Path) -> Result<(), Failure> {
+    ffmpeg_reads(tools, url).await?;
     let secs = cut_seconds(tools, url, headers, max).await;
     let mut c = tools.command(Tool::Ffmpeg).map_err(|e| errors::from_anyhow(&e, url))?;
     c.args(["-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-user_agent", crate::net::UA]);
@@ -439,8 +440,17 @@ async fn ffmpeg_cut(tools: &Toolbox, url: &str, headers: &BTreeMap<String, Strin
     Ok(())
 }
 
+/// ffmpeg / ffprobe 直接读这个网址之前：socks 代理它们不支持（给了也是直连），明说这一步做不了；要拦内网地址时先查
+async fn ffmpeg_reads(tools: &Toolbox, url: &str) -> Result<(), Failure> {
+    if tools.proxy().socks_for(url) {
+        return Err(crate::net::no_socks(&tr!("用 ffmpeg 截取样片"), url));
+    }
+    crate::net::guard_url(tools, url).await.map_err(|e| errors::from_anyhow(&e, url))
+}
+
 /// 截前 `max` 字节要几秒：ffprobe 读网址的总码率（读不到就用 大小 × 8 ÷ 时长），最少 1 秒。读不出来时 None
 async fn cut_seconds(tools: &Toolbox, url: &str, headers: &BTreeMap<String, String>, max: u64) -> Option<f64> {
+    ffmpeg_reads(tools, url).await.ok()?;
     let mut c = tools.command(Tool::Ffprobe).ok()?;
     c.args(["-v", "error", "-user_agent", crate::net::UA]);
     if !headers.is_empty() {

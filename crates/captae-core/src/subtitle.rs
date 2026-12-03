@@ -142,6 +142,7 @@ pub async fn tracks(core: &Core, url: &str) -> Result<Vec<Track>> {
     if !url.starts_with("http") {
         return Ok(vec![]);
     }
+    crate::net::guard_url(&core.toolbox(), url).await?;
     let mut c = core.toolbox().command(Tool::YtDlp)?;
     c.args(["-J", "--skip-download", "--no-playlist", "--no-warnings"]).arg(url);
     let out = tokio::time::timeout(std::time::Duration::from_secs(90), crate::tools::run_ok(c)).await.map_err(|_| anyhow!(tr!("读取网站信息超时了")))??;
@@ -453,6 +454,9 @@ pub struct UrlSubs {
     /// 插件带来的登录状态（只给这一次用，不写进任务记录）
     pub cookies: Vec<crate::login::Cookie>,
     pub user_agent: Option<String>,
+    /// 地址是网页给的（浏览器插件交来的，本机接口 `/v1/subs` 填；不从请求里读）：一律查内网地址
+    #[serde(skip)]
+    pub web: bool,
 }
 
 /// 按网址下一条字幕。这个视频已经在素材库里时：SRT 放在视频文件旁边，文字写进那条素材（全文检索搜得到）；
@@ -463,6 +467,8 @@ pub async fn from_url(core: &Core, o: UrlSubs, on: impl Fn(f64, &str)) -> Result
     if !o.url.starts_with("http") {
         bail!(tr!("链接不完整"));
     }
+    // 内网地址：交给下载引擎之前查（网页给的地址一律查，别的按模式）
+    crate::net::guard_url(&core.toolbox_for(o.web || core.block_internal()), &o.url).await?;
     crate::tasks::sweep_scratch(&core.paths.work);
     let work = core.paths.work.join(format!("subs-url-{}", crate::util::now_ms()));
     on(0.05, &tr!("正在下载字幕…"));
@@ -610,7 +616,8 @@ pub async fn translate(core: &Core, cues: &[Cue], to: &str) -> Result<Vec<Cue>> 
         bail!(tr!("还没有填 AI 模型的名字，在设置里填上（比如 deepseek-flash、qwen2.5）"));
     }
     let llm = crate::llm::Llm::from_settings(&s).expect("地址和模型都有");
-    translate_with(&core.http(), &llm, cues, to).await
+    // 「AI 模型」的地址是主人自己填的（常常就是本机的 Ollama）：不过内网地址检查
+    translate_with(&core.http_trusted(), &llm, cues, to).await
 }
 
 pub use crate::llm::Llm;

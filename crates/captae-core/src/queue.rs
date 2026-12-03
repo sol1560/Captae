@@ -1021,7 +1021,13 @@ impl Core {
         let finish = self.running.lock().unwrap().get(&id).map(|r| r.finish.clone()).unwrap_or_default();
         // 网页给的地址（浏览器插件交来的任务）不管什么模式都查内网；别的按模式和设置
         let guard = self.block_internal() || self.job(id).is_some_and(|j| j.req.from_web());
-        Ctx { tools: self.toolbox_for(guard), http: self.http_for(guard), paths: self.paths.clone(), settings: self.settings(), h: self.handle(id), auth: login::Auth::default(), finish }
+        let tools = self.toolbox_for(guard);
+        let mut settings = self.settings();
+        // socks 代理：yt-dlp 的「用 aria2 加速」不开（aria2c 不认 socks，yt-dlp 把代理交给它它就报错）
+        if tools.proxy().socks() {
+            settings.ytdlp_use_aria2 = false;
+        }
+        Ctx { tools, http: self.http_for(guard), paths: self.paths.clone(), settings, h: self.handle(id), auth: login::Auth::default(), finish }
     }
 
     /// 播放列表 / 多视频帖子选好了条目：每个条目单独成一个下载任务，原来那个等选择的任务去掉。
@@ -1425,6 +1431,17 @@ impl Core {
         // 开始下载时存一次 queue.json：下载中退出，重新打开时照旧暂停、等用户点继续（还记着「读取信息」的话会自己重新开始）；
         // 录直播要马上记下开始录了
         self.persist_queue();
+        // socks 代理：yt-dlp 自己的请求认 socks，但这两步它会交给 ffmpeg 去读网络地址（只下一段、录 M3U8 的直播），
+        // ffmpeg 不认 socks、给了也是直连。明说这一步做不了，不悄悄直连
+        if eng == Engine::YtDlp && ctx.tools.proxy().socks_for(&job.url) {
+            let protocol = std::fs::read(&info_json).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).and_then(|v| v["protocol"].as_str().map(str::to_string));
+            if let Some(step) = ytdlp_ffmpeg_step(h.snapshot().live, section.is_some(), protocol.as_deref()) {
+                if section.is_some() {
+                    h.update(|j| j.warn(tr!("也可以去掉时间段整个下载，下完在素材库里剪出这一段")));
+                }
+                return Err(crate::net::no_socks(&step, &job.url).into());
+            }
+        }
         let out = match eng {
             Engine::YtDlp => {
                 let mut ij = info_json.exists().then_some(info_json.as_path()).filter(|p| {
@@ -2459,6 +2476,17 @@ impl Core {
 }
 
 /// yt-dlp 读到的信息存在这里，下载时 `--load-info-json` 用。多视频帖子的每个条目各存一份。
+/// yt-dlp 这次下载会不会让 ffmpeg 自己去读网络地址（是的话返回这一步叫什么）：
+/// 只下一段（`--download-sections` 由 ffmpeg 下）；录直播、而且这一路是 M3U8 / RTMP 这类（yt-dlp 自己的 M3U8 下载器不录直播，交给 ffmpeg）。
+/// `protocol` 是读取信息时 yt-dlp 给的（`m3u8_native`、`https`、`http_dash_segments`……），读不到按会用 ffmpeg 算
+fn ytdlp_ffmpeg_step(live: bool, section: bool, protocol: Option<&str>) -> Option<String> {
+    if section {
+        return Some(tr!("只下一段"));
+    }
+    let by_ffmpeg = protocol.is_none_or(|p| ["m3u8", "rtmp", "rtsp", "mms"].iter().any(|x| p.contains(x)));
+    (live && by_ffmpeg).then(|| tr!("录这个直播"))
+}
+
 pub(crate) fn info_json_path(paths: &Paths, url: &str, item: Option<u32>) -> PathBuf {
     let key = match item {
         Some(n) => crate::util::url_key(&format!("{url}#item={n}")),
@@ -3567,5 +3595,47 @@ mod tests {
         assert!(log_auth.lock().unwrap().iter().any(|l| l.starts_with("AUTH-FAIL")));
         let raw = format!("{:?} {:?}", j.fail, j.log);
         assert!(!raw.contains("wrong@"), "失败的原文里不该有代理密码：{raw}");
+    }
+    /// socks 代理下 yt-dlp 会让 ffmpeg 自己去读网络地址的两步（录 M3U8 的直播、只下一段）：ffmpeg 不支持 socks、给了也是直连，
+    /// 所以明说这一步做不了，yt-dlp 的下载不启动；换成 http 代理照常开始
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn socks_steps_that_need_ffmpeg_say_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("out");
+        let (live, live_pid) = fake_live_ytdlp(dir.path(), "exit 0");
+        // 点播的假 yt-dlp：读取时给一个 60 秒的视频；下载时只记下自己被启动了
+        let vod = dir.path().join("yt-dlp-vod");
+        let vod_ran = dir.path().join("vod.ran");
+        let info = r#"{"id":"v1","title":"点播测试","ext":"mp4","duration":60,"protocol":"https","url":"https://example.invalid/v.mp4","formats":[{"format_id":"h","url":"https://example.invalid/v.mp4","ext":"mp4","protocol":"https","vcodec":"avc1","acodec":"mp4a","width":640,"height":360}]}"#;
+        crate::tools::testkit::write_script(&vod, &format!("#!/bin/sh\nfor a; do if [ \"$a\" = \"-J\" ]; then echo '{info}'; exit 0; fi; done\necho ran > '{}'\nexit 1\n", vod_ran.display()));
+        let paths = Paths::portable(&dir.path().join("home"));
+        paths.ensure().unwrap();
+        let core = Core::open(Options { paths, sidecar_dir: None, restore: false }).await.unwrap();
+        let socks = serde_json::json!({"proxyMode": "manual", "proxyUrl": "socks5h://127.0.0.1:9"});
+        let no_socks = |j: &Job| j.state == JobState::Failed && j.fail.as_ref().is_some_and(|f| f.reason.as_deref() == Some("socks_proxy") && f.code == crate::errors::ErrorCode::Unsupported);
+
+        // 录直播（M3U8）
+        core.patch_settings(&socks).unwrap();
+        core.patch_settings(&serde_json::json!({"ytdlpPath": live.display().to_string()})).unwrap();
+        let j = run_job(&core, AddRequest { url: "https://example.com/live/9".into(), record_live: true, output_dir: Some(out.clone()), ..Default::default() }).await;
+        assert!(no_socks(&j), "{:?} {:?}", j.fail, j.log);
+        assert!(j.fail.as_ref().unwrap().message.contains("socks"), "{:?}", j.fail);
+        assert!(!live_pid.exists(), "录制不该启动");
+
+        // 只下一段
+        core.patch_settings(&serde_json::json!({"ytdlpPath": vod.display().to_string()})).unwrap();
+        let j = run_job(&core, AddRequest { url: "https://example.com/watch/1".into(), section: Some(Section { start: 5.0, end: Some(10.0), precise: false }), output_dir: Some(out.clone()), ..Default::default() }).await;
+        assert!(no_socks(&j), "{:?} {:?}", j.fail, j.log);
+        assert!(!vod_ran.exists(), "下载不该启动");
+        // 不只下一段的照常交给 yt-dlp（它自己认 socks）
+        let j = run_job(&core, AddRequest { url: "https://example.com/watch/2".into(), output_dir: Some(out.clone()), ..Default::default() }).await;
+        assert!(vod_ran.exists() && !no_socks(&j), "{:?}", j.fail);
+
+        // http 代理：只下一段照常开始
+        std::fs::remove_file(&vod_ran).unwrap();
+        core.patch_settings(&serde_json::json!({"proxyUrl": "http://127.0.0.1:9"})).unwrap();
+        let j = run_job(&core, AddRequest { url: "https://example.com/watch/3".into(), section: Some(Section { start: 5.0, end: Some(10.0), precise: false }), output_dir: Some(out.clone()), ..Default::default() }).await;
+        assert!(vod_ran.exists() && !no_socks(&j), "{:?}", j.fail);
     }
 }

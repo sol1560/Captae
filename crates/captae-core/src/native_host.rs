@@ -1187,8 +1187,10 @@ impl Host {
                     Some(c) => c.probe(url, &headers, &cookies, ua.as_deref()).await,
                     None => {
                         let s = Settings::load(&paths.settings());
-                        let tools = crate::tools::Toolbox::from_settings(&s, self.sidecar_dir.clone(), Some(paths.data.clone()));
-                        let http = crate::net::build_client(&s);
+                        // 网页给的地址：宿主自己读的时候也一律查内网地址（桌面端开着时由 /v1/probe 查）
+                        let mut tools = crate::tools::Toolbox::from_settings(&s, self.sidecar_dir.clone(), Some(paths.data.clone()));
+                        tools.block_internal = true;
+                        let http = crate::net::build_guarded(&crate::net::effective(&s));
                         let mut headers = headers;
                         let mut cookies = cookies;
                         cookies.extend(crate::login::take_cookie_header(&mut headers, url));
@@ -1740,6 +1742,77 @@ mod tests {
         lib.add(&crate::library::NewAsset { kind: "page".into(), title: "p2".into(), source_url: page.into(), page_url: page.into(), path: html2, ..Default::default() }).unwrap();
         assert_eq!(check(&lib, &paths, &CheckReq { urls: vec![page.into()], page_url: None }).unwrap()["assetId"].as_i64(), Some(vid));
         assert_eq!(lib.find_by_url(page, true).unwrap().map(|a| a.id), Some(vid));
+    }
+
+    /// 10 月扫描的 F2、F4：网页经插件让 Captae 去读内网地址。读取信息（桌面端开着走 /v1/probe，没开宿主自己读）、
+    /// 发给 AI、字幕三条路都不去连只听回环的小服务；复制链接只记一笔，不发任何请求。
+    /// 对照：桌面端自己读（不是插件交来的）照旧读得到
+    #[tokio::test]
+    async fn page_supplied_urls_never_reach_internal_hosts() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let (addr, hits) = crate::net::testkit::local_site(b"not really a video".to_vec()).await;
+        let port = addr.port();
+        crate::net::test_dns::set("pub-h.captae.test", &["127.0.0.1"], true);
+        crate::net::test_dns::set("evil-h.captae.test", &["127.0.0.1"], false);
+        let secret = format!("http://127.0.0.1:{port}/internal-only.mp4");
+        let enc: String = url::form_urlencoded::byte_serialize(secret.as_bytes()).collect();
+        let three = [secret.clone(), format!("http://pub-h.captae.test:{port}/go.mp4?to={enc}"), format!("http://evil-h.captae.test:{port}/x.mp4"), format!("http://evil-h.captae.test:{port}/list.m3u8")];
+        let internal = |e: &anyhow::Error| crate::errors::failure_in(e).is_some_and(|f| f.reason.as_deref() == Some("internal_address"));
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::portable(dir.path());
+        paths.ensure().unwrap();
+        Settings { proxy_mode: "none".into(), ..Default::default() }.save(&paths.settings()).unwrap();
+        let host = Host { paths: paths.clone(), sidecar_dir: None, browser: None, stale: Default::default(), busy: Default::default() };
+
+        // 桌面端没开：宿主自己读
+        for u in &three {
+            let e = host.handle("probe", &json!({"url": u})).await.expect_err(u);
+            assert!(internal(&e), "{u}：{e:#}");
+            // 回给插件的错误带着错误码和原因
+            let r = error_reply(json!(1), "probe", &json!({"url": u}), &e);
+            assert_eq!((r["ok"].as_bool(), r["fail"]["reason"].as_str()), (Some(false), Some("internal_address")), "{r}");
+        }
+        // 复制链接：只记一笔（Captae 打开、剪贴板里还是它时才问一句），不读它
+        host.handle("copied", &json!({"url": secret})).await.unwrap();
+        assert_eq!(hits.load(SeqCst), 0);
+
+        // 桌面端开着：走本机接口
+        let core = crate::Core::open(crate::Options { paths: paths.clone(), sidecar_dir: None, restore: false }).await.unwrap();
+        crate::api::serve(core.clone(), std::sync::Arc::new(|_| {})).await.unwrap();
+        for u in &three {
+            let e = host.handle("probe", &json!({"url": u})).await.expect_err(u);
+            assert!(internal(&e), "{u}：{e:#}");
+        }
+        // 字幕、发给 AI：后台任务里失败，说的是内网地址
+        let wait = |id: u64| {
+            let host = &host;
+            async move {
+                for _ in 0..200 {
+                    let t = host.handle("task", &json!({"task": id})).await.unwrap();
+                    if t["st"] != "run" {
+                        return t;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                }
+                panic!("任务一直没结束");
+            }
+        };
+        let said = crate::net::blocked_failure("").message;
+        let t = host.handle("subs", &json!({"opts": {"url": secret, "code": "en"}})).await.unwrap();
+        let t = wait(t["task"].as_u64().unwrap()).await;
+        assert_eq!((t["st"].as_str(), t["err"].as_str()), (Some("err"), Some(said.as_str())), "{t}");
+        let t = host.handle("share", &json!({"opts": {"url": secret}})).await.unwrap();
+        let t = wait(t["task"].as_u64().unwrap()).await;
+        assert!(t["st"] == "err" && t["err"].as_str().is_some_and(|e| e.contains(&said)), "{t}");
+        assert_eq!(hits.load(SeqCst), 0, "插件交来的地址一个请求都不该到小服务");
+
+        // 对照：桌面端自己读同一个地址（设置页、下载页的预览，不是网页给的）照旧读得到
+        let p = crate::probe::probe(&core.toolbox(), &core.http(), &secret, &Default::default()).await.unwrap();
+        assert_eq!(p.kind, "file");
+        assert!(hits.load(SeqCst) > 0);
+        // 读过以后插件再来问同一个地址：不拿缓存里的回它
+        let e = host.handle("probe", &json!({"url": secret})).await.unwrap_err();
+        assert!(internal(&e), "{e:#}");
     }
 }
 
