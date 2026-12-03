@@ -77,6 +77,11 @@ pub struct Config {
     pub db_replicated: bool,
     /// 收到停止信号以后最多再等多久就退出（`CAPTAE_QUIT_MS`，默认 2500，200 到 10000）
     pub quit_ms: u64,
+    /// 从闲变成忙的那一刻去叫一声的地址（`CAPTAE_BUSY_HOOK`，要同时有 `CAPTAE_INTERNAL_KEY`）。按用量计费的平台上，
+    /// 外面的调度只在有请求进来以后问一阵「忙不忙」；后台自己开始的活（订阅到点自动下载）要靠这一声让它接着问
+    pub busy_hook: Option<String>,
+    /// 订阅多久算到期（`CAPTAE_SUBS_DUE_SECS`，最小 60）。测试用：正式的是 6 小时
+    pub subs_due: Option<u64>,
 }
 
 /// 对象存储的配置（都是环境变量，表在 docs/DESIGN.md 17.2）。设了 `CAPTAE_S3_BUCKET` 就是用对象存储：
@@ -238,6 +243,12 @@ impl Config {
             },
             db_replicated: on(val("CAPTAE_DB_REPLICATED")),
             quit_ms: val("CAPTAE_QUIT_MS").and_then(|v| v.parse::<u64>().ok()).unwrap_or(2500).clamp(200, 10_000),
+            busy_hook: match val("CAPTAE_BUSY_HOOK") {
+                Some(u) if url::Url::parse(&u).is_ok_and(|x| matches!(x.scheme(), "http" | "https")) => Some(u),
+                Some(u) => anyhow::bail!("CAPTAE_BUSY_HOOK 要是一个 http(s) 地址，现在是 {u}"),
+                None => None,
+            },
+            subs_due: val("CAPTAE_SUBS_DUE_SECS").and_then(|v| v.parse::<u64>().ok()).map(|n| n.max(60)),
         })
     }
 }

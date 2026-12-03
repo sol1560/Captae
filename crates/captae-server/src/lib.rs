@@ -93,6 +93,10 @@ impl Srv {
         let paths = Paths::portable(&cfg.home);
         check_writable(&cfg.home, &paths)?;
         let core = Core::open_server_with(Options { paths, sidecar_dir: cfg.sidecar_dir.clone(), restore: true }, Arc::new(captae_core::tools::DesktopRunner), cfg.storage.clone()).await?;
+        if let Some(secs) = cfg.subs_due {
+            tracing::warn!("CAPTAE_SUBS_DUE_SECS：订阅 {secs} 秒就算到期（测试用，正式的是 6 小时）");
+            captae_core::subs::set_due_after(Duration::from_secs(secs));
+        }
         if core.storage().is_remote() {
             // 取回文件之前核对临时盘够不够；本地那一份删掉之前先看一眼编码（之后列素材时不用为了看编码再去读对象存储）
             core.storage().set_free_space(Arc::new(|p| status::disk(p).map(|d| d.0)));
@@ -127,6 +131,27 @@ impl Srv {
         *self.background.lock().unwrap() = Some(captae_core::ops::background::start_with(self.core.clone(), t));
         // 对象存储：和桶里实际有的对一遍、把上次没传完的接着传，然后一直转着清理取回临时盘的文件（本地卷没有这一圈）
         *self.storage_bg.lock().unwrap() = self.core.storage_start();
+        self.start_busy_hook();
+    }
+
+    /// 从闲变成忙的那一刻叫外面的调度一声（`CAPTAE_BUSY_HOOK`）。每 5 秒看一次；叫不通不要紧（下次变忙再叫）
+    fn start_busy_hook(&self) {
+        let (Some(hook), Some(key)) = (self.cfg.busy_hook.clone(), self.cfg.internal_key.clone()) else { return };
+        let s = self.clone();
+        tokio::spawn(async move {
+            let http = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap_or_default();
+            let mut was = false;
+            loop {
+                let now = s.busy()["busy"] == true;
+                if now && !was {
+                    if let Err(e) = http.post(&hook).header("x-captae-internal", &key).send().await {
+                        tracing::debug!("没叫通外面的调度：{e}");
+                    }
+                }
+                was = now;
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
+        });
     }
 
     /// 现在有没有活在干。按用量计费的平台上，外面的调度隔一会儿问一次：忙就不让实例睡。
@@ -139,7 +164,8 @@ impl Srv {
         let uploads = self.uploads.active();
         let storing = self.core.storage().uploading();
         let subs = self.ticking.load(std::sync::atomic::Ordering::SeqCst);
-        json!({"busy": jobs + tasks + storing > 0 || uploads || subs, "jobs": jobs, "tasks": tasks, "uploads": uploads, "storing": storing, "subs": subs})
+        // nextDue：最早到期的订阅什么时候到期（没有订阅是 null）。实例睡着以后，外面的定时触发到了这个时间才把它叫醒
+        json!({"busy": jobs + tasks + storing > 0 || uploads || subs, "jobs": jobs, "tasks": tasks, "uploads": uploads, "storing": storing, "subs": subs, "nextDue": captae_core::subs::next_due(&self.core)})
     }
 
     /// 收到停止信号：结束 yt-dlp / ffmpeg / aria2 子进程（没写完的输出删掉，断点续传的留着）、停后台循环、把库写完

@@ -1595,7 +1595,7 @@ async fn busy_is_only_for_the_one_holding_the_key() {
     assert_eq!(owner.send("POST", "/internal/tick", Some(json!({})), &[]).await.status, 401);
     // 带着口令：不用会话
     let ask = || async { anon.send("GET", "/internal/busy", None, &[("x-captae-internal", KEY)]).await.ok() };
-    assert_eq!(ask().await, json!({"busy": false, "jobs": 0, "tasks": 0, "uploads": false, "storing": 0, "subs": false}));
+    assert_eq!(ask().await, json!({"busy": false, "jobs": 0, "tasks": 0, "uploads": false, "storing": 0, "subs": false, "nextDue": null}));
     // 后台任务在跑（转换、字幕、导出都走它）：忙
     let core = t.srv.core.clone();
     let (go, wait) = tokio::sync::oneshot::channel::<()>();
@@ -1630,6 +1630,45 @@ async fn busy_is_only_for_the_one_holding_the_key() {
     // 定时触发：带口令才行，马上回
     let r = anon.send("POST", "/internal/tick", Some(json!({})), &[("x-captae-internal", KEY)]).await;
     assert_eq!(r.status, 200, "{}", r.text);
+
+    // 从闲变成忙的那一刻叫外面一声（带着口令），一直忙着不重复叫
+    let hits = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
+    let h2 = hits.clone();
+    let hook = axum::Router::new().fallback(move |h: axum::http::HeaderMap| {
+        let h2 = h2.clone();
+        async move {
+            h2.lock().unwrap().push(h.get("x-captae-internal").and_then(|v| v.to_str().ok()).unwrap_or("").to_string());
+            "ok"
+        }
+    });
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let hook_url = format!("http://{}/busy", l.local_addr().unwrap());
+    tokio::spawn(async move {
+        let _ = axum::serve(l, hook).await;
+    });
+    let mut vars3 = vars.clone();
+    vars3.push(("CAPTAE_BUSY_HOOK", &hook_url));
+    let t3 = start(&vars3).await;
+    t3.srv.start_background();
+    let core = t3.srv.core.clone();
+    let (go, wait) = tokio::sync::oneshot::channel::<()>();
+    let running = tokio::spawn(async move {
+        core.run_task("convert", "t".into(), None, |_| async move {
+            let _ = wait.await;
+            Ok(json!({}))
+        })
+        .await
+    });
+    for _ in 0..80 {
+        if !hits.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(*hits.lock().unwrap(), [KEY.to_string()], "变忙时叫了一声，带着口令");
+    go.send(()).unwrap();
+    running.await.unwrap().unwrap();
+    t3.srv.shutdown();
 
     // 没配口令的服务器：带什么都是 401
     let t2 = start(PW).await;
