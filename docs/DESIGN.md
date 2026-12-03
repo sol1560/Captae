@@ -1063,6 +1063,9 @@ assets/               字体（Geist）、上手引导的剧照、站点图标
 **mpv 的设置**（`mac.rs` 的 `Engine::start`）：`config=no`（不读用户自己的 mpv 配置），不开终端、OSD，不听键盘鼠标和媒体键；内置脚本逐个关（`load-scripts=no` 只管用户目录里的，
 内置的 stats、console 这些各有各的开关）；`keep-open=yes`（播到头停在最后一帧）；`sub-auto=no`、`audio-file-auto=no`（不去旁边的文件夹找同名文件）。
 - **窗口看不见时**（被完全挡住、最小化、锁屏、显示器睡了）图层画不了：视频先停下、看得见了接着播（页面上还显示「在播」）；这段时间的帧直接收走不画，mpv 记的掉帧数另外记着、不作数。
+- **播放期间不让电脑睡**（`sync_activity`，`NSProcessInfo` 的活动声明）：在放视频、窗口看得见时连显示器也不让熄（看长片没人碰电脑，不声明的话十分钟就熄屏，接着就被上一条停下）；
+  在放声音时只是不让系统睡、进程不被 App Nap 降速；一暂停、播到头、关掉就撤。mpv 自己的 cocoa 部分会做这件事，我们没编那部分，所以由这里做。
+  藏着窗口的测试版没有它时会被 App Nap 降速（实测位置只按 0.3–0.8 倍走、`ao=null` 一直报欠载），有了以后是 0.96–1.03 倍。
 - **退出顺序**（`RunEvent::Exit` → `player::shutdown`）：先摘掉原生视图（里面先摘更新回调、等绘制队列空、在它的 GL 上下文里释放渲染上下文），再让 mpv 退出、等事件线程收到 `SHUTDOWN` 结束，最后销毁。
   事件线程还在 `mpv_wait_event` 里时销毁会崩（S1 遇到过）。
 - **找不到 libmpv**（正式版只认 `Contents/Frameworks/libmpv.2.dylib`，不去找系统里装的 mpv）：播放器整个不可用，`player_open` 回 `status: "cant"`，
@@ -1070,7 +1073,8 @@ assets/               字体（Geist）、上手引导的剧照、站点图标
 - OpenGL 在 macOS 上弃用多年（现在架在 Metal 上，macOS 27 上运行正常），`CVDisplayLink` 从 macOS 15 起也标了弃用（替代的 `NSView.displayLink` 要 macOS 14，Captae 最低 12）。
   mpv 的渲染接口在 macOS 上只有 OpenGL 和软件渲染，IINA 也压在这上面；哪天系统真删了 OpenGL，要等 mpv 出 Metal 的渲染接口。
 
-**已知的**：关键帧间隔很长（8 秒）的 MPEG-TS，精确跳转以后 VideoToolbox 报解不出、mpv 退到拷贝方式的硬解，这时逐帧前进位置不动、后退一步走 0.2 秒（Homebrew 的 libmpv 也一样，是 mpv / FFmpeg 那头的）。间隔 1 秒的 TS 正常。
+**已知的**：关键帧很稀的 MPEG-TS（实测的样片 12 秒里只有两个关键帧），**精确**跳转以后画面那一路解不出帧（mpv 日志里是 h264 缺参考帧），位置报的是声音的；
+这时逐帧前进位置不动、后退一步走 0.2 秒，播放和跳转本身正常。同一个文件从头逐帧、按关键帧跳了以后逐帧都正好一帧；Homebrew 的 libmpv 也一样，是 FFmpeg 的 TS 解封装跳转不准那头的事。关键帧间隔 1 秒的 TS 正常。
 
 ## 10. 动效
 

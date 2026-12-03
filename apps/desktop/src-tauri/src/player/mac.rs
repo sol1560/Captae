@@ -30,6 +30,8 @@ extern "C" {
     fn cap_player_stats(view: *mut c_void, out: *mut f64);
     fn cap_player_detach(view: *mut c_void);
     fn cap_webview_draws_background(wk: *mut c_void, set: c_int) -> c_int;
+    fn cap_activity_begin(display: c_int) -> *mut c_void;
+    fn cap_activity_end(token: *mut c_void);
     #[cfg(debug_assertions)]
     fn cap_debug_hit_class(wk: *mut c_void, x: f64, y: f64, buf: *mut c_char, n: usize);
     #[cfg(debug_assertions)]
@@ -208,6 +210,8 @@ struct Engine {
     changed: Condvar,
     loop_done: AtomicBool,
     visible: AtomicBool,
+    /// 播放期间向系统做的声明（native.m 的 cap_activity_begin）：(现在是哪一种, 系统给的凭据)。0 没有，1 不让系统睡，2 连显示器也不让熄
+    activity: Mutex<(u8, usize)>,
 }
 
 pub struct Mac {
@@ -270,6 +274,7 @@ impl Mac {
             l.auto_paused = false;
             eng.changed.notify_all();
         }
+        eng.sync_activity();
         let _ = eng.mpv.command_async(&["stop"]);
         let e2 = eng.clone();
         let _ = self.app.run_on_main_thread(move || e2.set_rect(0.0, 0.0, 0.0, 0.0, 0.0));
@@ -305,8 +310,14 @@ impl Mac {
     /// 退出时（主线程）
     pub fn shutdown(&self) {
         let Some(eng) = self.eng.lock().unwrap().take() else { return };
-        eng.live.lock().unwrap().gen += 1;
+        {
+            let mut l = eng.live.lock().unwrap();
+            l.gen += 1;
+            l.asset = None;
+            l.status = Status::Idle;
+        }
         eng.changed.notify_all();
+        eng.sync_activity();
         // 1. 摘掉原生层：里面先摘更新回调、等绘制队列空、在它的 GL 上下文里释放渲染上下文
         let v = eng.view.swap(std::ptr::null_mut(), Ordering::SeqCst);
         if !v.is_null() {
@@ -417,6 +428,7 @@ impl Engine {
             changed: Condvar::new(),
             loop_done: AtomicBool::new(false),
             visible: AtomicBool::new(false),
+            activity: Mutex::new((0, 0)),
         });
         {
             let e2 = eng.clone();
@@ -656,6 +668,33 @@ impl Engine {
     /// 窗口看得见 / 看不见了（主线程）
     fn on_visible(&self, visible: bool) {
         self.visible.store(visible, Ordering::SeqCst);
+        self.visibility_changed(visible);
+        self.sync_activity();
+    }
+
+    /// 在播没在播、放的是什么、窗口看不看得见变了以后调：按现在的情况向系统声明（或者撤掉）。
+    /// 在放视频、窗口看得见：连显示器也不让熄；在放声音、或者窗口被挡住了还在出声：只是不让系统睡、不被 App Nap 降速；停着：不声明
+    fn sync_activity(&self) {
+        let want = {
+            let l = self.lock();
+            let playing = l.status == Status::Ready && l.asset.is_some() && !l.paused && !l.ended;
+            match (playing, l.kind == "video" && self.visible.load(Ordering::SeqCst)) {
+                (false, _) => 0u8,
+                (true, false) => 1,
+                (true, true) => 2,
+            }
+        };
+        let mut a = self.activity.lock().unwrap();
+        if a.0 == want {
+            return;
+        }
+        if a.1 != 0 {
+            unsafe { cap_activity_end(a.1 as *mut c_void) };
+        }
+        *a = (want, if want == 0 { 0 } else { unsafe { cap_activity_begin((want == 2) as c_int) as usize } });
+    }
+
+    fn visibility_changed(&self, visible: bool) {
         let mut l = self.lock();
         if !visible {
             l.drops_at_hide = Some(self.drops());
@@ -713,6 +752,8 @@ impl Engine {
                         self.changed.notify_all();
                     }
                     self.emit(&mut l);
+                    drop(l);
+                    self.sync_activity();
                 }
                 mpv::EVENT_END_FILE => {
                     let d = unsafe { &*(ev.data as *const mpv::mpv_event_end_file) };
@@ -798,6 +839,10 @@ impl Engine {
         if now && l.status == Status::Ready {
             self.emit(&mut l);
         }
+        drop(l);
+        if matches!(name, "pause" | "eof-reached") {
+            self.sync_activity();
+        }
     }
 
     /// 排查用的一份状态
@@ -842,6 +887,7 @@ impl Engine {
             "viewFrame": [stats[4], stats[5], stats[6], stats[7]],
             "tracks": g("track-list").and_then(|s| serde_json::from_str::<Value>(&s).ok()),
             "restarts": l.restarts,
+            "activity": self.activity.lock().unwrap().0,
             "window": debug_window(),
         })
     }

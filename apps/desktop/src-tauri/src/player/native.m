@@ -415,6 +415,22 @@ int cap_webview_draws_background(void *wk, int set) {
     return before;
 }
 
+/// 播放期间向系统声明「正在做用户要的事」：系统不会因为没人动鼠标就睡下去，这个进程也不会被 App Nap 降速（窗口被挡住时放声音）。
+/// display != 0：连显示器也不让熄（正在放视频、窗口看得见时）；看长片时没人碰电脑，不声明的话十分钟就熄屏了。
+/// mpv 自己的 cocoa 部分会做这件事，我们没编那部分（只用渲染接口），所以由这里做。返回的东西交给 cap_activity_end
+void *cap_activity_begin(int display) {
+    NSActivityOptions o = NSActivityUserInitiated;
+    if (display) o |= NSActivityIdleDisplaySleepDisabled;
+    id t = [NSProcessInfo.processInfo beginActivityWithOptions:o reason:@"Captae is playing media"];
+    return (__bridge_retained void *)t;
+}
+
+void cap_activity_end(void *token) {
+    if (!token) return;
+    id t = (__bridge_transfer id)token;
+    [NSProcessInfo.processInfo endActivity:t];
+}
+
 // ───────────────────────── 下面几个只在调试版里调（别人正用着的电脑上验证画面，docs/DESIGN.md 第 11 节） ─────────────────────────
 
 /// 窗口显示出来但不抢焦点：tao 在应用启动完成时固定调 -[NSApplication activateIgnoringOtherApps:]，Tauri 没把它的开关露出来，
