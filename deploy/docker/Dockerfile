@@ -187,7 +187,10 @@ ENV CAPTAE_HOME=/data \
     PATH=/opt/captae:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     # yt-dlp、deno、字体、语音转文字的模型下载的缓存：放在谁都能写的地方（用 --user 换了用户也能用），不进数据卷
     XDG_CACHE_HOME=/tmp/captae-cache \
-    DENO_DIR=/tmp/captae-cache/deno
+    DENO_DIR=/tmp/captae-cache/deno \
+    # glibc 的 malloc：1 MiB 以上的块一律单独向系统要、用完就还。不设的话算恢复码、访问密码的哈希（argon2id，一次 19 MiB）
+    # 用过的内存会一直留在进程里：实测首次设置以后服务器从 4 MB 涨到 140 MB 再也不降，内存小的机器上后面的下载、转换就不够用了
+    MALLOC_MMAP_THRESHOLD_=1048576
 # 普通用户（uid 10001）。数据卷要归它：命名卷第一次用时会照镜像里 /data 的主人建；挂宿主机目录时见启动日志里的说明和 docs/DEPLOY.md
 USER captae
 VOLUME /data
