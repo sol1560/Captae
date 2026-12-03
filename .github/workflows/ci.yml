@@ -52,6 +52,9 @@ jobs:
       # 跳过 engine::remux 的两个：它们拿本机 ffprobe 读出来的起点和源文件比，ffmpeg 4.4 的 ffprobe 读分段式 MP4 的起点和新版不一样
       # （差一倍：0.024 对 0.047），在这个版本上一直不过（HANDOFF.md 里记着的老问题）。这两个由 macOS 那一组跑（ffmpeg 8）
       - run: cargo test -p captae-core -p captae-cli -- --skip engine::remux::tests::fmp4_segments --skip engine::remux::tests::fmp4_separate_audio
+      # 后端接口和网页版的服务器程序（只在 Linux 上跑：服务器程序用了 unix 的信号，正式的镜像也是 Linux 的）。
+      # 2026-12-03 在本机 Docker 的 Ubuntu 22.04 里跑过，这一行还没在 GitHub 上跑过
+      - run: cargo test -p captae-api -p captae-server
 
   # 依赖审计：Rust 依赖里已知的漏洞、没人维护的包、许可证、来源（配置和逐条豁免的理由在 deny.toml）；npm 的运行时依赖（不含只在开发时用的）
   audit:
