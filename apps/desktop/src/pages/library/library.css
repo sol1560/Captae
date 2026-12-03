@@ -45,6 +45,12 @@
   flex: 0 1 250px;
   min-width: 110px;
 }
+/* 搜索框被挤到最窄时让输入框自己缩：组件给带图标的输入框留了至少 6em，110px 的框里放不下它再加清除键，
+   清除键会被挤到框外、压在「筛选」上（2026-12-03 在 1180 宽、右栏开着的真窗口里看到的） */
+.cp-lib .lib-search .ui-tf__box .ui-tf__input {
+  flex: 1 1 0;
+  min-width: 0;
+}
 .lib-filter {
   flex: none;
   max-width: 220px;
