@@ -158,12 +158,10 @@ fn channels_label(n: u32) -> String {
     }
 }
 
-/// 音轨在菜单里的那一句：「英语 · 立体声」。文件里给这条音轨起了名字（「导演评论」）的放最前面；什么都不知道时是「音轨 2」
+/// 音轨在菜单里的那一句：「英语 · 立体声」。文件里给这条音轨起了名字（「导演评论」）的放最前面；什么都不知道时是「音轨 2」。
+/// 名字要是只是把语言、声道又说了一遍（「立体声」「5.1 环绕」「English」这种很常见），就不放：不然是「立体声 · 英语 · 立体声」
 pub fn audio_label(n: i64, lang: Option<&str>, title: Option<&str>, channels: Option<u32>) -> String {
     let mut parts: Vec<String> = vec![];
-    if let Some(t) = title.map(str::trim).filter(|t| !t.is_empty()) {
-        parts.push(t.to_string());
-    }
     let l = audio_lang_label(lang.unwrap_or(""));
     if !l.is_empty() {
         parts.push(l);
@@ -172,10 +170,39 @@ pub fn audio_label(n: i64, lang: Option<&str>, title: Option<&str>, channels: Op
     if !c.is_empty() {
         parts.push(c);
     }
+    if let Some(t) = title.map(str::trim).filter(|t| !t.is_empty()) {
+        let low = t.to_lowercase();
+        let code = lang.map(crate::subtitle::lang_base).unwrap_or_default();
+        let echoes = parts.iter().any(|p| {
+            let p = p.to_lowercase();
+            p.contains(&low) || low.contains(&p)
+        }) || (!code.is_empty() && english_name(&code).is_some_and(|e| e == low))
+            || matches!(low.as_str(), "stereo" | "mono" | "surround" | "5.1" | "7.1" | "5.1 surround" | "7.1 surround");
+        if !echoes {
+            parts.insert(0, t.to_string());
+        }
+    }
     if parts.is_empty() {
         return tr!("音轨 {n}", n = n);
     }
     parts.join(" · ")
+}
+
+/// 几种常见语言的英文名（小写）：音轨的名字常常就写的是它
+fn english_name(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "zh" | "zho" | "chi" | "cmn" => "chinese",
+        "en" | "eng" => "english",
+        "ja" | "jpn" => "japanese",
+        "ko" | "kor" => "korean",
+        "fr" | "fra" | "fre" => "french",
+        "de" | "deu" | "ger" => "german",
+        "es" | "spa" => "spanish",
+        "pt" | "por" => "portuguese",
+        "it" | "ita" => "italian",
+        "ru" | "rus" => "russian",
+        _ => return None,
+    })
 }
 
 /// 截下来的一帧存到哪：图片的保存位置（图片 › Captae）里，名字是「原文件名 分.秒.png」，重名就加序号。

@@ -265,6 +265,12 @@ async fn player_labels_and_shot_path() {
         assert_eq!(player::audio_label(2, Some("jpn"), Some("导演评论"), Some(6)), "导演评论 · 日语 · 5.1 环绕声");
         assert_eq!(player::audio_label(3, None, None, None), "音轨 3");
         assert_eq!(player::audio_label(1, Some("und"), None, Some(1)), "单声道");
+        // 名字只是把声道、语言又说了一遍的不放
+        assert_eq!(player::audio_label(1, Some("eng"), Some("立体声"), Some(2)), "英语 · 立体声");
+        assert_eq!(player::audio_label(2, Some("eng"), Some("5.1 环绕"), Some(6)), "英语 · 5.1 环绕声");
+        assert_eq!(player::audio_label(1, Some("eng"), Some("English"), Some(2)), "英语 · 立体声");
+        assert_eq!(player::audio_label(1, Some("eng"), Some("Stereo"), Some(2)), "英语 · 立体声");
+        assert_eq!(player::audio_label(1, None, Some("Commentary"), None), "Commentary");
     });
     let v = add(&c, "video", "片子", "片子 4K.mp4");
     let a = asset(&c, v).unwrap();

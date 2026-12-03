@@ -887,6 +887,7 @@ impl Engine {
             "viewFrame": [stats[4], stats[5], stats[6], stats[7]],
             "tracks": g("track-list").and_then(|s| serde_json::from_str::<Value>(&s).ok()),
             "restarts": l.restarts,
+            "ended": l.ended,
             "activity": self.activity.lock().unwrap().0,
             "window": debug_window(),
         })
