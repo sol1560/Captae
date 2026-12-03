@@ -294,6 +294,8 @@ function Passkeys({ open }: { open: boolean }) {
         {t("通行密钥")}
       </h3>
       <p className="cp-set-p">{t("用设备的指纹、面容或屏幕锁登录这台服务器。换了设备就再加一把。")}</p>
+      {/* Cloudflare 上一开始用的是 workers.dev 的地址，以后多半会换成自己的域名：通行密钥是绑在域名上的，先说清楚 */}
+      {server?.deploy === "cloudflare" && <p className="cp-set-p">{t("通行密钥只在现在这个域名下能用。把 workers.dev 的地址换成自己的域名以后，先用恢复码登录，再在新域名下加一把。")}</p>}
       <div className="cp-group">
         {keys.map((k) => (
           <div className="cp-set-row cp-site cp-phone" key={k.id}>

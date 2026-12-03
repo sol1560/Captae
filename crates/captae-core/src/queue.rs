@@ -587,6 +587,7 @@ impl Core {
             v_idx: 0,
             pick_until: None,
             merge: 0.0,
+            storing: false,
             path: None,
             asset_id: None,
             tmp: None,
@@ -1972,6 +1973,7 @@ impl Core {
         h.update(|j| {
             j.phase = Phase::Post;
             j.merge = 0.0;
+            j.storing = true;
             j.log(tr!("正在传到对象存储（{provider}）", provider = info.provider));
         });
         let (h2, last) = (h.clone(), Arc::new(AtomicU64::new(0)));
@@ -1982,18 +1984,20 @@ impl Core {
                 h2.update(|j| j.merge = pct as f64);
             }
         });
-        match self.stash(asset_id, Some(on)).await {
-            Ok(true) => {
-                h.update(|j| {
+        let r = self.stash(asset_id, Some(on)).await;
+        h.update(|j| {
+            j.storing = false;
+            match &r {
+                Ok(true) => {
                     j.merge = 100.0;
                     j.log(tr!("已经传到对象存储"));
-                });
+                }
+                Ok(false) => {}
+                Err(e) => j.warn(tr!("这次没传到对象存储，文件先留在服务器的临时盘上，过几分钟自动再传：{err}", err = e)),
             }
-            Ok(false) => {}
-            Err(e) => {
-                tracing::error!("任务 {} 下完的文件没传到对象存储：{e:#}", h.id);
-                h.update(|j| j.warn(tr!("这次没传到对象存储，文件先留在服务器的临时盘上，过几分钟自动再传：{err}", err = e)));
-            }
+        });
+        if let Err(e) = r {
+            tracing::error!("任务 {} 下完的文件没传到对象存储：{e:#}", h.id);
         }
     }
 
@@ -2951,7 +2955,7 @@ mod tests {
         assert!(usable(&Probe { kind: "audio".into(), has_audio: true, duration: Some(30.0), ..Default::default() }));
         assert_eq!(not_media("x").code, crate::errors::ErrorCode::NoMedia);
         // mgtv-55e8de：网页说 80 分钟，下到的只有 5 分钟
-        let mut j = Job { id: 1, title: "我家那闺女2026".into(), src: String::new(), url: "https://www.mgtv.com/b/899395/24812225.html".into(), plat: None, eng: Engine::YtDlp, fmt: String::new(), dur: String::new(), thumb: None, audio: false, size: 0.0, got: 0.0, speed: 0.0, state: JobState::Run, phase: Phase::Dl, pri: 0, boost: false, err: None, fail: None, choose: false, entries: vec![], playlist: None, retry_at: None, auto_retries: 0, probe_args: vec![], needs_login: false, live: false, rec: None, when: None, untitled: false, probe_at: None, from: None, done_at: None, log: vec![], segs: vec![], tries: vec![], vars: vec![], v_idx: 0, pick_until: None, merge: 0.0, path: None, asset_id: None, tmp: None, section: None, gallery: None, list_kind: None, req: AddRequest::default(), meta: Some(crate::engine::MediaInfo { duration: Some(4849.0), ..Default::default() }) };
+        let mut j = Job { id: 1, title: "我家那闺女2026".into(), src: String::new(), url: "https://www.mgtv.com/b/899395/24812225.html".into(), plat: None, eng: Engine::YtDlp, fmt: String::new(), dur: String::new(), thumb: None, audio: false, size: 0.0, got: 0.0, speed: 0.0, state: JobState::Run, phase: Phase::Dl, pri: 0, boost: false, err: None, fail: None, choose: false, entries: vec![], playlist: None, retry_at: None, auto_retries: 0, probe_args: vec![], needs_login: false, live: false, rec: None, when: None, untitled: false, probe_at: None, from: None, done_at: None, log: vec![], segs: vec![], tries: vec![], vars: vec![], v_idx: 0, pick_until: None, merge: 0.0, storing: false, path: None, asset_id: None, tmp: None, section: None, gallery: None, list_kind: None, req: AddRequest::default(), meta: Some(crate::engine::MediaInfo { duration: Some(4849.0), ..Default::default() }) };
         let got = Probe { kind: "video".into(), width: Some(1280), height: Some(720), duration: Some(300.0), ..Default::default() };
         let f = preview_after(&j, &got).unwrap();
         assert_eq!((f.code, f.message.as_str()), (crate::errors::ErrorCode::NeedLogin, "这是会员内容，没登录只能下到 5 分钟的试看片段，完整版要登录开了会员的芒果TV 账号"));

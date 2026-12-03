@@ -263,5 +263,17 @@
   "服务器上写不了文件：{err}": "The server couldn’t write the file: {err}",
   "同时上传的太多了，等前面的传完再传": "Too many uploads at once. Wait for the earlier ones to finish",
   "上传中断了": "The upload was interrupted",
-  "这个文件读不出来，不是能用的视频、声音或图片": "This file can’t be read. It isn’t a usable video, audio file or image"
+  "这个文件读不出来，不是能用的视频、声音或图片": "This file can’t be read. It isn’t a usable video, audio file or image",
+  "正在传到对象存储（{provider}）": "Uploading to object storage ({provider})",
+  "已经传到对象存储": "Uploaded to object storage",
+  "这次没传到对象存储，文件先留在服务器的临时盘上，过几分钟自动再传：{err}": "Couldn't upload to object storage this time. The file stays on the server's scratch disk and Captae will try again in a few minutes: {err}",
+  "这个文件不在 Captae 的保存位置里，不往对象存储传：{path}": "This file isn't in Captae's save location, so it isn't uploaded to object storage: {path}",
+  "要传的文件读不了：{path}：{err}": "Couldn't read the file to upload: {path}: {err}",
+  "文件夹不往对象存储传：{path}": "Folders aren't uploaded to object storage: {path}",
+  "传完以后对象存储里没有这个文件：{key}": "The file isn't in object storage after the upload: {key}",
+  "传到对象存储的大小不对（本地 {local} 字节，那边 {remote} 字节），本地的留着": "The uploaded size doesn't match ({local} bytes here, {remote} bytes in object storage). The local copy was kept",
+  "传到对象存储：{title}": "Upload to object storage: {title}",
+  "服务器的临时盘不够：取回这个文件要 {need}，只剩 {free}。等别的任务做完，或者删掉一些还没传完的东西再试": "Not enough room on the server's scratch disk: this file needs {need} and only {free} is left. Wait for other tasks to finish, or delete some items that haven't been uploaded yet, then try again",
+  "从对象存储取回文件失败：{path}": "Couldn't fetch the file from object storage: {path}",
+  "取回来的大小不对（应该 {want} 字节，拿到 {got} 字节）": "The fetched size doesn't match (expected {want} bytes, got {got} bytes)"
 }

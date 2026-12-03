@@ -75,6 +75,8 @@ export type Job = {
   pickUntil?: number;
   /** 合并 / 后处理进度 0–100 */
   merge: number;
+  /** 网页版、存到对象存储时：下好了，正在传到对象存储（这时 merge 是传的百分比） */
+  storing?: boolean;
   path?: string;
   assetId?: number;
   fail?: Failure;

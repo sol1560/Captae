@@ -58,4 +58,20 @@ export type Playable = { ok: true } | { ok: false; why: "video" | "audio"; vcode
 export type PasskeyStart = { ticket: string; options: unknown };
 
 /** 上传的一个文件 */
-export type UploadItem = { id: number; name: string; size: number; sent: number; st: "wait" | "run" | "done" | "err"; err?: string; /** 剩余秒数 */ eta?: number | null; /** 传完以后它在服务器上的路径（服务器回的） */ path?: string };
+export type UploadItem = {
+  id: number;
+  name: string;
+  size: number;
+  sent: number;
+  /** store：传到服务器了、已经在素材库里，服务器正在把它转存到对象存储（保存位置是对象存储时才有这一步） */
+  st: "wait" | "run" | "store" | "done" | "err";
+  err?: string;
+  /** 剩余秒数 */
+  eta?: number | null;
+  /** 传完以后它在服务器上的路径（服务器回的） */
+  path?: string;
+  /** 传完以后它在素材库里的编号（服务器回的），转存到对象存储的进度按它认 */
+  assetId?: number;
+  /** 转存到对象存储的进度，0 到 1 */
+  stored?: number;
+};

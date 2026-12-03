@@ -351,7 +351,7 @@ function BarBlock({ j, view, ahead }: { j: Job; view: View; ahead: number }) {
           ) : (
             <>
               <Spinner size={12} />
-              <span>{isHls(j) ? t("快好了，正在生成视频文件") : j.audio ? t("下载好了，正在转换格式") : t("下载好了，正在整理成视频文件")}</span>
+              <span>{j.storing ? t("下载好了，正在传到对象存储") : isHls(j) ? t("快好了，正在生成视频文件") : j.audio ? t("下载好了，正在转换格式") : t("下载好了，正在整理成视频文件")}</span>
               <span className="pct">{Math.round(j.merge)}%</span>
             </>
           ))}

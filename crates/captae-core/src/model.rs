@@ -441,6 +441,9 @@ pub struct Job {
     #[serde(rename = "pickUntil", skip_serializing_if = "Option::is_none")]
     pub pick_until: Option<i64>,
     pub merge: f64,
+    /// 下好了、正在传到对象存储（`storage/`）：这时 `merge` 是传的百分比，界面上那一行写「正在传到对象存储」
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub storing: bool,
     // ---- 结果 ----
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<PathBuf>,
