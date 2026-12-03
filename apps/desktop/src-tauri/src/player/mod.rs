@@ -118,6 +118,7 @@ pub enum Cmd {
     TestMini { on: bool },
     /// 只在调试版里管用：往测试窗口自己发一次按键（走 NSApplication 平常分发按键的路，带 ⌘ 的会经过菜单栏；不动真键盘）。
     /// code 是 macOS 的虚拟键码，chars / raw 是这个键带、不带修饰键时打出来的字。验证「⌘Z 有没有被系统菜单的撤销抢走」用
+    #[cfg_attr(not(debug_assertions), allow(dead_code))]
     TestKey {
         code: u16,
         chars: String,

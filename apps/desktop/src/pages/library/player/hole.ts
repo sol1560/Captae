@@ -19,6 +19,10 @@
 // 3. 全屏（这一块带 data-fill）：原生层不再跟着这一块走，直接钉在整个窗口上、跟着窗口变大小（player_rect 带 fill），
 //    黑边由 mpv 自己画。窗口进出系统全屏有半秒的过渡，这段时间里窗口大小由系统一路在改；位置要是还靠网页量了再报，
 //    每一步都晚一拍（就是拖窗口边时画面边上那条缝）。钉住以后这段时间和网页无关，不会露出窗口的底色。
+//    钉上、放开的先后（和上面「换地方」是同一个道理：原生层比网页快）：
+//    - 钉上（原生层要盖的地方变大）：马上发。网页还是普通版式的那一两帧里，原生层在不透明的面板底下多出来的部分看不见。
+//    - 放开（变小）：先等网页把普通版式画出来（WAIT 帧）再让原生层缩回去。反过来的话，网页还是全屏版式（整个窗口都不画底）的那几帧里
+//      原生层已经缩回去了，四周露出窗口的底色，整个窗口闪一下。
 import { invoke } from "@/lib/bridge";
 
 /** 底由 ::before 画、要开洞的祖先 */
@@ -42,6 +46,10 @@ let sent = "";
 let started = false;
 /** 这一块撤了、原生层还没藏（等网页先把那一块盖回去） */
 let hiding = false;
+/** 原生层现在钉在整个窗口上（上一次发的是 fill） */
+let pinned = false;
+/** 正在从钉着换回跟着这一块走：等网页先画出普通版式，这期间不发位置 */
+let unpinning = false;
 /** 换地方、藏起来的那一次算第几次：等的过程中又变了，老的那次就作废 */
 let epoch = 0;
 /** 换地方、藏起来之前等网页几帧。实测等 1 帧老地方还会空 2 帧，等 2 帧就不空了，多留一帧 */
@@ -103,6 +111,7 @@ function send(r: Rect): Promise<unknown> | null {
   const key = r.fill ? "fill" : `${r.x},${r.y},${r.w},${r.h},${r.vh}`;
   if (key === sent) return null;
   sent = key;
+  pinned = r.fill;
   return invoke("player_rect", { ...r }).catch(() => undefined);
 }
 
@@ -115,7 +124,22 @@ function tick() {
 /** 量一次；原生层已经可以跟着走了就把新位置发过去 */
 const follow = () => {
   const r = measure();
-  if (r && started) void send(r);
+  if (!r || !started) return;
+  if (pinned && !r.fill) {
+    // 出全屏：版式刚换回来。原生层先留着钉在窗口上，等网页画完再缩回这一块
+    if (unpinning) return;
+    unpinning = true;
+    const at = epoch;
+    afterFrames(WAIT, () => {
+      unpinning = false;
+      if (at !== epoch || !el) return;
+      const now = measure();
+      // 等的过程中又进了全屏：照旧钉着
+      if (now && !now.fill) void send(now);
+    });
+    return;
+  }
+  void send(r);
 };
 
 /** 版式刚换（进、出全屏）：马上量一次、报一次，不等下一帧。看得见的窗口里每帧本来就量，这是给窗口没在画的时候兜底
@@ -178,6 +202,7 @@ export function mountHole(node: HTMLElement, placed: () => void): () => void {
       if (at !== epoch || !hiding) return;
       hiding = false;
       sent = "";
+      pinned = false;
       invoke("player_rect", { x: 0, y: 0, w: 0, h: 0, vh: window.innerHeight, fill: false }).catch(() => undefined);
     });
   };
@@ -188,6 +213,7 @@ function detach() {
   if (!el) return;
   el = null;
   started = false;
+  unpinning = false;
   lastClip = "";
   cancelAnimationFrame(raf);
   raf = 0;
