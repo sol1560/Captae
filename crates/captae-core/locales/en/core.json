@@ -388,5 +388,26 @@
   "用 ffmpeg 截取样片": "Cutting a sample with ffmpeg",
   "代理是 socks，aria2 不支持，这个文件用 Captae 自己的下载器经代理下（一个连接）": "The proxy is SOCKS, which aria2 doesn't support, so Captae's own downloader fetches this file through the proxy (one connection)",
   "用 Captae 自己的下载器下（一个连接）：它跟着跳转走的每一步都查内网地址": "Using Captae's own downloader (one connection): it checks for private-network addresses at every redirect",
-  "这个 M3U8 列表大得不正常，Captae 不读": "This M3U8 playlist is abnormally large, so Captae won't read it"
+  "这个 M3U8 列表大得不正常，Captae 不读": "This M3U8 playlist is abnormally large, so Captae won't read it",
+  "这份剪辑方案是更新版本的 Captae 保存的，这个版本读不了": "These cuts were saved by a newer version of Captae, and this version can't read them",
+  "不知道这个文件有多长，没法剪": "The length of this file is unknown, so it can't be cut",
+  "片段太多了（最多 {max} 段）": "Too many clips (up to {max})",
+  "留白要在 0 到 {max} 秒之间": "Padding must be between 0 and {max} seconds",
+  "第 {n} 段不在这条素材的时长以内": "Clip {n} is outside the length of this item",
+  "第 {n} 段的终点要晚于起点": "Clip {n} must end after it starts",
+  "片段的编号重复了": "Two clips have the same number",
+  "这份剪辑方案里删掉的句子不对": "The deleted lines in these cuts aren't valid",
+  "只有视频和声音能剪": "Only video and audio can be cut",
+  "素材库里这条素材的剪辑方案读不了：{err}": "Couldn't read the cuts saved for this item: {err}",
+  "还没有标出要留的片段": "No clips marked yet",
+  "(剪辑)§按剪辑方案导出、几段拼成一条的文件名后缀：「Sintel (剪辑).mp4」": "(cut)",
+  "读取关键帧失败：{err}": "Couldn't read keyframes: {err}",
+  "这一段已经不在剪辑方案里了": "This clip is no longer in your cuts",
+  "导出「{title}」的 {n} 段": {
+    "one": "Export {n} clip of “{title}”",
+    "other": "Export {n} clips of “{title}”"
+  },
+  "正在导出第 {k} 段，共 {n} 段": "Exporting clip {k} of {n}",
+  "正在导出": "Exporting",
+  "只有视频有画面": "Only videos have frames"
 }

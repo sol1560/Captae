@@ -10,8 +10,9 @@
 //
 // 键盘（照 mpv / IINA）：空格、←→、, .、[ ]、S 截一帧，剪辑里 I / O 标起止；? 弹出快捷键小抄；Esc 回素材库。
 // 动效（docs/MOTION.md）：进出这一页将来照 e「右侧详情」的做法只做 120ms 透明度（键盘进来的不动）；窄窗口的浮卡照 e1 从右边滑进来。静态设计稿里都没加。
+// 撤销、重做是键盘触发的，剪辑方案直接换成上一步的样子，不做动画。
 import { ArrowLeft01Icon, HelpCircleIcon, SubtitleIcon } from "@hugeicons/core-free-icons";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useDeferredValue, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -19,11 +20,12 @@ import { t } from "@/i18n";
 import { Icon, SiteIcon, TipIcon } from "@/parts";
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
 import { secs, siteKey, siteName, type Asset } from "../model";
+import { exportEdl, useEdl, useKeyframes } from "./edit";
 import { nextId, snapTo, subLabel, total, type Edl } from "./model";
 import { playerKey, PlayerView } from "./Player";
 import { Shortcuts } from "./Shortcuts";
 import { ExportBar, Lines, Segments, type SideTab } from "./Side";
-import { exportEdl, useCues, useEdl, useKeyframes, usePlayer } from "./state";
+import { useCues, usePlayer } from "./state";
 import { Timeline } from "./Timeline";
 
 export type BigMode = "view" | "edit";
@@ -44,8 +46,10 @@ export type WorkspaceProps = {
 export function Workspace({ a, mode, onMode, tab, onTab, at, wide, onClose }: WorkspaceProps) {
   const p = usePlayer(a, { at });
   const cues = useCues(a);
-  const keys = useKeyframes(a);
-  const { edl, set: setEdl } = useEdl(a);
+  const { keys, need: needKeys } = useKeyframes(a);
+  const { edl, set: setEdl, undo, redo } = useEdl(a);
+  // 右边那一栏晚一拍跟上：拖时间轴上的段时一路在变，先顾时间轴跟手，列表（可能几百句）随后再画
+  const sideEdl = useDeferredValue(edl);
   const [active, setActive] = useState<number | null>(null);
   const [lossless, setLossless] = useState(true);
   const [markIn, setMarkIn] = useState<number | null>(null);
@@ -71,13 +75,20 @@ export function Workspace({ a, mode, onMode, tab, onTab, at, wide, onClose }: Wo
   };
 
   // 整页的快捷键
-  const live = useRef({ p, edit, doMarkIn, doMarkOut, help, panel, wide });
-  live.current = { p, edit, doMarkIn, doMarkOut, help, panel, wide };
+  const live = useRef({ p, edit, doMarkIn, doMarkOut, help, panel, wide, undo, redo });
+  live.current = { p, edit, doMarkIn, doMarkOut, help, panel, wide, undo, redo };
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       if (el?.closest("input:not([type=range]):not([type=checkbox]), textarea, select, [contenteditable], dialog, [role=menu], [role=listbox]")) return;
       const L = live.current;
+      // 撤销 / 重做（⌘Z / ⇧⌘Z，Windows、Linux 上是 Ctrl，Ctrl+Y 也认）：只在剪辑里，管这次打开期间对剪辑方案的改动
+      if (L.edit && (e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "z" || e.key === "Z" || e.key === "y" || e.key === "Y")) {
+        e.preventDefault();
+        if (e.shiftKey || e.key === "y" || e.key === "Y") L.redo();
+        else L.undo();
+        return;
+      }
       if (e.key === "?") {
         e.preventDefault();
         setHelp((v) => !v);
@@ -128,9 +139,9 @@ export function Workspace({ a, mode, onMode, tab, onTab, at, wide, onClose }: Wo
       )}
       <div className="ws-side-b">
         {edit && tab === "segs" ? (
-          <Segments a={a} p={p} edl={edl} onEdl={setEdl} keys={keys} lossless={lossless} active={active} onActive={setActive} />
+          <Segments a={a} p={p} edl={sideEdl} onEdl={setEdl} keys={keys} lossless={lossless} active={active} onActive={setActive} />
         ) : (
-          <Lines a={a} p={p} cues={cues} edit={edit} edl={edl} onEdl={setEdl} onActive={setActive} />
+          <Lines a={a} p={p} cues={cues} edit={edit} edl={sideEdl} onEdl={setEdl} onActive={setActive} />
         )}
       </div>
       {edit && <ExportBar a={a} edl={edl} lossless={lossless} onLossless={setLossless} />}
@@ -199,8 +210,9 @@ export function Workspace({ a, mode, onMode, tab, onTab, at, wide, onClose }: Wo
               segments={edl.segments}
               active={active}
               onActive={setActive}
-              onSegments={(segments) => setEdl({ ...edl, segments })}
+              onSegments={(segments, opts) => setEdl({ ...edl, segments }, opts)}
               keys={keys}
+              onView={needKeys}
               lossless={lossless}
               fps={p.info?.fps}
               cues={cues}

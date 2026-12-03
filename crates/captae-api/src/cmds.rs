@@ -150,9 +150,16 @@ pub(crate) async fn run(api: &Api, cmd: &str, a: &Args) -> Result<Value, Fail> {
             j(r)
         }
         "library_frames" => j(ops::library::frames(c, a.req("id")?, a.opt("n")?).await?),
-        "library_waveform" => j(ops::library::waveform(c, a.req("id")?, a.opt("n")?).await?),
+        "library_waveform" => j(ops::edit::waveform(c, a.req("id")?, a.opt("n")?, a.opt("from")?, a.opt("to")?).await?),
         "subtitle_tracks" => j(ops::library::subtitle_tracks(c, a.req("id")?, a.opt("refresh")?.unwrap_or(false)).await?),
         "site_snapshot" => j(ops::library::site_snapshot(c, a.req("id")?)?.map(|p| p.display().to_string())),
+
+        // ---------------- 简单剪辑：剪辑方案、按方案导出、时间轴的关键帧和小图
+        "edl_get" => j(ops::edit::edl_get(c, a.req("id")?)?),
+        "edl_set" => j(ops::edit::edl_set(c, a.req("id")?, a.req::<captae_core::edl::Edl>("edl")?)?),
+        "task_export_edl" => j(ops::edit::export_edl(c, a.req("id")?, a.opt::<captae_core::edl_export::ExportOpts>("opts")?.unwrap_or_default()).await?),
+        "library_keyframes" => j(ops::edit::keyframes(c, a.req("id")?, a.opt("from")?, a.opt("to")?).await?),
+        "library_frames_at" => j(ops::edit::frames_at(c, a.req("id")?, a.opt("from")?, a.opt("to")?, a.opt("n")?, a.opt("lane")?).await?),
 
         // ---------------- 分类
         "library_categories" => j(ops::category::list(c)?),

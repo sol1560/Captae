@@ -202,6 +202,8 @@ export type TaskStatus = {
   eta?: number;
   /** 对哪个网页做的（插件按网址下字幕的 subs 任务有） */
   src?: string;
+  /** 分成几步做的任务现在在第几步：[第几步, 共几步]（按剪辑方案导出：第几段、共几段） */
+  step?: [number, number];
 };
 
 /** AI 助手调用记录 */

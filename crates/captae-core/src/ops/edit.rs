@@ -323,6 +323,14 @@ async fn wave_hi(core: &Core, id: i64, src: &Path) -> Result<Arc<Vec<u8>>> {
     Ok(hi)
 }
 
+/// `library_waveform`：不带范围时照旧（`ops::library::waveform`：整条的 n 个峰值，剪辑面板和素材卡片在用）；带了 `from` / `to` 是时间轴要的那一段
+pub async fn waveform(core: &Core, id: i64, n: Option<usize>, from: Option<f64>, to: Option<f64>) -> Result<Vec<f32>> {
+    if from.is_none() && to.is_none() {
+        return super::library::waveform(core, id, n).await;
+    }
+    waveform_at(core, id, n, from, to).await
+}
+
 /// `library_waveform` 带了 `from` / `to` 时：`[from, to]` 这一段的 `n` 个 0..1 的峰值（默认 150，8 到 1000）。
 /// 整条声音只解码一次，放大、挪动都从存下来的峰值里取；高低按整条的最大值算，放大以后和全长时是同一个比例
 pub async fn waveform_at(core: &Core, id: i64, n: Option<usize>, from: Option<f64>, to: Option<f64>) -> Result<Vec<f32>> {

@@ -11,6 +11,7 @@
 //   &eng=update     yt-dlp 有新版；updating 正在更新；rolledback 新版自检没过、已经退回
 // 命令挂到素材库那张表上（mock-library.ts 的 libraryHandlers），同名的以这里为准（逐句字幕换成更全的一份）。
 import type { Asset } from "@/pages/library/model";
+import { cutLines, NO_EDL, type Edl } from "@/pages/library/player/edl";
 import type { MockCtx, MockHandler } from "./mock";
 import { libOf, libraryHandlers } from "./mock-library";
 import { mockAppVersion } from "./mock-update";
@@ -175,13 +176,12 @@ function keyframes(a: Asset): number[] {
 }
 const snap = (L: number[], t: number) => L.reduce((b, x) => (Math.abs(x - t) < Math.abs(b - t) ? x : b), L[0] ?? 0);
 
-type Seg = { id: number; start: number; end: number };
-type Edl = { segments: Seg[]; cut: number[]; pad: number };
+// 剪辑方案：结构和真后端一样（核心库 edl.rs，带版本号 v）；按字幕删句子用界面那份算法（edl.ts，和核心库同一套规则）
 const edls = new Map<number, Edl>();
 function edlOf(a: Asset): Edl {
   let e = edls.get(a.id);
   if (!e) {
-    e = { segments: [], cut: [], pad: 0.3 };
+    e = { ...NO_EDL };
     if (a.id === 124 && EDL === "3") {
       const K = keyframes(a);
       e.segments = [
@@ -190,27 +190,16 @@ function edlOf(a: Asset): Edl {
         { id: 3, start: snap(K, 752), end: 774.5 },
       ];
     }
-    if (a.id === 124 && EDL === "cut3") {
-      e.cut = [52, 63, 96];
-      e.segments = keepAfterCut(a, e.cut);
-    }
+    if (a.id === 124 && EDL === "cut3")
+      e = cutLines(
+        a.durS ?? 0,
+        e,
+        [52, 63, 96],
+        (LINES[a.id] ?? []).map(([start, end]) => ({ start, end })),
+      );
     edls.set(a.id, e);
   }
   return e;
-}
-/** 按字幕删掉几句以后剩下的段（真后端在核心库里算；这里只为演示数据算一遍） */
-function keepAfterCut(a: Asset, cut: number[]): Seg[] {
-  const d = a.durS ?? 0;
-  const L = (LINES[a.id] ?? []).filter(([s]) => cut.includes(s)).sort((x, y) => x[0] - y[0]);
-  const out: Seg[] = [];
-  let from = 0;
-  for (const [s, e] of L) {
-    const stop = Math.max(from, s);
-    if (stop - from > 0.2) out.push({ id: out.length + 1, start: from, end: stop });
-    from = Math.min(d, e);
-  }
-  if (d - from > 0.2) out.push({ id: out.length + 1, start: from, end: d });
-  return out;
 }
 
 /* ---------------- 搜画面 ---------------- */
@@ -389,11 +378,23 @@ const d1Handlers: Record<string, MockHandler> = {
     return { assetId: nid };
   },
 
-  library_keyframes: ({ id }, ctx) => keyframes(need(ctx, id)),
+  // 关键帧：{keys, total, from, to}。不带范围是整条的；带 from / to 是那一截里的，两头各多带一个（真后端太多时才分段给）
+  library_keyframes: ({ id, from, to }, ctx) => {
+    const a = need(ctx, id);
+    const all = keyframes(a);
+    if (from == null && to == null) return { keys: all, total: all.length, from: 0, to: a.durS ?? 0 };
+    const f = Number(from ?? 0);
+    const e = Number(to ?? a.durS ?? 0);
+    const i = Math.max(0, all.findIndex((k) => k >= f) - 1);
+    const j = all.findIndex((k) => k > e);
+    return { keys: all.slice(i, j < 0 ? all.length : j + 1), total: all.length, from: f, to: e };
+  },
   // 胶片条：这一段里均匀取 n 帧（按缩放分级、按需生成，PLAN D）
   library_frames_at: async ({ id, from = 0, to, n = 12 }, ctx) => {
     const a = need(ctx, id);
     const end = Number(to ?? a.durS ?? 0);
+    // n = 0：这条时间轴（lane）不要了，真后端借它停掉还没取的；演示里没有东西可停
+    if (Number(n) === 0) return [];
     const k = Math.max(1, Math.min(40, Number(n)));
     const out: string[] = [];
     for (let i = 0; i < k; i++) out.push(await frameAt(a, Number(from) + ((end - Number(from)) * (i + 0.5)) / k, ctx));
@@ -401,49 +402,61 @@ const d1Handlers: Record<string, MockHandler> = {
   },
 
   edl_get: ({ id }, ctx) => edlOf(need(ctx, id)),
+  // 存：真后端先校验（段在片长以内、起点小于终点），回存下的那一份
   edl_set: ({ id, edl }, ctx) => {
-    edls.set(need(ctx, id).id, edl as Edl);
+    const e = { ...NO_EDL, ...(edl as Edl) };
+    edls.set(need(ctx, id).id, e);
+    return e;
   },
-  // 导出剪辑方案：进度走 task 事件（kind = export）；结果进素材库、挂在原素材下面
+  // 导出剪辑方案：进度走 task 事件（kind = export，step 是 [第几段, 共几段]）；结果进素材库、挂在原素材下面。
+  // 回 {assetId, assetIds, files, secs}：拼成一条时一个文件，各自导出时一段一个
   task_export_edl: async ({ id, opts = {} }, ctx) => {
     const a = need(ctx, id);
     const e = edlOf(a);
     const tid = ++taskSeq;
-    const n = e.segments.length;
-    const send = (pct: number, st: "run" | "ok", note?: string) => {
-      const t = { id: tid, kind: "export", title: `${a.title} · ${n} 段`, assetId: a.id, pct, st, note };
+    const segs = opts.only != null ? e.segments.filter((x) => x.id === opts.only) : e.segments;
+    if (!segs.length) throw new Error("还没有标出要留的片段");
+    const n = segs.length;
+    const send = (pct: number, st: "run" | "ok", k = n) => {
+      const t = { id: tid, kind: "export", title: `导出「${a.title}」的 ${n} 段`, assetId: a.id, pct, st, note: n > 1 ? `正在导出第 ${k} 段，共 ${n} 段` : "正在导出", step: [k, n] as [number, number] };
       ctx.state.tasks.set(tid, t);
       ctx.emit({ type: "task", task: t });
     };
     if (EXP === "run") {
-      send(47, "run", "2");
+      send(47, "run", Math.min(n, 2));
       await new Promise(() => undefined);
     }
     for (const pct of EXP === "done" || ctx.still ? [] : [12, 34, 58, 81]) {
-      send(pct, "run", String(Math.min(n, 1 + Math.floor((pct / 100) * n))));
+      send(pct, "run", Math.min(n, 1 + Math.floor((pct / 100) * n)));
       await sleep(300);
     }
     send(100, "ok");
-    const total = e.segments.reduce((s, x) => s + (x.end - x.start), 0);
-    const nid = ++ctx.state.libraryCount;
     const ext = a.path.split(".").pop() ?? "mp4";
-    libOf(ctx).set(nid, {
-      ...a,
-      id: nid,
-      title: `${a.title} · 剪辑`,
-      path: a.path.replace(/\.[^./]+$/, "") + ` 剪辑.${ext}`,
-      durS: total,
-      dur: `${Math.floor(total / 60)}:${String(Math.round(total % 60)).padStart(2, "0")}`,
-      bytes: (a.bytes * total) / Math.max(1, a.durS ?? total),
-      size: Math.round((a.bytes * total) / Math.max(1, a.durS ?? total) / 1e6) + " MB",
-      parent_id: a.id,
-      created_at: Date.now(),
-      when: "刚刚",
-      day: 0,
-      tags: [...a.tags],
-    });
+    const stem = a.path.replace(/\.[^./]+$/, "");
+    const made = (name: string, secs: number) => {
+      const nid = ++ctx.state.libraryCount;
+      libOf(ctx).set(nid, {
+        ...a,
+        id: nid,
+        title: `${a.title} ${name}`,
+        path: `${stem} ${name}.${ext}`,
+        durS: secs,
+        dur: `${Math.floor(secs / 60)}:${String(Math.round(secs % 60)).padStart(2, "0")}`,
+        bytes: (a.bytes * secs) / Math.max(1, a.durS ?? secs),
+        size: Math.round((a.bytes * secs) / Math.max(1, a.durS ?? secs) / 1e6) + " MB",
+        parent_id: a.id,
+        created_at: Date.now(),
+        when: "刚刚",
+        day: 0,
+        tags: [...a.tags],
+      });
+      return nid;
+    };
+    const total = segs.reduce((x, y) => x + (y.end - y.start), 0);
+    const join = opts.join !== false && n > 1;
+    const ids = join || n === 1 ? [made(n > 1 ? "(剪辑)" : "片段", total)] : segs.map((x, i) => made(`片段 ${i + 1}`, x.end - x.start));
     ctx.emit({ type: "library" });
-    return { assetId: nid, files: opts.join === false ? n : 1 };
+    return { assetId: ids[0], assetIds: ids, files: ids.length, secs: total };
   },
 
   library_frames_search: ({ q, kind }, ctx) => searchFrames(ctx, String(q ?? ""), kind),

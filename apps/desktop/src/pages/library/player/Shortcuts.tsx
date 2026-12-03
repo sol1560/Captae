@@ -15,6 +15,7 @@ const ROWS: Row[] = [
   { label: N_("慢一档、快一档"), keys: [["["], ["]"]] },
   { label: N_("截一帧，存进素材库"), keys: [["S"]] },
   { label: N_("标起点、标终点"), keys: [["I"], ["O"]], edit: true },
+  { label: N_("撤销、重做"), keys: [["mod", "Z"], ["shift", "mod", "Z"]], edit: true },
   { label: N_("回到素材库"), keys: [["Esc"]] },
   { label: N_("看这张小抄"), keys: [["?"]] },
 ];

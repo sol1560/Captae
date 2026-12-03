@@ -1,10 +1,10 @@
 //! 接口的测试：对着临时目录里的 `Core` 起一个只听 127.0.0.1 的服务，用 HTTP 客户端去调。
-//! 覆盖：60 条命令每条至少调一次、权限表（没登记的 403、手机调不了主人才能调的）、按入口多管的那层参数、
+//! 覆盖：65 条命令每条至少调一次、权限表（没登记的 403、手机调不了主人才能调的）、按入口多管的那层参数、
 //! `/files` 的越界路径、`/events` 收得到任务事件。
 //!
 //! 要外部工具的命令：本机有 ffmpeg / ffprobe 时真的跑（和核心库的端到端测试一样）；yt-dlp、Python 用假程序（sh 脚本），
 //! 不联网、不装东西。没有 ffmpeg 时那几条命令照样调一次，只核对它确实进到了命令里（回的是命令自己的失败，不是 403 / 参数不对）。
-//! 假程序是 sh 脚本，所以「60 条命令每条调一次」那一项只在 unix 跑（和核心库里写成大段 sh 的测试一样）；别的几项各平台都跑。
+//! 假程序是 sh 脚本，所以「65 条命令每条调一次」那一项只在 unix 跑（和核心库里写成大段 sh 的测试一样）；别的几项各平台都跑。
 
 // Windows 上那一项不编译，只给它用的几个帮手（假的登录存储、生成测试视频……）就没人用了，不为这个报警告
 #![cfg_attr(not(unix), allow(dead_code, unused_mut, unused_imports))]
@@ -26,7 +26,7 @@ struct T {
     http: reqwest::Client,
     /// `http://127.0.0.1:<端口>`
     base: String,
-    /// 调过哪些命令（最后核对 60 条都调过）
+    /// 调过哪些命令（最后核对 65 条都调过）
     called: Mutex<BTreeSet<String>>,
 }
 
@@ -227,9 +227,9 @@ fn cookie(domain: &str, name: &str) -> captae_core::login::Cookie {
     serde_json::from_value(json!({"domain": domain, "name": name, "value": "v", "path": "/", "secure": true, "expirationDate": 4102444800.0_f64})).unwrap()
 }
 
-// ------------------------------------------------------------------ 60 条命令
+// ------------------------------------------------------------------ 65 条命令
 
-/// 60 条命令每条至少调一次（`Web` 入口：主人，全部能调），能核对结果的核对结果
+/// 65 条命令每条至少调一次（`Web` 入口：主人，全部能调），能核对结果的核对结果
 #[cfg(unix)]
 #[tokio::test]
 async fn every_command_is_called() {
@@ -402,6 +402,51 @@ async fn every_command_is_called() {
         t.call("task_concat", json!({"ids": [a, b]})).await.ran();
         t.call("task_cut_lines", json!({"lines": [{"id": a, "start": 0.2, "end": 0.8}]})).await.ran();
     }
+    // ---------------- 简单剪辑：剪辑方案、关键帧、时间轴的小图和波形、按方案导出
+    assert_eq!(t.call("edl_get", json!({"id": a})).await.ok(), json!({"v": 1, "segments": [], "cut": [], "pad": 0.3}), "没存过：默认的");
+    t.call("edl_get", json!({"id": 9999})).await.failed();
+    t.call("edl_set", json!({"id": a})).await.bad_request();
+    let plan = json!({"segments": [{"id": 1, "start": 0.2, "end": 0.9}, {"id": 2, "start": 1.2, "end": 1.9}], "cut": [1.0], "pad": 0.5});
+    if ffmpeg {
+        let saved = t.call("edl_set", json!({"id": a, "edl": plan})).await.ok();
+        assert_eq!((saved["v"].as_u64(), saved["segments"].as_array().map(Vec::len), saved["cut"].clone(), saved["pad"].as_f64()), (Some(1), Some(2), json!([1.0]), Some(0.5)), "{saved}");
+        assert_eq!(t.call("edl_get", json!({"id": a})).await.ok(), saved);
+        // 段超出片长：存不进去，原来的还在
+        t.call("edl_set", json!({"id": a, "edl": {"segments": [{"id": 1, "start": 0, "end": 99}]}})).await.failed();
+        assert_eq!(t.call("edl_get", json!({"id": a})).await.ok(), saved);
+        // 关键帧（测试片半秒一个）：整条的、一截里的（两头各多带一个）
+        let keys = t.call("library_keyframes", json!({"id": a})).await.ok();
+        assert_eq!((keys["total"].as_u64(), keys["keys"].clone()), (Some(4), json!([0.0, 0.5, 1.0, 1.5])), "{keys}");
+        assert_eq!(t.call("library_keyframes", json!({"id": a, "from": 0.6, "to": 0.9})).await.ok()["keys"], json!([0.5, 1.0]));
+        // 时间轴的小图和一段波形
+        let frames: Vec<PathBuf> = serde_json::from_value(t.call("library_frames_at", json!({"id": a, "from": 0, "to": 2, "n": 4, "lane": "测试"})).await.ok()).unwrap();
+        assert_eq!(frames.len(), 4);
+        assert!(frames.iter().all(|f| f.is_file() && f.starts_with(t.core.paths.thumbs.join("strip"))), "{frames:?}");
+        assert_eq!(t.call("library_frames_at", json!({"id": a, "n": 0, "lane": "测试"})).await.ok(), json!([]), "这个 lane 不要了");
+        let wave: Vec<f32> = serde_json::from_value(t.call("library_waveform", json!({"id": a, "n": 20, "from": 0.5, "to": 1.5})).await.ok()).unwrap();
+        assert_eq!(wave.len(), 20);
+        // 导出：无损拼成一条（每段从关键帧开始）；是一个后台任务（kind = export，带第几段）；结果挂在原素材下面、标成片段
+        let r = t.call("task_export_edl", json!({"id": a, "opts": {"lossless": true, "join": true}})).await.ok();
+        assert!(Path::new(r["path"].as_str().unwrap()).is_file(), "{r}");
+        assert_eq!((r["files"].as_u64(), r["ranges"].clone()), (Some(1), json!([[0.0, 0.9], [1.0, 1.9]])), "{r}");
+        let made = t.core.lib.get(r["assetId"].as_i64().unwrap()).unwrap().unwrap();
+        assert_eq!((made.parent_id, made.clip), (Some(a), true));
+        let ev = ws.next_where("导出任务做完", |v| v["type"] == "task" && v["task"]["kind"] == "export" && v["task"]["st"] == "ok" && v["task"]["assetId"] == a).await;
+        assert_eq!(ev["task"]["step"], json!([2, 2]), "{ev}");
+        // 精确、各自导出：一段一个文件；只导出一段
+        let r = t.call("task_export_edl", json!({"id": a, "opts": {"lossless": false, "join": false}})).await.ok();
+        assert_eq!((r["files"].as_u64(), r["assetIds"].as_array().map(Vec::len)), (Some(2), Some(2)), "{r}");
+        assert_eq!(t.call("task_export_edl", json!({"id": a, "opts": {"only": 2}})).await.ok()["files"], 1);
+    } else {
+        t.call("edl_set", json!({"id": a, "edl": plan})).await.ran();
+        t.call("library_keyframes", json!({"id": a})).await.ran();
+        t.call("library_frames_at", json!({"id": a, "n": 4})).await.ran();
+        t.call("library_waveform", json!({"id": a, "n": 20, "from": 0.5, "to": 1.5})).await.ran();
+        t.call("task_export_edl", json!({"id": a})).await.ran();
+    }
+    t.call("task_export_edl", json!({"id": 9999})).await.failed();
+    t.call("library_keyframes", json!({})).await.bad_request();
+
     // 给人看的话跟着界面语言走（CI、容器里是英文），和词表里的那一句比，不按中文字判断
     assert_eq!(t.call("task_concat", json!({"ids": [a]})).await.failed(), tr!("至少选两段视频"));
     t.call("task_cut_lines", json!({"lines": []})).await.failed();
@@ -482,7 +527,7 @@ async fn every_command_is_called() {
     assert_eq!(yt(&t.call("login_sites", json!({})).await.ok())["state"], "out");
     assert!(t.call("login_logout", json!({"site": "不是网站"})).await.failed().contains("不是网站"));
 
-    // ---------------- 最后：移除一条素材；60 条都调过
+    // ---------------- 最后：移除一条素材；65 条都调过
     t.call("library_remove", json!({"id": did})).await.ok();
     assert!(t.core.lib.get(did).unwrap().is_none() && dl.is_file(), "只去掉记录，不碰文件");
     t.call("library_remove", json!({"id": did})).await.failed();
@@ -527,7 +572,7 @@ async fn entries_and_allow_list() {
             t.call(cmd, json!({})).await.forbidden();
         }
     }
-    // 表里的 60 条：手机只调得到登记了 Lan 的那 9 条，别的全是 403；连请求体不是 JSON 也先看权限
+    // 表里的 65 条：手机只调得到登记了 Lan 的那 9 条，别的全是 403；连请求体不是 JSON 也先看权限
     let mut lan_ok = vec![];
     for c in COMMANDS {
         let r = lan.http.post(format!("{}/api/{}", lan.base, c.name)).body("{不是 JSON").send().await.unwrap();

@@ -46,7 +46,7 @@ const fn anyone(name: &'static str) -> Cmd {
     Cmd { name, entries: ANYONE }
 }
 
-/// 进接口的 60 条命令（S3 验证时归的类：原型里实现过的 26 条，加上「搬过去就能用」的 33 条；1.0 新加的 `engine_parts` 1 条）。
+/// 进接口的 65 条命令（S3 验证时归的类：原型里实现过的 26 条，加上「搬过去就能用」的 33 条；1.0 新加的 `engine_parts` 1 条、简单剪辑 5 条）。
 /// 加一条命令：在这里登记它和能调它的入口，在 `cmds.rs` 的 `run` 里接上；不登记的调不到
 pub const COMMANDS: &[Cmd] = &[
     // ---- 启动、设置、状态
@@ -93,6 +93,12 @@ pub const COMMANDS: &[Cmd] = &[
     owner("library_waveform"),
     owner("subtitle_tracks"),
     owner("site_snapshot"),
+    // ---- 简单剪辑（1.0）：读写剪辑方案、按方案导出、时间轴的关键帧和小图。主人才能调；手机（Lan）先不放开
+    owner("edl_get"),
+    owner("edl_set"),
+    owner("task_export_edl"),
+    owner("library_keyframes"),
+    owner("library_frames_at"),
     // ---- 分类
     anyone("library_categories"),
     owner("category_save"),
@@ -185,13 +191,13 @@ mod tests {
 
     #[test]
     fn table_is_sane() {
-        assert_eq!(COMMANDS.len(), 60, "S3 归的类 26 + 33，加 1.0 新加的 engine_parts");
+        assert_eq!(COMMANDS.len(), 65, "S3 归的类 26 + 33，加 1.0 新加的 engine_parts 和简单剪辑的 5 条");
         assert_eq!(ELSEWHERE.len(), 44, "S3 归的类：服务器上没有意义的 43 条，加 1.0 新加的 open_licenses");
         let mut names: Vec<&str> = COMMANDS.iter().map(|c| c.name).chain(ELSEWHERE.iter().map(|c| c.0)).collect();
         names.sort_unstable();
         let n = names.len();
         names.dedup();
-        assert_eq!((n, names.len()), (104, 104), "104 条 Tauri 命令每条只归一类");
+        assert_eq!((n, names.len()), (109, 109), "109 条 Tauri 命令每条只归一类");
         // 桌面端什么都能调；手机能调的网页版都能调
         for c in COMMANDS {
             assert!(c.entries.contains(&Desktop), "{}", c.name);

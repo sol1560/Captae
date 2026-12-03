@@ -189,10 +189,10 @@ pub async fn library_frames(app: State<'_, App>, id: i64, n: Option<usize>) -> R
     ops::library::frames(&app.core, id, n).await.map_err(e)
 }
 
-/// 声音波形：`n` 个 0..1 的峰值，缓存成 JSON。
+/// 声音波形：`n` 个 0..1 的峰值，缓存成 JSON。带了 `from` / `to`（时间轴放大以后）是那一段的，从整条存下来的峰值里取
 #[tauri::command]
-pub async fn library_waveform(app: State<'_, App>, id: i64, n: Option<usize>) -> R<Vec<f32>> {
-    ops::library::waveform(&app.core, id, n).await.map_err(e)
+pub async fn library_waveform(app: State<'_, App>, id: i64, n: Option<usize>, from: Option<f64>, to: Option<f64>) -> R<Vec<f32>> {
+    ops::edit::waveform(&app.core, id, n, from, to).await.map_err(e)
 }
 
 /// 字幕面板要知道的：网站上有哪些字幕（按素材缓存）、文件有没有声音、

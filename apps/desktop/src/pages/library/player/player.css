@@ -417,6 +417,17 @@
   background-repeat: repeat-x;
   opacity: 0.5;
 }
+/* 小图那一排：第一批取到时从封面淡入 300ms（只动透明度，减少动效时也保留）；这条素材淡入过一次以后不再重播（Timeline.tsx 的 FilmFrames） */
+.tl-frames {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  height: 100%;
+}
+.tl-frames[data-fade] {
+  animation: cp-fade-in 300ms var(--ease-out-quint);
+}
 .tl-film img {
   position: relative;
   flex: 1 1 0;
@@ -964,12 +975,15 @@
 /* 导出栏 */
 .ws-export {
   flex: none;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
   margin-top: 8px;
   padding: 12px 2px 2px;
   border-top: 0.5px solid var(--line-2);
+}
+/* 「导出中」和平时的样子互换（parts 的 Swap）：里面那一层才是一行行排的 */
+.ws-export-in > div {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 .ws-opt {
   display: grid;

@@ -6,7 +6,9 @@
 // - 无损（按关键帧）时：起点只能落在关键帧上，拖的时候直接吸过去；终点随意。
 // - 放大以后下面多一条全长的小条：看得出现在看的是哪一截，点一下挪过去。
 // - 键盘：段两端的把手能用 Tab 走到，←→ 挪一帧（按这条片子的帧率），按住 Shift 挪 1 秒；无损时起点照旧只落在关键帧上。
-// 动效（docs/MOTION.md j）：拖动 1:1 跟手、不加缓动；胶片条的帧取到时淡入 300ms（只动透明度）。其余不动。
+// 动效（docs/MOTION.md j）：拖动 1:1 跟手、不加缓动、松手不带惯性（标的是一个时间点，停在手停的地方）；
+// 胶片条的帧第一次取到时从封面淡入 300ms（只动透明度，减少动效时也留着），这条素材淡入过就不再重播；
+// 放大、挪动以后换上来的那一批直接换（跟着操作变的数据不做动画）。其余不动。
 import { MinusSignIcon, PlusSignIcon } from "@hugeicons/core-free-icons";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as RKeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import { Button } from "@/components/ui/button";
@@ -15,6 +17,7 @@ import { t } from "@/i18n";
 import { fileSrc, invoke } from "@/lib/bridge";
 import { TipIcon } from "@/parts";
 import type { Asset } from "../model";
+import type { SetOpts } from "./edit";
 import { keyBefore, keyNext, mmss, mmssd, nextId, snapTo, sorted, type Cue, type Segment } from "./model";
 
 type Drag = { kind: "seek" } | { kind: "new"; from: number; id: number | null; x0: number } | { kind: "edge"; id: number; edge: "start" | "end" };
@@ -29,8 +32,11 @@ export type TimelineProps = {
   segments: Segment[];
   active: number | null;
   onActive: (id: number | null) => void;
-  onSegments: (next: Segment[]) => void;
+  /** 改了段。拖的时候一路带 live（只换样子），松手时不带 live 再给一次（这才存、才算一步撤销） */
+  onSegments: (next: Segment[], opts?: SetOpts) => void;
   keys: number[] | null;
+  /** 现在看的是哪一截（关键帧多到分段给的片子，跟着这一截去要） */
+  onView?: (from: number, to: number) => void;
   /** 无损导出：起点吸到关键帧 */
   lossless: boolean;
   /** 这条片子一秒几帧（把手上按方向键挪一帧用）；不知道时按 24 */
@@ -47,19 +53,32 @@ export type TimelineProps = {
 const STEPS = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800];
 const stepFor = (span: number) => STEPS.find((s) => span / s <= 9) ?? 3600;
 
-/** 这一截的胶片条（按缩放分级、按需要取）。帧没到之前留着上一批，不闪 */
+/** 每条时间轴一个名字：后端按它认「同一条时间轴又来了新的请求」，上一次里还没取的小图就不取了 */
+let laneSeq = 0;
+
+/** 这一截的胶片条（按缩放分级、按需要取）。帧没到之前留着上一批，不闪。
+ *  换了一截（放大、挪动）马上要新的，上一次还没取的那几张后端不再取；离开时说一声不要了 */
 function useStrip(a: Asset, from: number, to: number, n: number): string[] {
   const [L, setL] = useState<string[]>([]);
+  const [lane] = useState(() => `tl-${++laneSeq}`);
+  const on = a.type === "video" && a.exists;
   useEffect(() => {
-    if (a.type !== "video" || !a.exists) return setL([]);
-    let on = true;
-    invoke<string[]>("library_frames_at", { id: a.id, from, to, n })
-      .then((r) => on && setL(r))
+    if (!on) return setL([]);
+    let live = true;
+    invoke<string[]>("library_frames_at", { id: a.id, from, to, n, lane })
+      .then((r) => live && setL(r))
+      // 被新的请求顶掉（CANCELLED）、取不出来：留着上一批
       .catch(() => undefined);
     return () => {
-      on = false;
+      live = false;
     };
-  }, [a.id, a.type, a.exists, from, to, n]);
+  }, [a.id, on, from, to, n, lane]);
+  useEffect(() => {
+    if (!on) return;
+    return () => {
+      invoke("library_frames_at", { id: a.id, n: 0, lane }).catch(() => undefined);
+    };
+  }, [a.id, on, lane]);
   return L;
 }
 function usePeaks(a: Asset, from: number, to: number, n: number): number[] | null {
@@ -85,11 +104,20 @@ export function Timeline(p: TimelineProps) {
   /** 正在拖的那一端旁边的小字：时间，和吸没吸到关键帧 */
   const [tip, setTip] = useState<{ at: number; snapped: boolean; len?: number } | null>(null);
   const track = useRef<HTMLDivElement>(null);
+  /** 拖的时候最后给出去的那一份：松手时照它记一步 */
+  const dragged = useRef<Segment[] | null>(null);
   useEffect(() => setView([0, dur]), [a.id, dur]);
 
   const [from, to] = view;
   const span = Math.max(0.001, to - from);
   const zoomed = span < dur - 0.01;
+  const { onView } = p;
+  useEffect(() => onView?.(from, to), [onView, from, to]);
+  /** 拖动中：只换样子 */
+  const drawing = (next: Segment[]) => {
+    dragged.current = next;
+    p.onSegments(next, { live: true });
+  };
   const x = (s: number) => ((s - from) / span) * 100;
   const inView = (s: number) => s >= from - 0.001 && s <= to + 0.001;
 
@@ -166,7 +194,7 @@ export function Timeline(p: TimelineProps) {
       const s0 = startAt(Math.min(drag.from, at));
       const e0 = Math.max(drag.from, at, s0 + 0.2);
       const id = drag.id ?? nextId(segments);
-      p.onSegments(drag.id == null ? [...segments, { id, start: s0, end: e0 }] : segments.map((s) => (s.id === id ? { ...s, start: s0, end: e0 } : s)));
+      drawing(drag.id == null ? [...segments, { id, start: s0, end: e0 }] : segments.map((s) => (s.id === id ? { ...s, start: s0, end: e0 } : s)));
       if (drag.id == null) {
         setDrag({ ...drag, id });
         p.onActive(id);
@@ -179,12 +207,12 @@ export function Timeline(p: TimelineProps) {
     if (!cur) return;
     if (drag.edge === "start") {
       const s0 = Math.min(startAt(at), cur.end - 0.2);
-      p.onSegments(segments.map((s) => (s.id === cur.id ? { ...s, start: s0 } : s)));
+      drawing(segments.map((s) => (s.id === cur.id ? { ...s, start: s0 } : s)));
       p.onSeek(s0, true);
       setTip({ at: s0, snapped: p.lossless && video && !!keys?.length, len: cur.end - s0 });
     } else {
       const e0 = Math.max(at, cur.start + 0.2);
-      p.onSegments(segments.map((s) => (s.id === cur.id ? { ...s, end: e0 } : s)));
+      drawing(segments.map((s) => (s.id === cur.id ? { ...s, end: e0 } : s)));
       // 画面跟着端点走（靠 libmpv 的精确跳转）
       p.onSeek(e0, true);
       setTip({ at: e0, snapped: false, len: e0 - cur.start });
@@ -192,6 +220,9 @@ export function Timeline(p: TimelineProps) {
   };
   const up = () => {
     if (drag) p.onSeek(pos);
+    // 松手：拖出来的这一份记成一步（存、能撤销）
+    if (dragged.current) p.onSegments(dragged.current);
+    dragged.current = null;
     setDrag(null);
     setTip(null);
   };
@@ -219,11 +250,11 @@ export function Timeline(p: TimelineProps) {
         // 下一个关键帧已经到终点了：不动（不能为了留出最短的一段把起点放到关键帧外面）
         if (v > cur.end - 0.2) return;
       } else v = Math.min(v, cur.end - 0.2);
-      p.onSegments(segments.map((x) => (x.id === id ? { ...x, start: v } : x)));
+      p.onSegments(segments.map((x) => (x.id === id ? { ...x, start: v } : x)), { tag: `${id}:start` });
       setTip({ at: v, snapped: snap, len: cur.end - v });
     } else {
       v = Math.max(cur.start + 0.2, Math.min(dur, cur.end + d));
-      p.onSegments(segments.map((x) => (x.id === id ? { ...x, end: v } : x)));
+      p.onSegments(segments.map((x) => (x.id === id ? { ...x, end: v } : x)), { tag: `${id}:end` });
       setTip({ at: v, snapped: false, len: v - cur.start });
     }
     p.onSeek(v);
@@ -299,9 +330,7 @@ export function Timeline(p: TimelineProps) {
           {video && (
             <div className="tl-film" aria-hidden>
               {a.thumb && <span className="tl-film-cover" style={{ backgroundImage: `url("${fileSrc(a.thumb)}")` }} />}
-              {frames.map((src, i) => (
-                <img key={i} src={fileSrc(src)} alt="" draggable={false} />
-              ))}
+              {frames.length > 0 && <FilmFrames key={a.id} id={a.id} L={frames} />}
             </div>
           )}
           {video && (
@@ -393,6 +422,24 @@ export function Timeline(p: TimelineProps) {
         </div>
       )}
     </section>
+  );
+}
+
+/** 这次打开以来胶片条已经淡入过的素材：再打开、换一截都直接显示（同 Trim.tsx 的 Strip） */
+const shownFilms = new Set<number>();
+
+/** 胶片条的那一排小图。第一批取到时从封面淡入；要不要淡入在挂上的那一刻定下来，之后不变（中途改掉会把正在播的淡入截断） */
+function FilmFrames({ id, L }: { id: number; L: string[] }) {
+  const [fade] = useState(() => !shownFilms.has(id));
+  useEffect(() => {
+    shownFilms.add(id);
+  }, [id]);
+  return (
+    <span className="tl-frames" data-fade={fade || undefined}>
+      {L.map((src, i) => (
+        <img key={i} src={fileSrc(src)} alt="" draggable={false} />
+      ))}
+    </span>
   );
 }
 

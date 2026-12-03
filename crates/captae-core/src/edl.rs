@@ -28,6 +28,8 @@ pub const MIN_SEGMENT: f64 = 0.01;
 
 /// 两个时间差不到这么多就当成挨着（秒）
 const EPS: f64 = 0.05;
+/// 终点比片长多出不到这么多（秒）的收回到片长，不算错：播放器读到的时长和素材库里记的（ffprobe 读的）能差零点几秒，拖到头就是这种
+const OVER: f64 = 1.0;
 /// 减完剩下不到这么长的一小截不要（秒）：界面上拖出来的段最短也是这么长
 const MIN_PIECE: f64 = 0.2;
 /// 前后两句都删了、中间隔着不到这么久（秒）：中间这一点也删掉，留着只是画面一闪
@@ -81,7 +83,7 @@ impl Edl {
     }
 
     /// 校验并整理：段在片长以内、起点小于终点、段数有上限、编号不重复；`cut` 去重排好。`dur` 是这条素材的时长（秒）。
-    /// 终点比片长多出一点点（界面上拖到头、时长四舍五入）的收回到片长，不算错
+    /// 终点比片长多出一点（界面上拖到头，见 OVER）的收回到片长，不算错
     pub fn checked(mut self, dur: f64) -> Result<Edl> {
         if self.v > VERSION {
             bail!(tr!("这份剪辑方案是更新版本的 Captae 保存的，这个版本读不了"));
@@ -91,14 +93,14 @@ impl Edl {
             bail!(tr!("不知道这个文件有多长，没法剪"));
         }
         if self.segments.len() > MAX_SEGMENTS {
-            bail!(tr!("片段太多了（最多 {n} 段）", n = MAX_SEGMENTS));
+            bail!(tr!("片段太多了（最多 {max} 段）", max = MAX_SEGMENTS));
         }
         if !(self.pad.is_finite() && (0.0..=MAX_PAD).contains(&self.pad)) {
-            bail!(tr!("留白要在 0 到 {n} 秒之间", n = MAX_PAD as u32));
+            bail!(tr!("留白要在 0 到 {max} 秒之间", max = MAX_PAD as u32));
         }
         let mut ids = std::collections::HashSet::new();
         for (k, s) in self.segments.iter_mut().enumerate() {
-            if !(s.start.is_finite() && s.end.is_finite()) || s.start < -EPS || s.end > dur + EPS {
+            if !(s.start.is_finite() && s.end.is_finite()) || s.start < -EPS || s.end > dur + OVER {
                 bail!(tr!("第 {n} 段不在这条素材的时长以内", n = k + 1));
             }
             s.start = s.start.max(0.0);
@@ -320,7 +322,8 @@ mod tests {
         let e = Edl { segments: vec![seg(1, -0.01, 30.03)], ..Default::default() }.checked(30.0).unwrap();
         assert_eq!((e.segments[0].start, e.segments[0].end), (0.0, 30.0));
         let bad = |e: Edl, dur: f64| e.checked(dur).is_err();
-        assert!(bad(Edl { segments: vec![seg(1, 0.0, 31.0)], ..Default::default() }, 30.0), "超出片长");
+        assert!(bad(Edl { segments: vec![seg(1, 0.0, 31.5)], ..Default::default() }, 30.0), "超出片长");
+        assert!(bad(Edl { segments: vec![seg(1, 30.2, 30.6)], ..Default::default() }, 30.0), "收回到片长以后是空的");
         assert!(bad(Edl { segments: vec![seg(1, -1.0, 3.0)], ..Default::default() }, 30.0), "起点是负的");
         assert!(bad(Edl { segments: vec![seg(1, 5.0, 5.0)], ..Default::default() }, 30.0), "起点等于终点");
         assert!(bad(Edl { segments: vec![seg(1, 8.0, 5.0)], ..Default::default() }, 30.0), "起点晚于终点");
