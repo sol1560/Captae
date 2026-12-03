@@ -1,4 +1,7 @@
-//! 直链的 Rust 下载器：手机上没有 aria2c，Runner 说没有 aria2c 时（`tools::Runner::has`）`aria2::download` 把直链交给这里。
+//! 直链的 Rust 下载器。`aria2::download` 在这几种情况把直链交给这里：
+//! - 没有 aria2c（手机上，`tools::Runner::has`）；
+//! - 代理是 socks（aria2 不支持 socks，交给它就成了悄悄直连；这里用的 reqwest 认 socks5 / socks5h，带用户名密码的也认）；
+//! - 服务器模式（对所有任务都拦内网地址）：这里用的客户端每连一次都查，跳转以后的地址也查得到，aria2c 自己跟着跳转走、拦不住。
 //!
 //! 一个连接，按 Range 续传。下到一半的文件直接写在保存位置，旁边放一个和 aria2 同名的标记文件 `<文件>.aria2`，
 //! 队列里现成的规矩就都能接着用：同名文件旁边有标记 = 这个任务自己没下完、接着下；没有标记 = 已经有的文件、换个名字；
@@ -52,10 +55,69 @@ async fn save_mark(p: &Path, m: &Mark) -> Result<()> {
     tokio::fs::write(p, serde_json::to_vec(m)?).await.map_err(io_err)
 }
 
+/// 录电台流（会一直播下去的音频流）：一个连接一直往 `target` 里写，点了「停止并保存」（`ctx.finish`）或者电台自己断开就返回 Ok，
+/// 录到的部分由 `aria2::record` 整理（和交给 aria2c 录时一样）。连不上、中途断了返回错误
+pub(super) async fn stream(ctx: &Ctx, url: &str, target: &Path) -> Result<()> {
+    let req = ctx.h.snapshot().req;
+    let mut r = ctx.http.get(url);
+    for (k, v) in &req.headers {
+        r = r.header(k, v);
+    }
+    r = ctx.auth.jar().apply(r, url, &req.headers);
+    let resp = tokio::select! {
+        r = r.send() => r.map_err(|e| crate::errors::from_reqwest(&e, url))?,
+        _ = ctx.finish.cancelled() => {
+            ctx.note_stopping();
+            return Ok(());
+        }
+    };
+    if !resp.status().is_success() {
+        return Err(crate::errors::http_status(resp.status().as_u16(), url).into());
+    }
+    let mut file = tokio::fs::File::create(target).await.map_err(io_err)?;
+    let mut meter = SpeedMeter::default();
+    let mut got = 0u64;
+    let mut last = Instant::now() - TICK;
+    let mut body = resp.bytes_stream();
+    loop {
+        let chunk = tokio::select! {
+            c = body.next() => c,
+            _ = ctx.finish.cancelled() => {
+                ctx.note_stopping();
+                break;
+            }
+        };
+        match chunk {
+            Some(Ok(b)) => {
+                // 不攒着：Captae 中途被结束时，录到的都已经在文件里
+                file.write_all(&b).await.map_err(io_err)?;
+                got += b.len() as u64;
+                if last.elapsed() >= TICK {
+                    last = Instant::now();
+                    file.flush().await.map_err(io_err)?;
+                    let sp = meter.push(got as f64);
+                    ctx.h.update(|j| {
+                        j.got = mb(got as f64);
+                        j.speed = mb(sp);
+                    });
+                }
+            }
+            Some(Err(e)) => {
+                file.flush().await.map_err(io_err)?;
+                return Err(crate::errors::from_reqwest(&e, url).into());
+            }
+            // 电台自己断开了（直播结束）
+            None => break,
+        }
+    }
+    file.flush().await.map_err(io_err)?;
+    Ok(())
+}
+
 /// 下载 `url` 到 `target`（文件名、换名字、任务上记的路径已经由 `aria2::download` 定好）
 pub async fn run(ctx: &Ctx, url: &str, target: &Path) -> Result<Output> {
     if ctx.live() {
-        // 电台流要 ffmpeg 整理成能拖动的文件，手机上还没有 ffmpeg（M3）
+        // 电台流要 ffmpeg 整理成能拖动的文件，手机上还没有 ffmpeg（M3）。有 ffmpeg 的走 `stream`（aria2::record）
         anyhow::bail!("{}", crate::tr!("手机上还不能录电台直播"));
     }
     let req = ctx.h.snapshot().req;

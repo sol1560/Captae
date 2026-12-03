@@ -141,6 +141,17 @@ pub struct AddRequest {
     /// 任务结束、被取消时按它回写订阅（选条目拆出来的任务也带着）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sub_item: Option<i64>,
+    /// 地址是网页给的（插件「发给 AI」交来的；插件的下载按 `origin` 是 extension、`from_sniff` 认）：
+    /// 不管桌面端还是服务器模式，都不读本机和内网的地址（`AddRequest::from_web`）
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub web: bool,
+}
+
+impl AddRequest {
+    /// 这个地址是不是网页给的（经浏览器插件来的）。是的话一律查内网地址：网页不该能让 Captae 去读本机和内网
+    pub fn from_web(&self) -> bool {
+        self.web || self.from_sniff || self.origin.as_deref() == Some("extension")
+    }
 }
 
 /// 只下视频里的一段：开始、结束（秒）。
@@ -469,7 +480,8 @@ impl Job {
         self.log_lv(text, "err");
     }
     fn log_lv(&mut self, text: impl Into<String>, lv: &'static str) {
-        self.log.push(LogLine(crate::util::now_ms(), text.into(), lv));
+        // 代理地址里的密码不进任务记录（net::scrub）
+        self.log.push(LogLine(crate::util::now_ms(), crate::net::scrub(&text.into()).into_owned(), lv));
         if self.log.len() > 200 {
             self.log.remove(0);
         }

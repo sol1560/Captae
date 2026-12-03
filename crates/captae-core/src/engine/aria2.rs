@@ -191,6 +191,8 @@ pub fn probe_info(h: &Head) -> MediaInfo {
 
 /// `own`：保存位置里的这个文件是不是这个任务自己上次下到一半的（暂停、重开 Captae 以后接着下）。
 pub async fn download(ctx: &Ctx, url: &str, out_dir: &Path, name: &str, own: bool) -> Result<Output> {
+    // 内网地址：交出去之前查一次（不是任务原来那条链接的地址也从这里走，比如视频号解析出来的）
+    crate::net::guard_url(&ctx.tools, url).await?;
     let req = ctx.h.snapshot().req;
     let threads = req.threads.unwrap_or(ctx.settings.threads);
     let target: PathBuf = out_dir.join(name);
@@ -205,12 +207,23 @@ pub async fn download(ctx: &Ctx, url: &str, out_dir: &Path, name: &str, own: boo
     ctx.h.update(|j| j.path = Some(target.clone()));
     ctx.h.persist();
     // 没有 aria2c（手机上，按 Runner 判断，不看编译开关）：交给 Rust 自己的下载器，同样用 `<文件>.aria2` 标记没下完的文件（direct.rs）。
-    // 桌面端的 Runner 一律说有，找不到 aria2c 时照旧报 tool
-    if !ctx.tools.has(Tool::Aria2) {
-        return super::direct::run(ctx, url, &target).await;
+    // 桌面端的 Runner 一律说有，找不到 aria2c 时照旧报 tool。
+    // 有 aria2c 也不交给它的两种情况（`avoid`）：这个地址要走 socks 代理（aria2 不支持 socks，交给它就是悄悄直连）；
+    // 这个 Core 对所有任务都拦内网地址（服务器模式：aria2c 自己跟着跳转走，跳到内网拦不住）
+    let builtin = match (ctx.tools.has(Tool::Aria2), avoid(ctx, url)) {
+        (false, _) => true,
+        (true, Some(why)) => {
+            ctx.h.update(|j| j.log(why));
+            true
+        }
+        (true, None) => false,
+    };
+    // 录电台要 ffmpeg 整理；手机上还没有，direct::run 里报「手机上还不能录电台直播」
+    if ctx.live() && (!builtin || ctx.tools.has(Tool::Ffmpeg)) {
+        return record(ctx, url, out_dir, &final_name, builtin).await;
     }
-    if ctx.live() {
-        return record(ctx, url, out_dir, &final_name).await;
+    if builtin {
+        return super::direct::run(ctx, url, &target).await;
     }
     match run(ctx, url, out_dir, &final_name, threads).await {
         // 有的网站不让同一个文件同时开多个连接，多开的那一路回 403 / 429，整个下载就停了：改成一个连接，接着同一个文件下
@@ -222,6 +235,17 @@ pub async fn download(ctx: &Ctx, url: &str, out_dir: &Path, name: &str, own: boo
     }
 }
 
+/// 有 aria2c 也不用它的原因（记进任务记录）；None = 照常交给 aria2c
+fn avoid(ctx: &Ctx, url: &str) -> Option<String> {
+    if ctx.tools.proxy().socks_for(url) {
+        return Some(tr!("代理是 socks，aria2 不支持，这个文件用 Captae 自己的下载器经代理下（一个连接）"));
+    }
+    if ctx.h.blocks_internal_everywhere() {
+        return Some(tr!("用 Captae 自己的下载器下（一个连接）：它跟着跳转走的每一步都查内网地址"));
+    }
+    None
+}
+
 /// 多开连接被网站拒了（其中一路回 403 / 429）。Dropbox 的大文件 16 路时有一路 403，单路能下完（2026-11-24 实测 dropbox-8b4b13）；
 /// Wikimedia 也按连接数限流
 pub fn parallel_refused(f: &crate::errors::Failure) -> bool {
@@ -231,10 +255,11 @@ pub fn parallel_refused(f: &crate::errors::Failure) -> bool {
 /// 录电台流（会一直播下去的音频流）：aria2 一直写同一个文件，点了「停止并保存」让它收尾，
 /// 再把录到的部分原样整理成能拖动、时长准确的文件（没有文件头的 MP3 / AAC 流，播放器算不准时长）。
 /// 网络断了：录到了东西就照样保存
-async fn record(ctx: &Ctx, url: &str, out_dir: &Path, final_name: &str) -> Result<Output> {
+async fn record(ctx: &Ctx, url: &str, out_dir: &Path, final_name: &str, builtin: bool) -> Result<Output> {
     let raw = out_dir.join(final_name);
     ctx.note_raw(&raw);
-    let r = run(ctx, url, out_dir, final_name, 1).await;
+    // builtin：不交给 aria2c（socks 代理、服务器模式），用自己的下载器一直写这个文件
+    let r = if builtin { super::direct::stream(ctx, url, &raw).await } else { run(ctx, url, out_dir, final_name, 1).await.map(|_| ()) };
     let _ = tokio::fs::remove_file(format!("{}.aria2", raw.display())).await;
     let got = tokio::fs::metadata(&raw).await.map(|m| m.len()).unwrap_or(0);
     let stopped = ctx.h.snapshot().rec.is_some_and(|r| r.stopping);
