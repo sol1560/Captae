@@ -228,6 +228,10 @@ export function failInfo(j: Job): { title: string; hint?: string; action: FailAc
       action: f.action,
       label: t("去交登录状态"),
     };
+  // socks 代理下要靠 ffmpeg 读网络的几步（只下一段、录部分直播）不支持：错误码是 unsupported，但不是「换成用插件下」，是换代理（net.rs）
+  if (f?.reason === "socks_proxy") return { title, hint: t("把代理换成 http 的再试；只下一段的话，也可以整个下完再剪"), action: "settings", label: t("打开设置") };
+  // 内网地址被拦下（服务器上默认拦，插件交来的一律拦）：重试也是一样的结果，不给按钮
+  if (f?.reason === "internal_address") return { title, action: null };
   switch (f?.action) {
     case "login":
       return {

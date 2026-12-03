@@ -323,5 +323,6 @@
   "{name}出新视频时，在「订阅」里告诉你": "When {name} posts a new video, you'll see it in Subscriptions",
   "没订阅上": "Couldn't subscribe",
   "订阅这个播客": "Subscribe to this podcast",
-  "已暂停 · 已下载的部分会保留": "Paused · What's downloaded so far is kept"
+  "已暂停 · 已下载的部分会保留": "Paused · What's downloaded so far is kept",
+  "把代理换成 http 的再试；只下一段的话，也可以整个下完再剪": "Switch to an HTTP proxy and try again. For a section, you can also download the whole video and trim it afterward"
 }

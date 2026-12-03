@@ -356,4 +356,8 @@ export type ProxyStatus = {
   system?: { http?: string | null; https?: string | null; socks?: string | null; exceptions?: string[]; pac?: boolean } | null;
   /** aria2 用得上这个代理（它只认 http 代理） */
   aria2?: boolean;
+  /** 现在走的是 socks 代理（1.0） */
+  socks?: boolean;
+  /** 谁走这个代理（1.0，net.rs 的 status）：socks 时直链换成 Captae 自己的下载器，ffmpeg 自己读网络的几步用不了 */
+  through?: { captae?: boolean; ytdlp?: boolean; direct?: boolean; directBy?: "builtin" | "aria2" | string; ffmpeg?: boolean };
 };

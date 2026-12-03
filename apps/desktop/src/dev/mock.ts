@@ -639,7 +639,13 @@ function manySniffed(): Sniffed[] {
 
 export function createMock() {
   const state: MockState = {
-    settings: { ...SETTINGS, cookiesFromBrowser: q.get("browser") ?? "", language: q.get("lang") ?? "" },
+    settings: {
+      ...SETTINGS,
+      cookiesFromBrowser: q.get("browser") ?? "",
+      language: q.get("lang") ?? "",
+      // &proxy=socks：手动填了一个带用户名密码的 socks 代理（设置 › 代理多一句说明）
+      ...(q.get("proxy") === "socks" ? { proxyMode: "manual" as const, proxyUrl: "socks5://sol:secret@127.0.0.1:1080" } : {}),
+    },
     jobs: new Map(EMPTY ? [] : demoJobs().map((j) => [j.id, j])),
     sniffed: EMPTY
       ? []
@@ -1069,7 +1075,20 @@ export function createMock() {
       const mode = state.settings.proxyMode ?? "system";
       const sysp = { http: "127.0.0.1:6152", https: "127.0.0.1:6152", socks: "127.0.0.1:6153", exceptions: ["127.0.0.1", "localhost", "*.local"], pac: false };
       const use = mode === "none" ? null : mode === "manual" ? state.settings.proxyUrl || null : "http://127.0.0.1:6152";
-      return { mode, http: use, https: use, noProxy: ["localhost", ".local"], pac: false, system: sysp, aria2: true };
+      // 和 net.rs 的 status 一样：密码抹成 ***；socks 时直链换成自带下载器、ffmpeg 自己读网络的几步用不了
+      const socks = !!use && /^socks/i.test(use);
+      const red = use ? use.replace(/(:\/\/[^:@/]+):[^@/]*@/, "$1:***@") : use;
+      return {
+        mode,
+        http: red,
+        https: red,
+        noProxy: ["localhost", ".local"],
+        pac: false,
+        system: sysp,
+        aria2: !socks,
+        socks,
+        through: { captae: true, ytdlp: true, direct: true, directBy: socks ? "builtin" : "aria2", ffmpeg: !socks },
+      };
     },
     take_sniffed: ({ url }) => {
       state.sniffed = state.sniffed.filter((s) => s.url !== url);

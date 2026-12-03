@@ -413,7 +413,8 @@ function LoginSites({ s, open }: { s: Settings; open: boolean }) {
 
 /* ---------------- 网络 ---------------- */
 
-const PROXY_RE = /^(https?|socks5h?):\/\/[^\s/]+:\d+\/?$/i;
+// 认带用户名密码的写法（socks5://user:pass@host:1080），后端是认的；和网页版的 web/first/api.ts 同一条
+const PROXY_RE = /^(https?|socks5h?):\/\/([^\s:@/]+(:[^\s@/]*)?@)?[^\s:@/]+:\d{2,5}\/?$/i;
 
 function Proxy({ s, open }: { s: Settings; open: boolean }) {
   const mode = s.proxyMode ?? "system";
@@ -464,6 +465,10 @@ function Proxy({ s, open }: { s: Settings; open: boolean }) {
             check={(v) => (v && !PROXY_RE.test(v) ? t("要写成 协议://地址:端口，比如 http://127.0.0.1:7890") : undefined)}
           />
         </div>
+      </Collapse>
+      {/* socks 代理下哪些不一样（后端 net.rs 的 status.through）：直链不交给 aria2，只下一段、录部分直播用不了 */}
+      <Collapse open={!!net?.socks && net.through?.ffmpeg === false}>
+        <p className="cp-set-foot">{t("socks 代理下，直链用 Captae 自己的下载器（不走 aria2 加速）；「只下一段」和录一部分直播不支持 socks，要用的话换成 http 代理")}</p>
       </Collapse>
     </>
   );

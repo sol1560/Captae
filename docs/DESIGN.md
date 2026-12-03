@@ -1060,6 +1060,7 @@ assets/               字体（Geist）、上手引导的剧照、站点图标
 - **退出**：⌘Q、关主窗口、收到 SIGTERM（`kill`、关机）/ SIGHUP（启动它的终端关了）/ SIGINT（终端里 Ctrl-C）都走同一个退出流程（`RunEvent::Exit`）：删 `control.json`、
   结束还在跑的 yt-dlp、ffmpeg、aria2c 连同子进程；录直播的原始数据留着，下次打开整理好。收到信号 5 秒还没退完、或者又来一个信号，就自己做完这两件事直接退出（`main.rs` 的 `quit_on_signals`）。
 - 命令行：`captae probe <链接> [--json]`、`captae download <链接> [--sample <MB>] [--items 1,2|all] [--record-live [--max-minutes N]] [--json]`、`captae update [--force] [--json]`、
+  `<链接>` 也可以是用引号括起来的一整段分享文案，从里面取第一条链接（和桌面端输入框同一个规则，`detect::pick_links`）。
   `captae engine [--health] [--json]`、`captae status`。`probe` 和 `--sample` 在本进程里跑、不经过桌面端；`--json` 输出一行。退出码 0 成功、1 失败、2 用法不对、3 播放列表要选条目。
   样片默认放在 `<数据目录>/samples/`。几百个网站的批量实测就是用 `--sample` 跑的。录直播的 Ctrl-C 见 4.6。
 - 插件宿主的排查日志：`CAPTAE_LOG=captae_core::native_host=debug` 每条消息记用了多久；超过 3 秒的、连不上要重新打开 Captae 的，info 级别就会记。

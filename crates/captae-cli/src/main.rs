@@ -188,12 +188,15 @@ fn headers(args: &[String]) -> Result<BTreeMap<String, String>> {
 }
 
 /// 第一个参数后面的链接；不像链接就算用法不对。
+/// 也收一整段分享文案（「7.43 … https://v.douyin.com/xxx/ 复制此链接…」，要用引号括起来）：从里面取链接，和桌面端的输入框同一个规则
+/// （`detect::pick_links`）。命令行一次只下一条，文案里有好几条时用第一条。
 fn url_arg(args: &[String], help: &str) -> Result<String> {
     let u = args.get(1).filter(|a| !a.starts_with("--")).ok_or_else(|| usage(help))?;
-    if captae_core::detect::detect(u).is_none() {
-        return Err(usage(format!("{}\n{help}", tr!("「{url}」不像一个完整的链接（要以 http:// 或 https:// 开头）", url = u))));
-    }
-    Ok(u.clone())
+    link_in(u).ok_or_else(|| usage(format!("{}\n{help}", tr!("「{url}」不像一个完整的链接（要以 http:// 或 https:// 开头）", url = u))))
+}
+
+fn link_in(text: &str) -> Option<String> {
+    captae_core::detect::pick_links(text).into_iter().find(|l| captae_core::detect::detect(l).is_some())
 }
 
 fn print_json(v: &Value) {
@@ -790,4 +793,22 @@ async fn main() {
     captae_core::tools::kill_all();
     let _ = std::io::stdout().flush();
     std::process::exit(code);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::link_in;
+
+    #[test]
+    fn links_from_share_text() {
+        // 干净的链接原样
+        assert_eq!(link_in("https://www.douyin.com/video/7704278089505695333").as_deref(), Some("https://www.douyin.com/video/7704278089505695333"));
+        // 分享文案里取链接
+        assert_eq!(link_in("7.43 pda:/ 让你在几秒钟之内记住我  https://v.douyin.com/L5pbfdP/ 复制此链接，打开Dou音搜索，直接观看视频！").as_deref(), Some("https://v.douyin.com/L5pbfdP/"));
+        // 好几条时用第一条
+        assert_eq!(link_in("看这两个 https://a.example/1.mp4 和 https://b.example/2.mp4").as_deref(), Some("https://a.example/1.mp4"));
+        // 没有链接
+        assert_eq!(link_in("没有链接的一句话"), None);
+        assert_eq!(link_in("example.com/video"), None);
+    }
 }
