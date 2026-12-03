@@ -30,6 +30,12 @@ pub fn add_request(url: &str, quality: Option<String>, format: Option<String>, a
 /// 任务给手机看的样子：去掉电脑上的文件路径、录直播的中间目录、本机的封面文件路径
 pub fn job_json(j: &Job) -> Value {
     let mut v = serde_json::to_value(j).unwrap_or_default();
+    strip_job(&mut v);
+    v
+}
+
+/// 同 [`job_json`]，对已经变成 JSON 的任务做
+pub fn strip_job(v: &mut Value) {
     if let Some(o) = v.as_object_mut() {
         o.remove("path");
         if let Some(r) = o.get_mut("rec").and_then(Value::as_object_mut) {
@@ -40,30 +46,38 @@ pub fn job_json(j: &Job) -> Value {
             o.remove("thumb");
         }
     }
-    v
 }
 
 /// 素材给手机看的样子：没有电脑上的路径，封面只说有没有（`hasThumb`，按素材编号另外取）
 pub fn asset_json(a: &Asset) -> Value {
     let mut v = serde_json::to_value(a).unwrap_or_default();
+    strip_asset(&mut v);
+    v
+}
+
+/// 同 [`asset_json`]，对已经变成 JSON 的素材做
+pub fn strip_asset(v: &mut Value) {
     if let Some(o) = v.as_object_mut() {
         o.remove("path");
-        let has = a.thumb.as_ref().is_some_and(|p| p.exists());
-        o.remove("thumb");
+        let has = o.remove("thumb").and_then(|t| t.as_str().map(|p| std::path::Path::new(p).exists())).unwrap_or(false);
         o.insert("hasThumb".into(), json!(has));
     }
-    v
 }
 
 /// 搜台词给手机看的样子：和界面拿到的一样（`{total, assets, groups: [{asset, lines, more}]}`），每组里的素材换成 [`asset_json`]
 pub fn cues_search(core: &Core, q: &str, per: Option<usize>, kind: Option<String>) -> Result<Value> {
-    let r = super::library::cues_search(core, q, per, kind)?;
-    let assets: Vec<Value> = r.groups.iter().map(|g| asset_json(&g.asset)).collect();
-    let mut v = serde_json::to_value(&r)?;
+    let mut v = serde_json::to_value(super::library::cues_search(core, q, per, kind)?)?;
+    strip_cue_groups(&mut v);
+    Ok(v)
+}
+
+/// 搜台词的结果里每组的素材换成给手机看的样子
+pub fn strip_cue_groups(v: &mut Value) {
     if let Some(groups) = v.get_mut("groups").and_then(Value::as_array_mut) {
-        for (g, a) in groups.iter_mut().zip(assets) {
-            g["asset"] = a;
+        for g in groups {
+            if let Some(a) = g.get_mut("asset") {
+                strip_asset(a);
+            }
         }
     }
-    Ok(v)
 }

@@ -1,0 +1,169 @@
+//! `GET /files?p=<路径>[&dl=1]`：按路径取文件，带 Range / If-Range（播放、拖进度条、断点续传）。
+//!
+//! 只给这些目录下面的（[`roots`]）：保存位置（影片 / 音乐 / 图片 / 文稿下的 Captae、设置里选的）和缩略图目录（封面、胶片条、波形）。
+//! 先把请求的路径解开符号链接（`canonicalize`），再和同样解开过的目录比：`..`、指到外面的符号链接都落不进来。
+//! 数据目录里除了缩略图一律不给（素材库、设置里有代理密码和 AI 模型的密钥、队列、设备令牌），就算保存位置被设成了包着数据目录的文件夹。
+//! 不给的、不存在的、是文件夹的都回 404，回应里不说原因，不透露服务器上有什么（原因记在日志里）。
+//!
+//! Range、ETag 的写法照 `crates/captae-remote/src/server/routes.rs` 的 `send_file`（S3 验证的原型也是这一份）。
+
+use crate::{table, Api, Fail};
+use axum::body::Body;
+use axum::extract::{Query, State};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use captae_core::Core;
+use serde::Deserialize;
+use std::path::{Path, PathBuf};
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
+
+#[derive(Deserialize)]
+pub(crate) struct FileQuery {
+    p: String,
+    /// 带上就按「下载到这台设备」给（Content-Disposition: attachment）
+    dl: Option<String>,
+}
+
+fn mime_of(p: &Path) -> &'static str {
+    match p.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
+        Some("mp4" | "m4v") => "video/mp4",
+        Some("mov") => "video/quicktime",
+        Some("webm") => "video/webm",
+        Some("mkv") => "video/x-matroska",
+        Some("mp3") => "audio/mpeg",
+        Some("m4a" | "aac") => "audio/mp4",
+        Some("flac") => "audio/flac",
+        Some("wav") => "audio/wav",
+        Some("ogg" | "opus") => "audio/ogg",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("png") => "image/png",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        Some("srt" | "vtt" | "txt") => "text/plain; charset=utf-8",
+        Some("json") => "application/json",
+        // 存下的网页、复刻的整站是别的网站的内容：不按网页给（按网页给就成了和界面同源的脚本），浏览器拿到的是纯文字 / 下载
+        _ => "application/octet-stream",
+    }
+}
+
+/// `Range: bytes=a-b` / `bytes=a-` / `bytes=-n` → [起, 止]（含）。只认一段；多段、看不懂的当成没有 Range
+pub(crate) fn parse_range(v: &str, len: u64) -> Option<Result<(u64, u64), ()>> {
+    let spec = v.trim().strip_prefix("bytes=")?;
+    if spec.contains(',') {
+        return None;
+    }
+    let (a, b) = spec.split_once('-')?;
+    let (a, b) = (a.trim(), b.trim());
+    let r = if a.is_empty() {
+        let n: u64 = b.parse().ok()?;
+        if n == 0 {
+            return Some(Err(()));
+        }
+        (len.saturating_sub(n), len.checked_sub(1)?)
+    } else {
+        let s: u64 = a.parse().ok()?;
+        let e: u64 = if b.is_empty() { len.saturating_sub(1) } else { b.parse::<u64>().ok()?.min(len.saturating_sub(1)) };
+        (s, e)
+    };
+    if len == 0 || r.0 >= len || r.0 > r.1 {
+        return Some(Err(()));
+    }
+    Some(Ok(r))
+}
+
+/// 文件的 ETag：大小 + 修改时间（文件变了，续传就从头来）
+fn etag_of(m: &std::fs::Metadata) -> String {
+    let t = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis()).unwrap_or(0);
+    format!("\"{:x}-{:x}\"", m.len(), t)
+}
+
+/// 文件名放进 Content-Disposition（RFC 5987：UTF-8 百分号编码）
+fn disposition(p: &Path) -> String {
+    let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    let enc: String = name.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    format!("attachment; filename*=UTF-8''{enc}")
+}
+
+fn not_found() -> Response {
+    (StatusCode::NOT_FOUND, Json("NOT_FOUND")).into_response()
+}
+
+/// 能给的目录（解开符号链接以后的；还不存在的目录不算）
+pub(crate) fn roots(core: &Core) -> Vec<PathBuf> {
+    let p = &core.paths;
+    let mut dirs = vec![p.movies.clone(), p.music.clone(), p.pictures.clone(), p.documents.clone(), p.thumbs.clone()];
+    let save = core.settings().save_dir;
+    if !save.trim().is_empty() {
+        dirs.push(PathBuf::from(save));
+    }
+    dirs.iter().filter_map(|d| d.canonicalize().ok()).collect()
+}
+
+/// 这个路径能不能给：能就回解开符号链接以后的真实路径
+pub(crate) fn resolve(core: &Core, p: &Path) -> Option<PathBuf> {
+    if !p.is_absolute() {
+        return None;
+    }
+    let real = p.canonicalize().ok()?;
+    // 数据目录里只有缩略图能给
+    if let Ok(data) = core.paths.data.canonicalize() {
+        let thumbs = core.paths.thumbs.canonicalize().ok();
+        if real.starts_with(&data) && !thumbs.is_some_and(|t| real.starts_with(t)) {
+            return None;
+        }
+    }
+    roots(core).iter().any(|r| real.starts_with(r)).then_some(real)
+}
+
+pub(crate) async fn serve(State(api): State<Api>, q: Result<Query<FileQuery>, axum::extract::rejection::QueryRejection>, h: HeaderMap) -> Response {
+    if !table::full_access(api.entry()) {
+        return Fail::not_allowed("files").into_response();
+    }
+    let Ok(Query(q)) = q else { return not_found() };
+    let Some(real) = resolve(api.core(), Path::new(&q.p)) else {
+        tracing::warn!("文件接口没给：保存位置以外、数据目录里的或者不存在的路径 {}", q.p);
+        return not_found();
+    };
+    send_file(&real, &h, q.dl.is_some()).await
+}
+
+async fn send_file(p: &Path, h: &HeaderMap, attach: bool) -> Response {
+    let Ok(mut f) = tokio::fs::File::open(p).await else { return not_found() };
+    let Ok(meta) = f.metadata().await else { return not_found() };
+    if !meta.is_file() {
+        return not_found();
+    }
+    let len = meta.len();
+    let etag = etag_of(&meta);
+    // If-Range 对不上（文件换过了）：整个重新给
+    let if_range_ok = h.get(header::IF_RANGE).and_then(|v| v.to_str().ok()).is_none_or(|v| v == etag);
+    let range = h.get(header::RANGE).and_then(|v| v.to_str().ok()).filter(|_| if_range_ok).and_then(|v| parse_range(v, len));
+    let mut res = Response::builder()
+        .header(header::CONTENT_TYPE, mime_of(p))
+        .header(header::ACCEPT_RANGES, "bytes")
+        .header(header::ETAG, etag)
+        // 素材是主人自己的东西：不让中间的代理缓存，浏览器每次用之前核对一下
+        .header(header::CACHE_CONTROL, "private, no-cache")
+        .header("X-Content-Type-Options", "nosniff");
+    if attach {
+        if let Ok(v) = HeaderValue::from_str(&disposition(p)) {
+            res = res.header(header::CONTENT_DISPOSITION, v);
+        }
+    }
+    let (status, start, n) = match range {
+        None => (StatusCode::OK, 0, len),
+        Some(Err(())) => {
+            return (StatusCode::RANGE_NOT_SATISFIABLE, [(header::CONTENT_RANGE, format!("bytes */{len}"))], Json("RANGE")).into_response();
+        }
+        Some(Ok((a, b))) => {
+            res = res.header(header::CONTENT_RANGE, format!("bytes {a}-{b}/{len}"));
+            (StatusCode::PARTIAL_CONTENT, a, b - a + 1)
+        }
+    };
+    if start > 0 && f.seek(std::io::SeekFrom::Start(start)).await.is_err() {
+        return not_found();
+    }
+    let body = Body::from_stream(tokio_util::io::ReaderStream::with_capacity(f.take(n), 256 * 1024));
+    res.status(status).header(header::CONTENT_LENGTH, n).body(body).unwrap_or_else(|_| not_found())
+}

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/captae-core", "crates/captae-cli", "crates/captae-mobile", "crates/captae-remote", "apps/desktop/src-tauri"]
+members = ["crates/captae-core", "crates/captae-cli", "crates/captae-mobile", "crates/captae-remote", "crates/captae-api", "apps/desktop/src-tauri"]
 
 [workspace.package]
 version = "0.5.0"

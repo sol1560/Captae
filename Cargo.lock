@@ -744,6 +744,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "captae-api"
+version = "0.5.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "captae-core",
+ "futures-util",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-tungstenite",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "captae-cli"
 version = "0.5.0"
 dependencies = [
