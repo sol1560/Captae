@@ -1125,7 +1125,8 @@ impl Host {
             // 1 分钟内打开 Captae 时，桌面端读它问一句要不要下载（Captae 开着时它自己看得到剪贴板，见 clipboard.rs）
             "copied" => {
                 let url = m["url"].as_str().unwrap_or_default();
-                if let Some(url) = crate::clipboard::is_media_link(url) {
+                // 地址是网页给的：写明是内网、本机的不记（记下的也只是打开 Captae 时问一句，问之前不读它）
+                if let Some(url) = crate::clipboard::is_media_link(url).filter(|u| url::Url::parse(u).ok().and_then(|x| x.host_str().map(|h| !crate::net::is_internal_host(h))).unwrap_or(false)) {
                     crate::clipboard::write_hint(&paths.data, &url)?;
                 }
                 Ok(json!({}))
@@ -1775,6 +1776,9 @@ mod tests {
         // 复制链接：只记一笔（Captae 打开、剪贴板里还是它时才问一句），不读它
         host.handle("copied", &json!({"url": secret})).await.unwrap();
         assert_eq!(hits.load(SeqCst), 0);
+        assert!(crate::clipboard::take_hint(&paths.data, std::time::Duration::from_secs(60)).is_none(), "内网的地址不记");
+        host.handle("copied", &json!({"url": "https://example.com/a/clip.mp4"})).await.unwrap();
+        assert_eq!(crate::clipboard::take_hint(&paths.data, std::time::Duration::from_secs(60)).map(|h| h.0).as_deref(), Some("https://example.com/a/clip.mp4"));
 
         // 桌面端开着：走本机接口
         let core = crate::Core::open(crate::Options { paths: paths.clone(), sidecar_dir: None, restore: false }).await.unwrap();

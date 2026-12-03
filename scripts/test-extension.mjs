@@ -139,3 +139,72 @@ test('复制的文字：一整段链接、App 分享出来的一小段文字都�
   assert.equal(sniff.mediaLinkIn('看这个https://youtu.be/aaaaaaaaaaa，好看'), 'https://youtu.be/aaaaaaaaaaa');
   assert.equal(sniff.mediaLinkIn('https://localhost:8080/a 看 https://youtu.be/aaaaaaaaaaa'), 'https://youtu.be/aaaaaaaaaaa');
 });
+
+// ---------------------------------------------------------------- 2026-10 安全扫描：F2、F10、F12
+
+const guard = await import('../extension/lib/guard.js');
+
+test('F12：M3U8 的属性行再长也是一遍读完（原来的正则在一长串没有「=」的大写字母上来回试，8 万个字要 6 秒，后台整个卡住）', () => {
+  const t0 = performance.now();
+  const r = sniff.parseM3U8(`#EXTM3U\n#EXT-X-STREAM-INF:${'A'.repeat(80_000)}\nv.m3u8\n`, 'https://a.com/m.m3u8');
+  const ms = performance.now() - t0;
+  assert.ok(ms < 300, `8 万个字用了 ${Math.round(ms)} 毫秒`);
+  assert.ok(r && r.master === false || r.master === true);
+  const t1 = performance.now();
+  sniff.parseM3U8(`#EXTM3U\n#EXT-X-MEDIA:${'A-'.repeat(1_500_000)}\n#EXT-X-STREAM-INF:${'B'.repeat(3_000_000)}=1\nv.m3u8\n`, 'https://a.com/m.m3u8');
+  assert.ok(performance.now() - t1 < 1000, `几 MB 的一行用了 ${Math.round(performance.now() - t1)} 毫秒`);
+  // 平常的属性照旧：带引号的值里有逗号、等号，不带引号的，声音单独一路的组
+  const m = sniff.parseM3U8([
+    '#EXTM3U',
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="en, main",DEFAULT=YES,URI="audio/en.m3u8?a=1,b=2"',
+    '#EXT-X-STREAM-INF:BANDWIDTH=4500000,AVERAGE-BANDWIDTH=4000000,CODECS="avc1.4d401f,mp4a.40.2",RESOLUTION=1920x1080,AUDIO="aud"',
+    '1080/index.m3u8',
+    '#EXT-X-STREAM-INF:RESOLUTION=640x360, BANDWIDTH=800000',
+    '360/index.m3u8',
+  ].join('\n'), 'https://a.com/x/master.m3u8');
+  assert.deepEqual(m.variants.map(v => [v.p, v.bw, v.uri, v.audio]), [['1080p', 4000000, 'https://a.com/x/1080/index.m3u8', true], ['360p', 800000, 'https://a.com/x/360/index.m3u8', false]]);
+});
+
+test('F10：后台读列表时，登录状态只带给网页自己本来就会带着去读的地址；列表里写的别的网站、内网的地址不带，内网的干脆不读', () => {
+  // 嗅探到的列表：发起请求的那个页面（或者内嵌的框架）和它同一个网站才带
+  assert.equal(sniff.listCreds('https://video.site.com/a/master.m3u8', 'https://www.site.com'), 'include');
+  assert.equal(sniff.listCreds('https://site.com/a/master.m3u8', 'https://site.com'), 'include');
+  // 别的网站发起的（恶意网页、广告框架里 fetch 别人网站的地址）：不带
+  assert.equal(sniff.listCreds('https://bank.example/account/action.m3u8', 'https://evil.example'), 'omit');
+  assert.equal(sniff.listCreds('https://victim.github.io/x.m3u8', 'https://evil.github.io'), 'omit');
+  assert.equal(sniff.listCreds('https://bank.co.uk/x.m3u8', 'https://evil.co.uk'), 'omit');
+  assert.equal(sniff.listCreds('https://site.com/x.m3u8', ''), 'omit');
+  assert.equal(sniff.listCreds('https://site.com/x.m3u8', 'null'), 'omit');
+  // 列表里写的清晰度地址：和列表同一个网站、列表本身带了才带；别的网站不带
+  const list = 'https://cdn.site.com/v/master.m3u8';
+  assert.equal(sniff.variantCreds('https://cdn.site.com/v/1080.m3u8', list, 'include'), 'include');
+  assert.equal(sniff.variantCreds('https://cdn.site.com/v/1080.m3u8', list, 'omit'), 'omit');
+  assert.equal(sniff.variantCreds('https://bank.example/account/action?do=x', list, 'include'), 'omit');
+  // 内网、本机的地址，不是 http(s) 的：不读（列表自己就在内网时照旧，比如自己 NAS 上的视频）
+  for (const u of ['http://192.168.1.1/apply.cgi?x=1', 'http://127.0.0.1:8080/admin/shutdown', 'http://localhost/x', 'http://[::1]/x', 'http://10.0.0.5/x', 'http://169.254.169.254/latest/meta-data/', 'http://router.lan/x', 'http://nas/x', 'http://2130706433/x', 'http://[::ffff:127.0.0.1]/x', 'file:///etc/passwd', 'chrome-extension://abc/x', 'data:text/plain,x']) {
+    assert.equal(sniff.variantCreds(u, list, 'include'), null, u);
+  }
+  assert.equal(sniff.variantCreds('http://192.168.1.20/v/720.m3u8', 'http://192.168.1.20/v/master.m3u8', 'include'), 'include');
+  assert.equal(sniff.variantCreds('http://192.168.1.21/v/720.m3u8', 'http://192.168.1.20/v/master.m3u8', 'include'), 'omit');
+  for (const h of ['127.0.0.1', '10.1.2.3', '172.16.0.1', '192.168.0.1', '169.254.1.1', '100.64.0.1', '0.0.0.0', '[::1]', '[fd00::1]', '[fe80::1]', 'localhost', 'a.localhost', 'printer.local', 'x.internal']) assert.equal(sniff.isInternalHost(h), true, h);
+  for (const h of ['1.1.1.1', '172.32.0.1', 'example.com', 'local.example.com', '[2606:4700::1111]', '198.18.0.1']) assert.equal(sniff.isInternalHost(h), false, h);
+});
+
+test('F2：网页里的脚本自己发一条「复制了」的消息不算数，要用户真的在这个网页上点过、按过（复制本来就要）', () => {
+  const win = {};
+  const msg = (text, source = win) => ({ source, data: { __captae: 'copy', text } });
+  const link = 'https://evil.example/p.m3u8';
+  // 网页一打开就发（没有任何操作）：不认
+  assert.equal(guard.copyMessageOk(msg(link), win, { isActive: false }), false);
+  assert.equal(guard.copyMessageOk(msg(link), win, undefined), false);
+  // 用户刚点了网站的「复制链接」按钮（page-hook.js 转来的）：认
+  assert.equal(guard.copyMessageOk(msg(link), win, { isActive: true }), true);
+  // 别的窗口发来的、内容不对的：不认
+  assert.equal(guard.copyMessageOk(msg(link, {}), win, { isActive: true }), false);
+  assert.equal(guard.copyMessageOk(msg({ toString: () => link }), win, { isActive: true }), false);
+  assert.equal(guard.copyMessageOk({ source: win, data: { __captae: 'other', text: link } }, win, { isActive: true }), false);
+  assert.equal(guard.copyMessageOk({ source: win, data: null }, win, { isActive: true }), false);
+  // copy 事件：脚本自己造的（isTrusted 是 false）不认
+  assert.equal(guard.copyEventOk({ isTrusted: false }), false);
+  assert.equal(guard.copyEventOk({ isTrusted: true }), true);
+});

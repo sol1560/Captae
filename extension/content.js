@@ -9,6 +9,7 @@
   const { icon, logo, ring, setRing, doneMark, h, mb, mbOf, speedOf, clock, host } = await import(chrome.runtime.getURL('lib/kit.js'));
   const { tr, tAny, N_, setLang, lang } = await import(chrome.runtime.getURL('lib/i18n.js'));
   const { langBase, langCode } = await import(chrome.runtime.getURL('lib/subs.js'));
+  const { copyMessageOk, copyEventOk } = await import(chrome.runtime.getURL('lib/guard.js'));
 
   /* ---------------- 外壳 ---------------- */
 
@@ -2902,7 +2903,8 @@ svg { display: block; flex: none; }
    * 复制的那一刻什么都不弹（原来右下角会弹卡片问要不要下载，用户觉得打扰：复制链接多半是要发给别人）。
    * 只告诉 Captae 一声（后台判断是视频链接，经宿主记下什么链接、什么时候）：1 分钟内打开 Captae 时，它在下载页问一句。
    * Captae 开着时它自己看得到剪贴板什么时候变了，这一声是给 Captae 没开的时候用的。
-   * 两个来源：copy 事件（选中文字复制、execCommand），和 page-hook.js 转来的 navigator.clipboard.writeText（网站自己的「复制链接」按钮）。 */
+   * 两个来源：copy 事件（选中文字复制、execCommand），和 page-hook.js 转来的 navigator.clipboard.writeText（网站自己的「复制链接」按钮）。
+   * 都只认用户自己做的（lib/guard.js）：网页里的脚本自己造一个 copy 事件、自己发一条消息不算。 */
   let lastCopy = { text: '', at: 0 };
   function copied(text) {
     text = (text || '').trim();
@@ -2911,7 +2913,8 @@ svg { display: block; flex: none; }
     lastCopy = { text, at: Date.now() };
     send({ t: 'copied', text }).catch(() => {});
   }
-  document.addEventListener('copy', () => {
+  document.addEventListener('copy', e => {
+    if (!copyEventOk(e)) return;
     const a = document.activeElement;
     const text = a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT') && typeof a.selectionStart === 'number'
       ? a.value.slice(a.selectionStart, a.selectionEnd)
@@ -2919,8 +2922,8 @@ svg { display: block; flex: none; }
     copied(text);
   });
   addEventListener('message', e => {
-    if (e.source !== window || !e.data || e.data.__captae !== 'copy') return;
-    copied(String(e.data.text || ''));
+    if (!copyMessageOk(e, window, navigator.userActivation)) return;
+    copied(e.data.text);
   });
 
   reportPage();
