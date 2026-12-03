@@ -8,11 +8,14 @@
 //!
 //! 常驻的进程启动时调一次 [`spawn`]（`ops::background` 里）；命令行、MCP 临时起的 `Core` 不调（它们只查，不建）。
 
+#[cfg(feature = "vision")]
 use super::frames::{self, Shot};
 use super::store::{self, NewFrame, Pending};
 use super::MODEL_TAG;
 use crate::{Core, Event};
-use anyhow::{anyhow, Result};
+#[cfg(feature = "vision")]
+use anyhow::anyhow;
+use anyhow::Result;
 use futures_util::future::BoxFuture;
 use std::time::Duration;
 use tokio::sync::broadcast;
@@ -257,6 +260,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::library::NewAsset;
     use crate::vision::quant::tests::Rng;
+    use anyhow::anyhow;
     use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
 

@@ -30,6 +30,8 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "zvariant 并进了 zbus 6，单独的包不再维护。经 tauri-plugin-opener、tauri-plugin-single-instance 的 zbus 5 进来（只在 Linux 上）；要等这两个插件换到 zbus 6" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names：同上，并进了 zbus 6" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive：同上，并进了 zbus 6" },
+    # ---- 搜画面（核心库的 vision 特性）带进来的。没人维护（不是漏洞）
+    { id = "RUSTSEC-2024-0436", reason = "paste 没人维护。过程宏，只在编译时用，不进安装包；经 tokenizers 0.23（搜画面的分词器）进来，tokenizers 换掉它以后去掉" },
 ]
 
 [licenses]

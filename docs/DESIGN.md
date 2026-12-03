@@ -599,9 +599,12 @@ AI 助手 `download` 的 `start` / `end` / `precise`（秒或「1:23」，错的
   `assets.transcript` 照旧写纯文字（素材库的全文检索、发给模型的分类材料用它）。写不进逐句字幕只记日志，不算失败。
 - **旧素材回填**（`backfill_cues`）：桌面端启动 30 秒后（核心库的 `ops::background`，见第 16 节），有文字稿、还没有逐句的素材（最多 500 条），找旁边的「名.语言.srt / .vtt」读进来；不联网、不跑识别，试过的记 `asset_cache` 的 `cues_backfill`，下次不再找。
   中间那段要像语言代码（「名.1.5.en.srt」是别的视频的，不认）；重名时的第二份「名.en (2).srt」算 en，同一种语言只读一份。
-- **搜索**（`search_cues` / `search_cues_in`）：3 个字以上全文检索（短语），不到 3 个字（中文两个字的词很常见）退回 LIKE（转义 `%` `_`）。最多看 5000 句，按素材分组、素材按入库时间倒序，每个素材前几句（按时间）、另报还有几句。
+- **搜索**（`search_cues` / `search_cues_in`）：3 个字以上全文检索（短语），不到 3 个字（中文两个字的词很常见）退回 LIKE（转义 `%` `_`）。
+  网格那一路（`Library::query`，搜索结果里「标题和标签」那一组）不到 3 个字时原来只查标题、简介、标签、分类、封面描述，**1.0 起也查逐句字幕和文字稿**
+  （3 个字以上的全文检索本来就含文字稿那一栏，两个字的词却搜不到字幕里说过它的素材）。最多看 5000 句，按素材分组、素材按入库时间倒序，每个素材前几句（按时间）、另报还有几句。
   同一条素材同一时刻原文和译文都搜到时只算一句（原文那句）。可以只搜某一类（素材库顶上的类型筛选是视频、音频时带上；图片、网页不搜）。
   已知：不到 3 个字的 LIKE 要扫整张表，几十万句的超大素材库里一次一两百毫秒（这期间素材库的锁被占着），一般的库感觉不到；真成问题时再改成只扫最近的一批。
+  实测（2026-12-03，发布版，`library.rs` 的 `short_query_timing`）：100 条素材 3 万句，网格那一路 6.5 毫秒、搜台词那一路 2 毫秒；300 条素材 9 万句，18 毫秒、6 毫秒（很常见的词搜台词要 23 毫秒）。没有改成只扫最近的一批。
 - **界面**（`pages/library/CueHits.tsx`）：素材库搜索框有字时，网格上面一块「字幕里说到「…」的 · N 句」，按素材分组（封面、标题、来源、最多 3 句），搜到的字加粗（不另上颜色）。
   点一句：选中这条素材，详情的播放器从那一秒开始播（`Detail.tsx` 的 `seek`：播放器还没挂上、没读到时长时先记着，`loadedmetadata` 再跳；用完清掉，换素材再换回来不会又自己播）。
   勾选框一直在（看得出能勾）；剪刀有鼠标时悬停才出现（触屏上一直在）。素材库变了（删了、剪出来、生成了字幕）再问一次；网格空、字幕里搜到了时不说「没有找到」。剪出这一句、勾几句「拼成一段」走 `task_cut_lines` → `cut_lines`：每句前后各多 1 秒，精确剪（句子只有几秒，按关键帧切会差好几秒）；
@@ -637,12 +640,74 @@ AI 助手 `download` 的 `start` / `end` / `precise`（秒或「1:23」，错的
 - 真模型实测（DeepSeek `deepseek-flash`，维护者的 45 条素材的副本）：12 秒，输入约 1.6 万 token、输出约 2500，周末价约 0.004 美元，45 条都放进了 5 个分类。
   `crates/captae-core/tests/categorize_live.rs` 是手动运行的测试（默认跳过，会花模型服务的钱），用法写在文件开头。
 
+### 6.2 搜画面（`vision/`、`ops/vision.rs`，2026-12-03，1.0 第 2 阶段）
+
+在素材库的搜索框里写一句话（中文、英文），找出画面里有它的镜头和图片。只在本机算，画面不发给任何服务。
+做法是维护者本机的验证 S2 定的（`work/1.0/spikes/s2/RESULT.md`：型号、精度、`ort` 的坑、分词、减平均向量、抽帧、量化、下限都是量出来的），代码里每个文件开头写着对应哪一节。
+
+- **模型**：SigLIP 2 base（patch16，224，多语言，Google，Apache-2.0），图、文两个塔都是 int8 的 ONNX，加分词器共 412 MB，用到时才下载。
+  Rust 里用 `ort`（ONNX Runtime 的封装）在 CPU 上算，4 线程：图片塔每帧 28 毫秒、内存约 200 MB，文字塔每条查询 10–14 毫秒。
+  三处照 S2 配：建会话时 `with_auto_device(PreferCPU)`（不然 `ort` 在 Mac 上悄悄走 CoreML，慢一倍、文字塔内存 7.6 GB，不报错）；
+  不开 `ort` 的 `tracing` 特性、关遥测；模型存成外部数据格式（文字塔内存 858 → 361 MB）。两个塔各自用到时才加载，闲了 10 分钟放掉。
+  **怎么链接**：macOS 用 `ort` 预编译的静态库（ONNX Runtime 1.31.0，编译时下载并核对）；Linux、Windows 运行时按完整路径加载官方的动态库
+  （`vision/runtime.rs`，依次找环境变量 `CAPTAE_ORT_DYLIB`、程序旁边、附带程序的目录、数据目录的 `models/vision/runtime/`）：`ort` 的静态库要 glibc 2.38，
+  Ubuntu 22.04（2.35）链接不上；Windows 的 System32 里有一个系统自带的旧 `onnxruntime.dll`，按名字找会加载到它。找不到库时状态里 `available` 是假的，界面上不出现搜画面。
+  **打包脚本还没带这个库**（Linux、Windows 的安装包要把官方 1.32.0 的 `libonnxruntime.so.1.32.0` / `onnxruntime.dll` 放在程序旁边，见 `licenses/onnxruntime/SOURCE.md`），带上之前这两个平台搜不了画面。
+- **特性开关**：算向量的部分（`ort`、`tokenizers`、`image`）在核心库的 `vision` 特性后面，默认开（桌面端、命令行）；手机端、`default-features = false` 的 `captae-api`、`captae-remote` 不开。
+  不开时 `vision` 模块照样编（表、队列、查询的算术都不依赖它），只是 `available` 为假。
+- **模型从哪下**（`vision/manifest.rs`）：编进程序的一份清单 `vision/manifest.json`（文件名、大小、SHA-256、地址），地址只写在这一处。
+  这一阶段指向 Hugging Face 上现成的转换版 `onnx-community/siglip2-base-patch16-224-ONNX`，钉在提交 `ba1f3b0`；正式发布要换成自己导出、放自己的下载地址的（那份转换版仓库页没写许可、没有转换记录），到时候只改这个 JSON。
+  环境变量 `CAPTAE_VISION_MANIFEST` 可以指到另一份清单（本机文件或 http(s) 地址；型号和编进程序的不一样就拒绝）。
+  逐个文件下到 `<数据目录>/models/vision/dl/<名字>.part`，断了带 `Range` 接着下（最多再试 3 次），下完核对大小和 SHA-256（对不上删掉报错），能取消（下到一半的留着，下次接着下）；
+  走 `Core::http()`（跟着代理设置）。全部核对过以后把两个 .onnx 改存成外部数据格式（`vision/external.rs`：照 protobuf 的线格式自己改，只动 `graph.initializer` 里 1 KB 以上的 `raw_data`，
+  一边读一边写；和原来的单文件模型算出来的一位不差），最后写 `ready.json`，有它才算模型在。
+- **抽帧**（`vision/frames.rs`）：每秒 4 帧、缩到 160 宽扫一遍，变化分数 ≥ 0.25 算换镜头（和 `ffmpeg::scan` 同一个思路，另写了一份，那个函数「发给 AI」在用、没动）。
+  每个镜头一帧（换镜头后 0.5 秒和中点之间取靠前的，不长的镜头取中点）；**镜头超过 30 秒的每 30 秒补一帧**（只按镜头抽，屏幕录制、讲课这类长镜头会漏，前 5 命中率从 93% 掉到 80%）；
+  太黑太白的换成同一个镜头里最近的正常画面。每条素材最多 480 帧（= 4 小时 × 每 30 秒一帧：4 小时以内的视频均匀挑完以后至少还有量过命中率的那个密度），多了按时间均匀挑。
+  图片素材一张图就是一帧（先让 ffmpeg 转成 JPEG，webp、heic、avif 都走这条路）。
+  截出来的帧是 360p 的 JPEG，留在 `<数据目录>/thumbs/frames/<素材编号>/<第几毫秒>.jpg`，搜索结果里的小图就是它（约 30 KB 一张）；素材删了以后队列空闲时清掉。
+- **存储**（`vision/quant.rs`、`vision/store.rs`）：向量量化成 int8（每个向量除以自己的最大绝对值、乘 127、取整），一帧 772 字节（4 字节缩放系数 + 768 个 int8），存进素材库：
+  `frame_vecs(asset_id, at_ms, kind, vec)`、`frame_assets(asset_id, model, state, frames, …)`（每条素材看过没有、用哪个型号看的）、`vision_meta`（开关、暂停、版本号）。
+  素材删了外键连带删。`frame_assets.model` 记的是 `vision::MODEL_TAG`（型号 / 精度 / 量化办法，现在是 `siglip2-base-patch16-224/int8/q8-1`）：
+  换了其中哪一样，这个名字跟着换，旧向量不再参与查询、素材一条条重新看（int8 和 fp32 的图片塔算出来的向量余弦只有 0.98，不能混着比）。
+  表写成 `IF NOT EXISTS`，旧版 Captae 不认识这几张表也照样能读写。
+- **后台队列**（`vision/index.rs`，`ops::background` 启动 45 秒后开始）：不另存队列，每次问素材库「还有哪些视频、图片没用现在的型号看过」，新入库的在前。
+  所以新下载的自动排上（素材库事件把队列叫醒），已有的一条条补，退出重开接着做（看完一条存一条，看到一半的那条重来）。
+  只在空闲时做：有下载在跑（`JobState::Run`）、有转换 / 剪辑 / 字幕这些后台任务在跑时让路，一条长视频看到一半时也是每帧看一眼。
+  暂停、继续、关掉、重新来过都是 `vision_meta` 里的记号；读不了的素材（文件不在了、ffmpeg 读不了）记成没看成，不卡住，「重新来过」时再试。
+  开关没设过时：桌面端开（模型下了才真的开始看），**服务器模式（`Core::open_server`）关**（小 VPS 上建画面索引很吃 CPU）。
+  状态变了发 `frame_index` 事件（下载模型时每 400 毫秒一次，看完一条素材一次）。
+- **查询**（`vision/search.rs`、`vision::find`）：查询转小写、分词（截断、补齐到 64，不传掩码）、过文字塔，**减去同语言平均向量的一半再归一化**
+  （中文查询的向量里九成是「这是一段中文」这个共同成分，正好和「画面里有汉字」对得上，不减的话搜「有猫的镜头」排第一的是正在打中文字的编辑器）。
+  平均向量随应用带两个（`vision/data/mean_zh.f32`、`mean_en.f32`，由 `data/bank.txt` 里 60 对和测试无关的中英短语过 int8 文字塔取平均得到；有模型时测试会重算对照），
+  有汉字用中文的、否则用英文的（日、韩和另外 5 种界面语言这一阶段没有自己的，没验证）。
+  帧的向量全读进内存逐个算（素材库里的版本号 `gen` 变了才重读；`frame_vecs` 每插、每删一行由触发器加一，外键连带删的也算）：查询也量化成 int8，整数点积再乘回两边的缩放系数。
+  **两道门**：相似度下限（中文 0.12、英文 0.165），和「与第一名的分差 ≤ 0.04」；过了门的按素材分组，素材按各自最高分排，每条素材留分数最高的几帧（默认 6）、按时间排，多出来的只报数。
+  这几个数是一处常量（`search.rs`，带出处），和型号、精度、α 绑定；S2 的测试集小、标注没人复核，要用更大的测试集重定。
+  英文基本做得到不凑数；**中文做不到**：显示的大约一半是对的，库里没有的东西偶尔也出几张沾边的。所以界面上这一组叫「画面相近的」，标题旁边一直写着「不一定都对」，不显示分数；
+  三组（标题和标签、字幕里说到的、画面相近的）分开返回、分开显示，不在后端合并排序。
+- **命令**（`ops/vision.rs`，登记在 `captae-api`，见第 16 节）：`library_frames_search`（q、kind、per；回 `{status, total, groups: [{asset, hits: [{at, thumb, score}], more}]}`，
+  模型没下、开关关着、还没看完都不报错，`status` 说明原因）、`frame_index_status`、`frame_index_set`（action：enable / pause 带 `on`，download、cancel、delete、rebuild）。
+  手机（`Lan`）只能调搜画面这一条，回去的素材里没有电脑上的路径、每一帧去掉小图的路径（手机要小图得另加按「素材编号 + 第几毫秒」取的接口，这一阶段没有）。
+- **界面**（`pages/library/FrameHits.tsx`、`dialogs/SettingsEngine.tsx` 的 `SearchSettings`）：骨架是设计稿定的，这一阶段只接真数据。状态跟着 `frame_index` 事件走；
+  模型刚下好、又看完了几条素材时隔 1.5 秒重搜一次。点一张小图在右栏的小预览里从那一秒播。`available` 为假时这一组和设置里的「搜索」都不出现。
+- **AI 助手**：`search_frames`（q、type、per、limit；回 `{frames, items, results: [{item, frames: [{at, score, image}], more_frames}], note?}`），模型没下、开关关着、还没看完时 `note` 里用一句英文说明，不报错。
+  桌面端没开时在 MCP 的进程里自己加载文字塔来算（读的是同一个素材库）。
+- **实测**（2026-12-03，Apple M5 Max）：S2 的测试集（498 帧、56 条查询）在正式实现上重算，主集前 1 / 前 5：中文 80% / 87%，英文 93% / 100%，和 S2 一样；
+  量化前后分数最大差 0.0049。两道门：中文和 S2 一样（没答案的 8 条挡掉 7 条，漏「滑雪的人」）；英文挡掉 7 条，S2 是 8 条：「煎鸡蛋」S2 拿没量化的向量量是 0.164，量化以后是 0.168，刚好越过 0.165 的下限
+  （两边本来只隔 0.005，和量化误差一样大；数没改，等更大的测试集一起重定）。
+  测试版桌面端里 45 条素材（39 条视频共 170 分钟、6 张图）：910 帧，建完一共 503 秒，平均每分钟视频 3 秒、每帧 0.55 秒（大头是 ffmpeg 一帧一帧定位截图，算向量只占 28 毫秒；一条 28 分钟的讲课视频 62 秒）；
+  910 帧时一次查询连同界面往返约 50 毫秒（打分加过门 0.01 毫秒，文字塔 10 毫秒，其余是读状态、读素材、调试版的分词）。
+- **体积**（2026-12-03，macOS arm64 的发布版命令行，带和不带 `vision` 各编一次）：去掉符号以后 39.0 MB 对 18.1 MB，多 20.9 MB（gzip 以后多约 8 MB），
+  几乎都是静态链接进来的 ONNX Runtime（预编译库里连 CoreML 的部分也带着，没有用）。桌面端的程序多出来的也是这么多；Linux 要带的动态库 27 MB（arm64），Windows 的约 17 MB（整个官方包的大小）。
+- **没做的**：批量截帧（一次 ffmpeg 截多帧，建索引能快几倍）；按相似度留帧；CoreML / 显卡加速；中英以外语言的平均向量；手机上显示小图的接口；Linux、Windows 安装包带上 ONNX Runtime 的库。
+
 ## 7. AI 助手（MCP）
 
 预设的 AI 权限（预设上的「AI 助手也能用」）查在 `Core::add` 里：`download` 带 `preset`、`preset_run` 带 `url`，以后别的工具，只要是 AI 助手交来的任务都过这一道；
 `preset_run` 对素材库里的素材跑预设时自己查。不存在的和没许用的回同一句话（`PRESET_NOT_FOUND`），试不出用户有哪些预设（原来只有 `preset_run` 查，`download` 能绕过去，安全扫描 F7、F9）。
 
-工具：`download`、`convert`、`subtitle`、`trim`、`concat`、`library_query`、`search_cues`、`get_cues`（6.0）、`library_categories`、`library_set_category`、`library_add_tag`、`preset_run`、`preset_list`、`share_video`。
+工具：`download`、`convert`、`subtitle`、`trim`、`concat`、`library_query`、`search_cues`、`get_cues`（6.0）、`search_frames`（6.2）、`library_categories`、`library_set_category`、`library_add_tag`、`preset_run`、`preset_list`、`share_video`。
 AI 助手不用 Captae 里填的模型：它自己就是模型，可以用 `library_categories`、`library_set_category` 替用户整理（放进去的算用户亲手放的，见 6.1）。
 AI 访问关掉时 `tools/list` 返回空列表，单独关掉的工具不出现；设置变化时发 `notifications/tools/list_changed`。每个 MCP 进程把客户端名称和心跳写进 `<数据目录>/mcp_clients/`，
 AI 助手页据此显示「已连接 · Claude Desktop · 2 分钟前用过」。工具名只用小写字母和下划线，界面上显示成 `captae.library.query` 这种样子。
@@ -1018,7 +1083,9 @@ assets/               字体（Geist）、上手引导的剧照、站点图标
 
 - `cargo test -p captae-core`：单元测试 + 端到端（本机有 ffmpeg、aria2c、yt-dlp 时真的跑下载、合并、入库、转换、剪辑、拼接、换音轨、字幕、预设）。
   `cargo test -p captae-desktop`：命令白名单、登录窗口的地址和导航规则、旧地址的路由。
-  `cargo test -p captae-api`：后端接口（第 16 节）的 60 条命令每条至少调一次、入口权限表、`/files` 的越界路径、`/events`；本机有 ffmpeg 时转换、剪辑这些真的跑。
+  `cargo test -p captae-api`：后端接口（第 16 节）的 63 条命令每条至少调一次、入口权限表、`/files` 的越界路径、`/events`；本机有 ffmpeg 时转换、剪辑这些真的跑。
+  搜画面（6.2）要真模型的测试（分词和预处理对着 Python 的输出、平均向量、改存外部数据、S2 测试集的命中率）在没设 `CAPTAE_TEST_VISION_MODELS=<放着 S2 模型的目录>` 时跳过并打印一行；
+  队列、下载（本机假服务）、两道门、抽帧规则不用模型。Linux 上另设 `CAPTAE_ORT_DYLIB=<libonnxruntime.so 的路径>`。
   `cargo test -p captae-remote`：给手机的局域网服务（配对、白名单、Range 下载、事件、只读的分类和逐句字幕）。
   `node --test scripts/test-extension.mjs`：插件里不碰真网页也能测的部分（站点模块认帖子的规则、av 号换算、字幕语言代码），不用装任何包。真网站的 DOM 在测试浏览器和 Aside 里看。
   内网地址、socks 代理不联网也测得了（`net::testkit`）：只听回环的小网站（记每一次访问、认 Range、带 `?to=` 的回跳转）、会记账的 SOCKS5 代理（可以要用户名密码，
@@ -1405,6 +1472,7 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
 | `subs` | 订阅页的六条命令 |
 | `login` | 设置里「已登录的网站」：列出来、退出 |
 | `lan` | 手机能带什么、看到什么：加任务只认链接和四个选项，任务和素材里没有电脑上的路径。`captae-remote` 和 `captae-api` 的 `Lan` 入口用同一份 |
+| `vision` | 搜画面：按一句话查画面、读状态、开关和下载模型，给手机看的样子（6.2） |
 | `background` | 后台的三件事，见 16.4 |
 
 ### 16.2 `captae-api`
@@ -1427,14 +1495,14 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
 
 ### 16.3 入口权限表（`crates/captae-api/src/table.rs`）
 
-`COMMANDS` 里登记了 60 条命令各自能调的入口，**没登记的一律 403**（沿用 `captae-remote`「没列出来的一律拒绝」的做法）。先查表、再看请求体。
+`COMMANDS` 里登记了 63 条命令各自能调的入口，**没登记的一律 403**（沿用 `captae-remote`「没列出来的一律拒绝」的做法）。先查表、再看请求体。
 
-- `Desktop`、`Web`（主人）：60 条都能调。
-- `Lan`（手机）：只有 9 条。`captae-remote` 现在的白名单对应的 6 条（`add_job`、`job_action`、`set_variant`、`choose_entries`、`library_query`、`library_get`），
-  加上只读的 `library_categories`、`library_cues`、`library_cues_search`。改设置、删素材、整理分类、订阅、处理素材这些手机都不能。
+- `Desktop`、`Web`（主人）：63 条都能调。
+- `Lan`（手机）：只有 10 条。`captae-remote` 现在的白名单对应的 6 条（`add_job`、`job_action`、`set_variant`、`choose_entries`、`library_query`、`library_get`），
+  加上只读的 `library_categories`、`library_cues`、`library_cues_search`、`library_frames_search`（搜画面，6.2；开关、暂停、下载模型手机不能）。改设置、删素材、整理分类、订阅、处理素材这些手机都不能。
   手机也不能连 `/events`、不能取 `/files`：事件里有完整的设置和电脑上的路径，`captae-remote` 给手机的是筛过的事件、按素材编号取的文件。
 - 桌面端另外 44 条命令不在表里：它们要的是用户面前那台电脑的窗口、访达、剪贴板、浏览器、登录窗口、应用内更新、本机 MCP 配置，在服务器上没有意义。
-  `table.rs` 的 `ELSEWHERE` 逐条记着它们在网页版（第 3 阶段）换成什么。60 + 44 = 104，就是桌面端全部的 Tauri 命令（S3 归类时是 59 + 43 = 102，1.0 加了 `engine_parts` 和只在桌面端有的 `open_licenses`），测试里核对这个数。
+  `table.rs` 的 `ELSEWHERE` 逐条记着它们在网页版（第 3 阶段）换成什么。63 + 44 = 107，就是桌面端全部的 Tauri 命令（S3 归类时是 59 + 43 = 102，1.0 加了 `engine_parts` 和只在桌面端有的 `open_licenses`，第 2 阶段加了搜画面的 3 条），测试里核对这个数。
 
 除了「能不能调」，有几条命令按入口多管一层参数（`guard.rs`）：
 
@@ -1462,6 +1530,7 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
 | 启动 20 秒后 | `categorize::sweep`：素材库整理过、开着自动归类时，补上还没归类的 |
 | 启动 30 秒后 | `subtitle::backfill_cues`：给旧素材回填逐句字幕，一次最多 500 条，读进了就发素材库事件（6.0） |
 | 启动 60 秒后，之后每 10 分钟 | 看一遍到期的订阅，有就查，查出新的发 `subs` 事件（4.12） |
+| 启动 45 秒后，一直转 | 搜画面的后台队列（`vision::index`，6.2）：一条条看素材里的画面，空闲时做；间隔写在 `vision/index.rs` |
 
 `start` 里要起 tokio 任务：桌面端的 `setup` 跑在主线程上、不在运行时里，所以包一层 `tauri::async_runtime::block_on`。
 回的 `Background` 丢掉不会停（桌面端一直跑到退出），服务器收到停止信号时可以调 `stop()`。测试用 `start_with` 把间隔换成几十毫秒。

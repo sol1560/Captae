@@ -50,6 +50,7 @@ pub const DIM: usize = 768;
 pub const MODEL_TAG: &str = "siglip2-base-patch16-224/int8/q8-1";
 
 /// 查询的话最多看多少个字符（再长也会被分词截到 64 个词）
+#[cfg(feature = "vision")]
 const MAX_QUERY_CHARS: usize = 400;
 
 /// 两个塔闲了这么久放掉（下次搜索再花 0.6 秒加载文字塔）

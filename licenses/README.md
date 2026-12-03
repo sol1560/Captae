@@ -29,6 +29,8 @@ FFmpeg 静态链接的各个库的源码地址见 `ffmpeg/SOURCE.md` 里的构�
 | Hugeicons Free 图标（界面、插件网页部件、affectUI 组件里内嵌的） | MIT | `hugeicons/LICENSE.md` |
 | Geist、Geist Mono 字体（桌面端、插件） | SIL Open Font License 1.1 | `geist/OFL.txt` |
 | 上手引导和安装包窗口用的 Blender 开放电影剧照 | CC BY 3.0 / CC BY 2.5 | `blender-stills/README.md` |
+| ONNX Runtime（搜画面在本机算向量用；macOS 静态链接，Windows、Linux 是程序旁边的动态库） | MIT，另见它自己的第三方声明 | `onnxruntime/` |
+| Oniguruma（搜画面的分词器用的正则库） | BSD-2-Clause | `oniguruma/` |
 | npm 依赖（React、Motion、Sonner、@tauri-apps/api……共 12 个包） | MIT、0BSD | `npm-packages.md` |
 | Rust 依赖（Tauri 和其余 crate，三个平台合在一张表里，注明只在哪个平台编进去的） | 大多是 MIT / Apache-2.0，另有 BSD、ISC、Zlib、MPL-2.0、Unicode-3.0、CDLA-Permissive-2.0 等 | `rust-crates.md` |
 
@@ -59,3 +61,9 @@ AppImage 要在不同的发行版上直接运行，打包时（linuxdeploy 和�
 （Ubuntu 22.04）拷进 AppImage 的 `usr/lib/`：GTK 3、WebKitGTK 4.1 和它们依赖的 GLib、libsoup、HarfBuzz 等。
 这些库都是动态链接、没有改动，主要是 LGPL-2.1-or-later（GTK、GLib、WebKitGTK、libsoup 等），其余是 MIT、BSD、ISC 这类宽松许可证；
 清单、许可证和源码获取方式见 `linux-appimage-libs.md`。.deb 不带这些库，用系统自己的（deb 的依赖里写着）。
+
+## 用到时才下载的模型
+
+| 是什么 | 许可证 | 文件 |
+|---|---|---|
+| 搜画面的模型 SigLIP 2 base（Google；用户点「下载」时从 Hugging Face 下，不在安装包里） | Apache-2.0（另见说明） | `siglip2/README.md` |

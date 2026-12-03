@@ -71,6 +71,42 @@ mod tests {
         set(&c, "delete", None).unwrap();
     }
 
+    /// AI 助手的 search_frames：模型没下、开关关着时不报错，回一句说明；有结果时照 search_cues 的样子回
+    #[tokio::test]
+    async fn the_assistant_tool_explains_instead_of_failing() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = core(dir.path()).await;
+        let id = add(&c, "video", "a.mp4");
+        let call = |args: serde_json::Value| crate::agent::call(&c, "test", "search_frames", args);
+        let r = call(json!({"q": "a cat on a sofa"})).await.unwrap();
+        assert_eq!((r["frames"].as_u64(), r["items"].as_u64(), r["results"].as_array().map(Vec::len)), (Some(0), Some(0), Some(0)), "{r}");
+        // 带 vision 特性编的：说模型还没下；不带的（captae-api 单独测时）：说这个版本搜不了
+        let want: &[&str] = if cfg!(feature = "vision") { &["isn't downloaded yet", "412 MB", "Settings"] } else { &["isn't available in this build"] };
+        assert!(r["note"].as_str().is_some_and(|n| want.iter().all(|w| n.contains(w))), "{r}");
+        assert!(call(json!({})).await.unwrap_err().to_string().contains("BAD_ARGS"));
+        set(&c, "enable", Some(false)).unwrap();
+        if cfg!(feature = "vision") {
+            assert!(call(json!({"q": "x"})).await.unwrap()["note"].as_str().unwrap().contains("turned off"));
+        }
+        set(&c, "enable", Some(true)).unwrap();
+        // 有了「模型」（测试里是假的那一步）、看完以后：没有 note 了（假的那一步算不了文字向量，这里只看状态这一半）
+        use_fake(&c, Fake::new(2, 0));
+        let h = crate::vision::index::spawn_with(c.clone(), FAST);
+        for _ in 0..300 {
+            if status(&c).indexed == 1 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        h.abort();
+        let st = status(&c);
+        assert_eq!((st.indexed, st.total, st.frames), (1, 1, 2));
+        assert!(c.lib.get(id).unwrap().is_some());
+        // 工具在清单里，是只读的
+        let t = crate::agent::TOOLS.iter().find(|t| t.name == "search_frames").unwrap();
+        assert!(t.read_only && (t.schema)()["required"] == json!(["q"]));
+    }
+
     #[tokio::test]
     async fn server_mode_is_off_until_turned_on() {
         let dir = tempfile::tempdir().unwrap();
