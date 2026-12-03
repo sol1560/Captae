@@ -51,7 +51,8 @@ struct EditView: View {
         // 开在笔尖旁边，不出这一页的边
         PencilPalette(ref: ref)
           .position(x: min(max(at.x, 130), max(130, fold.size.width - 130)), y: min(max(at.y - 44, 40), max(40, fold.size.height - 40)))
-          .transition(reduce ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
+          // 从笔尖那一侧（它的下沿）长出来，不是从自己的中心（课程 01/09：弹出来的东西从触发它的地方出来）
+          .transition(reduce ? .opacity : .opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
       }
     }
     .animation(reduce ? Motion.exit : Motion.swap, value: model.edit.paletteAt)
@@ -368,7 +369,10 @@ private struct Transport: View {
           .foregroundStyle(.white)
           .frame(width: 36, height: 36)
           .background(Palette.ink, in: .circle)
+          // 画出来 36 点，点按区 44 点（课程 01/09「Appropriate target area」），位置不变
+          .padding(4)
           .contentShape(.circle)
+          .padding(-4)
           // 图标互换（暂停 ↔ 继续）：100ms，缩到 .5 加一点模糊（MOTION c7）
           .id(playing)
           .transition(.iconSwap(reduce: reduce))
@@ -433,13 +437,17 @@ private struct SpanList: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
                 .background(on ? Palette.accentSoft : Palette.well, in: .capsule)
-                .contentShape(.capsule)
+                // 画出来 30 点高，点按区上下各多 7 点（44 点）
+                .padding(.vertical, 7)
+                .contentShape(.rect)
               }
               .buttonStyle(.cardPress)
               .accessibilityAddTraits(on ? .isSelected : [])
             }
           }
         }
+        // 多出来的点按区算在滚动区里（不然被裁掉），外面收回去：位置和原来一样
+        .padding(.vertical, -7)
         if let id = model.edit.activeSpan {
           Button("去掉这一段", systemImage: "minus.circle") { model.removeSpan(ref, id: id) }
             .buttonStyle(.link)
@@ -655,8 +663,9 @@ struct EditTimeline: View {
     for s in spans {
       let (a, b) = (x(s.start, width), x(s.end, width))
       // 段很窄时两头的把手挨着：起手在左半算起点，右半算终点
-      if abs(sx - a) <= 16 && (abs(sx - a) <= abs(sx - b)) { return .start(s.id) }
-      if abs(sx - b) <= 16 { return .end(s.id) }
+      // 把手两边各 22 点都算抓到它（一共 44 点）
+      if abs(sx - a) <= 22 && (abs(sx - a) <= abs(sx - b)) { return .start(s.id) }
+      if abs(sx - b) <= 22 { return .end(s.id) }
     }
     return .new
   }
@@ -1103,7 +1112,9 @@ private struct EditScript: View {
         .font(.system(size: 15, weight: .medium))
         .foregroundStyle(Palette.ink)
         .frame(width: 36, height: 36)
+        .padding(4)
         .contentShape(.circle)
+        .padding(-4)
     }
     .accessibilityLabel(Text("导出选项"))
   }
