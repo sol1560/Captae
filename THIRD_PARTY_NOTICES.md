@@ -49,7 +49,7 @@ AppImage 要在不同的发行版上直接运行，打包时会把 GTK 3、WebKi
 |---|---|---|
 | faster-whisper、CTranslate2 和它们的 Python 依赖 | MIT 等 | 用户在设置或上手引导里点「安装语音识别」时，从 PyPI 装进数据目录里单独的 Python 环境 |
 | Whisper 模型（faster-whisper 转换版） | MIT | 同上，从 Hugging Face 下载 |
-| 搜画面的模型：SigLIP 2 base（patch16，224），int8 的 ONNX 转换版，约 412 MB | Apache-2.0（作者的说明另写着「其他材料 CC BY 4.0」，没明说权重算哪一类，两种都按署名处理）；作者 Google；论文 arXiv:2502.14786。详见 `licenses/siglip2/README.md` | 用户在设置 › 搜索里（或者第一次搜画面时）点「下载」时，从 Hugging Face 的 `onnx-community/siglip2-base-patch16-224-ONNX` 下载（钉在一个提交上、核对 SHA-256），只在本机用 |
+| 搜画面的模型：SigLIP 2 base（patch16，224）的 ONNX 转换版：macOS 下 int8 的（约 412 MB），Linux、Windows 下 fp16 的（约 785 MB） | Apache-2.0（作者的说明另写着「其他材料 CC BY 4.0」，没明说权重算哪一类，两种都按署名处理）；作者 Google；论文 arXiv:2502.14786。详见 `licenses/siglip2/README.md` | 用户在设置 › 搜索里（或者第一次搜画面时）点「下载」时，从 Hugging Face 的 `onnx-community/siglip2-base-patch16-224-ONNX` 下载（钉在一个提交上、核对 SHA-256），只在本机用 |
 | 新版 yt-dlp | 同第 1 节 | 自动更新：从 GitHub 官方发布页下载，先用随包附带的 yt-dlp 官方公钥验签、核对 SHA256 |
 
 ## 5. 只在开发和演示时用（不进安装包）
