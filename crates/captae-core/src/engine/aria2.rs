@@ -255,10 +255,10 @@ pub async fn download(ctx: &Ctx, url: &str, out_dir: &Path, name: &str, own: boo
 /// 有 aria2c 也不用它的原因（记进任务记录）；None = 照常交给 aria2c
 fn avoid(ctx: &Ctx, url: &str) -> Option<String> {
     if ctx.tools.proxy().socks_for(url) {
-        return Some(tr!("代理是 socks，aria2 不支持，这个文件用 Captae 自己的下载器经代理下（一个连接）"));
+        return Some(tr!("代理是 socks，aria2 不支持，这个文件用 Captae 自己的下载器经代理下"));
     }
     if ctx.h.blocks_internal_everywhere() {
-        return Some(tr!("用 Captae 自己的下载器下（一个连接）：它跟着跳转走的每一步都查内网地址"));
+        return Some(tr!("用 Captae 自己的下载器下：它跟着跳转走的每一步都查内网地址"));
     }
     None
 }

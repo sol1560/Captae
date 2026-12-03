@@ -10,7 +10,7 @@
 //! | `password_change` | 改访问密码（开了 `CAPTAE_ALLOW_PASSWORD` 才有） |
 //! | `session_logout` | 退出登录 |
 //! | `cookies_list`、`cookies_upload`、`cookies_remove` | 已登录的网站：列出、上传 cookies.txt、删掉 |
-//! | `ext_devices`、`ext_revoke`、`ext_approve` | 连上来的浏览器插件：列出、撤销、允许一个来连接的 |
+//! | `ext_devices`、`ext_revoke`、`ext_approve`、`extension_status` | 连上来的浏览器插件：列出、撤销、允许一个来连接的；有没有插件连着 |
 //! | `library_delete` | 删文件（服务器上没有废纸篓） |
 //!
 //! 另外有几条 `captae-api` 的命令在这里多做一点（[`run`] 的后半段）：`boot`（页面告诉服务器浏览器的语言）、
@@ -43,6 +43,7 @@ pub const SERVER_COMMANDS: &[&str] = &[
     "ext_devices",
     "ext_revoke",
     "ext_approve",
+    "extension_status",
     "library_delete",
 ];
 
@@ -148,6 +149,20 @@ pub async fn run(s: &Srv, cmd: &str, args: Value, ctx: &Ctx) -> Result<Reply, Fa
         "ext_approve" => {
             a.ext_approve(&need(&args, "challenge")?, &s_arg(&args, "browser"), &s_arg(&args, "os"), &s_arg(&args, "version")).map_err(fail)?;
             Value::Null
+        }
+
+        // 上手清单里「把浏览器插件连上来」那一项、侧栏的小圆点问的：有没有浏览器的插件连着这台服务器。
+        // 桌面端同名的命令问的是本机的连接程序；这里按设备令牌来（两分钟内来过的算连着），回的形状一样
+        "extension_status" => {
+            let list = a.devices();
+            let list = list.as_array().cloned().unwrap_or_default();
+            let last = list.iter().max_by_key(|d| d["lastSeen"].as_i64().unwrap_or(0));
+            json!({
+                "connected": list.iter().any(|d| d["online"] == true),
+                "lastSeen": last.and_then(|d| d["lastSeen"].as_i64()),
+                "version": last.and_then(|d| d["version"].as_str()).filter(|v| !v.is_empty()),
+                "browser": last.and_then(|d| d["browser"].as_str()).map(str::to_ascii_lowercase).unwrap_or_else(|| "chrome".into()),
+            })
         }
 
         // ---------------- 素材库

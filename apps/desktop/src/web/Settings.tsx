@@ -248,6 +248,7 @@ function Passkeys({ open }: { open: boolean }) {
   const [adding, setAdding] = useState(false);
   const [askRegen, setAskRegen] = useState(webParam("ask") === "regen");
   const [codes, setCodes] = useState<string[] | null>(null);
+  const [askPassword, setAskPassword] = useState(false);
   useEffect(() => {
     if (!open) return;
     invoke<Passkey[]>("passkey_list")
@@ -273,7 +274,6 @@ function Passkeys({ open }: { open: boolean }) {
       setAdding(false);
     }
   };
-  const [askPassword, setAskPassword] = useState(false);
   // 设过访问密码时，最后一把通行密钥也能删（还有密码能登录）
   const lastOne = keys.length <= 1 && !server?.password?.set;
   const remove = (k: Passkey) =>

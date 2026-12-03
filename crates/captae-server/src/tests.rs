@@ -523,9 +523,11 @@ async fn everything_needs_a_session_except_the_allow_list() {
         assert!(![404, 405].contains(&r.status) || *p == "/files", "{m} {p} → {}", r.status);
     }
     // 服务器自己的命令和 captae-api 的命令不重名；桌面端才有的命令在这里也调不到
-    for cmd in cmds::SERVER_COMMANDS {
+    //（`extension_status` 例外：桌面端同名的命令问的是本机的连接程序，这里按设备令牌回同一个形状，界面不用分）
+    for cmd in cmds::SERVER_COMMANDS.iter().filter(|c| **c != "extension_status") {
         assert!(!captae_api::COMMANDS.iter().any(|c| c.name == *cmd) && !captae_api::ELSEWHERE.iter().any(|c| c.0 == *cmd), "{cmd}");
     }
+    assert_eq!(owner.cmd("extension_status", json!({})).await.ok()["connected"], false);
     let r = owner.cmd("reveal", json!({"path": "/etc"})).await;
     assert_eq!((r.status, r.code()), (403, "NOT_ALLOWED".into()));
     let r = owner.get("/").await;
@@ -833,6 +835,8 @@ async fn device_tokens_are_scoped_and_revocable() {
     let list = owner.cmd("ext_devices", json!({})).await.ok();
     assert_eq!((list[0]["browser"].as_str(), list[0]["os"].as_str(), list[0]["online"].as_bool()), (Some("Chrome"), Some("Mac"), Some(true)));
     assert!(list[0].get("scope").is_none() && !list.to_string().contains(&token));
+    let es = owner.cmd("extension_status", json!({})).await.ok();
+    assert_eq!((es["connected"].as_bool(), es["browser"].as_str(), es["version"].as_str()), (Some(true), Some("chrome"), Some("1.0.0")));
     let job = ext.send("POST", "/ext/v1/add", Some(json!({"url": "http://127.0.0.1:9/internal-only.mp4", "page_url": "https://example.com/watch"})), auth_h).await.ok();
     assert!(job.get("path").is_none(), "给插件的任务里没有服务器上的路径");
     let id = job["id"].as_u64().unwrap();
