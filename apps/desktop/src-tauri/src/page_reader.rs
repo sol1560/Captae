@@ -1,6 +1,6 @@
 //! 看不见的网页（核心库 `captae_core::webpage` 的桌面端实现）。
 //!
-//! 有的网站下载引擎读不了、网页自己却拿得到（抖音，见 `captae_core::douyin`）：在这里静音打开网页，接住网页自己请求到的视频信息。
+//! 有的网站 yt-dlp 读不了、网页自己却拿得到（抖音，见 `captae_core::sites::douyin`）：在这里静音打开网页，接住网页自己请求到的视频信息。
 //! - 单独一个看不见的窗口 `page-reader`（从不显示、不进任务栏、不抢焦点），里面一块 webview `page-reader-view`。
 //!   和登录窗口的网站那块同一份存储（登录过、验证过的状态都在）、同样的 User-Agent、同样的拦截规则（挡住 asset: 这些 Captae 自己的协议，
 //!   见 `login::attach_blocker`）。什么命令都不能调（`login::allowed` 默认拒绝）。最初也打开 `.invalid` 地址再跳（原因见 login.rs 开头）。

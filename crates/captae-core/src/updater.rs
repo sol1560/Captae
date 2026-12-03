@@ -1,4 +1,4 @@
-//! 下载引擎（yt-dlp）自动更新（计划 2.2）。
+//! Captae Engine 里 yt-dlp 的自动更新（计划 2.2），和设置里 Captae Engine 卡要的数据（[`parts`]）。
 //!
 //! 流程：
 //! 1. 每天查一次 GitHub 官方 release（走 Captae 的代理设置）
@@ -500,7 +500,7 @@ pub async fn probe_selftest(tools: &Toolbox, exe: &Path) -> std::result::Result<
             }
             break;
         }
-        let v: Value = serde_json::from_slice(&r.stdout).map_err(|e| crate::errors::Failure::new(ErrorCode::Tool, tr!("下载组件返回的信息读不了"), e.to_string()))?;
+        let v: Value = serde_json::from_slice(&r.stdout).map_err(|e| crate::errors::Failure::new(ErrorCode::Tool, tr!("Captae Engine 返回的信息读不了"), e.to_string()))?;
         let n = v["formats"].as_array().map(|a| a.len()).unwrap_or(0);
         if n == 0 {
             return Err(crate::errors::Failure::new(ErrorCode::NoMedia, tr!("自检视频没有读到任何格式"), "formats is empty"));
@@ -630,7 +630,7 @@ async fn check_inner(tools: &Toolbox, http: &reqwest::Client, data: &Path, how: 
         return rep("skipped", tr!("设置里指定了 yt-dlp 的路径，不自动更新"), None, None, steps);
     }
     let Some(fl) = flavor(tools) else {
-        return rep("skipped", tr!("这个系统还不支持自动更新下载引擎"), None, None, steps);
+        return rep("skipped", tr!("这个系统还不支持自动更新 Captae Engine"), None, None, steps);
     };
     // 现在用的版本：自动更新装的，或者安装包自带的 / 系统里的
     let current_exe = tools.path(crate::tools::Tool::YtDlp).ok();
@@ -641,7 +641,7 @@ async fn check_inner(tools: &Toolbox, http: &reqwest::Client, data: &Path, how: 
             None => None,
         },
     };
-    steps.push(tr!("现在用的版本：{version}", version = current.clone().unwrap_or_else(|| tr!("没有找到§检查更新时，找不到现在用的下载引擎"))));
+    steps.push(tr!("现在用的版本：{version}", version = current.clone().unwrap_or_else(|| tr!("没有找到§检查更新时，找不到现在用的 yt-dlp"))));
     let latest = match latest_tag(http).await {
         Ok(t) => t,
         Err(e) => return rep("failed", tr!("检查更新失败：{error}", error = format!("{e:#}")), current, None, steps),
@@ -667,8 +667,8 @@ async fn check_inner(tools: &Toolbox, http: &reqwest::Client, data: &Path, how: 
             });
             prune(data);
             let msg = match &current {
-                Some(c) if c != &latest => tr!("下载引擎已从 {from} 更新到 {to}", from = c, to = latest),
-                _ => tr!("下载引擎已重新安装 {version}", version = latest),
+                Some(c) if c != &latest => tr!("yt-dlp 已从 {from} 更新到 {to}", from = c, to = latest),
+                _ => tr!("yt-dlp 已重新安装 {version}", version = latest),
             };
             rep("updated", msg, current, Some(latest), steps)
         }
@@ -857,7 +857,7 @@ pub fn spawn_daily(core: crate::Core) {
             let due = load(&data).last_check.map(|t| crate::util::now_ms() - t >= DAY_MS).unwrap_or(true);
             if s.auto_update && due {
                 let r = check(&core.toolbox(), &core.http(), &data, How::Daily).await;
-                tracing::info!("每日检查下载引擎：{}", r.message);
+                tracing::info!("每日检查 yt-dlp：{}", r.message);
             }
             tokio::time::sleep(Duration::from_secs(3600)).await;
         }

@@ -6,8 +6,8 @@
 //!   captae probe <链接>                       读取视频信息：标题、时长、各清晰度；播放列表列出条目
 //!   captae download <链接> [选项]             下载（桌面端在运行就交给它，否则在本进程里下）
 //!   captae download <链接> --sample <MB>      只下开头几 MB，用 ffprobe 检查能不能读（批量测试用，不进队列、不入素材库）
-//!   captae update [--force]                  检查下载引擎（yt-dlp）有没有新版，有就下载、验签、自检后换上
-//!   captae engine [--health]                 下载引擎的版本、来源和自动更新状态；--health 体检正在用的新版
+//!   captae update [--force]                  检查 Captae Engine（yt-dlp）有没有新版，有就下载、验签、自检后换上
+//!   captae engine [--health]                 Captae Engine（yt-dlp）的版本、来源和自动更新状态；--health 体检正在用的新版
 //!   captae query [关键词]                     检索素材库
 //!   captae cues search <词> / get <编号>       搜字幕里说的话、读一条素材的逐句字幕（2026-11-30）
 //!   captae status                            看看桌面端和工具是否就绪
@@ -473,7 +473,7 @@ async fn update(args: &[String]) -> Result<i32> {
     let (_, tools, http) = local_tools(&p);
     let how = if has(args, "--force") { How::Reinstall } else { How::Manual };
     if !has(args, "--json") {
-        eprintln!("{}", tr!("正在检查下载引擎（yt-dlp）的新版…"));
+        eprintln!("{}", tr!("正在检查 Captae Engine（yt-dlp）的新版…"));
     }
     let r = check(&tools, &http, &p.data, how).await;
     if has(args, "--json") {
@@ -585,7 +585,7 @@ async fn run(args: &[String]) -> Result<i32> {
             println!("{}", tr!("桌面端：{state}", state = if app { tr!("运行中§命令行 status 里桌面端的状态") } else { tr!("没有运行§命令行 status 里桌面端的状态") }));
             println!("{}", tr!("数据目录：{path}", path = p.data.display()));
             let (s, tb, _) = local_tools(&p);
-            println!("{}", tr!("AI 助手访问：{mcp}  高级模式：{adv}  自动更新下载引擎：{auto}", mcp = on_off(s.mcp_on), adv = on_off(s.adv), auto = on_off(s.auto_update)));
+            println!("{}", tr!("AI 助手访问：{mcp}  高级模式：{adv}  自动更新 Captae Engine：{auto}", mcp = on_off(s.mcp_on), adv = on_off(s.adv), auto = on_off(s.auto_update)));
             for (n, v) in tb.versions().await {
                 println!("{n:<8} {}", v.unwrap_or_else(|| tr!("未找到§命令行 status 里没装的工具")));
             }

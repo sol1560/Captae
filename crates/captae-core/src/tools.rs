@@ -707,7 +707,7 @@ fn ca_candidates() -> &'static [&'static str] {
 
 /// 子进程启动不了（文件没有、没有执行权限、CPU 架构不对）→ 组件问题。
 pub fn spawn_failure(what: &str, e: &std::io::Error) -> Failure {
-    Failure::new(ErrorCode::Tool, tr!("下载组件出了问题（{tool} 启动不了）", tool = what), tr!("启动外部工具失败：{tool}: {error}", tool = what, error = e))
+    Failure::new(ErrorCode::Tool, tr!("Captae Engine 的组件出了问题（{tool} 启动不了）", tool = what), tr!("启动外部工具失败：{tool}: {error}", tool = what, error = e))
 }
 
 // ------------------------------------------------------------------ 子进程：连同它启动的子孙进程一起结束

@@ -1051,7 +1051,7 @@ impl Core {
                     eng = Engine::YtDlp;
                     h.update(|j| {
                         j.eng = Engine::YtDlp;
-                        j.log(tr!("这个地址打开是网页，不是文件，改用下载引擎读取"));
+                        j.log(tr!("这个地址打开是网页，不是文件，改成按网页读取"));
                     });
                 } else {
                     let m3u8 = head.content_type.as_deref().is_some_and(|c| c.contains("mpegurl"));

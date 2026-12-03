@@ -344,7 +344,7 @@ async fn run_probe(tools: &Toolbox, url: &str, headers: &BTreeMap<String, String
     if !r.ok {
         return Err(errors::classify(&stderr, url));
     }
-    serde_json::from_slice(&r.stdout).map_err(|e| Failure::new(ErrorCode::Tool, tr!("下载组件返回的信息读不了"), format!("{}\n{stderr}", tr!("yt-dlp 返回的 JSON 无法解析：{error}", error = e))))
+    serde_json::from_slice(&r.stdout).map_err(|e| Failure::new(ErrorCode::Tool, tr!("Captae Engine 返回的信息读不了"), format!("{}\n{stderr}", tr!("yt-dlp 返回的 JSON 无法解析：{error}", error = e))))
 }
 
 /// yt-dlp `-J` 的结果里，每个格式的 `cookies` 字段是这个格式适用的 cookies（明文，见 YoutubeDL._calc_headers）。
@@ -469,11 +469,11 @@ pub async fn probe_generic(cx: &crate::sites::Cx<'_>, start: &str) -> std::resul
     loop {
         let res = run_probe(tools, &url, r.headers, r.item, &extra, r.auth).await;
         // 用的是自动更新的新版：出错时可能当场体检并退回上一个版本，退回了就用旧版再试一次。
-        // 「下载引擎跟不上网站」以前算 unknown，体检照旧把它算作引擎出错（新版把某个提取器改坏了也是这样报）
+        // 「yt-dlp 跟不上网站」以前算 unknown，体检照旧把它算作引擎出错（新版把某个提取器改坏了也是这样报）
         let outcome = res.as_ref().map(|_| ()).map_err(|f| if errors::is_engine_lag(f) { ErrorCode::Unknown } else { f.code });
         if crate::updater::note_result(tools, outcome).await && !rolled_back {
             rolled_back = true;
-            (r.note)(tr!("下载引擎的新版出了问题，已经退回上一个版本，再试一次"));
+            (r.note)(tr!("yt-dlp 的新版出了问题，已经退回上一个版本，再试一次"));
             continue;
         }
         let mut f = match res {
@@ -536,7 +536,7 @@ pub async fn probe_generic(cx: &crate::sites::Cx<'_>, start: &str) -> std::resul
                 continue;
             }
         }
-        // 网络问题、说不清的，和「下载引擎跟不上网站」（以前算 unknown，照旧再试一次）
+        // 网络问题、说不清的，和「yt-dlp 跟不上网站」（以前算 unknown，照旧再试一次）
         if !tried_again && (f.code.transient() || errors::is_engine_lag(&f)) {
             tried_again = true;
             (r.note)(tr!("读取失败（{reason}），2 秒后自动重试", reason = short(&f)));
@@ -1186,7 +1186,7 @@ async fn run_download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &
                 Ok(l) => l?,
                 Err(_) => {
                     // 没按时收尾：结束整棵进程树，录到的部分下面由 Captae 自己整理
-                    ctx.h.update(|j| j.warn(tr!("下载引擎没有按时收尾，直接结束它，录到的部分由 Captae 整理")));
+                    ctx.h.update(|j| j.warn(tr!("yt-dlp 没有按时收尾，直接结束它，录到的部分由 Captae 整理")));
                     if let Some(p) = pid {
                         crate::tools::kill_tree(p);
                     }
