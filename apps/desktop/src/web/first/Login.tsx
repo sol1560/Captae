@@ -10,7 +10,7 @@ import { TextField } from "@/components/ui/text-field";
 import { t } from "@/i18n";
 import { Icon } from "@/parts";
 import { serverHost, serverOrigin, WEB_ST } from "../env";
-import { approveExtension, connecting, fmtRecovery, loginPage, loginPasskey, loginSecret, RECOVERY_LEN, serverState, setupPassword, STILL, type LoginResult } from "./api";
+import { approveExtension, connecting, fmtRecovery, loginPage, loginPasskey, loginSecret, RECOVERY_LEN, setupPassword, STILL, type LoginResult } from "./api";
 import type { Go } from "./index";
 import { WEB_ART } from "./scenes";
 import { CopyButton } from "./Setup";
@@ -297,13 +297,6 @@ export function PasswordLogin({ go }: { go: Go }) {
       title={t("登录 Captae")}
       lead={t("输入这台服务器的访问密码。")}
       onSubmit={submit}
-      back={
-        serverState().hasPasskey ? (
-          <button type="button" className="cp-link wb-alt" onClick={() => go("login-recovery")}>
-            {t("用恢复码登录")}
-          </button>
-        ) : undefined
-      }
       next={
         <Button type="submit" className="cp-pill cp-ob-next" disabled={!v} loading={busy}>
           {t("登录")}

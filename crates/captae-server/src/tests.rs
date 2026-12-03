@@ -257,6 +257,10 @@ fn have(tool: &str) -> bool {
     std::process::Command::new(tool).arg("-version").output().is_ok_and(|o| o.status.success())
 }
 
+fn have_ytdlp() -> bool {
+    std::process::Command::new("yt-dlp").arg("--version").output().is_ok_and(|o| o.status.success())
+}
+
 /// 用 ffmpeg 现做一个一秒的测试片
 fn make_clip(out: &Path, args: &[&str]) {
     let st = std::process::Command::new("ffmpeg")
@@ -1271,9 +1275,18 @@ async fn server_commands_status_update_proxy_settings() {
     // ---- 测试代理
     // 不填（服务器直连）：问到了出口，读到了视频
     c.cmd("set_settings", json!({"patch": {"proxyMode": "none", "proxyUrl": "", "blockInternal": false}})).await.ok();
-    let r = c.cmd("proxy_test", json!({"url": ""})).await.ok();
-    assert_eq!((r["st"].as_str(), r["ip"].as_str(), r["country"].as_str(), r["city"].as_str(), r["place"].as_str()), (Some("ok"), Some("203.0.113.24"), Some("JP"), Some("Tokyo"), Some("JP · Tokyo")), "{r}");
-    assert!(r["ms"].is_u64());
+    // 读视频那一步用的是下载时那条路（yt-dlp）。这台机器没有 yt-dlp 时（CI 的 Ubuntu 容器）：照样调一次，
+    // 核对它明说是工具的问题（命令自己的失败，一句话），不把它算成代理连不上
+    let r = c.cmd("proxy_test", json!({"url": ""})).await;
+    if have_ytdlp() {
+        let r = r.ok();
+        assert_eq!((r["st"].as_str(), r["ip"].as_str(), r["country"].as_str(), r["city"].as_str(), r["place"].as_str()), (Some("ok"), Some("203.0.113.24"), Some("JP"), Some("Tokyo"), Some("JP · Tokyo")), "{r}");
+        assert!(r["ms"].is_u64());
+    } else {
+        eprintln!("这台机器没有 yt-dlp：proxy_test 读视频那一步只核对报的是工具缺失");
+        assert_eq!((r.status, r.code()), (400, "FAILED".into()), "{}", r.text);
+        assert!(r.json().as_str().is_some_and(|m| m.contains("yt-dlp")), "{}", r.text);
+    }
     // 代理连不上：说是哪台
     let r = c.cmd("proxy_test", json!({"url": "socks5://sol:pw@127.0.0.1:9"})).await.ok();
     assert_eq!(r, json!({"st": "connect", "why": "127.0.0.1:9"}));
