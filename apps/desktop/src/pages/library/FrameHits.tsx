@@ -1,4 +1,6 @@
 // 搜索时「画面相近的」那一组（1.0 设计稿 D1 的骨架）：按画面内容找到的帧，按素材分组，每条素材下面一排小图，每张带时间，点了从那一秒播。
+// 图片素材也在这一组里（一张图就是一帧）：后端照样一条素材一组、里面一张（at 不用）；这里把图片收进最后一张卡片「图片」，
+// 小图上没有时间，点了选中那张图。
 // 和「字幕里说到的」（CueHits.tsx）是同一种卡片，排在它后面：台词命中是精确的，画面是按相似度找的。
 // S2 实测：英文的画面结果基本可信；中文的大约一半是对的，库里没有的东西偶尔也会出几张沾边的。
 // 所以这一组的名字叫「画面相近的」，标题旁边一直写着「不一定都对」，不加粗、不标「命中」，分数也不显示。
@@ -12,7 +14,7 @@ import { invoke } from "@/lib/bridge";
 import { mb } from "@/lib/format";
 import { onEvent } from "@/lib/store";
 import { ProgressBar, SiteIcon } from "@/parts";
-import { siteKey, siteName, type Asset } from "./model";
+import { isImage, siteKey, siteName, type Asset } from "./model";
 import { mmss } from "./player/model";
 
 export type FrameHit = { at: number; thumb: string; score: number };
@@ -40,8 +42,8 @@ export function FrameHits({ q, kind, onPlay, onOpen, onCount }: { q: string; kin
   const [res, setRes] = useState<Result | null>(null);
   const [all, setAll] = useState(false);
   const [tick, setTick] = useState(0);
-  // 只有视频有画面可搜：类型筛选是别的时不搜
-  const off = !!kind && kind !== "video";
+  // 视频和图片有画面可搜：类型筛选是别的（音频、网页）时不搜
+  const off = !!kind && kind !== "video" && kind !== "image";
   useEffect(() => onEvent("library", () => setTick((n) => n + 1)), []);
   useEffect(() => setAll(false), [q, kind]);
   useEffect(() => {
@@ -110,7 +112,9 @@ export function FrameHits({ q, kind, onPlay, onOpen, onCount }: { q: string; kin
   ) : null;
 
   if (!note && !res.total) return null;
-  const groups = all ? res.groups : res.groups.slice(0, 4);
+  const videos = res.groups.filter((g) => !isImage(g.asset));
+  const images = res.groups.filter((g) => isImage(g.asset));
+  const groups = all ? videos : videos.slice(0, 4);
 
   return (
     <section className="lib-cues lib-frames-hits" aria-label={t("画面相近的")}>
@@ -151,10 +155,29 @@ export function FrameHits({ q, kind, onPlay, onOpen, onCount }: { q: string; kin
           </div>
         </div>
       ))}
-      {!all && res.groups.length > 4 && (
+      {!all && videos.length > 4 && (
         <button className="cp-link lib-cue-all" onClick={() => setAll(true)}>
-          {t("显示全部{n}个素材", { n: res.groups.length })}
+          {t("显示全部{n}个素材", { n: videos.length })}
         </button>
+      )}
+      {images.length > 0 && (
+        <div className="lib-cue-group lib-fr-group lib-fr-images">
+          <div className="lib-cue-body">
+            <div className="lib-cue-title lib-fr-title">
+              <b>{t("图片§搜索结果里「画面相近的」那一组，图片素材的小标题")}</b>
+              <span>{t("{n}张", { n: images.length })}</span>
+            </div>
+            <ul className="lib-fr-row" data-wrap>
+              {images.map((g) => (
+                <li key={g.asset.id}>
+                  <button className="lib-fr" onClick={() => onOpen(g.asset)} title={g.asset.title} aria-label={t("图片「{title}」，看这张图", { title: g.asset.title })}>
+                    <img src={g.hits[0]?.thumb} alt="" draggable={false} loading="lazy" decoding="async" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
       )}
     </section>
   );

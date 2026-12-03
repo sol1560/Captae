@@ -24,9 +24,12 @@ const DEPLOY = (q.get("deploy") as ServerStatus["deploy"]) || "railway";
 const R2 = q.get("store") === "r2";
 const LOW = q.get("srv") === "low";
 
+/** 演示里这台服务器的版本（「关于」那一行写的那个）。网页版里 Captae Engine 卡的版本号跟着它（mock-d1.ts） */
+export const MOCK_SERVER_VERSION = "1.0.0";
+
 const status = (): ServerStatus => ({
   origin: q.get("origin") || "https://captae.example.com",
-  version: "1.0.0",
+  version: MOCK_SERVER_VERSION,
   deploy: DEPLOY,
   storage: R2
     ? { kind: "s3", path: "captae-media", provider: "Cloudflare R2", used: 86.4 * GB, free: null, total: null, scratchFree: 17.2 * GB, files: 130 }
@@ -121,8 +124,8 @@ export const webHandlers: Record<string, MockHandler> = {
   },
 
   server_about: (): ServerAbout => ({
-    version: "1.0.0",
-    image: "ghcr.io/sol1560/captae:1.0.0",
+    version: MOCK_SERVER_VERSION,
+    image: `ghcr.io/sol1560/captae:${MOCK_SERVER_VERSION}`,
     arch: "linux/arm64",
     latest: q.get("upd") === "available" ? "1.0.1" : null,
     lastCheck: T0 - 47 * MIN,

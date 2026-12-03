@@ -43,8 +43,8 @@ export function usePlayer(a: Asset, start?: { at?: number; play?: boolean }): Pl
   const [sid, setSid] = useState<number | null>(null);
   const [aid, setAid] = useState<number | null>(null);
   const d = info?.dur || a.durS || 0;
-  const live = useRef({ pos, d });
-  live.current = { pos, d };
+  const live = useRef({ pos, d, fps: info?.fps || 24 });
+  live.current = { pos, d, fps: info?.fps || 24 };
 
   useEffect(() => {
     let on = true;
@@ -80,8 +80,8 @@ export function usePlayer(a: Asset, start?: { at?: number; play?: boolean }): Pl
     aid,
     toggle: useCallback(() => setPlaying((v) => !v), []),
     seek,
-    // 逐帧：演示里按 24 帧一秒算，真后端发 frame-step / frame-back-step
-    step: useCallback((n: number) => setPos((p) => Math.max(0, Math.min(live.current.d, p + n / 24))), []),
+    // 逐帧：演示里按这条片子的帧率算（不知道就 24），真后端发 frame-step / frame-back-step
+    step: useCallback((n: number) => setPos((p) => Math.max(0, Math.min(live.current.d, p + n / live.current.fps))), []),
     setSpeed,
     setSid,
     setAid,

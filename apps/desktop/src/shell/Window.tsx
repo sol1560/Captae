@@ -49,9 +49,18 @@ export function Window() {
     return () => narrowQuery.removeEventListener("change", f);
   }, []);
 
-  const collapsed = narrow ? !sideOpen : sideOff;
+  // 放大后的预览开着时侧栏自动收起（1280×800 下宽银幕的画面从 632 宽变成 868 宽）。这是临时的：不改记下来的 sideOff，
+  // 回素材库就是进去之前的样子（本来收着的还收着）。放大期间用户自己点开了侧栏，只管到这一次放大结束
+  const bigView = useApp((s) => s.bigView);
+  const [bigSide, setBigSide] = useState(false);
+  useEffect(() => {
+    if (!bigView) setBigSide(false);
+  }, [bigView]);
+
+  const collapsed = narrow ? !sideOpen : bigView ? !bigSide : sideOff;
   const toggle = () => {
     if (narrow) setSideOpen((v) => !v);
+    else if (bigView) setBigSide((v) => !v);
     else
       setSideOff((v) => {
         setPref("sideOff", !v);

@@ -507,5 +507,7 @@
   "字幕里写": "Subtitles show",
   "只要译文": "Translation only",
   "原文 + 译文": "Original + translation",
-  "另存一份新视频，原文件不变。译文在上，原文在下、小一号": "Saves a new video and leaves the original as is. Translation on top, original below in a smaller size"
+  "另存一份新视频，原文件不变。译文在上，原文在下、小一号": "Saves a new video and leaves the original as is. Translation on top, original below in a smaller size",
+  "图片§搜索结果里「画面相近的」那一组，图片素材的小标题": "Images",
+  "图片「{title}」，看这张图": "Image “{title}”, show this image"
 }

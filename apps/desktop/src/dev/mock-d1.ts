@@ -13,6 +13,8 @@
 import type { Asset } from "@/pages/library/model";
 import type { MockCtx, MockHandler } from "./mock";
 import { libOf, libraryHandlers } from "./mock-library";
+import { mockAppVersion } from "./mock-update";
+import { MOCK_SERVER_VERSION } from "./mock-web";
 
 const qs = new URLSearchParams(location.search);
 const MPV = qs.get("mpv");
@@ -233,6 +235,16 @@ const FRAME_HITS: { test: RegExp; hits: [number, number[], number][] }[] = [
   { test: /蝴蝶/, hits: [[128, [131, 601], 0.16]] },
   { test: /兔子/, hits: [[128, [83, 305, 402, 601], 0.19], [117, [8, 24], 0.17]] },
   { test: /龙/, hits: [[124, [150, 760, 801], 0.18]] },
+  // 图片素材也进画面搜索（一张图就是一帧，at 写 0、不显示）：119、118 是图片
+  {
+    test: /机器人|robot/i,
+    hits: [
+      [126, [31, 96, 150], 0.2],
+      [119, [0], 0.19],
+      [122, [210, 455], 0.18],
+      [118, [0], 0.13],
+    ],
+  },
 ];
 
 const index = {
@@ -259,14 +271,21 @@ async function searchFrames(ctx: MockCtx, q: string, kind?: string | null) {
   const st = indexStatus(ctx);
   const text = q.trim();
   const empty = { status: st, total: 0, groups: [] as { asset: Asset; hits: FrameHit[]; more: number }[] };
-  if (!text || !st.enabled || !st.model.have || (kind && kind !== "video")) return empty;
+  if (!text || !st.enabled || !st.model.have || (kind && kind !== "video" && kind !== "image")) return empty;
   const found = FRAME_HITS.find((x) => x.test.test(text));
   if (!found) return empty;
   const groups: { asset: Asset; hits: FrameHit[]; more: number }[] = [];
   let total = 0;
   for (const [id, ats, score] of found.hits) {
     const a = libOf(ctx).get(id);
-    if (!a) continue;
+    if (!a || (kind && a.type !== kind)) continue;
+    // 图片：整张图就是那一帧
+    if (a.type === "image") {
+      if (!a.thumb) continue;
+      total += 1;
+      groups.push({ asset: { ...a, tags: [...a.tags] }, hits: [{ at: 0, thumb: a.thumb, score }], more: 0 });
+      continue;
+    }
     // 还在一条条看的时候：只有看过的素材里的（演示：编号大的先看过）
     if (st.indexed < st.total && id < 126) continue;
     const hits: FrameHit[] = [];
@@ -282,15 +301,17 @@ async function searchFrames(ctx: MockCtx, q: string, kind?: string | null) {
 function engineParts(ctx: MockCtx) {
   const ytNew = "2026.11.20";
   const yt = "2026.10.26";
+  // Captae Engine 没有自己的版本号，跟着 Captae 走：桌面端是这个 Captae 的版本，网页版是服务器的版本（真后端给编译时的版本号）
+  const version = qs.has("web") ? MOCK_SERVER_VERSION : mockAppVersion();
   return {
-    version: "1.0.0",
+    version,
     autoUpdate: ctx.state.settings.autoUpdate ?? true,
     lastCheck: Date.now() - 47 * 60_000,
     checking: false,
     updating: ENG === "updating" ? { key: "ytdlp", to: ytNew, progress: 0.42 } : null,
     rolledBack: ENG === "rolledback" ? { key: "ytdlp", from: ytNew, to: yt, at: Date.now() - 12 * 60_000 } : null,
     parts: [
-      { key: "sites", version: "1.0.0", license: "AGPL-3.0-or-later", holder: "Captae", bundled: true },
+      { key: "sites", version, license: "AGPL-3.0-or-later", holder: "Captae", bundled: true },
       { key: "ytdlp", version: yt, latest: ENG === "update" || ENG === "updating" ? ytNew : null, license: "Unlicense", holder: "yt-dlp contributors", selfUpdate: true },
       { key: "ffmpeg", version: "9.0.2", license: "GPL-3.0-or-later", holder: "FFmpeg developers" },
       { key: "aria2", version: "1.37.0", license: "GPL-2.0-or-later", holder: "Tatsuhiro Tsujikawa" },
@@ -332,6 +353,8 @@ const d1Handlers: Record<string, MockHandler> = {
       audio: video ? [{ id: 1, label: "英语 · 立体声" }, ...(a.id === 124 ? [{ id: 2, label: "英语 · 5.1 环绕声" }] : [])] : [{ id: 1, label: "立体声" }],
       sid: hasLines ? 2 : null,
       aid: 1,
+      // 帧率：标题里写着 60fps 的那两条是 60，其余按电影的 24
+      ...(video ? { fps: /60fps/.test(a.title) ? 60 : 24 } : {}),
       // 演示：每个镜头一张整幅剧照（不裁，画面两边带黑边，像真的宽银幕片子）
       stills: video ? Array.from({ length: n }, (_, k) => ({ at: k * shotLen(a), src: src[(k * 7 + a.id) % src.length] })) : [],
     };

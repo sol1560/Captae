@@ -216,6 +216,12 @@ button {
 .ui-text-field {
   --ui-tf-ease: var(--ease-out-quint);
 }
+/* 文本框里的图标前缀（搜索框的放大镜）：affectUI 让前后缀先于输入的字收窄（那是给长的文字前缀用的）。
+ * 框窄、里面有字、又多出清除按钮时，图标那一格被挤得只剩一半，放大镜看着像半个圆弧。图标不跟着收窄 */
+.ui-tf__affix:has(> svg) {
+  flex: none;
+  overflow: visible;
+}
 .ui-switch,
 .ui-sw {
   --ui-sw-ease: var(--ease-out-quint);

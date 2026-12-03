@@ -5,16 +5,17 @@
 // - 预览时：点或拖都是跳到那里。剪辑时：在刻度上点、拖是跳；在胶片条上拖是标一段，点是跳；拖段的两端改起止。
 // - 无损（按关键帧）时：起点只能落在关键帧上，拖的时候直接吸过去；终点随意。
 // - 放大以后下面多一条全长的小条：看得出现在看的是哪一截，点一下挪过去。
+// - 键盘：段两端的把手能用 Tab 走到，←→ 挪一帧（按这条片子的帧率），按住 Shift 挪 1 秒；无损时起点照旧只落在关键帧上。
 // 动效（docs/MOTION.md j）：拖动 1:1 跟手、不加缓动；胶片条的帧取到时淡入 300ms（只动透明度）。其余不动。
 import { MinusSignIcon, PlusSignIcon } from "@hugeicons/core-free-icons";
-import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as RKeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { t } from "@/i18n";
 import { fileSrc, invoke } from "@/lib/bridge";
 import { TipIcon } from "@/parts";
 import type { Asset } from "../model";
-import { keyBefore, mmss, mmssd, nextId, snapTo, sorted, type Cue, type Segment } from "./model";
+import { keyBefore, keyNext, mmss, mmssd, nextId, snapTo, sorted, type Cue, type Segment } from "./model";
 
 type Drag = { kind: "seek" } | { kind: "new"; from: number; id: number | null; x0: number } | { kind: "edge"; id: number; edge: "start" | "end" };
 
@@ -32,6 +33,8 @@ export type TimelineProps = {
   keys: number[] | null;
   /** 无损导出：起点吸到关键帧 */
   lossless: boolean;
+  /** 这条片子一秒几帧（把手上按方向键挪一帧用）；不知道时按 24 */
+  fps?: number;
   /** 逐句字幕：时间轴最下面一行小横条，看得出哪里有人说话 */
   cues?: Cue[] | null;
   /** 按了 I、还没按 O：起点先画一条线 */
@@ -193,6 +196,56 @@ export function Timeline(p: TimelineProps) {
     setTip(null);
   };
 
+  /* ---------------- 键盘：把手上按方向键 ---------------- */
+
+  /** ←→ 挪一帧，按住 Shift 挪 1 秒，画面跟着端点走。无损时起点的规则和拖的时候一样，只能落在关键帧上：
+   *  挪完吸到最近的关键帧；吸回了原地（一帧、一秒都够不到下一个关键帧）就直接到这个方向上的下一个关键帧 */
+  const nudge = (e: RKeyboardEvent<HTMLSpanElement>, id: number, edge: "start" | "end") => {
+    if ((e.key !== "ArrowLeft" && e.key !== "ArrowRight") || e.metaKey || e.ctrlKey || e.altKey) return;
+    // 不让整页的 ←→（快退、快进 5 秒）再跳一次
+    e.preventDefault();
+    e.stopPropagation();
+    const cur = segments.find((x) => x.id === id);
+    if (!cur) return;
+    const dir = e.key === "ArrowLeft" ? -1 : 1;
+    const d = dir * (e.shiftKey ? 1 : 1 / Math.max(1, p.fps || 24));
+    let v: number;
+    if (edge === "start") {
+      v = Math.max(0, cur.start + d);
+      const snap = p.lossless && video && !!keys?.length;
+      if (snap) {
+        v = snapTo(keys, v);
+        if (Math.abs(v - cur.start) < 0.0005) v = keyNext(keys, cur.start, dir);
+        // 下一个关键帧已经到终点了：不动（不能为了留出最短的一段把起点放到关键帧外面）
+        if (v > cur.end - 0.2) return;
+      } else v = Math.min(v, cur.end - 0.2);
+      p.onSegments(segments.map((x) => (x.id === id ? { ...x, start: v } : x)));
+      setTip({ at: v, snapped: snap, len: cur.end - v });
+    } else {
+      v = Math.max(cur.start + 0.2, Math.min(dur, cur.end + d));
+      p.onSegments(segments.map((x) => (x.id === id ? { ...x, end: v } : x)));
+      setTip({ at: v, snapped: false, len: v - cur.start });
+    }
+    p.onSeek(v);
+    // 挪出了现在看的这一截：这一截跟过去，把手还在屏幕上（不然它被卸掉，焦点就丢了）
+    if (!inView(v)) moveTo(v);
+  };
+  /** 把手的属性：读屏按滑块念，Tab 走到时那一段先选上（把手只在选着的那段上显示） */
+  const handle = (s: Segment, i: number, edge: "start" | "end") => ({
+    className: edge === "start" ? "h l" : "h r",
+    "data-edge": edge,
+    role: "slider" as const,
+    "aria-label": edge === "start" ? t("第 {n} 段的起点", { n: i + 1 }) : t("第 {n} 段的终点", { n: i + 1 }),
+    "aria-valuetext": mmssd(s[edge]),
+    "aria-valuenow": Math.round(s[edge] * 1000) / 1000,
+    "aria-valuemin": edge === "start" ? 0 : Math.round(s.start * 1000) / 1000,
+    "aria-valuemax": edge === "start" ? Math.round(s.end * 1000) / 1000 : Math.round(dur * 1000) / 1000,
+    tabIndex: 0,
+    onFocus: () => p.onActive(s.id),
+    onBlur: () => setTip(null),
+    onKeyDown: (e: RKeyboardEvent<HTMLSpanElement>) => nudge(e, s.id, edge),
+  });
+
   const L = sorted(segments);
   // 段外面淡下去：把没标的那几截盖上一层
   const gaps: [number, number][] = [];
@@ -281,8 +334,8 @@ export function Timeline(p: TimelineProps) {
             const r = Math.min(100, x(s.end));
             return (
               <div key={s.id} className="tl-seg" data-seg={s.id} data-on={p.active === s.id || undefined} data-cut-l={s.start < from || undefined} data-cut-r={s.end > to || undefined} style={{ left: `${l}%`, width: `${Math.max(0.3, r - l)}%` }}>
-                {p.edit && s.start >= from && <span className="h l" data-edge="start" role="slider" aria-label={t("第 {n} 段的起点", { n: i + 1 })} aria-valuetext={mmssd(s.start)} aria-valuenow={s.start} tabIndex={0} />}
-                {p.edit && s.end <= to && <span className="h r" data-edge="end" role="slider" aria-label={t("第 {n} 段的终点", { n: i + 1 })} aria-valuetext={mmssd(s.end)} aria-valuenow={s.end} tabIndex={0} />}
+                {p.edit && s.start >= from && <span {...handle(s, i, "start")} />}
+                {p.edit && s.end <= to && <span {...handle(s, i, "end")} />}
               </div>
             );
           })}

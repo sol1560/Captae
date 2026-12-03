@@ -27,6 +27,8 @@ export type AppState = {
   uncategorized: number;
   /** 素材库现在按哪个分类筛着（"" 没筛、"none" 未分类、或分类 id）：侧栏据此标出选中的那一行 */
   libCat: string;
+  /** 放大后的预览开着（素材库）：侧栏先收起来，回素材库时放回进去之前的样子（shell/Window.tsx） */
+  bigView: boolean;
   tools: Boot["tools"];
   calls: CallRecord[];
   mcpCommand: unknown;
@@ -53,6 +55,7 @@ let state: AppState = {
   categories: [],
   uncategorized: 0,
   libCat: "",
+  bigView: false,
   tools: [],
   calls: [],
   mcpCommand: null,

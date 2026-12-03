@@ -17,6 +17,8 @@ export type PlayerInfo = {
   audio: AudioTrack[];
   sid: number | null;
   aid: number | null;
+  /** 一秒几帧（逐帧前后、时间轴把手上按方向键挪一帧用）；纯音频或者读不到时没有，界面按 24 算 */
+  fps?: number;
   /** 没有原生画面层的地方（演示构建、网页版的退路）用来顶替画面的静态图，按时间排 */
   stills?: { at: number; src: string }[];
 };
@@ -78,6 +80,14 @@ export function keyBefore(keys: number[] | null, x: number): number {
   let best = keys[0];
   for (const k of keys) if (k <= x + 0.001) best = k;
   return best;
+}
+
+/** x 往 dir 方向（-1 往前、1 往后）的下一个关键帧；那边没有了就原样 */
+export function keyNext(keys: number[] | null, x: number, dir: number): number {
+  if (!keys?.length) return x;
+  const L = dir < 0 ? keys.filter((k) => k < x - 0.0005) : keys.filter((k) => k > x + 0.0005);
+  if (!L.length) return x;
+  return dir < 0 ? Math.max(...L) : Math.min(...L);
 }
 
 /** 从几段里去掉 [from, to) 这一截（按字幕删一句） */
