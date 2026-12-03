@@ -15,7 +15,13 @@ Captae 以子进程方式调用它们（传命令行参数、读输出），不�
 | aria2 | 1.37.0 | GPL-2.0-or-later，含 OpenSSL 例外；和 OpenSSL 3（Apache-2.0）链接的 macOS、Linux 构建整体按 GPL-3.0-or-later；所带的库各自的许可证见详情 | macOS：`scripts/fetch-sidecars.sh` 从源码编（静态链接 OpenSSL 3.5、c-ares、zlib、Expat、SQLite）；Windows：官方构建（静态链接 GMP、Expat、SQLite、zlib、c-ares、libssh2）；Linux：`scripts/fetch-sidecars-linux.sh` 从源码编（静态链接 OpenSSL 3.5、c-ares、zlib、Expat、SQLite） | https://github.com/aria2/aria2 | `licenses/aria2/` |
 | deno（yt-dlp 解 YouTube 的 JS 验证用） | 2.9.8 | MIT | 官方二进制 | https://github.com/denoland/deno | `licenses/deno/` |
 
-GPL 程序的源码获取方式和书面承诺见 `licenses/README.md`。
+另有一个加载进 Captae 进程的动态库（macOS 版，素材库的播放器用）：
+
+| 库 | 版本 | 许可证 | 构建 | 源码 | 详情 |
+|---|---|---|---|---|---|
+| libmpv（mpv，GPL 版） | 0.42.0 | GPL-2.0-or-later。静态链在里面的：FFmpeg 9.1 的库（LGPL-2.1-or-later，没开 GPL / nonfree 组件，只留解码和解封装）、libass 0.17.5（ISC）、FreeType 2.15.0（FTL）、FriBidi 1.0.18（LGPL-2.1-or-later）、HarfBuzz 15.2.0（MIT）、dav1d 1.5.5（BSD-2-Clause）、libplacebo 7.387.0（LGPL-2.1-or-later）、fast_float 9.0.0（MIT）、glad 生成的 OpenGL 加载代码 | macOS：`scripts/fetch-sidecars.sh` 从源码编，按 macOS 12.0；对 mpv 的构建脚本有三小段改动（见详情）。Windows、Linux 这一版不带 | https://github.com/mpv-player/mpv/archive/refs/tags/v0.42.0.tar.gz | `licenses/libmpv/` |
+
+GPL 程序和库的源码获取方式和书面承诺见 `licenses/README.md`。
 
 ## 2. 打包进 Captae 程序和浏览器插件的
 

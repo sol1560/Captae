@@ -4,7 +4,7 @@
 #   1. Resources 里的 .framework（yt-dlp 带的 Python.framework）先恢复成正常的 framework 结构（见 restore_framework），
 #      再整个当 framework 签
 #   2. Resources 里其余的 Mach-O 文件（yt-dlp 的引导程序和 .so……），一个个签
-#   3. Contents/MacOS 里的附带程序（captae、deno、ffmpeg、ffprobe、aria2c）；apps/desktop/src-tauri/entitlements/<文件名>.plist 有的就带上
+#   3. Contents/Frameworks 里的动态库（libmpv），然后 Contents/MacOS 里的附带程序（captae、deno、ffmpeg、ffprobe、aria2c）；apps/desktop/src-tauri/entitlements/<文件名>.plist 有的就带上
 #      （deno 要 JIT，不然开着 hardened runtime 跑不了 JS）
 #   4. 整个 Captae.app（主程序，封好资源）
 #   5. 签完自检：在 hardened runtime 下、看不到 Homebrew 时把附带程序都跑一遍，跑不了就失败（不交给 Apple 公证）
@@ -82,6 +82,18 @@ for fw in ${frameworks[@]+"${frameworks[@]}"}; do
   echo "${fw#"$C"/}（整个 framework）"
 done
 
+# Contents/Frameworks 里的动态库（libmpv：播放器运行时加载它，要和主程序同一个团队签，hardened runtime 的库校验才过）
+n=0
+if [[ -d "$C/Frameworks" ]]; then
+  while IFS= read -r -d '' f; do
+    if [[ "$(file -b "$f")" == *Mach-O* ]]; then
+      sign "$f"
+      n=$((n + 1))
+    fi
+  done < <(find "$C/Frameworks" -type f -print0)
+fi
+echo "Frameworks 里的库：$n 个"
+
 for f in "$C"/MacOS/*; do
   name="$(basename "$f")"
   [[ "$name" == "$main" || ! -f "$f" ]] && continue
@@ -127,6 +139,18 @@ if [[ "$ID" != "-" ]]; then
   try "ffmpeg" "^ffmpeg version" "$C/MacOS/ffmpeg" -version
   try "ffprobe" "^ffprobe version" "$C/MacOS/ffprobe" -version
   try "aria2c" "^aria2 version" "$C/MacOS/aria2c" --version
+  # libmpv：编一个小程序（scripts/mpvload.c），和 app 用同一个证书签、开 hardened runtime，由它来加载。库校验、缺符号、缺依赖都在这里露出来
+  if [[ -f "$C/Frameworks/libmpv.2.dylib" ]]; then
+    if clang -O1 -o "$home/mpvload" "$(dirname "$0")/mpvload.c" 2>/dev/null && codesign --force --options runtime --timestamp -s "$ID" "$home/mpvload" 2>/dev/null; then
+      try "libmpv 能加载" "^mpv v?[0-9]" "$home/mpvload" "$C/Frameworks/libmpv.2.dylib"
+    else
+      echo "  ✗ libmpv：验证用的小程序没编出来或没签上（要 Xcode 命令行工具）" >&2
+      bad=1
+    fi
+  else
+    echo "  ✗ 没有 Frameworks/libmpv.2.dylib（先跑 scripts/fetch-sidecars.sh）" >&2
+    bad=1
+  fi
   if [[ $bad != 0 ]]; then
     echo "签完自检没过，不往下做" >&2
     exit 1

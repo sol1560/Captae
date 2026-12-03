@@ -986,7 +986,7 @@ assets/               字体（Geist）、上手引导的剧照、站点图标
 - 实测（隐藏的测试版，用页面里发 `tauri://drag-enter` / `drag-drop` / `drag-leave` 模拟系统拖放，所以走不到 Tauri 自己放行的那段；macOS 拖链接先往拖放剪贴板里写链接）：
   文件 + 文件夹、再拖一次、只放行这个文件（同文件夹里没导入的图片读不到）、macOS 拖链接、链接当路径来、页面里面拖的不算、弹窗开着、「复制文件」都过。
 
-### 9.3 1.0 的界面骨架：播放器、剪辑、合并搜索、网页版（2026-12-03，后端还没接，数据是演示数据）
+### 9.3 1.0 的界面骨架：播放器、剪辑、合并搜索、网页版（2026-12-03；播放器的后端见 9.4，其余的后端各块接上以后各自写）
 
 页面骨架先于后端合进来了：桌面端的播放器和剪辑（`pages/library/player/`）、合并后的搜索（`pages/library/FrameHits.tsx`）、Captae Engine 卡（`dialogs/SettingsEngine.tsx`），
 网页版（`web/`，演示构建带 `&web`；登录前的几页是 `&web=<页面>&st=<状态>`，表在 `web/first/index.tsx` 开头）。命令名和返回结构是给正式实现留的口子，演示命令在 `dev/mock-d1.ts`、`dev/mock-web.ts`。
@@ -1008,6 +1008,69 @@ assets/               字体（Geist）、上手引导的剧照、站点图标
   原因是没人用就休眠、按用量计费的平台（Cloudflare Containers）上，页面连着实例就一直不睡。服务器状态的一分钟轮询在看不见时也停。`events.ts` 不碰浏览器的任何东西，现在接的是演示用的连接，
   真的 WebSocket 接上时只换 `link.ts` 里的 `open`。页面上 `<html data-link>` 是现在的状态。
 - 新的演示参数：`&long`（下载列表和素材库前两条换成很长的中文标题、很长的英文文件名）、`&upload=long`（上传卡里的长文件名）、`&whisper=on`（网页版：这台服务器带语音转文字）。
+
+### 9.4 素材库的播放器（1.0，macOS 上是 libmpv）
+
+右栏的小预览点了播放、放大后的预览、剪辑页，画面都由同一个播放器来放。macOS 上是 libmpv：什么封装和编码都放得了（MKV、WebM、AV1、HEVC 10bit、多音轨、内嵌字幕），
+能逐帧、能精确跳转。Windows、Linux 这一版没有原生画面层，放大后的预览和剪辑页用系统的 `<video>` 套同一套控制条（没有换音轨、截一帧），右栏照旧是 `LegacyPreview`；网页版一直是 `<video>`。
+
+```
+页面（apps/desktop/src/pages/library/player/）
+  engine.ts   整个窗口一个播放器：发命令、听状态。三种后端：native（macOS，libmpv）、video（Windows / Linux，<video>）、mock（演示构建）
+  state.ts    usePlayer（React 订阅）、playerSeek / playerNow（剪辑的时间轴拖动时用）
+  hole.ts     把画面那一块的位置报给原生视图，给挡着它的几层底色开洞
+  Player.tsx  画面 + 控制条；Mini.tsx 右栏的小预览；Workspace.tsx 放大后的那一页
+后端（apps/desktop/src-tauri/src/player/）
+  mod.rs      命令 player_open / player_close / player_cmd / player_rect / player_shot，状态事件 captae://player
+  mac.rs      一个 mpv 实例（第一次播放时才建）、一条事件线程、和原生视图的对接
+  mpv.rs      运行时加载 libmpv（dlopen），照 mpv 的头文件（ISC）自己写的绑定
+  native.m    原生画面视图（Objective-C，约 400 行，build.rs 用 cc 编）
+核心库 crates/captae-core/src/ops/player.rs   和 Tauri、mpv 都无关的：按素材查路径、能不能放，Captae 的字幕写成外挂 SRT，轨道的叫法，截下来的一帧进素材库
+```
+
+**画面怎么嵌进窗口**（S1 验证过的路线 A；mpv 0.42 在 macOS 上把视图指针交给 `wid` 的那条路已经不能用）：
+- 一个 `NSView`，自己托管一个 `CAOpenGLLayer` 子类，放在主窗口 webview 的父视图里、webview 的**下面**；mpv 经渲染接口（`mpv_render_context`，OpenGL）画进去，硬解是 VideoToolbox 零拷贝。
+  结构参考 IINA（GPL-3.0）的 `ViewLayer.swift`、`VideoView.swift`、`MPVController.swift`，用 Objective-C 重写的，没有照抄代码。
+  原生部分留一小块 Objective-C、没用 `objc2`：要子类化 `CAOpenGLLayer`、重写四五个方法、从 C 的回调里进来，写成 Objective-C 是 400 行直白的代码；用 `define_class!` 写要给每个方法手写签名和 `unsafe`，更长也更容易错。
+- 主窗口的 webview 不画背景：窗口在 `tauri.conf.json` 里配了背景色，wry 0.57 建 webview 时自己就把 `drawsBackground` 关了，不用 `macos-private-api`，窗口也不用透明。
+  **升级 wry 要再确认**：启动时核对一次（`player::init` → `mac::check_webview`），变了的话调试版断言失败、正式版记一行警告并在接原生层时自己关掉。
+- 网页在画面那一块不画东西，挡着它的几层底色各开一个同样大小的圆角洞（`hole.ts` 开头列着哪几层、各自怎么让；样式在 `player.css` 的「原生画面层」）。
+  body 和窗口骨架的底色就是窗口本身的背景色（`backgroundColor` = `--side`，这两个值要一起改），画面挂着时不画。鼠标全归网页（原生视图的 `hitTest:` 返回 nil）。
+  磨砂（`backdrop-filter`）糊得到底下的原生画面，所以控制条、菜单压在画面上就是平常的轻玻璃。
+- 图层设 sRGB（不设的话半浮点缓冲里的值被当成线性的，画面发灰，S1 实测平均偏 37 个色阶）；10bit 的片子用半浮点的颜色缓冲。
+- 网页量到的位置要加上标题栏那一段再给原生视图：用「webview 视图高度 − 页面的 `innerHeight`」（主窗口是 Overlay 标题栏，这一段是 0；不用 `safeAreaInsets`，它在两种标题栏下都是 32）。
+
+**位置同步**（`hole.ts` → `player_rect`，同步命令，直接在主线程上改视图的位置）：页面每一帧量一次画面那一块，变了才发；不等、不补偿。
+画面那一块不放在会滚动的容器里（滚动在另一条线程上，脚本知道得晚）：右栏详情卡在 macOS 上预览固定在上面、下面那一截自己滚（`.lib-dpin` / `.lib-dscroll`）。
+量法和数（2026-12-03，`work/1.0/p2/a/`，用 S1 的验证应用改的：窗口背景设成洋红、画面那一块外面画一圈青色，按**窗口号**取这个窗口自己的画面，逐帧量圈里四条边上露出的洋红有多宽；
+先让原生层故意偏 3.5 点、故意晚 100 毫秒各做一遍对照，量出来是 7 像素和每次变化 100–140 毫秒，方法有效）：
+- 静止：0。画面区域一下变大变小：1 帧。带过渡地变（400ms）：每帧错 1–33 点、各 1 帧（原生层比网页早到或晚到一帧）。
+- 一步步改窗口大小（模拟拖窗口边，一秒走 400 点）：最多 6 点，连着 1–3 帧。窗口一步跳到另一个大小：有 1 帧画面还在旧位置。
+- 做到这个数靠两条：① 图层大小变了不让系统在主线程上同步重画（`needsDisplayOnBoundsChange = NO`），改成在绘制队列上补画一次、补画时不等「这一帧该显示的时刻」。
+  同步重画时主线程要等绘制队列手里的锁，而绘制队列可能正卡在 mpv 的等待里（30 帧每秒的片子一等 33 毫秒），改位置的调用全堵在后面，实测最长错位 0.5 秒；
+  ② 视图贴着父视图的顶边（`NSViewMinYMargin`），窗口变高变矮、页面还没报新位置时它不会先上下跳。
+- 试过等 WebKit 把下一次页面内容交上来的那一刻再挪原生层（`_doAfterNextPresentationUpdate:`，内部接口）：反而更差（最长 170–370 毫秒），没用。
+
+**命令和状态**：五条命令只有桌面端有，登记在 `captae-api` 的 `ELSEWHERE`（16.3）。`player_cmd` 收一条操作（暂停、跳转、逐帧、倍速、音量、静音、选字幕轨和音轨……，`mod.rs` 的 `Cmd`）。
+状态由后端推（事件 `captae://player`，`Snapshot`）：播放中的位置一秒最多十次（S1 实测每帧推要占掉 WebKit 那头一个核的 4–10%），停着的时候每次变化都推。
+- **跳转完成认 `playback-restart`**（状态里的 `restarts` 加一），不认位置：命令发出去不到 3 毫秒位置就变成目标值了，那时一帧都还没解。
+  拖进度条的过程中按关键帧跳、一帧最多发一次，松手补一次精确跳转；本地刚跳过以后，后端这之前推来的旧位置不认（`engine.ts` 的 `hold`）。
+- 同一条素材已经开着时 `player_open` 不重新加载：右栏的小预览放大成整页、从整页回来，是同一个播放器换位置，接着原来的位置和播没播。
+- 字幕：内嵌的和 Captae 生成的（素材库里的逐句字幕，打开时写成 `<数据目录>/work/player/<素材>-<语言>.srt` 挂上去，原文那一份默认开着）都由 mpv 画在画面里；控制条出来时把字幕往上让（`sub-pos`）。
+- 截一帧：`screenshot-to-file`，不带字幕、原片的大小，PNG，放进图片的保存位置、挂在原素材下面（`ops::player::shot_path` / `shot_done`）。
+- 纯音频没有原生层，只出声音，画面是页面画的波形。
+
+**mpv 的设置**（`mac.rs` 的 `Engine::start`）：`config=no`（不读用户自己的 mpv 配置），不开终端、OSD，不听键盘鼠标和媒体键；内置脚本逐个关（`load-scripts=no` 只管用户目录里的，
+内置的 stats、console 这些各有各的开关）；`keep-open=yes`（播到头停在最后一帧）；`sub-auto=no`、`audio-file-auto=no`（不去旁边的文件夹找同名文件）。
+- **窗口看不见时**（被完全挡住、最小化、锁屏、显示器睡了）图层画不了：视频先停下、看得见了接着播（页面上还显示「在播」）；这段时间的帧直接收走不画，mpv 记的掉帧数另外记着、不作数。
+- **退出顺序**（`RunEvent::Exit` → `player::shutdown`）：先摘掉原生视图（里面先摘更新回调、等绘制队列空、在它的 GL 上下文里释放渲染上下文），再让 mpv 退出、等事件线程收到 `SHUTDOWN` 结束，最后销毁。
+  事件线程还在 `mpv_wait_event` 里时销毁会崩（S1 遇到过）。
+- **找不到 libmpv**（正式版只认 `Contents/Frameworks/libmpv.2.dylib`，不去找系统里装的 mpv）：播放器整个不可用，`player_open` 回 `status: "cant"`，
+  界面是「这台电脑上没法在这里播放」和「用默认程序打开」；应用照常启动，别的都不受影响。
+- OpenGL 在 macOS 上弃用多年（现在架在 Metal 上，macOS 27 上运行正常），`CVDisplayLink` 从 macOS 15 起也标了弃用（替代的 `NSView.displayLink` 要 macOS 14，Captae 最低 12）。
+  mpv 的渲染接口在 macOS 上只有 OpenGL 和软件渲染，IINA 也压在这上面；哪天系统真删了 OpenGL，要等 mpv 出 Metal 的渲染接口。
+
+**已知的**：关键帧间隔很长（8 秒）的 MPEG-TS，精确跳转以后 VideoToolbox 报解不出、mpv 退到拷贝方式的硬解，这时逐帧前进位置不动、后退一步走 0.2 秒（Homebrew 的 libmpv 也一样，是 mpv / FFmpeg 那头的）。间隔 1 秒的 TS 正常。
 
 ## 10. 动效
 
@@ -1041,6 +1104,12 @@ assets/               字体（Geist）、上手引导的剧照、站点图标
     实测脚本拿它在测试浏览器里开，免得系统拉起别的浏览器。
   - `CAPTAE_TEST_CLIPBOARD=<文件>`：用这个文件代替系统剪贴板（剪贴板提示、「粘贴」读它；改一次文件算复制一次），实测剪贴板提示不碰用户的剪贴板。
     `CAPTAE_TEST_CLIP_SECS=<秒>`：把剪贴板提示的「1 分钟内」改短。`<数据目录>/clip-test.json` 写 `{"focus": true}` / `{"focus": false}`：当作主窗口拿到 / 失去焦点（藏着的测试版拿不到真焦点）。
+  - 播放器（9.4）：`CAPTAE_LIBMPV=<路径>` 指定加载哪一份 libmpv（不设时调试版依次找安装包里的、`apps/desktop/src-tauri/binaries/libmpv/`）；
+    `CAPTAE_TEST_PLAYER_BG`：窗口看不见时也照常播（藏着的测试版永远「看不见」，不设它视频一播就被停下）；`CAPTAE_TEST_PLAYER_AO=null`：声音输出换成空的，不出声；
+    `CAPTAE_TEST_NO_ACTIVATE`：窗口显示出来但不激活应用、台前调度下不被收进侧边条（要看画面的验证用：窗口配置里另写位置、`"focus": false`、标题写明是验证用）；
+    `CAPTAE_TEST_PLAYER_OFFSET=<点>`：原生画面层故意偏这么多（量位置同步时做对照）。
+    `player_cmd` 另有几个只在调试版里管用的操作：`info`（mpv 版本、硬解、掉帧数、原生视图在哪）、`hit`（某个点上最上面的原生视图是哪个类）、
+    `testWindow`（一步步改主窗口大小）、`testMini`（最小化 / 放回来）。
   - `<数据目录>/eval.js`：写进去的 JS 会在主窗口里执行一次（自动化走查界面用；结果用 `invoke('js_log', …)` 写进日志再读）。
   - `<数据目录>/login-test.json`：登录窗口的测试钩子（在网站那块或工具条里执行 JS、让网站那块跳到某个网址、往存储里放假的登录 cookie、列出 cookie 名字、改窗口大小、关窗……）。
     `{"pageRead": "网址", "secs": 8}` 让看不见的读取网页（4.8）打开一个网址、等满几秒，测它出不出声、读完停没停。
@@ -1069,7 +1138,7 @@ assets/               字体（Geist）、上手引导的剧照、站点图标
 
 ```
 scripts/build-release.sh         打正式安装包：依次运行下面几步，编译时去掉本机路径
-scripts/fetch-sidecars.sh        准备附带的 yt-dlp（目录版）、deno、ffmpeg / ffprobe、aria2c（从源码编）、captae；已经有的跳过，下载的都要校验
+scripts/fetch-sidecars.sh        准备附带的 yt-dlp（目录版）、deno、ffmpeg / ffprobe、aria2c（从源码编）、libmpv（从源码编）、captae；已经有的跳过，下载的都要校验
 cd apps/desktop/src-tauri && cargo tauri build --config tauri.release.conf.json --bundles app
 scripts/sign-macos.sh            钥匙串里有 Developer ID 证书时：整个 app 重签、签完自检，然后交给 Apple 公证、钉上结果（见下面）
 dmgbuild -s apps/desktop/src-tauri/dmg/settings.py …   把 Captae.app 做成 dmg（窗口的背景图、大小、图标位置；装在 target/dmgbuild-venv）；有证书时 dmg 也签名、公证、钉上
@@ -1090,6 +1159,15 @@ python3 scripts/gen-licenses.py  依赖变了以后重新生成 licenses/rust-cr
 `tauri.release.conf.json` 把附带程序（`externalBin`）、插件文件夹、`licenses/`、`THIRD_PARTY_NOTICES.md` 打进安装包，并且给整个 app 做本地签名：`bundle.macOS` 里
 `"signingIdentity": "-"`、`"hardenedRuntime": false`。没有 Apple 的开发者证书时，不封好整个 app 的签名（只有链接器给主程序加的临时签名、Info.plist 和资源没封），
 从网上下载后打开很可能被说成「已损坏」；hardened runtime 只在公证时有用，本地签名时开着它，yt-dlp 加载不了自己带的 Python 库（没有 Team ID，过不了库校验），deno 也会因为没有 JIT 授权跑不了 JS。
+
+**libmpv**（播放器用，9.4）：Homebrew 的现成包最低要 macOS 27、只有 arm64，还带着 50 个互相用 `/opt/homebrew` 绝对路径引用的动态库（62.5 MB），不能用。
+`fetch-sidecars.sh` 的 `build_libmpv` 从官方源码包编（mpv 0.42.0、FFmpeg 9.1 的库、libass、FreeType、FriBidi、HarfBuzz、dav1d、libplacebo；meson、ninja 这些工具装进缓存目录里自己的 venv，不动 Homebrew）：
+- 依赖全部编成静态库链进**一个** `libmpv.2.dylib`（约 20 MB），它只动态依赖系统自带的库和框架，所以没有「库之间的路径改成相对的」这回事，只把它自己的名字改成 `@rpath/libmpv.2.dylib`。
+- 只留播放要的：FFmpeg 不带编码器（除了截一帧用的 PNG）、封装器、网络、设备，没开 `--enable-gpl` / nonfree；mpv 不带命令行播放器、脚本、Vulkan、它自己的 cocoa 部分。
+  对 mpv 的构建脚本有三小段改动（原因和内容在脚本的注释和 `licenses/libmpv/SOURCE.md` 里），换 mpv 版本时要重看。
+- 放在 `binaries/libmpv/libmpv.2.dylib`，`tauri.release.conf.json` 的 `bundle.macOS.frameworks` 把它放进 `Contents/Frameworks`；主程序按「自己旁边的 `../Frameworks/`」找它，不靠 rpath。
+- `sign-macos.sh` 签 Frameworks 里的库（在附带程序之前），自检时编一个小程序（`scripts/mpvload.c`）用同一个证书、hardened runtime 签了去加载它（库校验）；
+  `check-bundle.sh` 第 2 项：它在不在、只依赖系统的库、加载路径里没有 `/opt/homebrew` 和 `/usr/local`、最低系统不高于 `MACOS_MIN`、在看不到 Homebrew 的环境里真的加载一次；第 5 项查主目录路径，第 7 项查 `licenses/libmpv/`。
 
 **Developer ID 签名和公证**：钥匙串里有「Developer ID Application」证书时，`build-release.sh` 在 Tauri 本地签完以后用 `scripts/sign-macos.sh` 由里到外整个重签，
 都开 hardened runtime、带时间戳：
@@ -1433,8 +1511,9 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
 - `Lan`（手机）：只有 9 条。`captae-remote` 现在的白名单对应的 6 条（`add_job`、`job_action`、`set_variant`、`choose_entries`、`library_query`、`library_get`），
   加上只读的 `library_categories`、`library_cues`、`library_cues_search`。改设置、删素材、整理分类、订阅、处理素材这些手机都不能。
   手机也不能连 `/events`、不能取 `/files`：事件里有完整的设置和电脑上的路径，`captae-remote` 给手机的是筛过的事件、按素材编号取的文件。
-- 桌面端另外 44 条命令不在表里：它们要的是用户面前那台电脑的窗口、访达、剪贴板、浏览器、登录窗口、应用内更新、本机 MCP 配置，在服务器上没有意义。
-  `table.rs` 的 `ELSEWHERE` 逐条记着它们在网页版（第 3 阶段）换成什么。60 + 44 = 104，就是桌面端全部的 Tauri 命令（S3 归类时是 59 + 43 = 102，1.0 加了 `engine_parts` 和只在桌面端有的 `open_licenses`），测试里核对这个数。
+- 桌面端另外 49 条命令不在表里：它们要的是用户面前那台电脑的窗口、访达、剪贴板、浏览器、登录窗口、应用内更新、本机 MCP 配置、主窗口里的原生播放器，在服务器上没有意义。
+  `table.rs` 的 `ELSEWHERE` 逐条记着它们在网页版（第 3 阶段）换成什么。60 + 49 = 109，就是桌面端全部的 Tauri 命令（S3 归类时是 59 + 43 = 102，1.0 加了 `engine_parts`、只在桌面端有的 `open_licenses`，
+  和播放器的 5 条 `player_*`：网页版用浏览器的 `<video>`），测试里核对这个数。
 
 除了「能不能调」，有几条命令按入口多管一层参数（`guard.rs`）：
 
