@@ -1067,8 +1067,9 @@ impl Core {
         let guard = self.block_internal() || self.job(id).is_some_and(|j| j.req.from_web());
         let tools = self.toolbox_for(guard);
         let mut settings = self.settings();
-        // socks 代理：yt-dlp 的「用 aria2 加速」不开（aria2c 不认 socks，yt-dlp 把代理交给它它就报错）
-        if tools.proxy().socks() {
+        // yt-dlp 的「用 aria2 加速」不开的两种情况：socks 代理（aria2c 不认 socks，yt-dlp 把代理交给它它就报错）；
+        // 对所有任务都拦内网地址的 Core（服务器模式：aria2c 自己跟着跳转走，拦不住，和直链不交给它是一个道理）
+        if tools.proxy().socks() || self.block_internal() {
             settings.ytdlp_use_aria2 = false;
         }
         Ctx { tools, http: self.http_for(guard), paths: self.paths.clone(), settings, h: self.handle(id), auth: login::Auth::default(), finish }
