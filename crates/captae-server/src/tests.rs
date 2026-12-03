@@ -1,0 +1,1328 @@
+//! 服务器程序的测试：对着临时目录起一个只听 127.0.0.1 的服务器，用 HTTP 客户端去调。
+//! 通行密钥的注册和登录要认证器，放在容器里的浏览器脚本里做（虚拟认证器）；这里测得到的是它前后的那些：
+//! 认领码、会话、限速、恢复码、访问密码、设备令牌、Origin、401 的总检查、cookies、上传、文件接口、网页版才有的命令。
+//!
+//! 给人看的句子跟着这台机器的语言变，所以断言都按状态码和代码（`code`、`x-captae-code`）写，不按句子写。
+
+use crate::config::Config;
+use crate::limit::{Gate, GLOBAL_FAILS, IP_FAILS, LOCK_BASE};
+use crate::{auth, cmds, is_public, Srv, ROUTES};
+use axum::http::Method;
+use captae_core::library::NewAsset;
+use futures_util::StreamExt;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::net::{IpAddr, SocketAddr};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, Once};
+use std::time::Duration;
+
+// ------------------------------------------------------------------ 抓日志
+
+static LOGS: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+struct LogSink;
+
+impl Write for LogSink {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        LOGS.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// 这个测试进程里所有的日志（连核心库、接口库的，DEBUG 起）都记进内存，「cookies 不进日志」那一条拿它核对
+fn capture_logs() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        tracing_subscriber::fmt().with_max_level(tracing::Level::DEBUG).with_ansi(false).with_writer(|| LogSink).init();
+    });
+}
+
+fn logs() -> String {
+    String::from_utf8_lossy(&LOGS.lock().unwrap()).into_owned()
+}
+
+// ------------------------------------------------------------------ 测试用的服务器和客户端
+
+struct T {
+    dir: tempfile::TempDir,
+    srv: Srv,
+    /// `http://127.0.0.1:<端口>`：请求发到这里
+    base: String,
+    /// 配给服务器的对外地址：`http://localhost:<端口>`
+    origin: String,
+    task: tokio::task::JoinHandle<()>,
+}
+
+/// 一次请求的结果
+#[derive(Debug)]
+struct R {
+    status: u16,
+    headers: reqwest::header::HeaderMap,
+    text: String,
+}
+
+impl R {
+    fn json(&self) -> Value {
+        serde_json::from_str(&self.text).unwrap_or_else(|_| panic!("回的不是 JSON：{} {}", self.status, self.text))
+    }
+    fn code(&self) -> String {
+        self.headers.get("x-captae-code").map(|v| v.to_str().unwrap().to_string()).or_else(|| serde_json::from_str::<Value>(&self.text).ok().and_then(|v| v.get("code").and_then(Value::as_str).map(str::to_string))).unwrap_or_default()
+    }
+    fn header(&self, k: &str) -> String {
+        self.headers.get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_string()
+    }
+    #[track_caller]
+    fn ok(self) -> Value {
+        assert_eq!(self.status, 200, "{}", self.text);
+        self.json()
+    }
+}
+
+/// 一个「浏览器」：自己记着 Cookie
+struct C {
+    http: reqwest::Client,
+    base: String,
+    jar: Mutex<BTreeMap<String, String>>,
+    /// 收到过的所有回应正文（核对里面没有不该有的东西）
+    seen: Mutex<String>,
+    /// 最近一次 Set-Cookie 的原文
+    last_set_cookie: Mutex<Vec<String>>,
+}
+
+impl C {
+    fn new(base: &str) -> C {
+        C { http: reqwest::Client::builder().no_proxy().build().unwrap(), base: base.to_string(), jar: Mutex::default(), seen: Mutex::default(), last_set_cookie: Mutex::default() }
+    }
+
+    fn cookie(&self, name: &str) -> Option<String> {
+        self.jar.lock().unwrap().get(name).cloned()
+    }
+
+    fn cookie_header(&self) -> String {
+        self.jar.lock().unwrap().iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("; ")
+    }
+
+    async fn send(&self, method: &str, path: &str, body: Option<Value>, headers: &[(&str, &str)]) -> R {
+        let mut r = self.http.request(Method::from_bytes(method.as_bytes()).unwrap(), format!("{}{path}", self.base));
+        let ck = self.cookie_header();
+        if !ck.is_empty() {
+            r = r.header("cookie", ck);
+        }
+        for (k, v) in headers {
+            r = r.header(*k, *v);
+        }
+        if let Some(b) = body {
+            r = r.json(&b);
+        }
+        let res = r.send().await.unwrap();
+        let status = res.status().as_u16();
+        let headers = res.headers().clone();
+        let mut set = vec![];
+        for v in headers.get_all("set-cookie") {
+            let s = v.to_str().unwrap().to_string();
+            let (kv, _) = s.split_once(';').unwrap_or((&s, ""));
+            let (k, v) = kv.split_once('=').unwrap();
+            if v.is_empty() || s.contains("Max-Age=0") {
+                self.jar.lock().unwrap().remove(k);
+            } else {
+                self.jar.lock().unwrap().insert(k.to_string(), v.to_string());
+            }
+            set.push(s);
+        }
+        if !set.is_empty() {
+            *self.last_set_cookie.lock().unwrap() = set;
+        }
+        let text = res.text().await.unwrap();
+        self.seen.lock().unwrap().push_str(&text);
+        R { status, headers, text }
+    }
+
+    async fn get(&self, path: &str) -> R {
+        self.send("GET", path, None, &[]).await
+    }
+    async fn post(&self, path: &str, body: Value) -> R {
+        self.send("POST", path, Some(body), &[]).await
+    }
+    /// `POST /api/<命令>`
+    async fn cmd(&self, cmd: &str, args: Value) -> R {
+        self.post(&format!("/api/{cmd}"), args).await
+    }
+}
+
+fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+    let m: BTreeMap<String, String> = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    move |k| m.get(k).cloned()
+}
+
+/// 假的界面文件：主界面一份、登录前的一份
+fn web_dir(root: &Path) -> PathBuf {
+    let d = root.join("web");
+    std::fs::create_dir_all(d.join("assets")).unwrap();
+    std::fs::create_dir_all(d.join("_login/assets")).unwrap();
+    std::fs::write(d.join("index.html"), "<!doctype html><title>MAIN-APP</title>").unwrap();
+    std::fs::write(d.join("assets/app.js"), "console.log('MAIN-APP-JS')").unwrap();
+    std::fs::write(d.join("_login/index.html"), "<!doctype html><title>LOGIN-PAGE</title>").unwrap();
+    std::fs::write(d.join("_login/assets/login.js"), "console.log('LOGIN-JS')").unwrap();
+    d
+}
+
+/// 在 `home` 上起一个服务器。`vars` 是环境变量（`CAPTAE_ORIGIN` 不给就是 `http://localhost:<端口>`），`tweak` 再改配置里测试才换的那几样
+async fn start_at(dir: tempfile::TempDir, vars: &[(&str, &str)], tweak: impl FnOnce(&mut Config)) -> T {
+    capture_logs();
+    let home = dir.path().join("home");
+    let data = home.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    if !data.join("settings.json").exists() {
+        // 不自动更新下载引擎；代理指到本机一个没人听的端口：测试里往外面去的请求都马上失败，不真的联网
+        std::fs::write(data.join("settings.json"), r#"{"autoUpdate": false, "proxyMode": "manual", "proxyUrl": "http://127.0.0.1:9"}"#).unwrap();
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let origin = vars.iter().find(|(k, _)| *k == "CAPTAE_ORIGIN").map(|(_, v)| v.to_string()).unwrap_or_else(|| format!("http://localhost:{port}"));
+    let mut all: Vec<(&str, &str)> = vars.to_vec();
+    let home_s = home.display().to_string();
+    all.push(("CAPTAE_HOME", &home_s));
+    if !vars.iter().any(|(k, _)| *k == "CAPTAE_ORIGIN") {
+        all.push(("CAPTAE_ORIGIN", &origin));
+    }
+    let mut cfg = Config::from_env(env(&all)).unwrap();
+    cfg.web_dir = Some(web_dir(dir.path()));
+    // 测试里不去问真的出口、真的 YouTube、真的更新清单
+    cfg.probe.ip_urls = vec!["http://127.0.0.1:9/ip".into()];
+    cfg.probe.video_url = "http://127.0.0.1:9/v.mp4".into();
+    cfg.update_url = "http://127.0.0.1:9/latest.json".into();
+    tweak(&mut cfg);
+    let srv = Srv::open(cfg).await.unwrap();
+    let s2 = srv.clone();
+    let task = tokio::spawn(async move {
+        let _ = s2.serve(listener, std::future::pending()).await;
+    });
+    T { dir, srv, base: format!("http://127.0.0.1:{port}"), origin, task }
+}
+
+async fn start(vars: &[(&str, &str)]) -> T {
+    start_at(tempfile::tempdir().unwrap(), vars, |_| {}).await
+}
+
+impl T {
+    fn client(&self) -> C {
+        C::new(&self.base)
+    }
+
+    fn home(&self) -> PathBuf {
+        self.dir.path().join("home")
+    }
+
+    /// 停掉这个服务器，在同一个数据目录上再起一个（等于重启容器）
+    async fn restart(self, vars: &[(&str, &str)]) -> T {
+        self.task.abort();
+        let T { dir, srv, .. } = self;
+        drop(srv);
+        start_at(dir, vars, |_| {}).await
+    }
+
+    /// 认领并设访问密码，回登录好的客户端（服务器要开着 CAPTAE_ALLOW_PASSWORD）
+    async fn owner(&self) -> C {
+        let c = self.client();
+        let code = self.srv.auth.claim_code().expect("还没有主人时有认领码");
+        assert_eq!(c.post("/auth/claim", json!({"code": code})).await.status, 200);
+        let r = c.post("/auth/password/setup", json!({"password": PASSWORD})).await;
+        assert_eq!(r.status, 200, "{}", r.text);
+        assert!(c.cookie(auth::COOKIE).is_some());
+        c
+    }
+
+    /// 素材库那个文件里的全部内容（库开着预写日志，没并回去的改动在旁边的 -wal 里，一起看）
+    fn db_text(&self) -> String {
+        let db = self.home().join("data/library.sqlite");
+        let mut bytes = std::fs::read(&db).unwrap();
+        bytes.extend(std::fs::read(db.with_extension("sqlite-wal")).unwrap_or_default());
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+}
+
+const PASSWORD: &str = "correct horse battery staple";
+const PW: &[(&str, &str)] = &[("CAPTAE_ALLOW_PASSWORD", "1")];
+
+fn ip(n: u32) -> IpAddr {
+    IpAddr::from([203, 0, (n >> 8) as u8, n as u8])
+}
+
+fn have(tool: &str) -> bool {
+    std::process::Command::new(tool).arg("-version").output().is_ok_and(|o| o.status.success())
+}
+
+/// 用 ffmpeg 现做一个一秒的测试片
+fn make_clip(out: &Path, args: &[&str]) {
+    let st = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=10:duration=1", "-f", "lavfi", "-i", "sine=frequency=440:duration=1"])
+        .args(args)
+        .arg(out)
+        .status()
+        .unwrap();
+    assert!(st.success(), "ffmpeg 没做出测试片 {}", out.display());
+}
+
+// ------------------------------------------------------------------ 认领码
+
+/// 认领码的五种情况：启动时有（也认预设的）、输错说还能试几次、用过作废、有了主人重启不再有、输错 10 次换新的
+#[tokio::test]
+async fn claim_code_five_cases() {
+    // 1. 启动时有认领码，没设通行密钥、没设密码
+    let t = start(PW).await;
+    let c = t.client();
+    let code = t.srv.auth.claim_code().unwrap();
+    assert_eq!(code.len(), 19, "16 位、四个一组：{code}");
+    let st = c.get("/auth/state").await.ok();
+    assert_eq!((st["owned"].as_bool(), st["setup"].as_bool(), st["signedIn"].as_bool(), st["claimLeft"].as_u64()), (Some(false), Some(false), Some(false), Some(10)));
+    // 没输认领码：建不了通行密钥、设不了密码
+    assert_eq!(c.post("/auth/passkey/register/start", json!({})).await.code(), "NEED_CLAIM");
+    assert_eq!(c.post("/auth/password/setup", json!({"password": PASSWORD})).await.code(), "NEED_CLAIM");
+
+    // 2. 输错：403，说还能试几次
+    let r = c.post("/auth/claim", json!({"code": "AAAA-AAAA-AAAA-AAAA"})).await;
+    assert_eq!((r.status, r.code(), r.json()["left"].as_u64()), (403, "CLAIM_WRONG".into(), Some(9)));
+    assert!(c.cookie(auth::SETUP_COOKIE).is_none());
+    // 输对（小写、不带横线也认）：拿到「正在设置」的票，可以开始建通行密钥
+    let r = c.post("/auth/claim", json!({"code": code.replace('-', "").to_lowercase()})).await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    let set = c.last_set_cookie.lock().unwrap().join("\n");
+    assert!(set.contains("captae_setup=") && set.contains("HttpOnly") && set.contains("SameSite=Strict"), "{set}");
+    assert_eq!(c.get("/auth/state").await.ok()["setup"], true);
+    let reg = c.post("/auth/passkey/register/start", json!({})).await.ok();
+    assert_eq!(reg["options"]["publicKey"]["rp"]["id"], "localhost");
+    assert!(reg["ticket"].as_str().is_some_and(|x| x.len() == 32));
+    // 认领码这时还没作废：换一个浏览器（比如从 127.0.0.1 换到 localhost）还能再输一次
+    let c2 = t.client();
+    assert_eq!(c2.post("/auth/claim", json!({"code": code})).await.status, 200);
+
+    // 3. 设好了（这里走访问密码）：认领码作废，别的浏览器手里的票也作废
+    assert_eq!(c.post("/auth/password/setup", json!({"password": PASSWORD})).await.status, 200);
+    let r = t.client().post("/auth/claim", json!({"code": code})).await;
+    assert_eq!((r.status, r.code()), (409, "CLAIMED".into()));
+    assert_eq!(c2.post("/auth/password/setup", json!({"password": "another password 123"})).await.code(), "NEED_CLAIM");
+    assert_eq!(c2.post("/auth/passkey/register/start", json!({})).await.code(), "CLAIMED");
+    assert!(t.srv.auth.claim_code().is_none());
+    let st = t.client().get("/auth/state").await.ok();
+    assert_eq!((st["owned"].as_bool(), st["hasPassword"].as_bool(), st["claimLeft"].as_u64()), (Some(true), Some(true), Some(0)));
+
+    // 4. 有了主人，重启：不再有认领码，原来的会话还在
+    let session = c.cookie(auth::COOKIE).unwrap();
+    let t = t.restart(PW).await;
+    assert!(t.srv.auth.claim_code().is_none());
+    let c = t.client();
+    c.jar.lock().unwrap().insert(auth::COOKIE.into(), session);
+    assert_eq!(c.cmd("recovery_status", json!({})).await.status, 200);
+    assert_eq!(t.client().post("/auth/claim", json!({"code": code})).await.code(), "CLAIMED");
+}
+
+#[tokio::test]
+async fn claim_code_rotates_after_ten_wrong_and_honours_preset() {
+    // 5. 输错 10 次换一个新的。限速按来源地址锁（5 次），这里每次换一个来源，只看认领码自己的规矩
+    let t = start(&[]).await;
+    let a = &t.srv.auth;
+    let first = a.claim_code().unwrap();
+    for i in 1..=9u32 {
+        let e = a.claim("ZZZZ-ZZZZ-ZZZZ-ZZZZ", ip(i), false).unwrap_err();
+        assert_eq!((e.code, e.left), ("CLAIM_WRONG", Some(10 - i)));
+    }
+    assert_eq!(a.claim_left(), 1);
+    let e = a.claim("ZZZZ-ZZZZ-ZZZZ-ZZZZ", ip(10), false).unwrap_err();
+    assert_eq!(e.left, Some(10), "第 10 次：换了新的，重新数");
+    let second = a.claim_code().unwrap();
+    assert_ne!(first, second);
+    assert_eq!(a.claim(&first, ip(11), false).unwrap_err().code, "CLAIM_WRONG", "原来的作废了");
+    assert!(a.claim(&second, ip(12), false).is_ok());
+
+    // 没人认领时重启：认领码还是那个（平台重启了容器，日志里早先那一行还作数），输错的次数也记着
+    let t = t.restart(&[]).await;
+    assert_eq!(t.srv.auth.claim_code().unwrap(), second);
+    assert_eq!(t.srv.auth.claim_left(), 9);
+
+    // 预设的认领码（CAPTAE_SETUP_TOKEN）：认它；被试错换掉以后，重启也不再认
+    let preset = &[("CAPTAE_SETUP_TOKEN", "abcd-efgh-2345-6789")];
+    let t = start(preset).await;
+    assert_eq!(t.srv.auth.claim_code().unwrap(), "ABCD-EFGH-2345-6789");
+    assert!(t.srv.auth.claim("ABCDEFGH23456789", ip(1), false).is_ok());
+    for i in 1..=10u32 {
+        let _ = t.srv.auth.claim("ZZZZ-ZZZZ-ZZZZ-ZZZZ", ip(100 + i), false);
+    }
+    let rotated = t.srv.auth.claim_code().unwrap();
+    assert_ne!(rotated, "ABCD-EFGH-2345-6789");
+    let t = t.restart(preset).await;
+    assert_eq!(t.srv.auth.claim_code().unwrap(), rotated);
+    // 格式不对的预设值不用（要 16 个字母或数字）
+    let t = start(&[("CAPTAE_SETUP_TOKEN", "short")]).await;
+    assert_ne!(t.srv.auth.claim_code().unwrap().replace('-', ""), "SHORT");
+}
+
+// ------------------------------------------------------------------ 会话
+
+#[tokio::test]
+async fn sessions_and_logout() {
+    let t = start(PW).await;
+    let c = t.owner().await;
+    let set = c.last_set_cookie.lock().unwrap().join("\n");
+    assert!(set.contains("captae_session=") && set.contains("HttpOnly") && set.contains("SameSite=Strict") && set.contains("Path=/") && set.contains("Max-Age=2592000"), "{set}");
+    assert!(!set.contains("Secure"), "http 的对外地址不加 Secure：{set}");
+    assert_eq!(c.cmd("boot", json!({})).await.status, 200);
+    assert_eq!(c.get("/").await.text, "<!doctype html><title>MAIN-APP</title>");
+    assert_eq!(c.get("/auth/state").await.ok()["signedIn"], true);
+    // 库里只有令牌的哈希
+    let token = c.cookie(auth::COOKIE).unwrap();
+    let db = t.db_text();
+    assert!(!db.contains(&token) && db.contains(&auth::sha(&token)));
+    assert!(!db.contains(PASSWORD), "密码只存哈希");
+
+    // 另一个浏览器用密码登录：两个会话互不影响
+    let c2 = t.client();
+    assert_eq!(c2.post("/auth/password/login", json!({"password": PASSWORD})).await.status, 200);
+    assert_ne!(c2.cookie(auth::COOKIE), c.cookie(auth::COOKIE));
+
+    // 退出（命令 session_logout 和 /auth/logout 一样）：这个会话作废，Cookie 清掉，另一个还在
+    assert_eq!(c.cmd("session_logout", json!({})).await.status, 200);
+    assert!(c.cookie(auth::COOKIE).is_none(), "回应里把 Cookie 清掉了");
+    c.jar.lock().unwrap().insert(auth::COOKIE.into(), token.clone());
+    assert_eq!(c.cmd("boot", json!({})).await.status, 401, "退出以后原来的令牌不能用");
+    assert_eq!(c2.cmd("boot", json!({})).await.status, 200);
+    assert_eq!(c2.post("/auth/logout", json!({})).await.status, 200);
+    assert_eq!(c2.cmd("boot", json!({})).await.status, 401);
+    // 编的令牌
+    c.jar.lock().unwrap().insert(auth::COOKIE.into(), "0".repeat(64));
+    assert_eq!(c.cmd("boot", json!({})).await.status, 401);
+
+    // 对外地址是 https：Cookie 带 Secure
+    let t = start(&[("CAPTAE_ALLOW_PASSWORD", "1"), ("CAPTAE_ORIGIN", "https://captae.example.com")]).await;
+    let c = t.owner().await;
+    assert!(c.last_set_cookie.lock().unwrap().iter().all(|s| s.contains("Secure")));
+    assert_eq!(c.get("/auth/state").await.ok()["origin"], "https://captae.example.com");
+}
+
+// ------------------------------------------------------------------ 不带会话一律 401
+
+/// 把登记过的路径、每一条命令、静态文件，加上几个随手编的路径，不带会话各请求一遍：除了白名单都是 401
+#[tokio::test]
+async fn everything_needs_a_session_except_the_allow_list() {
+    let t = start(PW).await;
+    // 有主人、有素材时也一样
+    let owner = t.owner().await;
+    let c = t.client();
+    let mut paths: Vec<(String, String)> = ROUTES.iter().map(|(m, p)| (m.to_string(), p.to_string())).collect();
+    for cmd in cmds::SERVER_COMMANDS.iter().copied().chain(captae_api::COMMANDS.iter().map(|c| c.name)).chain(captae_api::ELSEWHERE.iter().map(|c| c.0)) {
+        paths.push(("POST".into(), format!("/api/{cmd}")));
+    }
+    for p in [
+        "/",
+        "/index.html",
+        "/assets/app.js",
+        "/assets/whatever.js",
+        "/connect",
+        "/files?p=/etc/passwd",
+        "/files?p=/data/data/settings.json",
+        "/events",
+        "/upload?name=a.mp4",
+        "/auth/me",
+        "/auth",
+        "/api",
+        "/api/",
+        "/admin",
+        "/admin/exec",
+        "/.env",
+        "/_login",
+        "/_loginx/index.html",
+        "/_login/%2e%2e/index.html",
+        "/_login/..%2findex.html",
+        "/healthz/x",
+        "/auth/state/x",
+        "/ext",
+        "/ext/v1/nothing",
+        "/v1/library",
+        "/随手编的/路径",
+        "/a/b/c/d?e=f",
+    ] {
+        paths.push(("GET".into(), p.into()));
+        paths.push(("POST".into(), p.into()));
+    }
+    for m in ["PUT", "DELETE", "PATCH"] {
+        for p in ["/", "/healthz", "/auth/state", "/api/boot", "/_login/index.html", "/files?p=/x"] {
+            paths.push((m.into(), p.into()));
+        }
+    }
+    let mut public = vec![];
+    for (m, p) in &paths {
+        let method = Method::from_bytes(m.as_bytes()).unwrap();
+        // 按实际发出去的路径算（客户端会先把 %2e%2e 这类规整掉）
+        let sent = reqwest::Url::parse(&format!("{}{p}", t.base)).unwrap();
+        let r = c.send(m, p, (m != "GET").then(|| json!({})), &[]).await;
+        if is_public(&method, sent.path()) {
+            // 白名单里的到得了处理函数（登录的那几个地址会因为认领码、密码不对回它们自己的 401 / 403，不是「还没有登录」）
+            assert_ne!(r.code(), "UNAUTHORIZED", "{m} {p}");
+            public.push(format!("{m} {p}"));
+        } else {
+            assert_eq!(r.status, 401, "{m} {p} 不带会话应该是 401，回的是 {} {}", r.status, r.text);
+        }
+        // 不管是哪种回应，里面都没有主界面的东西
+        assert!(!r.text.contains("MAIN-APP"), "{m} {p}");
+    }
+    // 白名单就是这几个：健康检查、登录页要问的状态、登录的八个地址；另外是 /_login/ 下面的文件（只读）
+    public.sort();
+    assert_eq!(
+        public,
+        [
+            "GET /_login/..%2findex.html",
+            "GET /auth/state",
+            "GET /healthz",
+            "POST /auth/claim",
+            "POST /auth/passkey/login/finish",
+            "POST /auth/passkey/login/start",
+            "POST /auth/passkey/register/finish",
+            "POST /auth/passkey/register/start",
+            "POST /auth/password/login",
+            "POST /auth/password/setup",
+            "POST /auth/recovery",
+        ]
+    );
+    // /_login/ 下面想绕出去的写法落不到主界面的文件上。客户端会把 .. 规整掉，所以直接往连接里写原始的请求行
+    assert_eq!(c.get("/_login/..%2findex.html").await.status, 404);
+    for p in ["/_login/../index.html", "/_login/%2e%2e/index.html", "/_login/..%2findex.html", "/_login/assets/../../index.html", "/_login//index.html", "/_login/.hidden"] {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut sock = tokio::net::TcpStream::connect(t.base.trim_start_matches("http://")).await.unwrap();
+        sock.write_all(format!("GET {p} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();
+        let mut out = String::new();
+        sock.read_to_string(&mut out).await.unwrap();
+        // 多写一个斜杠的那种落回登录页自己（它本来就是公开的），别的都是找不到
+        let login_itself = out.starts_with("HTTP/1.1 200") && out.contains("LOGIN-PAGE");
+        assert!(login_itself || out.starts_with("HTTP/1.1 404") || out.starts_with("HTTP/1.1 401") || out.starts_with("HTTP/1.1 400"), "{p}: {out}");
+        assert!(!out.contains("MAIN-APP"), "{p}");
+    }
+    // 不用登录能拿到的文件：只有登录前那一份
+    assert_eq!(c.get("/healthz").await.ok(), json!({"ok": true}));
+    assert_eq!(c.get("/_login/index.html").await.text, "<!doctype html><title>LOGIN-PAGE</title>");
+    assert_eq!(c.get("/_login/assets/login.js").await.text, "console.log('LOGIN-JS')");
+    assert_eq!(c.get("/_login/nothing.js").await.status, 404);
+    // 浏览器直接打开页面（要的是 HTML）：还是 401，正文是登录页
+    for p in ["/", "/index.html", "/connect", "/whatever"] {
+        let r = c.send("GET", p, None, &[("accept", "text/html,application/xhtml+xml")]).await;
+        assert_eq!((r.status, r.text.as_str(), r.header("cache-control").as_str()), (401, "<!doctype html><title>LOGIN-PAGE</title>", "no-store"), "{p}");
+    }
+    // 每个回应都带着几个安全头
+    let r = c.get("/api/boot").await;
+    assert_eq!((r.header("x-content-type-options").as_str(), r.header("x-frame-options").as_str(), r.header("referrer-policy").as_str()), ("nosniff", "DENY", "no-referrer"));
+
+    // 登录过的：登记的路径都到得了（不是 404 / 405），这张表没有过时
+    // （另开一个登录过的浏览器来试：表里有退出登录，会把它自己退掉）
+    let probe = t.client();
+    assert_eq!(probe.post("/auth/password/login", json!({"password": PASSWORD})).await.status, 200);
+    for (m, p) in ROUTES {
+        let r = probe.send(m, p, (*m != "GET").then(|| json!({})), &[]).await;
+        assert!(![404, 405].contains(&r.status) || *p == "/files", "{m} {p} → {}", r.status);
+    }
+    // 服务器自己的命令和 captae-api 的命令不重名；桌面端才有的命令在这里也调不到
+    for cmd in cmds::SERVER_COMMANDS {
+        assert!(!captae_api::COMMANDS.iter().any(|c| c.name == *cmd) && !captae_api::ELSEWHERE.iter().any(|c| c.0 == *cmd), "{cmd}");
+    }
+    let r = owner.cmd("reveal", json!({"path": "/etc"})).await;
+    assert_eq!((r.status, r.code()), (403, "NOT_ALLOWED".into()));
+    let r = owner.get("/").await;
+    assert!(r.header("content-security-policy").contains("frame-ancestors 'none'") && r.header("content-security-policy").contains("script-src 'self'"));
+}
+
+// ------------------------------------------------------------------ Origin
+
+#[tokio::test]
+async fn origin_is_checked_on_writes_and_websocket() {
+    let t = start(PW).await;
+    let c = t.owner().await;
+    let evil = "http://192.168.1.9:18791";
+    // POST：带了别处的 Origin 就拒；自己的、不带的（不是浏览器）照常
+    let r = c.send("POST", "/api/boot", Some(json!({})), &[("origin", evil)]).await;
+    assert_eq!((r.status, r.code()), (403, "BAD_ORIGIN".into()));
+    assert_eq!(c.send("POST", "/api/boot", Some(json!({})), &[("origin", &t.origin)]).await.status, 200);
+    assert_eq!(c.send("POST", "/api/boot", Some(json!({})), &[("origin", "null")]).await.status, 403);
+    assert_eq!(c.send("POST", "/api/boot", Some(json!({})), &[]).await.status, 200);
+    // 端口不一样、协议不一样都算别处
+    for o in ["http://localhost:1", "https://localhost", &t.origin.replace("localhost", "127.0.0.1")] {
+        assert_eq!(c.send("POST", "/api/set_settings", Some(json!({"patch": {"concurrency": 1}})), &[("origin", o)]).await.status, 403, "{o}");
+    }
+    assert_eq!(t.srv.core.settings().concurrency, 3, "被拒的请求没有改到东西");
+    // 上传、退出、登录的几个地址也一样
+    assert_eq!(c.send("POST", "/upload?name=a.mp4", None, &[("origin", evil)]).await.status, 403);
+    assert_eq!(c.send("POST", "/auth/logout", Some(json!({})), &[("origin", evil)]).await.status, 403);
+    assert_eq!(t.client().send("POST", "/auth/password/login", Some(json!({"password": PASSWORD})), &[("origin", evil)]).await.status, 403);
+    assert_eq!(c.cmd("boot", json!({})).await.status, 200, "会话没有被那次退出请求退掉");
+
+    // WebSocket：一定要有 Origin 而且对得上
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let ws = |origin: Option<&str>, cookie: bool| {
+        let mut req = format!("{}/events", t.base.replace("http://", "ws://")).into_client_request().unwrap();
+        if let Some(o) = origin {
+            req.headers_mut().insert("origin", o.parse().unwrap());
+        }
+        if cookie {
+            req.headers_mut().insert("cookie", c.cookie_header().parse().unwrap());
+        }
+        tokio_tungstenite::connect_async(req)
+    };
+    let status = |e: tokio_tungstenite::tungstenite::Error| match e {
+        tokio_tungstenite::tungstenite::Error::Http(r) => r.status().as_u16(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(status(ws(Some(evil), true).await.unwrap_err()), 403);
+    assert_eq!(status(ws(None, true).await.unwrap_err()), 403);
+    assert_eq!(status(ws(Some(&t.origin), false).await.unwrap_err()), 401);
+    let (mut sock, _) = ws(Some(&t.origin), true).await.unwrap();
+    // 连上了：改一下设置，事件推过来，里面代理的密码是抹掉的
+    assert_eq!(c.cmd("set_settings", json!({"patch": {"proxyMode": "manual", "proxyUrl": "socks5://sol:hunter2secret@127.0.0.1:9"}})).await.status, 200);
+    let ev = loop {
+        let m = tokio::time::timeout(Duration::from_secs(5), sock.next()).await.expect("5 秒内该有事件").unwrap().unwrap();
+        if let tokio_tungstenite::tungstenite::Message::Text(s) = m {
+            let v: Value = serde_json::from_str(&s).unwrap();
+            if v["type"] == "settings" {
+                break v;
+            }
+        }
+    };
+    assert_eq!(ev["settings"]["proxyUrl"], "socks5://sol:***@127.0.0.1:9");
+}
+
+// ------------------------------------------------------------------ 限速
+
+#[tokio::test]
+async fn sign_in_is_rate_limited_per_source_and_globally() {
+    let t = start(PW).await;
+    let _owner = t.owner().await;
+    let c = t.client();
+    // 同一个来源输错 5 次：锁 60 秒，回「等多少秒」；锁着的时候密码对也不行
+    for i in 1..=IP_FAILS {
+        let r = c.post("/auth/password/login", json!({"password": "wrong password!"})).await;
+        assert_eq!((r.status, r.code()), (401, "WRONG".into()), "第 {i} 次");
+        assert_eq!(r.json()["wait"].as_u64(), (i == IP_FAILS).then_some(LOCK_BASE as u64), "第 {i} 次");
+    }
+    let r = c.post("/auth/password/login", json!({"password": PASSWORD})).await;
+    assert_eq!((r.status, r.code()), (429, "LOCKED".into()));
+    let wait = r.json()["wait"].as_u64().unwrap();
+    assert!((1..=60).contains(&wait) && r.header("retry-after") == wait.to_string(), "{wait}");
+    assert!(c.cookie(auth::COOKIE).is_none());
+    // 别的入口不受这个锁影响；锁记在库里，重启也还在
+    assert_eq!(c.post("/auth/recovery", json!({"code": "AAAAA-AAAAA"})).await.status, 401);
+    let t = t.restart(PW).await;
+    let c = t.client();
+    assert_eq!(c.post("/auth/password/login", json!({"password": PASSWORD})).await.status, 429);
+    // 过了一分钟：可以再试，对了就进，这个来源的记录清零
+    t.srv.auth.limiter.advance(LOCK_BASE + 1);
+    assert_eq!(c.post("/auth/password/login", json!({"password": PASSWORD})).await.status, 200);
+    // 再犯：锁的时间翻倍
+    let loopback: IpAddr = "127.0.0.1".parse().unwrap();
+    let a = &t.srv.auth;
+    for _ in 0..IP_FAILS {
+        let _ = a.password_login("nope nope nope", ip(1), "", false);
+    }
+    assert_eq!(a.limiter.check(Gate::Password, ip(1)), Err(60));
+    a.limiter.advance(61);
+    let mut last = None;
+    for _ in 0..IP_FAILS {
+        last = a.password_login("nope nope nope", ip(1), "", false).unwrap_err().wait;
+    }
+    assert_eq!(last, Some(120));
+    assert!(a.limiter.check(Gate::Password, loopback).is_ok(), "别的来源不受影响");
+
+    // 全局那一道：换着来源试，一共 30 次，整个入口锁 60 秒（没犯过错的来源也要等）
+    a.limiter.advance(7200);
+    let mut locked = None;
+    for i in 0..GLOBAL_FAILS {
+        locked = a.recovery_login("AAAAA-AAAAA", ip(1000 + i), "", false).unwrap_err().wait;
+    }
+    assert_eq!(locked, Some(60));
+    assert_eq!(a.recovery_login("AAAAA-AAAAA", ip(5000), "", false).unwrap_err().code, "LOCKED");
+    // 通行密钥登录不进全局这一道（它猜不了）：别人把恢复码、密码两个入口顶住，有通行密钥的主人照样能登录
+    assert!(a.limiter.check(Gate::Passkey, ip(5000)).is_ok());
+    for i in 0..(GLOBAL_FAILS + 5) {
+        a.limiter.fail(Gate::Passkey, ip(2000 + i));
+    }
+    assert!(a.limiter.check(Gate::Passkey, ip(5000)).is_ok());
+
+    // 在反向代理后面：默认不信 X-Forwarded-For（随手带一个就能换来源），开了 CAPTAE_TRUST_PROXY 才按它分
+    let t = start(PW).await;
+    let _o = t.owner().await;
+    let c = t.client();
+    for i in 0..IP_FAILS {
+        c.send("POST", "/auth/password/login", Some(json!({"password": "wrong password!"})), &[("x-forwarded-for", &format!("198.51.100.{i}"))]).await;
+    }
+    assert_eq!(c.send("POST", "/auth/password/login", Some(json!({"password": PASSWORD})), &[("x-forwarded-for", "198.51.100.200")]).await.status, 429, "没开时：换 X-Forwarded-For 没用");
+    let t = start(&[("CAPTAE_ALLOW_PASSWORD", "1"), ("CAPTAE_TRUST_PROXY", "1")]).await;
+    let _o = t.owner().await;
+    let c = t.client();
+    for _ in 0..IP_FAILS {
+        // 客户端自己编的写在左边，代理加的在最右边：只认最右边那个
+        c.send("POST", "/auth/password/login", Some(json!({"password": "wrong password!"})), &[("x-forwarded-for", "1.2.3.4, 198.51.100.7")]).await;
+    }
+    assert_eq!(c.send("POST", "/auth/password/login", Some(json!({"password": PASSWORD})), &[("x-forwarded-for", "9.9.9.9, 198.51.100.7")]).await.status, 429);
+    assert_eq!(c.send("POST", "/auth/password/login", Some(json!({"password": PASSWORD})), &[("x-forwarded-for", "198.51.100.7, 198.51.100.8")]).await.status, 200);
+}
+
+// ------------------------------------------------------------------ 恢复码
+
+#[tokio::test]
+async fn recovery_codes_work_once() {
+    let t = start(PW).await;
+    let owner = t.owner().await;
+    // 访问密码这条路一开始没有恢复码
+    assert_eq!(owner.cmd("recovery_status", json!({})).await.ok()["total"], 0);
+    let r = owner.cmd("recovery_regen", json!({})).await.ok();
+    let codes: Vec<String> = serde_json::from_value(r["codes"].clone()).unwrap();
+    assert_eq!((codes.len(), r["status"]["left"].as_u64(), r["status"]["total"].as_u64()), (8, Some(8), Some(8)));
+    assert!(codes.iter().all(|c| c.len() == 11 && c.as_bytes()[5] == b'-'), "10 位、五个一组：{codes:?}");
+    // 库里只有哈希
+    let db = t.db_text();
+    for code in &codes {
+        assert!(!db.contains(code) && !db.contains(&code.replace('-', "")));
+    }
+
+    // 用一个登录：成；同一个再用：不成；还剩 7 个
+    let c = t.client();
+    assert_eq!(c.post("/auth/recovery", json!({"code": codes[0].to_lowercase()})).await.status, 200);
+    assert_eq!(c.cmd("boot", json!({})).await.status, 200);
+    let again = t.client();
+    let r = again.post("/auth/recovery", json!({"code": codes[0]})).await;
+    assert_eq!((r.status, r.code()), (401, "WRONG".into()));
+    assert!(again.cookie(auth::COOKIE).is_none());
+    assert_eq!(owner.cmd("recovery_status", json!({})).await.ok()["left"], 7);
+    // 同一个码两个请求同时来：只有一个进得去
+    let (a, b) = (t.client(), t.client());
+    let (ra, rb) = tokio::join!(a.post("/auth/recovery", json!({"code": codes[1]})), b.post("/auth/recovery", json!({"code": codes[1]})));
+    assert_eq!([ra.status, rb.status].iter().filter(|s| **s == 200).count(), 1, "{} {}", ra.status, rb.status);
+
+    // 重新生成：原来没用过的全部作废
+    let fresh: Vec<String> = serde_json::from_value(owner.cmd("recovery_regen", json!({})).await.ok()["codes"].clone()).unwrap();
+    t.srv.auth.limiter.advance(7200);
+    assert_eq!(t.client().post("/auth/recovery", json!({"code": codes[2]})).await.status, 401);
+    assert_eq!(t.client().post("/auth/recovery", json!({"code": fresh[0]})).await.status, 200);
+    // 回应和日志里：重新生成的那一次以外，恢复码不再出现
+    assert!(!logs().contains(&fresh[1]) && !logs().contains(&fresh[1].replace('-', "")));
+}
+
+// ------------------------------------------------------------------ 访问密码
+
+#[tokio::test]
+async fn password_exists_only_when_switched_on() {
+    // 没开 CAPTAE_ALLOW_PASSWORD：设不了、登录不了，登录页也知道没有这条路
+    let t = start(&[]).await;
+    let c = t.client();
+    let code = t.srv.auth.claim_code().unwrap();
+    assert_eq!(c.post("/auth/claim", json!({"code": code})).await.status, 200);
+    let st = c.get("/auth/state").await.ok();
+    assert_eq!((st["passwordAllowed"].as_bool(), st["hasPassword"].as_bool(), st["webauthn"].as_bool()), (Some(false), Some(false), Some(true)));
+    let r = c.post("/auth/password/setup", json!({"password": PASSWORD})).await;
+    assert_eq!((r.status, r.code()), (404, "NO_PASSWORD".into()));
+    assert!(!t.srv.auth.owned());
+    let r = c.post("/auth/password/login", json!({"password": PASSWORD})).await;
+    assert_eq!((r.status, r.code()), (404, "NO_PASSWORD".into()));
+
+    // 开了：至少 12 位
+    let t = start(PW).await;
+    let c = t.client();
+    let code = t.srv.auth.claim_code().unwrap();
+    c.post("/auth/claim", json!({"code": code})).await;
+    assert_eq!(c.post("/auth/password/setup", json!({"password": "short"})).await.code(), "TOO_SHORT");
+    assert_eq!(c.post("/auth/password/setup", json!({"password": PASSWORD})).await.status, 200);
+    assert_eq!(c.cmd("server_status", json!({})).await.ok()["auth"], "password");
+    // 改密码：要给对原来的
+    assert_eq!(c.cmd("password_change", json!({"old": "not the old one", "password": "a brand new password"})).await.status, 400);
+    assert_eq!(c.cmd("password_change", json!({"old": PASSWORD, "password": "a brand new password"})).await.status, 200);
+    assert_eq!(t.client().post("/auth/password/login", json!({"password": PASSWORD})).await.status, 401);
+    assert_eq!(t.client().post("/auth/password/login", json!({"password": "a brand new password"})).await.status, 200);
+    // 只设过密码、没有通行密钥：没有可删的；通行密钥的列表是空的
+    assert_eq!(c.cmd("passkey_list", json!({})).await.ok(), json!([]));
+
+    // 设过密码以后把开关关掉重启：密码这条路没有了（不会悄悄变回没人认领）
+    let t = t.restart(&[]).await;
+    assert!(t.srv.auth.owned() && t.srv.auth.claim_code().is_none());
+    assert_eq!(t.client().post("/auth/password/login", json!({"password": "a brand new password"})).await.code(), "NO_PASSWORD");
+    // 忘了密码：CAPTAE_RESET_LOGIN=password 清掉它，没有通行密钥的话回到没人认领，重新来
+    let t = t.restart(&[("CAPTAE_ALLOW_PASSWORD", "1"), ("CAPTAE_RESET_LOGIN", "password")]).await;
+    assert!(!t.srv.auth.owned() && t.srv.auth.claim_code().is_some());
+}
+
+// ------------------------------------------------------------------ 对外地址是 IP
+
+#[tokio::test]
+async fn ip_origins_start_and_offer_password_only() {
+    for origin in ["http://192.168.1.9:8787", "http://127.0.0.1:18792", "http://[::1]:8787"] {
+        // 原型在这种地址下起不来（webauthn-rs 说配置无效）；这里照常启动，只是没有通行密钥那一套
+        let t = start(&[("CAPTAE_ORIGIN", origin), ("CAPTAE_ALLOW_PASSWORD", "1")]).await;
+        let c = t.client();
+        let st = c.get("/auth/state").await.ok();
+        assert_eq!((st["webauthn"].as_bool(), st["hasPasskey"].as_bool(), st["passwordAllowed"].as_bool(), st["origin"].as_str()), (Some(false), Some(false), Some(true), Some(origin)), "{origin}");
+        let code = t.srv.auth.claim_code().unwrap();
+        assert_eq!(c.post("/auth/claim", json!({"code": code})).await.status, 200);
+        let r = c.post("/auth/passkey/register/start", json!({})).await;
+        assert_eq!((r.status, r.code()), (409, "NO_PASSKEYS".into()), "{origin}");
+        assert_eq!(c.post("/auth/passkey/login/start", json!({})).await.code(), "NO_PASSKEYS");
+        // 访问密码那条路走得通
+        assert_eq!(c.post("/auth/password/setup", json!({"password": PASSWORD})).await.status, 200);
+        assert_eq!(c.cmd("boot", json!({})).await.status, 200);
+        assert_eq!(c.cmd("passkey_add_start", json!({})).await.status, 400, "登录以后在这个地址下也加不了通行密钥");
+    }
+    // 没设 CAPTAE_ORIGIN：按请求的 Host 判断。用 IP 打开没有通行密钥，用 localhost 打开有
+    let dir = tempfile::tempdir().unwrap();
+    let t = start_at(dir, &[], |c| c.origin = None).await;
+    let c = t.client();
+    let st = c.get("/auth/state").await.ok();
+    assert_eq!((st["origin"].as_str(), st["webauthn"].as_bool()), (Some(t.base.as_str()), Some(false)));
+    let st = c.send("GET", "/auth/state", None, &[("host", "localhost:8787")]).await.ok();
+    assert_eq!((st["origin"].as_str(), st["webauthn"].as_bool()), (Some("http://localhost:8787"), Some(true)));
+    // 这种时候 Origin 就和 Host 比
+    let code = t.srv.auth.claim_code().unwrap();
+    assert_eq!(c.send("POST", "/auth/claim", Some(json!({"code": code})), &[("origin", "http://evil.example")]).await.status, 403);
+    assert_eq!(c.send("POST", "/auth/claim", Some(json!({"code": code})), &[("origin", &t.base)]).await.status, 200);
+}
+
+/// 数据目录写不了时（卷属于别的用户）：起不来，并且说清楚怎么改
+#[cfg(unix)]
+#[tokio::test]
+async fn unwritable_data_dir_says_how_to_fix() {
+    use std::os::unix::fs::PermissionsExt;
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("locked");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let cfg = Config::from_env(env(&[("CAPTAE_HOME", home.to_str().unwrap())])).unwrap();
+    let e = Srv::open(cfg).await.err().expect("写不了的目录上不该起得来").to_string();
+    assert!(e.contains("chown") && e.contains("--user") && e.contains(home.to_str().unwrap()), "{e}");
+    std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+// ------------------------------------------------------------------ 设备令牌
+
+#[tokio::test]
+async fn device_tokens_are_scoped_and_revocable() {
+    use base64::Engine;
+    use sha2::Digest;
+    let t = start(PW).await;
+    let owner = t.owner().await;
+    let ext = t.client();
+    let verifier = "v".repeat(43);
+    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(verifier.as_bytes()));
+    // 主人还没点「允许」：取不到
+    assert_eq!(ext.post("/ext/v1/token", json!({"verifier": verifier})).await.status, 401);
+    // 「允许」要登录过才点得了
+    assert_eq!(t.client().cmd("ext_approve", json!({"challenge": challenge, "browser": "Chrome", "os": "Mac", "version": "1.0.0"})).await.status, 401);
+    assert_eq!(owner.cmd("ext_approve", json!({"challenge": "太短", "browser": "Chrome"})).await.status, 400);
+    assert_eq!(owner.cmd("ext_approve", json!({"challenge": challenge, "browser": "Chrome", "os": "Mac", "version": "1.0.0"})).await.status, 200);
+    // 验证值不对取不到；对了取到，只取得到一次
+    assert_eq!(ext.post("/ext/v1/token", json!({"verifier": "w".repeat(43)})).await.status, 401);
+    let got = ext.post("/ext/v1/token", json!({"verifier": verifier})).await.ok();
+    let token = got["token"].as_str().unwrap().to_string();
+    assert!(token.starts_with("cpd_") && got["scope"] == "extension");
+    assert_eq!(ext.post("/ext/v1/token", json!({"verifier": verifier})).await.status, 401);
+    assert!(!t.db_text().contains(&token), "库里只有令牌的哈希");
+    let bearer = format!("Bearer {token}");
+    let auth_h: &[(&str, &str)] = &[("authorization", &bearer)];
+
+    // 它能做的：看自己、加任务、查状态、查下载过没有、交 cookies
+    let me = ext.send("GET", "/ext/v1/me", None, auth_h).await.ok();
+    assert_eq!((me["scope"].as_str(), me["server"]["version"].as_str()), (Some("extension"), Some(crate::VERSION)));
+    let list = owner.cmd("ext_devices", json!({})).await.ok();
+    assert_eq!((list[0]["browser"].as_str(), list[0]["os"].as_str(), list[0]["online"].as_bool()), (Some("Chrome"), Some("Mac"), Some(true)));
+    assert!(list[0].get("scope").is_none() && !list.to_string().contains(&token));
+    let job = ext.send("POST", "/ext/v1/add", Some(json!({"url": "http://127.0.0.1:9/internal-only.mp4", "page_url": "https://example.com/watch"})), auth_h).await.ok();
+    assert!(job.get("path").is_none(), "给插件的任务里没有服务器上的路径");
+    let id = job["id"].as_u64().unwrap();
+    // 经令牌加的任务标成插件来的，内网地址一律拦（服务器模式本来就拦；标记是为了主人关掉拦截以后这条路还拦着）
+    assert_eq!(t.srv.core.job(id).unwrap().req.origin.as_deref(), Some("extension"));
+    assert!(t.srv.core.job(id).unwrap().req.from_web());
+    let mut failed = None;
+    for _ in 0..100 {
+        let j = t.srv.core.job(id).unwrap();
+        if let Some(f) = j.fail {
+            failed = Some(serde_json::to_value(&f).unwrap());
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(failed.expect("内网地址的任务应该失败")["reason"], "internal_address");
+    let jobs = ext.send("POST", "/ext/v1/jobs", Some(json!({"ids": [id]})), auth_h).await.ok();
+    assert_eq!(jobs.as_array().unwrap().len(), 1);
+    assert_eq!(ext.send("POST", "/ext/v1/downloaded", Some(json!({"urls": ["https://example.com/a.mp4"]})), auth_h).await.ok()["found"], false);
+    // 带了不许带的字段（保存位置、原始参数）整个拒掉
+    for extra in [json!({"output_dir": "/etc"}), json!({"raw_args": ["--exec", "id"]}), json!({"cookies": []}), json!({"origin": "ui"})] {
+        let mut b = json!({"url": "https://example.com/a.mp4"});
+        b.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        assert_eq!(ext.send("POST", "/ext/v1/add", Some(b), auth_h).await.status, 400);
+    }
+    assert_eq!(ext.send("POST", "/ext/v1/add", Some(json!({"url": "file:///etc/passwd"})), auth_h).await.status, 400);
+
+    // 它不能做的：主人才能调的命令、文件、事件、上传、登录过才有的页面。拿令牌去都是 401
+    for (m, p) in [("POST", "/api/boot"), ("POST", "/api/set_settings"), ("POST", "/api/cookies_list"), ("POST", "/api/ext_devices"), ("POST", "/api/library_query"), ("GET", "/files?p=/etc/passwd"), ("GET", "/events"), ("POST", "/upload?name=a.mp4"), ("GET", "/"), ("POST", "/auth/logout")] {
+        let r = ext.send(m, p, (m == "POST").then(|| json!({"patch": {"blockInternal": false}})), auth_h).await;
+        assert_eq!(r.status, 401, "{m} {p}");
+    }
+    assert!(t.srv.core.block_internal());
+    // 令牌放在 Cookie 里也不是会话
+    ext.jar.lock().unwrap().insert(auth::COOKIE.into(), token.clone());
+    assert_eq!(ext.cmd("boot", json!({})).await.status, 401);
+    ext.jar.lock().unwrap().clear();
+    // 没有令牌、编的令牌、会话 Cookie 都到不了给插件的地址
+    assert_eq!(ext.get("/ext/v1/me").await.status, 401);
+    assert_eq!(ext.send("GET", "/ext/v1/me", None, &[("authorization", "Bearer cpd_nothing")]).await.status, 401);
+    assert_eq!(owner.get("/ext/v1/me").await.status, 401);
+
+    // 吊销：马上不能用
+    let did = list[0]["id"].as_str().unwrap();
+    assert_eq!(owner.cmd("ext_revoke", json!({"id": did})).await.ok(), json!([]));
+    assert_eq!(ext.send("GET", "/ext/v1/me", None, auth_h).await.status, 401);
+    assert_eq!(ext.send("POST", "/ext/v1/add", Some(json!({"url": "https://example.com/a.mp4"})), auth_h).await.status, 401);
+}
+
+// ------------------------------------------------------------------ cookies
+
+const COOKIES_TXT: &str = "# Netscape HTTP Cookie File\n\n.youtube.com\tTRUE\t/\tTRUE\t1893456000\tSAPISID\tSECRET-yt-7f3a91\n#HttpOnly_.bilibili.com\tTRUE\t/\tFALSE\t1800000000\tSESSDATA\tSECRET-bili-52c8e0\nwww.example.org\tFALSE\t/\tFALSE\t0\tsid\tSECRET-ex-0b6d44\n";
+const SECRETS: &[&str] = &["SECRET-yt-7f3a91", "SECRET-bili-52c8e0", "SECRET-ex-0b6d44", "SECRET-ext-9a1c77", "SECRET-other-33e0"];
+
+/// cookies.txt 的解析和上限；cookies 的值不出现在任何回应和日志里
+#[tokio::test]
+async fn cookies_are_stored_listed_and_never_shown() {
+    let t = start(PW).await;
+    let c = t.owner().await;
+    assert_eq!(c.cmd("cookies_list", json!({})).await.ok(), json!([]));
+    // 上传：按域名拆开归到各网站，列表里只有网站、条数、最早过期的时间
+    let list = c.cmd("cookies_upload", json!({"name": "cookies.txt", "text": COOKIES_TXT})).await.ok();
+    let by: BTreeMap<String, Value> = list.as_array().unwrap().iter().map(|x| (x["site"].as_str().unwrap().to_string(), x.clone())).collect();
+    assert_eq!(by.keys().map(String::as_str).collect::<Vec<_>>(), ["bilibili", "host:example.org", "youtube"]);
+    assert_eq!((by["youtube"]["count"].as_u64(), by["youtube"]["expires"].as_i64(), by["youtube"]["via"].as_str(), by["youtube"]["name"].as_str()), (Some(1), Some(1_893_456_000_000), Some("file"), Some("YouTube")));
+    assert_eq!(by["host:example.org"]["expires"], Value::Null);
+    let mut keys: Vec<&str> = by["youtube"].as_object().unwrap().keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["at", "count", "expires", "host", "name", "site", "via"], "列表的一行里只有这几样");
+
+    // 格式不对：说是哪一行；别的格式的文件、空的、超了条数都不收，原来存的不动
+    let r = c.cmd("cookies_upload", json!({"name": "c.txt", "text": ".a.com\tTRUE\t/\tTRUE\t0\tk\tv\nthis line is not a cookie SECRET-other-33e0\n"})).await;
+    assert_eq!((r.status, r.code()), (400, "FAILED".into()));
+    assert!(r.text.contains('2') && !r.text.contains("SECRET"), "说的是第 2 行，不把那一行的内容带出来：{}", r.text);
+    assert_eq!(c.cmd("cookies_upload", json!({"name": "c.json", "text": "{\"cookies\": []}"})).await.status, 400);
+    assert_eq!(c.cmd("cookies_upload", json!({"name": "c.txt", "text": "# nothing\n"})).await.status, 400);
+    assert_eq!(c.cmd("cookies_upload", json!({"name": "c.txt"})).await.status, 400);
+    let many: String = (0..=captae_core::login_server::MAX_COOKIES).map(|i| format!(".a.com\tTRUE\t/\tFALSE\t0\tk{i}\tv\n")).collect();
+    assert_eq!(c.cmd("cookies_upload", json!({"name": "c.txt", "text": many})).await.status, 400);
+    assert_eq!(c.cmd("cookies_list", json!({})).await.ok().as_array().unwrap().len(), 3);
+
+    // 浏览器插件交某一个网站的：只收这个网站的域名下面的
+    use base64::Engine;
+    use sha2::Digest;
+    let verifier = "x".repeat(43);
+    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(verifier.as_bytes()));
+    c.cmd("ext_approve", json!({"challenge": challenge, "browser": "Edge", "os": "Windows", "version": "1.0.0"})).await.ok();
+    let token = t.client().post("/ext/v1/token", json!({"verifier": verifier})).await.ok()["token"].as_str().unwrap().to_string();
+    let bearer = format!("Bearer {token}");
+    let ext = t.client();
+    let r = ext
+        .send(
+            "POST",
+            "/ext/v1/cookies",
+            Some(json!({"url": "https://x.com/home", "cookies": [
+                {"name": "auth_token", "value": "SECRET-ext-9a1c77", "domain": ".x.com", "path": "/", "secure": true, "httpOnly": true, "hostOnly": false, "expirationDate": 1900000000.5},
+                {"name": "SAPISID", "value": "SECRET-other-33e0", "domain": ".youtube.com", "path": "/", "secure": true}
+            ]})),
+            &[("authorization", &bearer)],
+        )
+        .await
+        .ok();
+    assert_eq!(r, json!({"site": "x", "count": 1}));
+    let list = c.cmd("cookies_list", json!({})).await.ok();
+    let x = list.as_array().unwrap().iter().find(|s| s["site"] == "x").unwrap();
+    assert_eq!((x["via"].as_str(), x["count"].as_u64(), x["expires"].as_i64()), (Some("extension"), Some(1), Some(1_900_000_000_000)));
+    assert!(x["from"].as_str().is_some_and(|f| f.contains("Edge") && f.contains("Windows")));
+    assert_eq!(list.as_array().unwrap().iter().find(|s| s["site"] == "youtube").unwrap()["count"], 1, "插件夹带的别的网站的没收");
+
+    // 下载时读得到（照桌面端的路：login::Store），「已登录的网站」里是登录着
+    use captae_core::login::Store;
+    let got = t.srv.jar.cookies(vec!["bilibili.com".into()]).await.unwrap();
+    assert_eq!(got.iter().map(|c| c.value.as_str()).collect::<Vec<_>>(), ["SECRET-bili-52c8e0"]);
+    let sites = c.cmd("login_sites", json!({})).await.ok();
+    assert_eq!(sites.as_array().unwrap().iter().find(|s| s["site"] == "bilibili").unwrap()["state"], "in");
+    // 别的会带出设置和状态的接口都调一遍
+    for (cmd, args) in [("boot", json!({})), ("server_status", json!({})), ("server_about", json!({})), ("proxy_status", json!({})), ("ext_devices", json!({})), ("deps_status", json!({}))] {
+        assert_eq!(c.cmd(cmd, args).await.status, 200, "{cmd}");
+    }
+    ext.get("/auth/state").await;
+
+    // 删掉一个网站
+    let list = c.cmd("cookies_remove", json!({"site": "host:example.org"})).await.ok();
+    assert_eq!(list.as_array().unwrap().len(), 3);
+    assert!(t.srv.jar.cookies(vec!["example.org".into()]).await.unwrap().is_empty());
+    // 重启以后还在（存在素材库那个文件里，不另开文件）
+    let seen = format!("{}{}", c.seen.lock().unwrap(), ext.seen.lock().unwrap());
+    let home = t.home();
+    let t = t.restart(PW).await;
+    assert_eq!(t.srv.jar.summary().unwrap().len(), 3);
+    let files: Vec<String> = std::fs::read_dir(home.join("data")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert!(!files.iter().any(|f| f.contains("cookie") || f.contains("auth")), "没有另开文件：{files:?}");
+
+    // 所有回应的正文、整个测试进程的日志（DEBUG 起）里都没有 cookie 的值
+    let log = logs();
+    for s in SECRETS {
+        assert!(!seen.contains(s), "回应里出现了 cookie 的值 {s}");
+        assert!(!log.contains(s), "日志里出现了 cookie 的值 {s}");
+    }
+    assert!(log.contains("bilibili"), "日志抓到了东西（里面有网站名和条数）");
+}
+
+// ------------------------------------------------------------------ 上传
+
+async fn upload(c: &C, name: &str, body: reqwest::Body, len: Option<u64>) -> R {
+    let mut r = c.http.post(format!("{}/upload", c.base)).query(&[("name", name)]).header("cookie", c.cookie_header()).body(body);
+    if let Some(n) = len {
+        r = r.header("content-length", n);
+    }
+    let res = r.send().await.unwrap();
+    R { status: res.status().as_u16(), headers: res.headers().clone(), text: res.text().await.unwrap() }
+}
+
+fn chunks(parts: Vec<Vec<u8>>) -> reqwest::Body {
+    reqwest::Body::wrap_stream(futures_util::stream::iter(parts.into_iter().map(Ok::<_, std::io::Error>)))
+}
+
+#[tokio::test]
+async fn upload_limits_cancel_and_names() {
+    let dir = tempfile::tempdir().unwrap();
+    // 单个文件最多 1 MB，同时在传的一共最多 2 MB
+    let t = start_at(dir, PW, |c| {
+        c.upload_max = 1 << 20;
+        c.upload_total = 2 << 20;
+    })
+    .await;
+    let c = t.owner().await;
+    let part_dir = t.home().join("data/work/upload");
+    let parts = || std::fs::read_dir(&part_dir).map(|d| d.count()).unwrap_or(0);
+    let movies = t.home().join("Movies");
+    let in_movies = || std::fs::read_dir(&movies).map(|d| d.map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect::<Vec<_>>()).unwrap_or_default();
+
+    // 不是视频、声音、图片的：没开始收就拒掉
+    for name in ["notes.txt", "evil.html", "run.sh", "noext", "a.mp4.exe"] {
+        assert_eq!(upload(&c, name, vec![1u8; 10].into(), None).await.status, 415, "{name}");
+    }
+    // 超了单个文件的上限：说了大小的马上拒；没说大小的（分块传）收到超了为止，半成品删掉
+    let r = upload(&c, "big.mp4", vec![0u8; (1 << 20) + 1].into(), None).await;
+    assert_eq!((r.status, r.code()), (413, "FAILED".into()));
+    let r = upload(&c, "big.mp4", chunks((0..5).map(|_| vec![0u8; 300 * 1024]).collect()), None).await;
+    assert_eq!(r.status, 413);
+    assert_eq!(parts(), 0, "半成品删掉了");
+    // 空的
+    assert_eq!(upload(&c, "empty.mp4", Vec::new().into(), None).await.status, 400);
+
+    // 取消（传到一半断开）：半成品删掉，占着的额度放回去
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Vec<u8>, std::io::Error>>(4);
+    let body = reqwest::Body::wrap_stream(futures_util::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|x| (x, rx)) }));
+    let c2 = C::new(&t.base);
+    *c2.jar.lock().unwrap() = c.jar.lock().unwrap().clone();
+    let going = tokio::spawn(async move { upload(&c2, "half.mp4", body, None).await });
+    tx.send(Ok(vec![7u8; 200 * 1024])).await.unwrap();
+    for _ in 0..100 {
+        if parts() == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(parts(), 1, "收到一半时半成品在临时位置");
+    assert!(in_movies().is_empty(), "没传完的不进保存位置");
+    going.abort();
+    drop(tx);
+    for _ in 0..200 {
+        if parts() == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(parts(), 0, "断开以后半成品删掉了");
+
+    // 同时在传的总量：两个各说自己 0.9 MB 的占着（一直不传完），第三个进不来；它们断开以后又进得来
+    let mut held = vec![];
+    for i in 0..2 {
+        let (tx, rx) = tokio::sync::mpsc::channel::<Result<Vec<u8>, std::io::Error>>(1);
+        let body = reqwest::Body::wrap_stream(futures_util::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|x| (x, rx)) }));
+        let ci = C::new(&t.base);
+        *ci.jar.lock().unwrap() = c.jar.lock().unwrap().clone();
+        let h = tokio::spawn(async move { upload(&ci, &format!("slow{i}.mp4"), body, Some(900 * 1024)).await });
+        tx.send(Ok(vec![1u8; 1024])).await.unwrap();
+        held.push((tx, h));
+    }
+    for _ in 0..100 {
+        if parts() == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let r = upload(&c, "third.mp4", vec![0u8; 900 * 1024].into(), None).await;
+    assert_eq!(r.status, 429, "{}", r.text);
+    for (tx, h) in held {
+        h.abort();
+        drop(tx);
+    }
+    for _ in 0..200 {
+        if parts() == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(parts(), 0);
+
+    // 扩展名像视频、里面不是：传完读不出来，不留在保存位置里
+    if have("ffprobe") {
+        let r = upload(&c, "fake.mp4", vec![b'x'; 4096].into(), None).await;
+        assert_eq!(r.status, 415, "{}", r.text);
+        assert!(in_movies().is_empty() && parts() == 0);
+    }
+    // 真的视频：入库。文件名只取最后一段、清掉路径符号；同名的加 (2)
+    if have("ffmpeg") && have("ffprobe") {
+        let clip = t.dir.path().join("clip.mp4");
+        make_clip(&clip, &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"]);
+        let bytes = std::fs::read(&clip).unwrap();
+        let r = upload(&c, "../../etc/..\\我的 片子?.mp4", bytes.clone().into(), None).await.ok();
+        assert_eq!(r["name"], "我的 片子.mp4");
+        let path = PathBuf::from(r["path"].as_str().unwrap());
+        assert_eq!(path.parent().unwrap().canonicalize().unwrap(), movies.canonicalize().unwrap());
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        let a = c.cmd("library_get", json!({"id": r["assetId"]})).await.ok();
+        assert_eq!((a["type"].as_str(), a["fmt"].as_str(), a["play"]["ok"].as_bool()), (Some("video"), Some("MP4"), Some(true)));
+        let again = upload(&c, "我的 片子.mp4", bytes.into(), None).await.ok();
+        assert_eq!(again["name"], "我的 片子 (2).mp4");
+        assert_ne!(again["assetId"], r["assetId"]);
+        assert_eq!(parts(), 0);
+        // 不带会话传不了
+        assert_eq!(upload(&t.client(), "a.mp4", vec![1u8; 10].into(), None).await.status, 401);
+    }
+}
+
+// ------------------------------------------------------------------ 文件接口
+
+/// 存下的网页进沙盒；能当网页执行的别的类型按下载给；越界的路径（验证 S3 8.3 那几种）都是 404
+#[tokio::test]
+async fn files_are_sandboxed_and_stay_inside() {
+    let t = start(PW).await;
+    let c = t.owner().await;
+    let home = t.home();
+    let docs = home.join("Documents");
+    std::fs::create_dir_all(&docs).unwrap();
+    let file = |dir: &Path, name: &str, body: &str| {
+        let p = dir.join(name);
+        std::fs::write(&p, body).unwrap();
+        p
+    };
+    let get = |p: PathBuf| {
+        let c = &c;
+        async move { c.http.get(format!("{}/files", c.base)).query(&[("p", p.to_str().unwrap())]).header("cookie", c.cookie_header()).send().await.unwrap() }
+    };
+    let h = |r: &reqwest::Response, k: &str| r.headers().get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+
+    // 存下的网页：按网页给，带着沙盒（没有 allow-same-origin、allow-scripts），拿不到这个域名下的 Cookie 和接口
+    let r = get(file(&docs, "saved page.html", "<script>fetch('/api/boot')</script>")).await;
+    assert_eq!((r.status().as_u16(), h(&r, "content-type").as_str(), h(&r, "content-security-policy").as_str(), h(&r, "x-content-type-options").as_str()), (200, "text/html; charset=utf-8", "sandbox", "nosniff"));
+    assert_eq!(h(&r, "x-frame-options"), "SAMEORIGIN", "只许界面自己把它套进框里看");
+    assert!(h(&r, "content-disposition").is_empty());
+    // 别的能当成网页执行的类型：按下载给，同样带沙盒
+    for name in ["logo.svg", "feed.xml", "page.xhtml", "old.mht", "doc.pdf", "lib.js"] {
+        let r = get(file(&docs, name, "<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>")).await;
+        assert_eq!((r.status().as_u16(), h(&r, "content-type").as_str(), h(&r, "content-security-policy").as_str()), (200, "application/octet-stream", "sandbox"), "{name}");
+        assert!(h(&r, "content-disposition").starts_with("attachment"), "{name}");
+        assert_eq!(h(&r, "x-content-type-options"), "nosniff");
+    }
+    // 普通的媒体：有 nosniff，没有沙盒；Range 照常
+    let movies = home.join("Movies");
+    let mp4 = file(&movies, "a.mp4", "0123456789");
+    let r = c.http.get(format!("{}/files", c.base)).query(&[("p", mp4.to_str().unwrap())]).header("cookie", c.cookie_header()).header("range", "bytes=2-5").send().await.unwrap();
+    assert_eq!((r.status().as_u16(), h(&r, "content-type").as_str(), h(&r, "content-range").as_str(), h(&r, "x-content-type-options").as_str(), h(&r, "content-security-policy").as_str()), (206, "video/mp4", "bytes 2-5/10", "nosniff", ""));
+    assert_eq!(r.text().await.unwrap(), "2345");
+    // 「下载到这台设备」
+    let r = c.http.get(format!("{}/files", c.base)).query(&[("p", mp4.to_str().unwrap()), ("dl", "1")]).header("cookie", c.cookie_header()).send().await.unwrap();
+    assert!(h(&r, "content-disposition").starts_with("attachment"));
+
+    // 越界的路径：保存位置以外的、绕出去的、指到外面的符号链接、数据目录里的库和设置、/proc
+    let data = home.join("data");
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink("/etc/passwd", movies.join("link.mp4")).unwrap();
+        std::os::unix::fs::symlink(data.join("settings.json"), movies.join("settings-link.json")).unwrap();
+    }
+    for p in [
+        PathBuf::from("/etc/passwd"),
+        movies.join("../../../../../../../etc/passwd"),
+        home.join("Movies/../data/settings.json"),
+        movies.join("link.mp4"),
+        movies.join("settings-link.json"),
+        data.join("settings.json"),
+        data.join("secrets.json"),
+        data.join("library.sqlite"),
+        data.join("queue.json"),
+        PathBuf::from("/proc/self/environ"),
+        movies.clone(),
+        PathBuf::from("Movies/a.mp4"),
+        movies.join("nothing.mp4"),
+    ] {
+        let r = get(p.clone()).await;
+        assert_eq!(r.status().as_u16(), 404, "{}", p.display());
+        assert_eq!(r.text().await.unwrap(), "\"NOT_FOUND\"", "不说原因");
+    }
+    assert_eq!(c.get("/files").await.status, 404);
+
+    // 删文件（服务器上没有废纸篓）：文件和素材库里那一条都去掉；保存位置以外的不删
+    let id = t.srv.core.lib.add(&NewAsset { kind: "video".into(), title: "a".into(), path: mp4.clone(), format: "MP4".into(), size: 10, ..Default::default() }).unwrap();
+    let outside = file(t.dir.path(), "outside.mp4", "keep me");
+    let id2 = t.srv.core.lib.add(&NewAsset { kind: "video".into(), title: "o".into(), path: outside.clone(), format: "MP4".into(), size: 7, ..Default::default() }).unwrap();
+    assert_eq!(c.cmd("library_delete", json!({"id": id2})).await.status, 400);
+    assert!(outside.exists());
+    assert_eq!(c.cmd("library_delete", json!({"id": id})).await.status, 200);
+    assert!(!mp4.exists() && t.srv.core.lib.get(id).unwrap().is_none());
+    assert_eq!(c.cmd("library_delete", json!({"id": 99999})).await.status, 400);
+}
+
+// ------------------------------------------------------------------ 网页版才有的命令
+
+/// 出口 IP 和更新清单的假服务；`/v.mp4` 是一个能读的直链
+async fn fake_services() -> SocketAddr {
+    use axum::routing::get;
+    let app = axum::Router::new()
+        .route("/ip", get(|| async { axum::Json(json!({"ip": "203.0.113.24", "city": "Tokyo", "region": "Tokyo", "country": "JP", "org": "AS2516 KDDI CORPORATION"})) }))
+        .route("/trace", get(|| async { "fl=1\nh=x\nip=198.51.100.42\nloc=US\n" }))
+        .route("/latest.json", get(|| async { axum::Json(json!({"version": "99.1.0", "notes": "x"})) }))
+        .route("/v.mp4", get(|| async { ([("content-type", "video/mp4"), ("accept-ranges", "bytes")], vec![0u8; 2048]) }));
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(l, app).await;
+    });
+    addr
+}
+
+#[tokio::test]
+async fn server_commands_status_update_proxy_settings() {
+    let fake = fake_services().await;
+    let dir = tempfile::tempdir().unwrap();
+    let t = start_at(dir, PW, |c| {
+        c.update_url = format!("http://{fake}/latest.json");
+        c.probe.ip_urls = vec![format!("http://{fake}/ip"), format!("http://{fake}/trace")];
+        c.probe.video_url = format!("http://{fake}/v.mp4");
+        c.image = "ghcr.io/sol1560/captae:test".into();
+    })
+    .await;
+    let c = t.owner().await;
+
+    // ---- 状态：版本、部署方式、存储（剩多少、一共多少）、登录方式、带不带语音转文字
+    let s = c.cmd("server_status", json!({})).await.ok();
+    assert_eq!((s["origin"].as_str(), s["version"].as_str(), s["deploy"].as_str(), s["auth"].as_str(), s["storage"]["kind"].as_str()), (Some(t.origin.as_str()), Some(crate::VERSION), Some("docker"), Some("password"), Some("local")));
+    assert_eq!(s["storage"]["path"].as_str().unwrap(), t.home().to_str().unwrap());
+    assert!(s["storage"]["free"].as_u64().unwrap() > 0 && s["storage"]["total"].as_u64().unwrap() >= s["storage"]["free"].as_u64().unwrap());
+    assert_eq!((s["storage"]["used"].as_u64(), s["storage"]["files"].as_u64()), (Some(0), Some(0)));
+    assert!(s["whisper"].is_boolean());
+    t.srv.core.lib.add(&NewAsset { kind: "video".into(), title: "a".into(), path: t.home().join("Movies/x.mp4"), format: "MP4".into(), size: 12345, ..Default::default() }).unwrap();
+    let s = c.cmd("server_status", json!({})).await.ok();
+    assert_eq!((s["storage"]["used"].as_u64(), s["storage"]["files"].as_u64()), (Some(12345), Some(1)));
+
+    // ---- 关于、查新版
+    let a = c.cmd("server_about", json!({})).await.ok();
+    assert_eq!((a["version"].as_str(), a["image"].as_str(), a["latest"].clone(), a["lastCheck"].clone(), a["deploy"].as_str()), (Some(crate::VERSION), Some("ghcr.io/sol1560/captae:test"), Value::Null, Value::Null, Some("docker")));
+    assert!(a["arch"].as_str().unwrap().contains('/'));
+    let a = c.cmd("server_check_update", json!({})).await.ok();
+    assert_eq!(a["latest"], "99.1.0");
+    assert!(a["lastCheck"].as_i64().unwrap() > 0);
+    assert_eq!(c.cmd("server_about", json!({})).await.ok()["latest"], "99.1.0", "查到的记着");
+
+    // ---- 设置：代理的密码不原样给；原样发回来（密码还是抹掉的样子）时存着的密码不丢；保存位置不能改；只有主人能改「也下内网里的东西」
+    let s = c.cmd("set_settings", json!({"patch": {"proxyMode": "manual", "proxyUrl": "socks5://sol:hunter2secret@127.0.0.1:9"}})).await.ok();
+    assert_eq!(s["proxyUrl"], "socks5://sol:***@127.0.0.1:9");
+    let b = c.cmd("boot", json!({})).await.ok();
+    assert_eq!(b["settings"]["proxyUrl"], "socks5://sol:***@127.0.0.1:9");
+    assert_eq!(t.srv.core.settings().proxy_url, "socks5://sol:hunter2secret@127.0.0.1:9");
+    c.cmd("set_settings", json!({"patch": {"proxyUrl": "socks5://sol:***@127.0.0.1:10"}})).await.ok();
+    assert_eq!(t.srv.core.settings().proxy_url, "socks5://sol:hunter2secret@127.0.0.1:10", "只改了端口：密码还是原来的");
+    c.cmd("set_settings", json!({"patch": {"proxyUrl": "socks5://other:***@127.0.0.1:10"}})).await.ok();
+    assert_eq!(t.srv.core.settings().proxy_url, "socks5://other:***@127.0.0.1:10", "换了用户名：不把原来的密码配给它");
+    assert!(!c.seen.lock().unwrap().contains("hunter2secret"));
+    assert_eq!(c.cmd("set_settings", json!({"patch": {"saveDir": "/etc"}})).await.status, 400);
+    assert!(t.srv.core.block_internal(), "默认拦内网地址");
+    c.cmd("set_settings", json!({"patch": {"blockInternal": false}})).await.ok();
+    assert!(!t.srv.core.block_internal());
+    c.cmd("set_settings", json!({"patch": {"blockInternal": true}})).await.ok();
+    assert!(t.srv.core.block_internal());
+
+    // ---- 界面语言跟着浏览器：页面告诉服务器，boot 回的 systemLang 就是它，重启以后还记着
+    let b = c.cmd("boot", json!({"lang": "ja-JP"})).await.ok();
+    assert_eq!((b["systemLang"].as_str(), b["lang"].as_str()), (Some("ja"), Some("ja")));
+    assert_eq!(c.cmd("boot", json!({})).await.ok()["systemLang"], "ja");
+    let b = c.cmd("boot", json!({"lang": "zh-Hans-CN"})).await.ok();
+    assert_eq!(b["systemLang"], "zh-CN");
+    // 设置里指定了语言：用指定的，systemLang 还是浏览器的
+    c.cmd("set_settings", json!({"patch": {"language": "en"}})).await.ok();
+    let b = c.cmd("boot", json!({"lang": "zh-CN"})).await.ok();
+    assert_eq!((b["systemLang"].as_str(), b["lang"].as_str()), (Some("zh-CN"), Some("en")));
+    c.cmd("set_settings", json!({"patch": {"language": ""}})).await.ok();
+
+    // ---- 测试代理
+    // 不填（服务器直连）：问到了出口，读到了视频
+    c.cmd("set_settings", json!({"patch": {"proxyMode": "none", "proxyUrl": "", "blockInternal": false}})).await.ok();
+    let r = c.cmd("proxy_test", json!({"url": ""})).await.ok();
+    assert_eq!((r["st"].as_str(), r["ip"].as_str(), r["country"].as_str(), r["city"].as_str(), r["place"].as_str()), (Some("ok"), Some("203.0.113.24"), Some("JP"), Some("Tokyo"), Some("JP · Tokyo")), "{r}");
+    assert!(r["ms"].is_u64());
+    // 代理连不上：说是哪台
+    let r = c.cmd("proxy_test", json!({"url": "socks5://sol:pw@127.0.0.1:9"})).await.ok();
+    assert_eq!(r, json!({"st": "connect", "why": "127.0.0.1:9"}));
+    let r = c.cmd("proxy_test", json!({"url": "http://127.0.0.1:9"})).await.ok();
+    assert_eq!(r, json!({"st": "connect", "why": "127.0.0.1:9"}));
+    // 写法不对的地址
+    for bad in ["ftp://x:1", "not a url", "socks4://127.0.0.1:1"] {
+        assert_eq!(c.cmd("proxy_test", json!({"url": bad})).await.status, 400, "{bad}");
+    }
+
+    // ---- 通行密钥的命令（没有认证器，走到浏览器那一步为止）
+    let st = c.cmd("passkey_add_start", json!({})).await.ok();
+    assert_eq!(st["options"]["publicKey"]["rp"]["id"], "localhost");
+    let r = c.cmd("passkey_add_finish", json!({"ticket": st["ticket"], "credential": {"id": "x"}, "name": "这台设备"})).await;
+    assert_eq!(r.status, 400, "编的凭据通不过");
+    assert_eq!(c.cmd("passkey_add_finish", json!({"ticket": "nope", "credential": {}})).await.status, 400);
+    assert_eq!(c.cmd("passkey_remove", json!({"id": "nothing"})).await.status, 400);
+    // 登录那两步：还没有通行密钥
+    assert_eq!(t.client().post("/auth/passkey/login/start", json!({})).await.code(), "NO_PASSKEYS");
+    assert_eq!(t.client().post("/auth/passkey/login/finish", json!({"ticket": "x", "credential": {}})).await.code(), "EXPIRED");
+}
+
+/// 能不能在浏览器里放：服务器用 ffprobe 看编码，不看扩展名
+#[tokio::test]
+async fn playable_is_decided_by_codec_not_extension() {
+    if !(have("ffmpeg") && have("ffprobe")) {
+        eprintln!("这台机器没有 ffmpeg / ffprobe，跳过");
+        return;
+    }
+    let t = start(PW).await;
+    let c = t.owner().await;
+    let movies = t.home().join("Movies");
+    std::fs::create_dir_all(&movies).unwrap();
+    // 封装都是 MKV：一个 H.264 + AAC（能放），一个 H.264 + AC3（放不了声音）
+    let good = movies.join("good.mkv");
+    let ac3 = movies.join("ac3.mkv");
+    make_clip(&good, &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"]);
+    make_clip(&ac3, &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "ac3", "-shortest"]);
+    let add = |p: &Path| t.srv.core.lib.add(&NewAsset { kind: "video".into(), title: p.file_name().unwrap().to_string_lossy().into(), path: p.to_path_buf(), format: "MKV".into(), size: 1, ..Default::default() }).unwrap();
+    let (g, a) = (add(&good), add(&ac3));
+    assert_eq!(c.cmd("library_get", json!({"id": g})).await.ok()["play"], json!({"ok": true}));
+    assert_eq!(c.cmd("library_get", json!({"id": a})).await.ok()["play"], json!({"ok": false, "why": "audio", "vcodec": "H.264", "acodec": "AC3"}));
+    // 列表里带着看过的结果
+    let q = c.cmd("library_query", json!({"q": {"limit": 10}})).await.ok();
+    let items = q["items"].as_array().unwrap();
+    assert_eq!(items.iter().find(|x| x["id"] == a).unwrap()["play"]["why"], "audio");
+    assert_eq!(items.iter().find(|x| x["id"] == g).unwrap()["play"]["ok"], true);
+    // 文件换了（转了一份能放的盖上去）：重新看
+    std::fs::copy(&good, &ac3).unwrap();
+    assert_eq!(c.cmd("library_get", json!({"id": a})).await.ok()["play"], json!({"ok": true}));
+    // 图片没有这个字段
+    let pic = movies.join("p.png");
+    std::fs::write(&pic, b"x").unwrap();
+    let p = t.srv.core.lib.add(&NewAsset { kind: "image".into(), title: "p".into(), path: pic, format: "PNG".into(), size: 1, ..Default::default() }).unwrap();
+    assert!(c.cmd("library_get", json!({"id": p})).await.ok().get("play").is_none());
+}

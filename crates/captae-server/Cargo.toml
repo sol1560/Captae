@@ -1,0 +1,44 @@
+[package]
+name = "captae-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Captae server: the self-hosted web version. One process serves the web UI, the captae-api commands / events / files (entry Web), sign-in (claim code, passkeys, recovery codes, optional password, sessions, device tokens) and the server-only commands"
+publish = false
+
+[[bin]]
+name = "captae-server"
+path = "src/main.rs"
+
+[dependencies]
+# 不开 desktop：服务器上没有本机控制接口、插件宿主、MCP、剪贴板
+captae-core = { path = "../captae-core", default-features = false }
+captae-api = { path = "../captae-api" }
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+# 和 captae-api、captae-remote 同一个版本、同一组特性（MIT）
+axum = { version = "0.8", default-features = false, features = ["ws", "json", "query", "tokio", "http1"] }
+tokio-util = { version = "0.7", features = ["io"] }
+futures-util = "0.3"
+# 通行密钥（MPL-2.0，纯 Rust，不要 openssl；验证 S3 用的就是 0.6）
+webauthn-rs = "0.6"
+# 访问密码和恢复码的哈希（argon2id）。依赖树里本来就有这个版本（pgp 带进来的），MIT OR Apache-2.0
+argon2 = { version = "0.5", default-features = false, features = ["alloc"] }
+sha2 = "0.10"
+hex = "0.4"
+base64 = "0.22"
+rand = "0.9"
+url = "2"
+# 读保存位置那块盘还剩多少（statvfs）。依赖树里本来就有
+libc = "0.2"
+# 测试代理时问出口 IP：和核心库同一个 reqwest（TLS、socks 这些特性由核心库打开）
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
+
+[dev-dependencies]
+tempfile = "3"
+# 测试里当客户端：都是锁文件里已有的包和版本，只连 127.0.0.1，不要 TLS
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "handshake"] }

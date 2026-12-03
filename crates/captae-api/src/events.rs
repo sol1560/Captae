@@ -32,7 +32,7 @@ async fn ws_loop(mut ws: WebSocket, api: Api) {
     loop {
         let text = tokio::select! {
             ev = core.recv() => match ev {
-                Ok(e) => match serde_json::to_string(&e) {
+                Ok(e) => match crate::guard::shape_event(&api, &e).map(Ok).unwrap_or_else(|| serde_json::to_string(&e)) {
                     Ok(s) => s,
                     Err(_) => continue,
                 },

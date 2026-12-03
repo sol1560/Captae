@@ -1,0 +1,488 @@
+//! Captae 的服务器程序：自己部署的网页版。一个进程里给：
+//!
+//! - 界面的静态文件（`web.rs`；登录前的几页是单独的一小份，在 `/_login/` 下面，不用登录就能拿）；
+//! - `captae-api` 的命令、事件、文件（入口 `Web`）：`POST /api/<命令>`、`GET /events`（WebSocket）、`GET /files`；
+//! - 登录的那几个地址（`/auth/*`，`auth.rs`）；
+//! - 服务器才有的命令（`cmds.rs`：通行密钥、已登录的网站、服务器状态、测试代理……），和 `captae-api` 的命令并排在 `/api/` 下面，先查自己的；
+//! - 上传（`POST /upload`，`upload.rs`）；
+//! - 给浏览器插件用的地址（`/ext/v1/*`，认设备令牌，`ext.rs`）。
+//!
+//! **谁能进来**只在一个地方管：[`gate`] 挂在整个路由上（静态文件、找不到的路径都过它）。不带会话能到的只有
+//! [`is_public`] 列的那几个；`/ext/` 下面认设备令牌；别的一律要会话，没有就是 401。
+//! 改东西的请求和 WebSocket 另外核对 `Origin`。
+
+pub mod auth;
+pub mod cmds;
+pub mod config;
+pub mod ext;
+pub mod limit;
+pub mod play;
+pub mod status;
+#[cfg(test)]
+mod tests;
+pub mod upload;
+pub mod web;
+
+use auth::{Auth, Deny, Device, Session};
+use axum::body::Bytes;
+use axum::extract::{ConnectInfo, Path, Request, State};
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use captae_api::{Api, Entry, Fail};
+use captae_core::login_server::ServerJar;
+use captae_core::ops::background::{Background, Timing};
+use captae_core::{Core, Options, Paths};
+use config::Config;
+use serde_json::{json, Value};
+use std::net::{IpAddr, SocketAddr};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub struct Inner {
+    pub core: Core,
+    pub cfg: Arc<Config>,
+    pub auth: Auth,
+    pub api: Api,
+    pub jar: ServerJar,
+    pub uploads: upload::Uploads,
+    pub status: status::Cache,
+    background: Mutex<Option<Background>>,
+}
+
+/// 服务器程序的全部状态。便宜，可以随便 clone
+#[derive(Clone)]
+pub struct Srv(Arc<Inner>);
+
+impl std::ops::Deref for Srv {
+    type Target = Inner;
+    fn deref(&self) -> &Inner {
+        &self.0
+    }
+}
+
+/// 这个请求是谁发的（[`gate`] 放进请求里，后面的处理函数取用）
+#[derive(Clone)]
+pub struct Ctx {
+    /// 来源地址（限速按它分）
+    pub ip: IpAddr,
+    /// 这个请求对应的对外地址（`https://captae.example.com`）
+    pub origin: String,
+    /// 对外地址是不是 https（Cookie 加不加 Secure）
+    pub secure: bool,
+    /// 会话：令牌的哈希和内容
+    pub session: Option<(String, Session)>,
+    /// 设备令牌对应的设备（`/ext/` 下面）
+    pub device: Option<Device>,
+    /// 浏览器的 User-Agent
+    pub agent: String,
+}
+
+impl Srv {
+    /// 打开数据目录、核心库（服务器模式）、登录状态。还不监听、不起后台循环
+    pub async fn open(cfg: Config) -> anyhow::Result<Srv> {
+        let cfg = Arc::new(cfg);
+        let paths = Paths::portable(&cfg.home);
+        check_writable(&cfg.home, &paths)?;
+        let core = Core::open_server(Options { paths, sidecar_dir: cfg.sidecar_dir.clone(), restore: true }, Arc::new(captae_core::tools::DesktopRunner)).await?;
+        // 交上来的 cookies 存在素材库里：下载时照桌面端的路读（login::Store），设置里的列表也读它（LoginJar）
+        let jar = ServerJar::new(&core);
+        core.set_login_store(Arc::new(jar.clone()));
+        let api = Api::new(core.clone(), Entry::Web).with_login_jar(Arc::new(jar.clone()));
+        let auth = Auth::open(&core, cfg.clone())?;
+        // 「跟随浏览器」：页面上次告诉过的语言（设置里没指定语言时用它，不用容器的系统语言）
+        if core.settings().language.is_empty() {
+            if let Some(l) = auth.note("browser_lang").and_then(|l| captae_core::i18n::Lang::parse(&l)) {
+                captae_core::i18n::set(l);
+            }
+        }
+        Ok(Srv(Arc::new(Inner { core, cfg, auth, api, jar, uploads: Default::default(), status: Default::default(), background: Mutex::new(None) })))
+    }
+
+    /// 起后台的三件事（补归类、补逐句字幕、订阅定时检查，`captae_core::ops::background`）
+    pub fn start_background(&self) {
+        let mut t = Timing::default();
+        if let Some(secs) = self.cfg.subs_every {
+            t.subs_every = Duration::from_secs(secs);
+            t.subs_after = t.subs_after.min(Duration::from_secs(secs));
+        }
+        *self.background.lock().unwrap() = Some(captae_core::ops::background::start_with(self.core.clone(), t));
+    }
+
+    /// 收到停止信号：结束 yt-dlp / ffmpeg / aria2 子进程（没写完的输出删掉，断点续传的留着）、停后台循环、把库写完
+    pub fn shutdown(&self) {
+        captae_core::tools::kill_all();
+        if let Some(b) = self.background.lock().unwrap().take() {
+            b.stop();
+        }
+        // 拿一次库的锁（正在执行的那条语句执行完了才拿得到），把预写日志并回库文件：退出以后只有 library.sqlite 这一个文件是新的
+        let r = self.core.lib.server_db(|db| {
+            db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+            Ok(())
+        });
+        if let Err(e) = r {
+            tracing::warn!("退出前没能把库的预写日志并回去（下次打开会自己并）：{e:#}");
+        }
+    }
+
+    /// 这个请求对应的对外地址：配了 `CAPTAE_ORIGIN`（或者平台给了公开域名）就是它；没配时按请求的 Host 判断
+    pub fn origin_of(&self, h: &HeaderMap) -> String {
+        if let Some(o) = &self.cfg.origin {
+            return o.clone();
+        }
+        let host = h.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
+        let ok = !host.is_empty() && host.len() <= 255 && host.bytes().all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b));
+        // 协议：只有说了前面有自己的反向代理，才信它带的 X-Forwarded-Proto
+        let https = self.cfg.trust_proxy > 0 && h.get("x-forwarded-proto").and_then(|v| v.to_str().ok()).is_some_and(|v| v.trim().eq_ignore_ascii_case("https"));
+        config::normalize_origin(&format!("{}://{}", if https { "https" } else { "http" }, if ok { host } else { "invalid" })).unwrap_or_else(|| "http://invalid".into())
+    }
+
+    /// 全部路由。会话检查挂在最外面，静态文件和找不到的路径也过它
+    pub fn router(&self) -> Router {
+        Router::new()
+            .route("/healthz", get(healthz))
+            .route("/auth/state", get(auth_state))
+            .route("/auth/claim", post(auth_claim))
+            .route("/auth/passkey/register/start", post(auth_register_start))
+            .route("/auth/passkey/register/finish", post(auth_register_finish))
+            .route("/auth/password/setup", post(auth_password_setup))
+            .route("/auth/passkey/login/start", post(auth_login_start))
+            .route("/auth/passkey/login/finish", post(auth_login_finish))
+            .route("/auth/recovery", post(auth_recovery))
+            .route("/auth/password/login", post(auth_password_login))
+            .route("/auth/logout", post(auth_logout))
+            .route("/api/{cmd}", post(api))
+            .route("/upload", post(upload::serve))
+            .route("/ext/v1/token", post(ext::token))
+            .route("/ext/v1/me", get(ext::me))
+            .route("/ext/v1/add", post(ext::add))
+            .route("/ext/v1/jobs", post(ext::jobs))
+            .route("/ext/v1/downloaded", post(ext::downloaded))
+            .route("/ext/v1/cookies", post(ext::cookies))
+            .fallback(web::serve)
+            .with_state(self.clone())
+            // captae-api 的事件和文件（入口 Web）
+            .merge(self.api.media_router())
+            .layer(axum::middleware::from_fn_with_state(self.clone(), gate))
+    }
+
+    /// 监听并一直服务到 `stop` 完成。来源地址要用连接的对端，所以带着连接信息
+    pub async fn serve(&self, listener: tokio::net::TcpListener, stop: impl std::future::Future<Output = ()> + Send + 'static) -> std::io::Result<()> {
+        axum::serve(listener, self.router().into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(stop).await
+    }
+}
+
+/// 登记过的路由（方法、路径），给「不带会话一律 401」那条总检查用。加了路由要跟着加
+pub const ROUTES: &[(&str, &str)] = &[
+    ("GET", "/healthz"),
+    ("GET", "/auth/state"),
+    ("POST", "/auth/claim"),
+    ("POST", "/auth/passkey/register/start"),
+    ("POST", "/auth/passkey/register/finish"),
+    ("POST", "/auth/password/setup"),
+    ("POST", "/auth/passkey/login/start"),
+    ("POST", "/auth/passkey/login/finish"),
+    ("POST", "/auth/recovery"),
+    ("POST", "/auth/password/login"),
+    ("POST", "/auth/logout"),
+    ("POST", "/api/boot"),
+    ("POST", "/upload"),
+    ("POST", "/ext/v1/token"),
+    ("GET", "/ext/v1/me"),
+    ("POST", "/ext/v1/add"),
+    ("POST", "/ext/v1/jobs"),
+    ("POST", "/ext/v1/downloaded"),
+    ("POST", "/ext/v1/cookies"),
+    ("GET", "/events"),
+    ("GET", "/files"),
+];
+
+/// 不带会话就能到的：健康检查、登录页自己的文件（`/_login/` 下面）、登录要用的那几个地址。别的都不在这里
+pub fn is_public(method: &Method, path: &str) -> bool {
+    let read = method == Method::GET || method == Method::HEAD;
+    match path {
+        "/healthz" | "/auth/state" => read,
+        "/auth/claim" | "/auth/passkey/register/start" | "/auth/passkey/register/finish" | "/auth/password/setup" | "/auth/passkey/login/start" | "/auth/passkey/login/finish" | "/auth/recovery" | "/auth/password/login" => method == Method::POST,
+        _ => read && path.starts_with("/_login/"),
+    }
+}
+
+/// 数据目录要能写。容器里是非 root 用户在跑，挂进来的卷属于别人时写不了：说清楚怎么改
+fn check_writable(home: &std::path::Path, paths: &Paths) -> anyhow::Result<()> {
+    let probe = paths.data.join(".write-test");
+    let r = paths.ensure().map_err(|e| e.to_string()).and_then(|_| std::fs::write(&probe, b"ok").map_err(|e| e.to_string()));
+    let _ = std::fs::remove_file(&probe);
+    if let Err(e) = r {
+        #[cfg(unix)]
+        let who = format!("uid {}、gid {}", unsafe { libc::geteuid() }, unsafe { libc::getegid() });
+        #[cfg(not(unix))]
+        let who = String::from("现在这个用户");
+        anyhow::bail!(
+            "数据目录 {home} 写不了（{e}）。Captae 在容器里用的是普通用户（{who}），挂进来的目录要归它：在宿主机上执行 chown -R <uid>:<gid> <那个目录>，或者让容器用目录主人的身份跑（docker run --user <uid>:<gid>，compose 里写 user:）",
+            home = home.display()
+        );
+    }
+    Ok(())
+}
+
+/// 来源地址：默认就是连接的对端，不信 `X-Forwarded-For`（谁都能随手带一个）。
+/// 说了前面有 n 层自己的反向代理（`CAPTAE_TRUST_PROXY=n`）时，取 `X-Forwarded-For` 从右数第 n 个：
+/// 每层代理把它看到的对端加在最右边，最右边的 n 个是自己的代理加的，再往左的是客户端自己能编的。头里不够 n 个就还用对端
+fn client_ip(cfg: &Config, req: &Request) -> IpAddr {
+    let peer = req.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip()).unwrap_or(IpAddr::from([0, 0, 0, 0]));
+    if cfg.trust_proxy == 0 {
+        return peer;
+    }
+    let all: Vec<&str> = req.headers().get_all("x-forwarded-for").iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(',')).map(str::trim).filter(|s| !s.is_empty()).collect();
+    all.len().checked_sub(cfg.trust_proxy).and_then(|i| all.get(i)).and_then(|s| s.parse().ok()).unwrap_or(peer)
+}
+
+fn plain_error(status: StatusCode, code: &'static str, message: String) -> Response {
+    let mut r = (status, Json(Value::String(message))).into_response();
+    r.headers_mut().insert("x-captae-code", HeaderValue::from_static(code));
+    r
+}
+
+/// 没有会话：一律 401。浏览器直接打开页面时（要的是 HTML）正文给登录页，页面照常显示；别的给一句话
+fn unauthorized(s: &Srv, req: &Request, origin: &str) -> Response {
+    let wants_html = req.method() == Method::GET && req.headers().get(header::ACCEPT).and_then(|v| v.to_str().ok()).is_some_and(|a| a.contains("text/html"));
+    if wants_html {
+        if let Some(mut r) = web::login_page(s, origin) {
+            *r.status_mut() = StatusCode::UNAUTHORIZED;
+            return r;
+        }
+    }
+    plain_error(StatusCode::UNAUTHORIZED, "UNAUTHORIZED", captae_core::tr!("还没有登录"))
+}
+
+/// 整个路由的门：认人、核对 Origin、给每个回应加上几个安全头
+async fn gate(State(s): State<Srv>, mut req: Request, next: Next) -> Response {
+    let ip = client_ip(&s.cfg, &req);
+    let origin = s.origin_of(req.headers());
+    let secure = origin.starts_with("https://");
+    let path = req.uri().path().to_string();
+    let method = req.method().clone();
+    let agent = req.headers().get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    let mut ctx = Ctx { ip, origin: origin.clone(), secure, session: None, device: None, agent };
+
+    // ---- 给浏览器插件的地址：认设备令牌，不认会话 Cookie（令牌不是浏览器自动带的东西，不用核对 Origin）
+    if path.starts_with("/ext/") {
+        if path != "/ext/v1/token" {
+            match s.auth.device(req.headers()) {
+                Some(d) if ext::allows(&d.scope, &path) => ctx.device = Some(d),
+                Some(_) => return plain_error(StatusCode::FORBIDDEN, "NOT_ALLOWED", captae_core::tr!("这个设备令牌不能做这件事")),
+                None => return plain_error(StatusCode::UNAUTHORIZED, "UNAUTHORIZED", captae_core::tr!("设备令牌不对，或者已经被撤销了")),
+            }
+        }
+        req.extensions_mut().insert(ctx);
+        return secure_headers(next.run(req).await, &path);
+    }
+
+    // ---- 会话
+    ctx.session = s.auth.session(req.headers());
+    if ctx.session.is_none() && !is_public(&method, &path) {
+        return secure_headers(unauthorized(&s, &req, &origin), &path);
+    }
+
+    // ---- Origin：改东西的请求和 WebSocket，带了 Origin 就必须是自己的对外地址（Cookie 已经是 SameSite=Strict，这是第二道）。
+    // WebSocket 不受浏览器的同源限制，一定要有 Origin 而且对得上
+    let ws = req.headers().get(header::UPGRADE).is_some();
+    let writes = !matches!(method, Method::GET | Method::HEAD | Method::OPTIONS);
+    if writes || ws {
+        let got = req.headers().get(header::ORIGIN).and_then(|v| v.to_str().ok()).map(|o| config::normalize_origin(o).unwrap_or_default());
+        let ok = match &got {
+            Some(o) => *o == origin,
+            None => !ws,
+        };
+        if !ok {
+            tracing::warn!("拒绝了来自 {} 的请求 {method} {path}（对外地址是 {origin}）", got.as_deref().unwrap_or("没有 Origin"));
+            return secure_headers(plain_error(StatusCode::FORBIDDEN, "BAD_ORIGIN", captae_core::tr!("这个请求不是从这台 Captae 的页面发出来的")), &path);
+        }
+    }
+    req.extensions_mut().insert(ctx);
+    secure_headers(next.run(req).await, &path)
+}
+
+/// 每个回应都带的：不让浏览器猜类型、不把地址带给别的网站、不让别的网站把页面套进框里（存下的网页要在页面自己的沙盒框里看，`/files` 只许自己套）
+fn secure_headers(mut r: Response, path: &str) -> Response {
+    let h = r.headers_mut();
+    h.entry("x-content-type-options").or_insert(HeaderValue::from_static("nosniff"));
+    h.entry("referrer-policy").or_insert(HeaderValue::from_static("no-referrer"));
+    h.entry("x-frame-options").or_insert(HeaderValue::from_static(if path == "/files" { "SAMEORIGIN" } else { "DENY" }));
+    r
+}
+
+async fn healthz() -> Json<Value> {
+    Json(json!({"ok": true}))
+}
+
+// ------------------------------------------------------------------ 登录的几个地址
+
+fn deny(d: Deny) -> Response {
+    let mut r = (StatusCode::from_u16(d.status).unwrap_or(StatusCode::BAD_REQUEST), Json(d.json())).into_response();
+    if let Some(w) = d.wait {
+        if let Ok(v) = HeaderValue::from_str(&w.to_string()) {
+            r.headers_mut().insert(header::RETRY_AFTER, v);
+        }
+    }
+    r
+}
+
+fn with_cookies(cookies: &[String], body: Value) -> Response {
+    let mut r = Json(body).into_response();
+    for c in cookies {
+        if let Ok(v) = HeaderValue::from_str(c) {
+            r.headers_mut().append(header::SET_COOKIE, v);
+        }
+    }
+    r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    r
+}
+
+/// 请求体里的一个字符串
+fn field(b: &Value, k: &str) -> String {
+    b.get(k).and_then(Value::as_str).unwrap_or("").to_string()
+}
+
+fn need_claim() -> Deny {
+    Deny { status: 403, code: "NEED_CLAIM", message: captae_core::tr!("先输入认领码"), left: None, wait: None }
+}
+
+/// 算 argon2 的几步放到阻塞线程里（一次几十毫秒、十几 MB 内存）
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, Deny> + Send + 'static) -> Result<T, Deny> {
+    tokio::task::spawn_blocking(f).await.unwrap_or_else(|e| Err(Deny::internal(e)))
+}
+
+/// 登录页要知道的：有没有主人、这个浏览器是不是正在设置、登录没有、这个地址下能用哪几种登录
+async fn auth_state(State(s): State<Srv>, axum::Extension(ctx): axum::Extension<Ctx>, h: HeaderMap) -> Response {
+    let a = &s.auth;
+    let owned = a.owned();
+    let body = json!({
+        "owned": owned,
+        "setup": a.setting_up(&h),
+        "signedIn": ctx.session.is_some(),
+        // 服务器这头这个地址能不能用通行密钥（地址是 IP 时不能）；浏览器那头还要自己看是不是安全环境
+        "webauthn": a.webauthn_for(&ctx.origin).is_some(),
+        "hasPasskey": a.has_passkey_at(&ctx.origin),
+        "hasPassword": s.cfg.allow_password && a.has_password(),
+        "passwordAllowed": s.cfg.allow_password,
+        "origin": ctx.origin,
+        "version": VERSION,
+        "claimLeft": if owned { 0 } else { a.claim_left() },
+    });
+    with_cookies(&[], body)
+}
+
+async fn auth_claim(State(s): State<Srv>, axum::Extension(ctx): axum::Extension<Ctx>, Json(b): Json<Value>) -> Response {
+    match s.auth.claim(&field(&b, "code"), ctx.ip, ctx.secure) {
+        Ok(c) => with_cookies(&[c], json!({"ok": true})),
+        Err(d) => deny(d),
+    }
+}
+
+async fn auth_register_start(State(s): State<Srv>, axum::Extension(ctx): axum::Extension<Ctx>, h: HeaderMap) -> Response {
+    if !s.auth.setting_up(&h) {
+        return deny(if s.auth.owned() { Deny { status: 409, code: "CLAIMED", message: captae_core::tr!("这台 Captae 已经有主人了，请直接登录"), left: None, wait: None } } else { need_claim() });
+    }
+    match s.auth.passkey_start(&ctx.origin, true) {
+        Ok(v) => with_cookies(&[], v),
+        Err(d) => deny(d),
+    }
+}
+
+async fn auth_register_finish(State(s): State<Srv>, axum::Extension(ctx): axum::Extension<Ctx>, h: HeaderMap, Json(b): Json<Value>) -> Response {
+    if !s.auth.setting_up(&h) {
+        return deny(need_claim());
+    }
+    let s2 = s.clone();
+    let r = blocking(move || {
+        let id = s2.auth.passkey_finish(&ctx.origin, &field(&b, "ticket"), b.get("credential").unwrap_or(&Value::Null), &field(&b, "name"), true)?;
+        // 第一把建成：给一组恢复码（只在这一次给出去），直接登录
+        let codes = s2.auth.recovery_regen()?;
+        let c = s2.auth.new_session("passkey", Some(id), &ctx.agent, ctx.secure)?;
+        Ok((c, codes, ctx.secure))
+    })
+    .await;
+    match r {
+        Ok((c, codes, secure)) => with_cookies(&[c, format!("{}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict{}", auth::SETUP_COOKIE, if secure { "; Secure" } else { "" })], json!({"ok": true, "recovery": codes})),
+        Err(d) => deny(d),
+    }
+}
+
+async fn auth_password_setup(State(s): State<Srv>, axum::Extension(ctx): axum::Extension<Ctx>, h: HeaderMap, Json(b): Json<Value>) -> Response {
+    if !s.auth.setting_up(&h) {
+        return deny(need_claim());
+    }
+    let s2 = s.clone();
+    match blocking(move || s2.auth.password_setup(&field(&b, "password"), &ctx.agent, ctx.secure)).await {
+        Ok(c) => with_cookies(&[c], json!({"ok": true})),
+        Err(d) => deny(d),
+    }
+}
+
+async fn auth_login_start(State(s): State<Srv>, axum::Extension(ctx): axum::Extension<Ctx>) -> Response {
+    match s.auth.login_start(&ctx.origin, ctx.ip) {
+        Ok(v) => with_cookies(&[], v),
+        Err(d) => deny(d),
+    }
+}
+
+async fn auth_login_finish(State(s): State<Srv>, axum::Extension(ctx): axum::Extension<Ctx>, Json(b): Json<Value>) -> Response {
+    let s2 = s.clone();
+    match blocking(move || s2.auth.login_finish(&ctx.origin, &field(&b, "ticket"), b.get("credential").unwrap_or(&Value::Null), ctx.ip, &ctx.agent, ctx.secure)).await {
+        Ok(c) => with_cookies(&[c], json!({"ok": true})),
+        Err(d) => deny(d),
+    }
+}
+
+async fn auth_recovery(State(s): State<Srv>, axum::Extension(ctx): axum::Extension<Ctx>, Json(b): Json<Value>) -> Response {
+    let s2 = s.clone();
+    match blocking(move || s2.auth.recovery_login(&field(&b, "code"), ctx.ip, &ctx.agent, ctx.secure)).await {
+        Ok(c) => with_cookies(&[c], json!({"ok": true})),
+        Err(d) => deny(d),
+    }
+}
+
+async fn auth_password_login(State(s): State<Srv>, axum::Extension(ctx): axum::Extension<Ctx>, Json(b): Json<Value>) -> Response {
+    let s2 = s.clone();
+    match blocking(move || s2.auth.password_login(&field(&b, "password"), ctx.ip, &ctx.agent, ctx.secure)).await {
+        Ok(c) => with_cookies(&[c], json!({"ok": true})),
+        Err(d) => deny(d),
+    }
+}
+
+async fn auth_logout(State(s): State<Srv>, axum::Extension(ctx): axum::Extension<Ctx>) -> Response {
+    let c = match &ctx.session {
+        Some((hash, _)) => s.auth.logout(hash, ctx.secure),
+        None => auth::clear_cookie(ctx.secure),
+    };
+    with_cookies(&[c], json!({"ok": true}))
+}
+
+// ------------------------------------------------------------------ 命令
+
+/// `POST /api/<命令名>`：先查服务器自己的命令（`cmds.rs`），没有再交给 `captae-api`（入口 Web 的权限表）。
+/// 参数、返回值、失败的样子都和 `captae-api` 一样。命令在另一个任务里执行：请求断了也做完
+async fn api(State(s): State<Srv>, Path(cmd): Path<String>, axum::Extension(ctx): axum::Extension<Ctx>, body: Bytes) -> Response {
+    let args: Value = if body.iter().all(u8::is_ascii_whitespace) {
+        json!({})
+    } else {
+        match serde_json::from_slice(&body) {
+            Ok(v) => v,
+            Err(_) => return Fail::BadRequest(captae_core::tr!("请求的格式不对")).into_response(),
+        }
+    };
+    let done = tokio::spawn(async move { cmds::run(&s, &cmd, args, &ctx).await }).await;
+    match done {
+        Ok(Ok(reply)) => with_cookies(reply.cookie.as_slice(), reply.value),
+        Ok(Err(f)) => f.into_response(),
+        Err(e) => {
+            tracing::error!("命令的任务没跑完：{e}");
+            Fail::Failed(e.to_string()).into_response()
+        }
+    }
+}
