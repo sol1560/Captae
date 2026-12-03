@@ -254,11 +254,23 @@ pub(crate) mod testkit {
 
     pub const ENV: &str = "CAPTAE_TEST_VISION_MODELS";
 
-    /// S2 的模型目录；没有设、或者目录里没有 base-224 那一份时回 None 并打印一行
+    /// 设成 1 时找不到模型算失败，不跳过。验收和真机上用：跳过只打印一行、测试照样算通过，
+    /// 2026-12-03 就这样把 Linux 容器里一次「7 条都过」看错了（其实一条都没执行）
+    pub const REQUIRE: &str = "CAPTAE_TEST_VISION_REQUIRE";
+
+    /// S2 的模型目录；没有设、或者目录里没有 base-224 那一份时回 None 并打印一行（设了 [`REQUIRE`] 时直接失败）
     pub fn s2_models(test: &str) -> Option<PathBuf> {
-        let dir = std::env::var_os(ENV).map(PathBuf::from).filter(|d| d.join("_external/b224/vision_model_int8.onnx").is_file());
+        let set = std::env::var_os(ENV).map(PathBuf::from);
+        let dir = set.clone().filter(|d| d.join("_external/b224/vision_model_int8.onnx").is_file());
         if dir.is_none() {
-            eprintln!("跳过 {test}：没有设 {ENV}（指到 work/1.0/spikes/s2/models），这条测试要真模型");
+            let why = match &set {
+                None => format!("没有设 {ENV}（指到 work/1.0/spikes/s2/models）"),
+                Some(d) => format!("{ENV} 指的 {} 里没有 _external/b224/vision_model_int8.onnx", d.display()),
+            };
+            if std::env::var_os(REQUIRE).is_some_and(|v| v == "1") {
+                panic!("{test}：{why}，而 {REQUIRE}=1 要求这条必须真的执行");
+            }
+            eprintln!("跳过 {test}：{why}，这条测试要真模型");
         }
         dir
     }
