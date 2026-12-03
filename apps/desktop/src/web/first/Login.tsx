@@ -228,6 +228,36 @@ export function Loopback() {
   );
 }
 
+/** 打开的地址和服务器认的对外地址对不上（部署时配的是另一个地址，或者在反向代理后面没配对外地址）：
+ *  这时登录的请求都会被服务器的来源核对拒掉。先把话说清楚：用哪个地址打开，或者让部署的人改哪个环境变量 */
+export function Elsewhere({ origin }: { origin: string }) {
+  const env = `CAPTAE_ORIGIN=${location.origin}`;
+  return (
+    <Shell
+      art={WEB_ART.insecure}
+      title={t("换一个地址打开")}
+      lead={t("这台服务器认的对外地址是 {origin}，你现在打开的是 {here}。两个对不上时登录不了。", { origin, here: location.origin })}
+      next={
+        <a className="wb-next-link" href={origin}>
+          <Button type="button" className="cp-pill cp-ob-next" tabIndex={-1} iconRight={<Icon icon={ArrowRight02Icon} size={15} />}>
+            {t("用这个地址打开")}
+          </Button>
+        </a>
+      }
+    >
+      <a className="wb-open" href={origin}>
+        <span className="mono">{origin}</span>
+        <Icon icon={ArrowRight02Icon} size={16} />
+      </a>
+      <Note>{t("现在这个地址才是对的话，让部署的人给服务器加上下面这个环境变量，重启以后再打开。")}</Note>
+      <div className="wb-env">
+        <code className="mono">{env}</code>
+        <CopyButton text={env} />
+      </div>
+    </Shell>
+  );
+}
+
 /** 开了访问密码（CAPTAE_ALLOW_PASSWORD=1）时第二步设密码 */
 export function PasswordSetup({ go }: { go: Go }) {
   const short = WEB_ST === "short";

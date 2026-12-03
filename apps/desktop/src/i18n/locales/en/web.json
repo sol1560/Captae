@@ -304,5 +304,9 @@
   "新的密码": "New password",
   "太大了，cookies.txt 一般只有几百 KB": "Too large. A cookies.txt file is usually a few hundred KB",
   "没传上（{status}）": "Upload failed ({status})",
-  "太大了：单个文件最多 {size}": "Too large: a single file can be up to {size}"
+  "太大了：单个文件最多 {size}": "Too large: a single file can be up to {size}",
+  "换一个地址打开": "Open a different address",
+  "这台服务器认的对外地址是 {origin}，你现在打开的是 {here}。两个对不上时登录不了。": "This server expects to be opened at {origin}, but you opened {here}. Sign-in doesn’t work when the two differ.",
+  "用这个地址打开": "Open this address",
+  "现在这个地址才是对的话，让部署的人给服务器加上下面这个环境变量，重启以后再打开。": "If the address you’re on is the right one, ask whoever deployed the server to add this environment variable, restart it, then open it again."
 }

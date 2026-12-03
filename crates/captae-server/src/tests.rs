@@ -376,7 +376,9 @@ async fn sessions_and_logout() {
     assert!(!set.contains("Secure"), "http 的对外地址不加 Secure：{set}");
     assert_eq!(c.cmd("boot", json!({})).await.status, 200);
     assert_eq!(c.get("/").await.text, "<!doctype html><title>MAIN-APP</title>");
-    assert_eq!(c.get("/auth/state").await.ok()["signedIn"], true);
+    let st = c.get("/auth/state").await.ok();
+    assert_eq!((st["signedIn"].as_bool(), st["version"].as_str()), (Some(true), Some(crate::VERSION)));
+    assert_eq!(t.client().get("/auth/state").await.ok()["version"], "", "不登录不给版本号");
     // 库里只有令牌的哈希
     let token = c.cookie(auth::COOKIE).unwrap();
     let db = t.db_text();
@@ -921,6 +923,12 @@ async fn cookies_are_stored_listed_and_never_shown() {
     let many: String = (0..=captae_core::login_server::MAX_COOKIES).map(|i| format!(".a.com\tTRUE\t/\tFALSE\t0\tk{i}\tv\n")).collect();
     assert_eq!(c.cmd("cookies_upload", json!({"name": "c.txt", "text": many})).await.status, 400);
     assert_eq!(c.cmd("cookies_list", json!({})).await.ok().as_array().unwrap().len(), 3);
+    // 接近上限的一份（1.9 MB 多，包成 JSON 以后超过 2 MB）也收得下
+    let big: String = (0..4500).map(|i| format!(".big-site.example\tTRUE\t/\tFALSE\t0\tk{i}\t{}\n", "v".repeat(400))).collect();
+    assert!(big.len() > 1_900_000 && big.len() < captae_core::login_server::MAX_BYTES);
+    let list = c.cmd("cookies_upload", json!({"name": "c.txt", "text": big})).await.ok();
+    assert_eq!(list.as_array().unwrap().iter().find(|x| x["site"] == "host:big-site.example").unwrap()["count"], 4500);
+    assert_eq!(c.cmd("cookies_remove", json!({"site": "host:big-site.example"})).await.ok().as_array().unwrap().len(), 3);
 
     // 浏览器插件交某一个网站的：只收这个网站的域名下面的
     use base64::Engine;

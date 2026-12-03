@@ -10,6 +10,7 @@ import { loadAndSetLang, parseLang, setCatalogs, t } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import { fetchState, pageFor } from "./api";
 import { FirstRun } from "./index";
+import { Elsewhere } from "./Login";
 import "../web.css";
 
 setCatalogs(import.meta.glob("../../i18n/locales/*/*.json", { import: "default" }));
@@ -37,6 +38,15 @@ async function start() {
     root.render(<Offline />);
     // 服务器回来了就自己恢复
     const timer = window.setInterval(async () => (await fetchState()) && (window.clearInterval(timer), location.reload()), 5000);
+    return;
+  }
+  // 打开的地址和服务器认的对外地址对不上：登录的请求都会被拒，先说明该用哪个地址
+  if (st.origin && st.origin !== location.origin) {
+    root.render(
+      <StrictMode>
+        <Elsewhere origin={st.origin} />
+      </StrictMode>,
+    );
     return;
   }
   const page = pageFor(st);

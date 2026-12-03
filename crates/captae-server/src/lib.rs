@@ -155,7 +155,8 @@ impl Srv {
             .route("/auth/recovery", post(auth_recovery))
             .route("/auth/password/login", post(auth_password_login))
             .route("/auth/logout", post(auth_logout))
-            .route("/api/{cmd}", post(api))
+            // 命令的请求体最多 4 MB（默认 2 MB）：上传的 cookies.txt 最多 2 MB，包成 JSON 以后会大一些
+            .route("/api/{cmd}", post(api).layer(axum::extract::DefaultBodyLimit::max(4 << 20)))
             .route("/upload", post(upload::serve))
             .route("/ext/v1/token", post(ext::token))
             .route("/ext/v1/me", get(ext::me))
@@ -371,7 +372,8 @@ async fn auth_state(State(s): State<Srv>, axum::Extension(ctx): axum::Extension<
         "hasPassword": s.cfg.allow_password && a.has_password(),
         "passwordAllowed": s.cfg.allow_password,
         "origin": ctx.origin,
-        "version": VERSION,
+        // 版本号只给登录过的（不登录的人不用知道这台服务器是哪一版）
+        "version": if ctx.session.is_some() { VERSION } else { "" },
         "claimLeft": if owned { 0 } else { a.claim_left() },
     });
     with_cookies(&[], body)
