@@ -10,7 +10,7 @@
 // 划掉、恢复、段的增删都直接变：跟着操作变的列表不做动画。
 import { Delete02Icon, FileExportIcon, ScissorIcon } from "@hugeicons/core-free-icons";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Kbd } from "@/components/ui/kbd";
@@ -47,6 +47,47 @@ function NoCues({ a, edit }: { a: Asset; edit: boolean }) {
 
 const PADS = [0, 0.3, 0.5, 1];
 
+/** 逐句列表里的一行。单独拆出来并记住（memo）：播放位置一秒变十次、拖时间轴上的段时每帧都在变，变的只是「哪一句亮着」「哪几句划掉了」，
+ *  几百句里每次真要重画的只有一两行。不拆的话每次整张列表（每行一个复选框、两个按钮）全部重算一遍：2026-12-03 在真窗口里量，
+ *  340 句时拖段，页面有 15% 的帧超过 20 毫秒，原生画面一秒只跟上 34 次（没有这张列表时是 58 次）。
+ *  三个回调都是不变的引用（Lines 里用 ref 取最新的），不然记了也白记 */
+const Line = memo(function Line({
+  c,
+  edit,
+  now,
+  on,
+  gone,
+  out,
+  onToggle,
+  onSeek,
+  onRestore,
+}: {
+  c: Cue;
+  edit: boolean;
+  now: boolean;
+  on: boolean;
+  gone: boolean;
+  out: boolean;
+  onToggle: (c: Cue) => void;
+  onSeek: (at: number) => void;
+  onRestore: (c: Cue) => void;
+}) {
+  return (
+    <li className="ws-cue" data-at={c.start} data-now={now || undefined} data-on={on || undefined} data-gone={gone || undefined} data-out={out || undefined}>
+      {edit && (gone ? <span className="box" /> : <Checkbox aria-label={t("选这一句")} checked={on} onChange={() => onToggle(c)} />)}
+      <button className="go" onClick={() => onSeek(c.start)} title={t("跳到这一句")}>
+        <span className="at num">{mmss(c.start)}</span>
+        <span className="tx">{c.text}</span>
+      </button>
+      {edit && gone && (
+        <button className="cp-link ws-back" onClick={() => onRestore(c)}>
+          {t("恢复")}
+        </button>
+      )}
+    </li>
+  );
+});
+
 export function Lines({
   a,
   p,
@@ -66,6 +107,16 @@ export function Lines({
 }) {
   const [picked, setPicked] = useState<number[]>([]);
   const list = useRef<HTMLUListElement>(null);
+  // 给每一行的回调：引用一直不变，里面用到的东西（剪辑方案、播放器）从 ref 里取当时最新的
+  const latest = useRef({ p, edl, cues, onEdl, dur: a.durS ?? p.dur });
+  latest.current = { p, edl, cues, onEdl, dur: a.durS ?? p.dur };
+  const toggle = useCallback((c: Cue) => setPicked((L) => (L.includes(c.start) ? L.filter((x) => x !== c.start) : [...L, c.start])), []);
+  const seekTo = useCallback((at: number) => latest.current.p.seek(at), []);
+  /** 恢复一句：把这一句的时间加回去，和前后挨着的段并起来 */
+  const restore = useCallback((c: Cue) => {
+    const L = latest.current;
+    L.onEdl(restoreLine(L.dur, L.edl, c));
+  }, []);
   const reduce = useReducedMotion();
   // 工具条从哪进、退到哪：整条 transform 字符串交给浏览器跑；减少动效时只淡入淡出（字符串 transform 不归 MotionConfig 管）
   const barOff = reduce ? { opacity: 0 } : { opacity: 0, transform: "translateY(12px)" };
@@ -82,7 +133,6 @@ export function Lines({
 
   const sel = cues.filter((c) => picked.includes(c.start));
   const selSecs = sel.reduce((n, c) => n + (c.end - c.start), 0);
-  const toggle = (c: Cue) => setPicked((L) => (L.includes(c.start) ? L.filter((x) => x !== c.start) : [...L, c.start]));
   // 换算在 edl.ts（和核心库同一套规则）：删就是从留下的段里减，只留就是每句前后各多留一点、挨着的并成一段
   const dur = a.durS ?? p.dur;
   const starts = sel.map((c) => c.start);
@@ -96,9 +146,6 @@ export function Lines({
     onActive(null);
     setPicked([]);
   };
-  /** 恢复一句：把这一句的时间加回去，和前后挨着的段并起来 */
-  const restore = (c: Cue) => onEdl(restoreLine(dur, edl, c));
-
   return (
     <div className="ws-lines" data-edit={edit || undefined}>
       {edit && (
@@ -119,20 +166,7 @@ export function Lines({
           const gone = edl.cut.includes(c.start);
           const out = !gone && !lineKept(edl.segments, c);
           const on = picked.includes(c.start);
-          return (
-            <li key={c.start} className="ws-cue" data-at={c.start} data-now={now === c.start || undefined} data-on={on || undefined} data-gone={gone || undefined} data-out={out || undefined}>
-              {edit && (gone ? <span className="box" /> : <Checkbox aria-label={t("选这一句")} checked={on} onChange={() => toggle(c)} />)}
-              <button className="go" onClick={() => p.seek(c.start)} title={t("跳到这一句")}>
-                <span className="at num">{mmss(c.start)}</span>
-                <span className="tx">{c.text}</span>
-              </button>
-              {edit && gone && (
-                <button className="cp-link ws-back" onClick={() => restore(c)}>
-                  {t("恢复")}
-                </button>
-              )}
-            </li>
-          );
+          return <Line key={c.start} c={c} edit={edit} now={now === c.start} on={on} gone={gone} out={out} onToggle={toggle} onSeek={seekTo} onRestore={restore} />;
         })}
       </ul>
       <AnimatePresence>
