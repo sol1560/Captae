@@ -100,7 +100,8 @@ pub fn ai_tags_clear(core: &Core) -> Result<u64> {
 /// `llm_test`：设置里的「测试连接」：通了没有、能不能看图（记进设置的 llmVision）
 pub async fn llm_test(core: &Core) -> Result<Value> {
     let llm = crate::llm::Llm::from_settings(&core.settings()).ok_or_else(|| anyhow!(tr!("先填上地址和模型名")))?;
-    let r = crate::llm::test(&core.http(), &llm).await?;
+    // 「AI 模型」的地址是主人自己在设置里填的（常是本机的 Ollama）：不过内网检查，和真正用它的时候（翻译、分类）一样
+    let r = crate::llm::test(&core.http_trusted(), &llm).await?;
     core.patch_settings(&json!({"llmVision": if r.vision { "yes" } else { "no" }}))?;
     Ok(json!(r))
 }

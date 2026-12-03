@@ -91,7 +91,7 @@ When a tool fails, `isError` is true and the content is JSON: `error` (a code fo
 | `OUTPUT_NOT_WRITABLE` | The save location can't be written to (for example, an external drive isn't connected) | Tell the user, or use another location |
 | `FILE_NOT_FOUND` | The file in `path` doesn't exist | Check the path, or use `library_query` first |
 | `DOWNLOAD_FAILED` | The download didn't succeed. Also includes `code` (the reason), `next` (what to do next) and `raw` (the original error); see the table below | Pass `message` and `next` on to the user |
-| `PRESET_NOT_FOUND` / `PRESET_NOT_ALLOWED` / `PRESET_FAILED` | No such preset / the user hasn't allowed AI to use it / it failed while running | Check which presets exist with `preset_list` first |
+| `PRESET_NOT_FOUND` / `PRESET_FAILED` | No such preset, or the user hasn't allowed AI to use it (both are reported the same way; `download` with `preset` checks it too) / it failed while running | Check which presets you can use with `preset_list` first |
 | `CANCELLED` | The user cancelled this job in Captae | Tell the user it was cancelled. Don't retry on your own |
 | `FAILED` | Other failures, such as an item's file having been moved | Pass `message` on to the user; if an item can't be found, run `library_query` again |
 

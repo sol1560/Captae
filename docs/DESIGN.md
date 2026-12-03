@@ -64,6 +64,15 @@ Native Messaging 宿主名是 `app.captae.bridge`，消息是 4 字节长度加 
 一帧完整读出来、只是用不了（JSON 解析不了、超过 8 MB）时宿主回一条错误（`code` 是 `BAD_MESSAGE` / `MESSAGE_TOO_LARGE`，编号从原文里认，认不准就是 null）、接着读下一条，
 不退出（原来整个宿主进程跟着退出，插件那边正在进行的事全断）；JSON 里孤立的代理项转义（`\ud83d` 后面没有低位）先换成 U+FFFD 再读。读帧本身出错、管道断了照旧退出（`read_frames`）。
 
+**网页给的地址一律不读本机和内网**（2026-12-03，2026-10 安全扫描 F2、F4、F11）：插件经宿主交来的 `probe`、`download`、`share`、`subs` 里的地址是网页里写的，
+网页不该能借 Captae 去读这台电脑上、内网里的东西（浏览器对网页有这层限制，Captae 是本机程序、不受它管）。所以不管桌面端还是服务器模式：
+本机接口 `/v1/probe`、宿主自己读取信息（桌面端没开时）用带内网地址检查的客户端和工具箱（`Core::http_for(true)`、`toolbox_for(true)`），
+`/v1/share`、`/v1/subs` 给请求打上 `web`，`download` 的任务按 `origin` 是 `extension`、`from_sniff` 认（`AddRequest::from_web`）。检查本身见 4.4。
+`copied` 只记一笔（`copied-link.json`），写明是内网、本机的地址不记；Captae 被拿到前面、系统剪贴板里确实还是这条链接时才问一句，问之前不读它（9.1）。
+
+`Core` 有两种打开方式：`Core::open` / `open_with`（桌面端、命令行、手机端）和 `Core::open_server`（1.0 的服务器版）。服务器模式默认拦内网地址、直链不交给 aria2c，
+别的都一样；设置里的 `blockInternal`（界面上没有开关）可以改这个默认值（4.4）。
+
 桌面端一时忙（几个下载同时收尾、入库截图）时不要误报「Captae 关掉了」：宿主发现 `control.json` 里的桌面端进程还活着、只是 800 毫秒没回话时，再等 2 秒、4 秒各问一次（`Client::connect_patient`），
 真没开（没有 `control.json`、进程不在）马上返回；插件交给 Captae 的请求最多等 120 秒（存网页、复刻整站放进素材库不受这个限制：桌面端先回话、后台挪文件，插件每秒再问，见第 8 节）。网页卡片连着 3 次、超过 3 秒连不上才说「Captae 关掉了」，之后放慢到 3 秒一次接着问、连上了自己接上，
 Captae 关掉又打开（任务编号变了）时说「Captae 重新打开了」；面板没交出去时那一行写清楚原因（「Captae 一直没回话，可能已经收下了」），不悄悄回到「可以下载」。轮询只更新这一轮问到的任务。
@@ -126,6 +135,9 @@ Opera 另外写 Chrome 的目录，Chrome for Testing 另外写 Chromium 的目�
   ext4、APFS 单个文件名最多 255 字节，一个汉字 3 字节，原来只按字数截，中文长标题拼上「.语言.srt」在 Linux 上存不下（2026-11-28 发版前审查第 3 项）。
   剩下的 100 多字节留给后缀（`.zh-Hans.srt`、`.f137.mp4.part-Frag123`、同名时的「 (2)」）；前面那段可能是别的软件存的长文件名时，拼后缀用 `util::fit_name` 再截一次（整个不超过 240 字节），
   网站给的带扩展名的文件名用 `util::safe_file_name`（太长时截前面、留住扩展名）。
+- **直链的文件名**（`aria2::filename_from`，2026-12-03，安全扫描 F5）：名字可以听服务器的（`Content-Disposition`），扩展名不听。
+  是视频、声音、图片、字幕的扩展名照旧；别的换成按 Content-Type、再按地址认出来的那一种，都认不出用 `.bin`
+  （原来服务器回 `filename="trailer.hta"`，下完点「播放」就是让系统拿它当程序开）。最后一段不像扩展名的（「My.Movie.2024」）整个留着、后面补上。
 - **aria2**：先发 HEAD 拿文件名和大小，再多线程下载；每秒存一次进度（`--auto-save-interval=1`），暂停（结束进程）后能接着下。多路被网站拒绝（403 / 429）时换成一路接着下。
   保存位置里已经有同名的文件时，只有这个任务自己上次下到一半的（开始前就记着这个文件、旁边还有 `.aria2` 标记，`aria2::download` 的 `own`）才接着写，别的一律换个名字：
   原来只看有没有 `.aria2`，同名的第二个任务会接着写第一个的半截文件，两个 aria2c 写同一个文件（0.5.0 发版前 Devin Linux N2，0.2.0 起就这样；本机复现脚本 `work/release-0.5.0/t_dup.py`）。
@@ -133,7 +145,14 @@ Opera 另外写 Chrome 的目录，Chrome for Testing 另外写 Chromium 的目�
   （保存位置里已经有下完的同名文件时，这次的半截叫「x (2).mp4」，换回网站的名字就会另取新名字从头下，0.5.0 发版前 Devin macOS R3 发现）。
   下完以后任务上写真实的文件大小（下载中的预估只增不减，YouTube 分段下载时 yt-dlp 中途的预估常常偏大好几倍）。
 - **M3U8 引擎**：解析主列表和分段列表，8 路并发下分片，每片最多试 3 次，支持 AES-128 解密和带字节范围的初始化分片，拼接后用 ffmpeg `-c copy` 封装成 MP4。
-  临时分片按分段列表地址的哈希命名，关掉 Captae 再打开，已经下好的分片会接着用。主列表有多个清晰度时进入「选清晰度」，默认 6 秒后自动选最高。认得出 Widevine 加密的流（报 DRM）。
+  临时分片放在 `<数据目录>/work/hls-<分段列表地址的 SHA-256 前 32 位>/`（`hls::work_dir`），目录里的 `owner.json` 记着是哪条列表（和声音那一路）的：
+  关掉 Captae 再打开，是自己的目录、已经下好的分片接着用；没有记号、记的是别的链接的整个清空再用（`claim_work`）。
+  0.5.0 及以前按 FNV-1a 哈希命名、目录里有 `NNNNN.seg` 就当成下好的，照着一条链接能构造出另一条同名的，把自己的分片混进别人的下载里（安全扫描 F13、F14）；旧名字的目录碰到就删。
+  远端给的东西都有上限（F6）：列表正文 32 MB、一条地址 8 KB、一份列表 10 万段、主列表 1000 路、密钥 4 KB、初始化分片 64 MB、一个分段 512 MB，过了就报「这个 M3U8 列表大得不正常」；
+  同一把密钥各段共用一份（原来每段各存一份密钥和地址，几 MB 的列表能要走几百 GB 内存）。主列表有多个清晰度时进入「选清晰度」，默认 6 秒后自动选最高。认得出 Widevine 加密的流（报 DRM）。
+- **格式、清晰度、预设**（`Core::add`，2026-12-03，安全扫描 F1、F7、F9）：格式只收转换认得的那几种（`ffmpeg::target`）和「保持原格式」，
+  清晰度只收 `1080p` / `1080` / `4K` / `800 kbps` / 「最高可用」这类，别的直接拒（原来 AI 助手传什么就原样拼进任务的格式那一栏）；
+  AI 助手交来的任务（`origin` 是 `agent:<客户端>`）只能用用户许 AI 用的预设，查在这里、哪个工具进来的都管到（见第 7 节）。
 - **队列**：设置里的「同时下载」控制后台任务。用户在界面上亲手开始的任务（粘贴链接、插件里点下载、点「马上开始」）不排队，临时多占一个名额；AI 助手、命令行、嗅探加进来的按顺序排。
   暂停、继续、上移、下移、取消都在 Core 里。未完成和最近完成的任务存在 `queue.json`（不存 cookie），重开后恢复：读取中的自动重读，下载中的变成暂停，等选条目的原样放回。
 
@@ -187,11 +206,52 @@ yt-dlp、aria2、ffmpeg、HTTP 状态码、io、网络库的报错都先归类�
 - **aria2 的 User-Agent**：请求头里没有 User-Agent 时用和 Captae 自己的请求一样的 `net::UA`（像 Chrome）。读取信息（`aria2::head`）用的就是它，
   aria2 自己的 UA 有的网站直接 403，结果读取信息成功、下载却被拒（w3schools 的样片就是这样）。带了登录状态时用登录那边的 User-Agent。
 
-### 4.4 代理（`net.rs`）
+### 4.4 代理和内网地址（`net.rs`）
 
-设置里的代理模式：跟随系统（默认）/ 不用代理 / 手动填（`127.0.0.1:7890`、`http://…`、`socks5://…`）。跟随系统时自己读 `scutil --proxy`（缓存 30 秒），算出实际要用的代理，
+设置里的代理模式：跟随系统（默认）/ 不用代理 / 手动填（`127.0.0.1:7890`、`http://…`、`socks5://…`、`socks5h://…`，可以带用户名密码）。跟随系统时自己读 `scutil --proxy`（缓存 30 秒），算出实际要用的代理，
 Captae 自己的 HTTP 请求、aria2c（`--all-proxy`）、ffmpeg 和 yt-dlp（`http_proxy` 等环境变量 / `--proxy`）共用一份，认「忽略这些主机」。
-系统开了 PAC 自动代理时按直连处理；aria2 不支持 socks，手动填 socks5 时直链下载不走代理（`proxy_status` 会说）。代理地址不进日志。改了马上生效。
+系统开了 PAC 自动代理时按直连处理。改了马上生效。
+
+**socks 代理**（2026-12-03 改）：reqwest 和 yt-dlp 认 socks，aria2c 和 ffmpeg 不认，把 `socks5://` 给它们只会报一句解析不了、然后直连，任务照样显示成功
+（S3 实测：在机房 IP 的服务器上等于代理没生效还不报错）。现在：
+
+| 哪条路 | socks 代理下怎么走 |
+|---|---|
+| Captae 自己的请求：读取信息、直链 HEAD、M3U8（列表、密钥、分段，含录直播）、图集、订阅、oEmbed | reqwest，经代理 |
+| yt-dlp（读取、下载、字幕） | `--proxy`，经代理 |
+| 直链（含视频号、电台流） | 不交给 aria2c，用自己的下载器（`engine/direct.rs`，一个连接、Range 续传），经代理；任务记录里说一句 |
+| yt-dlp 的「用 aria2 加速」 | socks 时不开 |
+| yt-dlp 交给 ffmpeg 去读网址的两步：只下一段（`--download-sections`）、录 M3U8 / RTMP 的直播 | 不开始，报「…这一步不支持 socks 代理，换成 http 代理再试」（`reason: socks_proxy`） |
+| 命令行样片里 ffmpeg / ffprobe 直接读网址的那一步（`sample.rs` 的 `ffmpeg_cut`） | 同上，报错 |
+| ffmpeg 的其余用法（封装、转换、截图、嵌字幕、整理录到的直播） | 读的都是本机文件，和代理无关 |
+
+没管到的：yt-dlp 自己决定用 ffmpeg 下的少数格式（比如某些网站的 `mms`、`rtsp` 点播流）。yt-dlp 会把代理交给 ffmpeg，ffmpeg 不认 socks 就直连，这一种 Captae 事先认不出。
+`proxy_status`（`net::status`）如实说：`socks`、`through.captae` / `ytdlp` / `direct`（`directBy` 是 `aria2` 还是 `builtin`）/ `ffmpeg`（socks 时是 false）；旧的 `aria2` 字段留着。
+设置界面还没用上这几项（合并时接）。
+
+**代理密码不露出来**：`status` 和 `captae status` 里的代理地址把密码换成 `***`（`net::redact`）；用过的代理密码记在进程里，任务记录（`Job::log`）和错误原文（`Failure::new`）进去之前
+把它们抹掉（`net::scrub`，原样的和百分号解码以后的都认）：yt-dlp、aria2c 连不上代理时会把整条代理地址打出来。交给 reqwest、yt-dlp 的是原样的地址，不然登录不了代理。
+代理地址不进日志。
+
+**内网地址检查**（2026-12-03 加，安全扫描 F4、F11；S3 实测容器里只听 127.0.0.1 的服务被读到并入了库）。什么算内网（`is_internal_ip`、`is_internal_host`）：
+回环、私网、链路本地（含 169.254.169.254 这类云平台的元数据地址）、运营商级 NAT 的 100.64/10（阿里云的元数据地址在里面）、192.0.0.0/24、0/8、多播和保留段，
+IPv6 的回环、唯一本地、链路本地、站点本地，里面包着 IPv4 的 IPv6（映射、兼容、NAT64、6to4）按包着的那个算；网址里十进制、十六进制、缺段写法的 IP 先理成点分的；
+`localhost`、`.local`、`.internal`、`.lan`、`.home.arpa`、不带点的名字。198.18.0.0/15 不算：Surge、Clash 的增强模式把所有域名都解析成这一段的假地址。
+
+- **谁拦**：桌面端默认不拦（有人就是用它下自己 NAS、路由器上的文件），服务器模式默认拦；`settings.json` 里的 `blockInternal`（true / false）可以改，设置界面不加这个开关。
+  网页给的地址（浏览器插件那条路）不管哪种模式都拦（第 3 节）。主人自己在设置里填的地址（「AI 模型」的接口，常常就是本机的 Ollama）不拦（`Core::http_trusted`）。
+- **Captae 自己的请求**用带检查的客户端（`build_guarded`，`Core::http()` 在要拦时给的就是它）。两层：
+  写明内网 IP、内网名字的地址，由排在最前面的一条代理规则指到一个不存在的代理上、解析这个名字时报 `Blocked`，连接不会发生（reqwest 每建一条连接都问一遍代理规则，
+  **跳转以后的地址、M3U8 列表里写的地址**都过这一条）；本机解析域名时用自己的解析器，解析出来有一个内网地址就报 `Blocked`、不把地址交出去
+  （解析和连接用的是同一份结果，**域名解析到内网**、DNS 重绑定都拦得到）。被拦的请求归成 `unavailable` + `reason: internal_address`，说「这个地址在这台机器上或内网里，Captae 不读这类地址」。
+- **交给外部程序之前**（`guard_url` → `check_url`）：任务开始、`aria2::download`、读取信息（查在缓存前面）、按网址下字幕、订阅读列表、样片里 ffmpeg 读网址。只许 http / https，主机是内网的不许，
+  不经代理时先解析一次、解析出内网地址不许。
+- **拦不住的，和怎么缓解**：
+  - 外部程序自己跟着跳转走、自己再解析一次域名。**aria2c**：要拦内网的 Core（服务器模式）直链一律不交给它，用自己的下载器，每一步都查。
+    **yt-dlp**：网页里写的、跳转到的地址由它自己去连，Captae 只查得到交给它的那一条。桌面端只有插件交来的任务受这个影响（面是「网页诱导用户点了下载」）；
+    服务器模式要靠部署来兜：容器不放在能直接连内网和元数据地址的网络里，或者把出口全压到代理上（写进服务器版的部署文档，威胁模型那一页）。
+  - 走 http 代理、`socks5h` 时域名由代理那头解析，Captae 看不到真地址，只拦得到写明的内网 IP 和内网名字。
+- 给别的模块用的函数见文件开头；调试版另有测试用的域名表（`CAPTAE_TEST_DNS`，第 11 节）。
 
 ### 4.5 入库前核对和试看片段
 
@@ -579,6 +639,9 @@ AI 助手 `download` 的 `start` / `end` / `precise`（秒或「1:23」，错的
 
 ## 7. AI 助手（MCP）
 
+预设的 AI 权限（预设上的「AI 助手也能用」）查在 `Core::add` 里：`download` 带 `preset`、`preset_run` 带 `url`，以后别的工具，只要是 AI 助手交来的任务都过这一道；
+`preset_run` 对素材库里的素材跑预设时自己查。不存在的和没许用的回同一句话（`PRESET_NOT_FOUND`），试不出用户有哪些预设（原来只有 `preset_run` 查，`download` 能绕过去，安全扫描 F7、F9）。
+
 工具：`download`、`convert`、`subtitle`、`trim`、`concat`、`library_query`、`search_cues`、`get_cues`（6.0）、`library_categories`、`library_set_category`、`library_add_tag`、`preset_run`、`preset_list`、`share_video`。
 AI 助手不用 Captae 里填的模型：它自己就是模型，可以用 `library_categories`、`library_set_category` 替用户整理（放进去的算用户亲手放的，见 6.1）。
 AI 访问关掉时 `tools/list` 返回空列表，单独关掉的工具不出现；设置变化时发 `notifications/tools/list_changed`。每个 MCP 进程把客户端名称和心跳写进 `<数据目录>/mcp_clients/`，
@@ -600,6 +663,15 @@ AI 助手页据此显示「已连接 · Claude Desktop · 2 分钟前用过」�
 ## 8. 浏览器插件（`extension/`）
 
 - 后台（`background.js`）只旁听网络请求的响应头（不拦截、不改写），按扩展名和 Content-Type 认出视频、声音、大于 120 KB 的图片和 M3U8，M3U8 会读列表拿清晰度。
+  后台自己发的请求守这几条（2026-12-03，安全扫描 F10、F12；规则在 `lib/sniff.js`，`scripts/test-extension.mjs` 测）：
+  - 登录状态带给谁：再读嗅探到的列表时，发起那次请求的页面（`webRequest` 的 `initiator`）和它同一个网站才带 cookie（`listCreds`）；列表里写的清晰度地址和列表同一个网站才带，
+    不是 http(s) 的、列表在外网却指到内网和本机的不读（`variantCreds`）。「同一个网站」从严：一样，或者一个是另一个的子域名。
+    原来一律 `credentials: 'include'`：插件有所有网站的权限，恶意网页、广告框架能借它带着用户的登录状态去请求任何网站。
+  - 不跟跳转（`redirect: 'error'`，嗅探到的已经是跳转完的地址；还在 3xx 的列表地址不收），正文最多读 4 MB（`fetchList`）。读不到就不显示清晰度和大小，桌面端下载时自己再读。
+  - 代网页去读的地址（看大小的 HEAD、做帖子图片和存网页时取图片和样式表）：网页在外网、地址却写明是内网或本机的，不读（`pageMayFetch`）。
+  - M3U8 的属性行从左到右走一遍（原来的正则在一长串没有 `=` 的字符上来回试，8 万个字要几秒、几 MB 能把后台卡死），超过 8 KB 的行不看。
+  - 交给 Captae 的 `Referer`（防盗链要看它）照浏览器的做法给（`refererFor`）：同一个源给网页的完整地址、去掉 `#` 后面那段，别的源只给「协议://主机/」，https 网页读 http 地址不给。
+    原来一律给标签页的完整地址。
   YouTube、B 站、抖音这类网站不列零碎的分段请求，整页交给 yt-dlp。每个标签页的发现存在 `storage.session`，工具栏图标上显示数量。网页本身打不开（证书错误、被拦截、4xx/5xx）时不算能下载。
 - 网页部件（`content.js`、`lib/kit.js`、`lib/ui.css`，第二版设计）：鼠标停在视频上出现按钮组，清晰度菜单（分辨率、格式、大小、「推荐」、下载过了），右下角进度卡片（可以收起成小胶囊）、
   右键菜单。全部在封闭的 Shadow DOM 里、纯 CSS 动效，网页样式影响不到它。注入网页的字体叫 `Captae Geist`，不和网站自己的 Geist 混在一起。
@@ -672,9 +744,14 @@ AI 助手页据此显示「已连接 · Claude Desktop · 2 分钟前用过」�
   桌面端下载页把 `subs` 任务列在各页签最上面（`pages/downloads/SubsRow.tsx`：正在下 / 已完成 · 文件名 · 在访达中显示 / 没下成的原因；不能选中，没有详情；只记这次打开期间的）。
 - 网页里复制了视频链接：网页上什么都不弹（原来右下角会弹卡片问要不要下载，打扰人），后台判断是视频链接后经宿主（`copied`）记下什么链接、什么时候，
   1 分钟内打开 Captae 时由 Captae 来问（见 9.1）。
+  只认用户自己做的复制（`lib/guard.js`，2026-12-03，安全扫描 F2）：`copy` 事件要是浏览器发的（`isTrusted`），`page-hook.js` 用 `postMessage` 转来的那一种要这个网页刚被用户点过、按过
+  （`navigator.userActivation.isActive`；真的 `writeText`、`execCommand('copy')` 本来就要它）。网页里的脚本照着格式自己发一条不算。
+  剩下的口子：用户刚在这个网页上点了别的东西的那几秒里，网页能塞进一条；塞进来的也只是一笔记录，系统剪贴板里不是这条链接就不会问，问之前 Captae 不读它，宿主也不记内网的地址。
 - 在浏览器里登录的过渡页（插件页 `popup/login.html#<令牌>`，源码 `apps/desktop/src/extension-popup/login/`，和工具栏面板一起构建）：见 5.2。
 - 工具栏面板（源码 `apps/desktop/src/extension-popup/`，`npm run build:popup` 构建到 `extension/popup/`）：这一页找到的东西、每一条的进度、「下载过了」、全部下载，
   两个开关（在网页上显示下载按钮：管浮动按钮组和放进网站操作栏的按钮两种；带上这个网站的登录状态）。
+- 网页上的地址指到这台电脑上、内网里时（本机测试页、路由器管理页上的视频）：Captae 不读（第 3 节），卡片标题「Captae 不读这个地址」（按失败原因 `internal_address` 认，不说「视频不在了」）。
+  要下自己 NAS 上的文件，把链接粘进 Captae。
 - Captae 没打开或没装时，图标变灰加橙点，面板和卡片说清楚，并提供「打开 Captae」。插件 ID 由 manifest 里的 `key` 固定为 `docjnhebpmdchlahmhkjladmehlcfkcp`，和宿主清单里的一致。
 - 录直播：卡片和面板里的「正在录制 · 已录」「停止并保存」「取消录制」见 4.6；和 Captae 之间连不上、一时没回话时怎么说见第 3 节。
 - X 帖子做成图片（`lib/xcard.js`，2026-11-24 加）：操作栏里一个只有图标的「做成图片」按钮，右键菜单里也有。
@@ -827,6 +904,9 @@ assets/               字体（Geist）、上手引导的剧照、站点图标
   后端（插件、命令行要求打开某个页面）通过 `window.captaeGo("/library?asset=5")` 跳过来；桌面端 `--page library` 直接打开某一页。旧界面的地址（`app-library.html#asset=5` 这类）后端也认。
 - **和后端通信**：只用 `@tauri-apps/api` 的 `invoke` 和事件 `captae://event`（任务进度、设置、嗅探、剪贴板、登录……），`withGlobalTauri` 关着。
   `@tauri-apps/api` 的小版本要和 Rust 的 `tauri` 一致（现在都是 2.11：前端 `~2.11.1`，Rust 2.11.6），`cargo tauri build` 会核对，对不上就不打包。
+- **用默认程序打开**（`open_path` → `Core::openable`，2026-12-03，安全扫描 F5）：素材库的「播放」、复刻整站的「打开定格版」。只开两条都满足的：
+  在素材库里（是一条素材，或者在复刻整站的文件夹里）或者在保存位置下面；是视频、声音、图片、字幕、文字稿（txt、md、pdf），`.html` 只认存下的网页和复刻整站里的定格版。
+  符号链接按它指到的真文件算，文件夹不开（macOS 的 `.app` 也是文件夹）。原来什么路径都交给系统。
 - **asset 协议**（页面读本机的缩略图、预览视频）：`tauri.conf.json` 里范围是空的，`src-tauri/src/asset_scope.rs` 启动后按需放行：缩略图目录、各个保存位置（影片 / 音乐 / 图片下的 Captae、设置里选的），
   素材所在的那一层文件夹在素材库列表加载、打开某条素材、下载完、改保存位置时放行。数据目录本身不放行（里面有 `control.json` 的令牌）。
   视频、声音、图片素材不在保存位置里时（拖进来的本机文件、AI 助手给的路径）只放行这个文件本身（`allow_file`）：拖进一个 `~/a.mp4` 不该让页面读到主目录第一层的别的文件（sdown 放行的是整个文件夹）。
@@ -918,6 +998,10 @@ assets/               字体（Geist）、上手引导的剧照、站点图标
   `cargo test -p captae-api`：后端接口（第 16 节）的 60 条命令每条至少调一次、入口权限表、`/files` 的越界路径、`/events`；本机有 ffmpeg 时转换、剪辑这些真的跑。
   `cargo test -p captae-remote`：给手机的局域网服务（配对、白名单、Range 下载、事件、只读的分类和逐句字幕）。
   `node --test scripts/test-extension.mjs`：插件里不碰真网页也能测的部分（站点模块认帖子的规则、av 号换算、字幕语言代码），不用装任何包。真网站的 DOM 在测试浏览器和 Aside 里看。
+  内网地址、socks 代理不联网也测得了（`net::testkit`）：只听回环的小网站（记每一次访问、认 Range、带 `?to=` 的回跳转）、会记账的 SOCKS5 代理（可以要用户名密码，
+  自带一张「域名 → 地址」的表，测试里的假域名只有它认得，直连根本连不上）。本机的假服务都在回环上，要测「外网地址跳转到内网」「域名解析到内网」得有外网的替身：
+  测试用的域名表 `net::test_dns`（只在测试和调试版里编译）给名字指定地址，并能标成「当成外网」。调试版另读 `CAPTAE_TEST_DNS=pub.test=127.0.0.1!,evil.test=127.0.0.1`（结尾的 `!` 是当成外网）。
+  CI（`.github/workflows/ci.yml`）：macOS 和 Ubuntu 22.04 上各跑一遍核心库和命令行的测试，`cargo deny check`（配置和逐条豁免的理由在 `deny.toml`）、`npm audit --omit=dev`，插件的语法检查和测试。
 - **测试数据目录**：设 `CAPTAE_HOME=<目录>` 后所有数据放在这个目录下（`data/`、`Movies/`、`Music/`、`Pictures/`），测试版的登录存储也和正式版分开；
   这时桌面端不注册插件宿主（不然会把浏览器里的插件指到测试版上），要测插件时另设 `CAPTAE_REGISTER_HOST=1`。测试数据目录的 `data/settings.json` 写 `"autoUpdate": false`，免得每次都去下新版引擎。
 - **开发版要换一个标识编译**：`TAURI_CONFIG='{"identifier":"app.captae.dev"}' cargo build -p captae-desktop`，再 `CAPTAE_HOME=<目录> target/debug/captae-desktop` 运行。

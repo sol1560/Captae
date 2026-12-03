@@ -294,7 +294,6 @@
     "other": "Combine {n} videos"
   },
   "没有叫「{name}」的预设": "There's no preset named “{name}”",
-  "用户没有允许 AI 使用预设「{name}」": "The user hasn't allowed AI to use the preset “{name}”",
   "已保存到 {path}": "Saved to {path}",
   "找到 {n} 个": {
     "one": "Found {n} item",
@@ -375,5 +374,19 @@
   "用来下微信视频号。元宝账号有被封的先例，建议用不常用的号": "Used to download from WeChat Channels. Yuanbao accounts have been banned before, so use one you don't rely on",
   "这是一个视频，不是频道、播放列表或播客，订阅不了": "This is a single video, not a channel, playlist or podcast, so it can't be subscribed to",
   "已经订阅过了": "Already subscribed",
-  "这是一条帖子，不是频道、播放列表或播客，订阅不了": "This is a single post, not a channel, playlist or podcast, so it can't be subscribed to"
+  "这是一条帖子，不是频道、播放列表或播客，订阅不了": "This is a single post, not a channel, playlist or podcast, so it can't be subscribed to",
+  "没有叫「{name}」的预设，或者用户没有允许 AI 使用它": "There's no preset named “{name}”, or the user hasn't allowed AI to use it",
+  "解析这个地址的域名太久了，过一会儿再试": "Looking up this address's domain took too long. Try again in a moment",
+  "{step}这一步不支持 socks 代理，换成 http 代理再试": "{step} doesn't work through a SOCKS proxy. Switch to an HTTP proxy and try again",
+  "这个地址在这台机器上或内网里，Captae 不读这类地址": "This address is on this machine or a private network. Captae doesn't read addresses like this",
+  "Captae 只打开素材库里的视频、声音、图片和文稿": "Captae only opens videos, audio, images and documents from the library",
+  "文件不见了": "The file is gone",
+  "不认识的清晰度「{quality}」，写成 1080p、720p 这样": "Unknown resolution “{quality}”. Write it like 1080p or 720p",
+  "也可以去掉时间段整个下载，下完在素材库里剪出这一段": "You can also drop the time range, download the whole video, then trim this part in the library",
+  "只下一段": "Downloading only a section",
+  "录这个直播": "Recording this live stream",
+  "用 ffmpeg 截取样片": "Cutting a sample with ffmpeg",
+  "代理是 socks，aria2 不支持，这个文件用 Captae 自己的下载器经代理下（一个连接）": "The proxy is SOCKS, which aria2 doesn't support, so Captae's own downloader fetches this file through the proxy (one connection)",
+  "用 Captae 自己的下载器下（一个连接）：它跟着跳转走的每一步都查内网地址": "Using Captae's own downloader (one connection): it checks for private-network addresses at every redirect",
+  "这个 M3U8 列表大得不正常，Captae 不读": "This M3U8 playlist is abnormally large, so Captae won't read it"
 }

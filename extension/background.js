@@ -9,7 +9,7 @@
  * 失败的回复：{ok:false, e:一句话, code, fail?, reason?, login?}
  *   code 是宿主层面的（HOST_MISSING 没装 / HOST_BROKEN 装了但宿主起不来 / APP_NOT_RUNNING 没开 / HOST_GONE / TIMEOUT），
  *   或者桌面端分类过的错误码（need_login、drm……，这时 fail 里有 {code, message, raw, action}）。 */
-import { classify, parseM3U8, pageSite, canonicalPage, fileName, mediaLinkIn, clock, estBytes } from './lib/sniff.js';
+import { classify, parseM3U8, pageSite, canonicalPage, fileName, mediaLinkIn, clock, estBytes, listCreds, variantCreds, isInternalHost, refererFor, MAX_LIST_BYTES } from './lib/sniff.js';
 import { tr, tAny, setLang, lang, parseLang, browserLang } from './lib/i18n.js';
 import { synToken, normalize, imageUrls, bigUrl } from './lib/xcard.js';
 import { createCloner } from './lib/clone.js';
@@ -164,15 +164,41 @@ chrome.webRequest.onHeadersReceived.addListener(d => {
   if (range && /\/(\d+)$/.test(range)) length = +range.match(/\/(\d+)$/)[1];
   const c = classify({ url: d.url, type: d.type, contentType: h['content-type'], length, status: d.statusCode });
   if (!c) return;
-  onMedia(d.tabId, d.url, c, length, h['content-type'] || '');
+  // 还在跳转的列表地址不收：跳完以后的那个地址会再来一次（后台读列表不跟跳转，见 fetchList）
+  if (c.kind === 'hls' && d.statusCode >= 300 && d.statusCode < 400) return;
+  onMedia(d.tabId, d.url, c, length, h['content-type'] || '', d.initiator || '');
 }, { urls: ['<all_urls>'] }, ['responseHeaders']);
 
-async function readM3U8(url) {
-  const hls = parseM3U8(await (await fetch(url, { credentials: 'include' })).text(), url);
+/* 后台自己读一份列表的正文（2026-10 安全扫描 F10、F12 以后的规矩）：
+ * - 带不带登录状态由调用方按 lib/sniff.js 的 listCreds / variantCreds 定：插件有所有网站的权限，一律带上的话，
+ *   恶意网页能借插件带着用户的登录状态去请求别的网站；
+ * - 不跟跳转：嗅探到的已经是跳转完的地址，再跳的话目的地是对方定的（可以是内网、别的网站），读不到就算了，桌面端下载时会自己再读；
+ * - 最多读 MAX_LIST_BYTES，不把一个发不完的回应整个读进来。 */
+async function fetchList(url, credentials) {
+  const r = await fetch(url, { credentials, redirect: 'error' });
+  if (+r.headers.get('content-length') > MAX_LIST_BYTES) throw new Error('too big');
+  const reader = r.body.getReader();
+  const parts = [];
+  for (let n = 0; ;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.length;
+    if (n > MAX_LIST_BYTES) { reader.cancel().catch(() => {}); throw new Error('too big'); }
+    parts.push(value);
+  }
+  return new Blob(parts).text();
+}
+
+async function readM3U8(url, initiator) {
+  const creds = listCreds(url, initiator);
+  const hls = parseM3U8(await fetchList(url, creds), url);
   // 主列表：再读最高清晰度的分段列表拿到时长，按码率估算每一路多大
   if (hls && hls.master && hls.variants.length) {
+    // 不是 http(s) 的、列表在外网却指到内网和本机的那几路不要
+    hls.variants = hls.variants.filter(v => variantCreds(v.uri, url, creds) !== null);
     try {
-      const top = parseM3U8(await (await fetch(hls.variants[0].uri, { credentials: 'include' })).text(), hls.variants[0].uri);
+      const top0 = hls.variants[0];
+      const top = top0 ? parseM3U8(await fetchList(top0.uri, variantCreds(top0.uri, url, creds)), top0.uri) : null;
       if (top && !top.master) {
         hls.duration = top.duration; hls.live = top.live;
         for (const v of hls.variants) v.bytes = estBytes(v.bw, top.duration);
@@ -182,10 +208,19 @@ async function readM3U8(url) {
   return hls;
 }
 
-async function onMedia(tabId, url, c, length, contentType) {
+/* 网页部件要后台代它去读一个地址（看大小、取图片、取样式表）：网页在外网、地址却写明是内网或本机的，不读。
+ * 这些请求不受浏览器对网页的内网限制，地址又是网页里写的 */
+function pageMayFetch(url, sender) {
+  let h = '', from = '';
+  try { h = new URL(url).hostname; } catch { return false; }
+  try { from = new URL((sender && sender.tab && sender.tab.url) || '').hostname; } catch { /* 没有标签页（面板、插件自己的页面） */ }
+  return !isInternalHost(h) || (!!from && isInternalHost(from));
+}
+
+async function onMedia(tabId, url, c, length, contentType, initiator) {
   let hls = null;
   if (c.kind === 'hls') {
-    try { hls = await readM3U8(url); } catch { /* 读不到列表也照样列出来，桌面端会再读一次 */ }
+    try { hls = await readM3U8(url, initiator); } catch { /* 读不到列表也照样列出来，桌面端会再读一次 */ }
     if (hls && hls.live) return; // 直播不收
   }
   let tab;
@@ -230,7 +265,7 @@ function toSniffed(it, tab) {
     t: it.name, m: it.hls ? tr('在线视频') : it.kind === 'audio' ? tr('音频') : tr('{ext}视频', { ext: (it.ext || 'mp4').toUpperCase() }),
     host: it.host, url: it.url, i: it.hls ? 'list' : it.kind === 'audio' ? 'music' : 'film',
     page_url: tab.url || '', page_title: tab.title || '', size: it.size || null, content_type: it.contentType || null,
-    variants: (it.variants || []).map(v => v.p), headers: tab.url ? { Referer: tab.url } : {}, at: Date.now(),
+    variants: (it.variants || []).map(v => v.p), headers: refererFor(tab.url, it.url), at: Date.now(),
   };
 }
 
@@ -585,7 +620,7 @@ function request(it, tab, ch = {}) {
   const q = ch.q || 'best';
   const r = {
     url: ch.uri || it.url, page_url: tab.url || null, page_title: it.src === 'page' ? null : (tab.title || null),
-    headers: tab.url && it.src !== 'page' ? { Referer: tab.url } : {},
+    headers: it.src !== 'page' ? refererFor(tab.url, ch.uri || it.url) : {},
   };
   if (q === 'audio') { r.audio_only = true; r.format = 'MP3'; }
   else if (q !== 'best' && it.src === 'page') r.quality = q;
@@ -708,7 +743,7 @@ async function probe(tabId, itemId, url) {
   const tab = await tabInfo(tabId);
   const target = canonicalPage(it ? it.url : url);
   const own = it ? it.src === 'page' : target === canonicalPage(tab.url || '') || !!pageSite(target);
-  const msg = { url: target, headers: tab.url && !own ? { Referer: tab.url } : {} };
+  const msg = { url: target, headers: own ? {} : refererFor(tab.url, target) };
   const login = await withLogin(msg, tabId, tab, target);
   const r = await native('probe', msg, 60000).catch(withState(login));
   if (it) await withTab(tabId, t => {
@@ -739,7 +774,7 @@ async function share(tabId, itemId, url, item) {
     const it = (await getTab(tabId)).items.find(i => i.id === itemId);
     if (it) { target = it.url; title = it.src === 'page' ? it.name : tab.title; }
   }
-  const opts = { url: canonicalPage(target || tab.url), page_title: title, headers: tab.url ? { Referer: tab.url } : {} };
+  const opts = { url: canonicalPage(target || tab.url), page_title: title, headers: refererFor(tab.url, target || tab.url) };
   if (Number.isInteger(item) && item > 0) opts.playlist_item = item;
   // 带上这个网站的登录状态（和下载同一套取法、同一个开关，cookies 放在 opts 里）：Captae 交给按网址下载那一步，只用这一次
   const login = await withLogin(opts, tabId, tab, opts.url);
@@ -837,7 +872,9 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       case 'check': return check(tabId, m.itemId, m.url, m.urls);
       case 'probe': return probe(tabId, m.itemId, m.url);
       case 'head': {
-        const r = await fetch(m.url, { method: 'HEAD', credentials: 'include' }).catch(() => null);
+        // 只为了在菜单里显示大小。登录状态只带给和这个网页同一个网站的地址，不跟跳转，内网的不问
+        if (!/^https?:\/\//.test(m.url || '') || !pageMayFetch(m.url, sender)) return 0;
+        const r = await fetch(m.url, { method: 'HEAD', credentials: listCreds(m.url, sender.tab && sender.tab.url), redirect: 'error' }).catch(() => null);
         return r && r.ok ? +r.headers.get('content-length') || 0 : 0;
       }
       case 'tab-media': return tabMedia(tabId);
@@ -855,9 +892,9 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       // X 帖子做成图片：帖子数据和卡片里的图片（lib/xcard.js）
       case 'x-post': return xPost(m.id);
       // 文章存成 Markdown 时下载配图：后台取不受网页跨域的限制
-      case 'fetch-data': return fetchData(m.url);
+      case 'fetch-data': if (!pageMayFetch(m.url, sender)) throw new Error('bad url'); return fetchData(m.url);
       // 存网页：读不了 cssRules 的跨域样式表取原文（lib/snapshot.js）
-      case 'fetch-text': return fetchText(m.url);
+      case 'fetch-text': if (!pageMayFetch(m.url, sender)) throw new Error('bad url'); return fetchText(m.url);
       case 'conn': return connState();
       // 存网页的素材库缩略图：当前画面（网页部件先把自己藏起来再要）
       case 'shot': return chrome.tabs.captureVisibleTab(sender.tab.windowId, { format: 'jpeg', quality: 82 });

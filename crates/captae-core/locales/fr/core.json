@@ -294,7 +294,6 @@
     "other": "Combiner {n} vidéos"
   },
   "没有叫「{name}」的预设": "Aucun préréglage nommé « {name} »",
-  "用户没有允许 AI 使用预设「{name}」": "L’utilisateur n’a pas autorisé l’IA à utiliser le préréglage « {name} »",
   "已保存到 {path}": "Enregistré dans {path}",
   "找到 {n} 个": {
     "one": "{n} élément trouvé",

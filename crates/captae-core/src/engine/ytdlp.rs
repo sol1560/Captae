@@ -443,6 +443,8 @@ fn probe_remember(key: String, v: &Probed) {
 /// 读一个链接的信息：按站点解析的登记表依次问（`sites::probe`），最后一个是 yt-dlp（`-J`，[`probe_generic`]）。
 /// 手机上 10 分钟内读过同一条链接（同样的条目、请求头，没带登录状态）直接用上次的结果，见上面
 pub async fn probe_url(tools: &Toolbox, http: &reqwest::Client, r: &ProbeReq<'_>) -> std::result::Result<Probed, Failure> {
+    // 内网地址的检查（要拦时才查，net.rs）：调用方多半已经查过，这里再查一次，以后新加的调用方不会漏。查在缓存前面
+    crate::net::guard_url(tools, r.url).await.map_err(|e| crate::errors::from_anyhow(&e, r.url))?;
     let key = probe_cache_key(tools, r);
     if let Some(v) = key.as_deref().and_then(probe_cached) {
         tracing::info!("10 分钟内读过 {}，直接用上次读到的信息", r.url);
@@ -1079,6 +1081,8 @@ pub fn parse_line(l: &str) -> Line {
 }
 
 pub async fn download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &Path, no_watermark: bool) -> Result<Output> {
+    // 交给 yt-dlp 之前查一次内网地址（要拦时才查）。它自己跟的跳转、网页里写的地址查不到，见 DESIGN 4.4
+    crate::net::guard_url(&ctx.tools, url).await?;
     let snap = ctx.h.snapshot();
     let shape = Shape::of(snap.meta.as_ref());
     let tmp = temp_dir(out_dir, url, snap.req.playlist_item);

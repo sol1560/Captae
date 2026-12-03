@@ -857,6 +857,8 @@ pub fn strip_ansi(s: &str) -> std::borrow::Cow<'_, str> {
 /// 原文只留最后 12 行、4000 字，免得任务记录太大。
 fn tail(raw: &str) -> String {
     let raw = strip_ansi(raw);
+    // 代理地址里的密码（外部程序报错时会把整条代理地址带出来）不进错误原文
+    let raw = crate::net::scrub(&raw);
     let lines: Vec<&str> = raw.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()).collect();
     let start = lines.len().saturating_sub(12);
     let s = lines[start..].join("\n");
@@ -1415,6 +1417,10 @@ pub fn from_io(e: &std::io::Error) -> Option<Failure> {
 /// reqwest 的错误：有状态码按状态码；超时、连不上按网络；证书不对算被拦截。
 pub fn from_reqwest(e: &reqwest::Error, url: &str) -> Failure {
     let url = e.url().map(|u| u.to_string()).unwrap_or_else(|| url.to_string());
+    // 内网地址检查拦下的（net.rs）：不归成「连不上」，说清楚是不读这类地址
+    if crate::net::blocked_in(e) {
+        return crate::net::blocked_failure(&url);
+    }
     if let Some(st) = e.status() {
         return http_status(st.as_u16(), &url);
     }

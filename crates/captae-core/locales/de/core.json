@@ -294,7 +294,6 @@
     "other": "{n} Videos zusammenfügen"
   },
   "没有叫「{name}」的预设": "Es gibt keine Voreinstellung namens „{name}“",
-  "用户没有允许 AI 使用预设「{name}」": "Der Benutzer hat der KI nicht erlaubt, die Voreinstellung „{name}“ zu verwenden",
   "已保存到 {path}": "Gespeichert unter {path}",
   "找到 {n} 个": {
     "one": "{n} Objekt gefunden",

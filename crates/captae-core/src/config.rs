@@ -191,6 +191,11 @@ pub struct Settings {
     pub cookies_from_browser: String,
     /// 界面语言：空 = 跟随系统（系统的首选语言都不支持时用英文）；zh-CN / en / zh-TW / ja / ko / es / fr / de。见 i18n.rs
     pub language: String,
+    /// 不读这台机器上和内网里的地址（net.rs 的内网地址检查）。不写 = 按模式：桌面端不拦（有人用它下自己 NAS、路由器上的文件），
+    /// 服务器模式拦；写了 true / false 就照写的。设置界面没有这个开关，要改直接改 settings.json。
+    /// 浏览器插件交来的地址不看这一项，一律拦
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub block_internal: Option<bool>,
 }
 
 impl Default for Settings {
@@ -227,6 +232,7 @@ impl Default for Settings {
             proxy_url: String::new(),
             cookies_from_browser: String::new(),
             language: String::new(),
+            block_internal: None,
         }
     }
 }

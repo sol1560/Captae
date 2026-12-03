@@ -258,11 +258,13 @@ pub struct Toolbox {
     pub runner: std::sync::Arc<dyn Runner>,
     /// 设置里「用显卡加速转换」（ffmpeg.rs 的 `Job::run`）。Default 是关：测试、手机端不碰显卡
     pub hw_encode: bool,
+    /// 交给外部程序的地址先查是不是内网的（`net::guard_url`）。由 `Core::toolbox` 按模式和设置填，Default 是不查
+    pub block_internal: bool,
 }
 
 impl Default for Toolbox {
     fn default() -> Self {
-        Toolbox { sidecar_dir: None, overrides: vec![], data_dir: None, proxy_mode: String::new(), proxy_url: String::new(), runner: std::sync::Arc::new(DesktopRunner), hw_encode: false }
+        Toolbox { sidecar_dir: None, overrides: vec![], data_dir: None, proxy_mode: String::new(), proxy_url: String::new(), runner: std::sync::Arc::new(DesktopRunner), hw_encode: false, block_internal: false }
     }
 }
 

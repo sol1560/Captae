@@ -215,9 +215,12 @@ fn reveal_path(p: &std::path::Path) -> R<()> {
     }
 }
 
+/// 用系统的默认程序打开（素材库的「播放」、复刻整站的定格版）。只开素材库里的、保存位置下面的媒体和文稿（`Core::openable`）：
+/// 下到的文件叫什么由网站定，不查的话等于网站挑哪个程序来开它（2026-10 安全扫描 F5）
 #[tauri::command]
-fn open_path(path: PathBuf) -> R<()> {
-    tauri_plugin_opener::open_path(path, None::<&str>).map_err(e)
+fn open_path(app: State<App>, path: PathBuf) -> R<()> {
+    let p = app.core.openable(&path).map_err(e)?;
+    tauri_plugin_opener::open_path(p, None::<&str>).map_err(e)
 }
 
 #[tauri::command]

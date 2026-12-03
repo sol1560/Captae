@@ -34,6 +34,87 @@ pub fn parallel(threads: u32) -> usize {
 }
 pub const MAX_TRIES: u8 = 3;
 
+// 远端给的列表和正文的上限（2026-10 安全扫描 F6：一份几 MB 的列表、一个发不完的回应能把内存撑爆）
+/// 列表正文最多读多少。实际的列表：10 小时、2 秒一段、每段带 1 KB 签名的地址，约 18 MB
+pub const MAX_PLAYLIST: usize = 32 << 20;
+/// 一条地址（分段、密钥、初始化分片，拼成完整地址以后）最多多长。带签名的地址实际 1–3 KB
+pub const MAX_URI: usize = 8192;
+/// 一份分段列表最多多少段（1 秒一段也有 27 小时）
+pub const MAX_SEGMENTS: usize = 100_000;
+/// 一份分段列表里所有地址加起来最多多少字节
+const MAX_URI_TOTAL: usize = 64 << 20;
+/// 主列表最多认多少路清晰度
+const MAX_VARIANTS: usize = 1000;
+/// 一个分段的正文最多多大（分段是整个读进内存再解密、写盘的）
+const MAX_SEGMENT: usize = 512 << 20;
+/// 密钥（AES-128 是 16 字节）、初始化分片的正文上限
+const MAX_KEY: usize = 4096;
+const MAX_INIT: usize = 64 << 20;
+
+fn too_big(what: &str, url: &str) -> Failure {
+    Failure::new(ErrorCode::NoMedia, tr!("这个 M3U8 列表大得不正常，Captae 不读"), format!("{what}: {url}")).with_reason("playlist_too_big")
+}
+
+/// 读正文，超过 `limit` 就停下报错（不把一个发不完的回应整个读进内存）
+async fn read_limited(resp: reqwest::Response, limit: usize, url: &str) -> Result<Vec<u8>> {
+    use futures_util::StreamExt;
+    if resp.content_length().is_some_and(|n| n > limit as u64) {
+        return Err(too_big("body over limit", url).into());
+    }
+    let mut out = Vec::new();
+    let mut s = resp.bytes_stream();
+    while let Some(c) = s.next().await {
+        let c = c.map_err(|e| errors::from_reqwest(&e, url))?;
+        if out.len() + c.len() > limit {
+            return Err(too_big("body over limit", url).into());
+        }
+        out.extend_from_slice(&c);
+    }
+    Ok(out)
+}
+
+/// 读正文的前 `n` 字节，多的不要（不报错）
+async fn read_up_to(resp: reqwest::Response, n: usize, url: &str) -> Result<Vec<u8>> {
+    use futures_util::StreamExt;
+    let mut out = Vec::new();
+    let mut s = resp.bytes_stream();
+    while out.len() < n {
+        let Some(c) = s.next().await else { break };
+        let c = c.map_err(|e| errors::from_reqwest(&e, url))?;
+        let take = (n - out.len()).min(c.len());
+        out.extend_from_slice(&c[..take]);
+    }
+    Ok(out)
+}
+
+/// 这条分段列表的分片目录：`<数据目录>/work/hls-<链接的 SHA-256 前 32 位>`
+pub fn work_dir(paths: &crate::config::Paths, media_url: &str) -> PathBuf {
+    paths.work.join(format!("hls-{}", crate::util::url_digest(media_url)))
+}
+
+/// 0.5.0 及以前的名字（FNV-1a，可以构造出同名的另一条链接，2026-10 安全扫描 F13、F14）：不再用，碰到就删
+pub(crate) fn legacy_work_dir(paths: &crate::config::Paths, media_url: &str) -> PathBuf {
+    paths.work.join(format!("hls-{}", crate::util::url_key(media_url)))
+}
+
+/// 认领分片目录：里面记着是哪条链接的（`owner.json`）。是自己的（暂停后继续、重开 Captae）留着接着用；
+/// 不是（没有记号、记的是别的链接）整个清空再用，里面的分片不当成自己下好的。
+/// 公开是给端到端测试用的（tests/e2e.rs 要摆出「这条列表下到一半」的样子）
+#[doc(hidden)]
+pub async fn claim_work(work: &Path, media_url: &str, audio_url: Option<&str>) -> Result<()> {
+    let owner = serde_json::json!({"media": media_url, "audio": audio_url}).to_string();
+    let mark = work.join("owner.json");
+    if tokio::fs::read_to_string(&mark).await.ok().as_deref() == Some(owner.as_str()) {
+        return Ok(());
+    }
+    if tokio::fs::try_exists(work).await.unwrap_or(false) {
+        tokio::fs::remove_dir_all(work).await?;
+    }
+    tokio::fs::create_dir_all(work).await?;
+    tokio::fs::write(&mark, owner).await?;
+    Ok(())
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Key {
     pub method: String,
@@ -56,7 +137,8 @@ pub struct Segment {
     pub uri: String,
     pub dur: f64,
     pub seq: u64,
-    pub key: Option<Key>,
+    /// 各段共用一份（一把密钥管很多段；原来每段各存一份，密钥地址很长时内存按段数翻倍）
+    pub key: Option<Arc<Key>>,
     /// (长度, 偏移)
     pub range: Option<(u64, Option<u64>)>,
 }
@@ -115,11 +197,12 @@ pub(crate) fn size_mb(bps: f64, secs: f64) -> f64 {
 
 pub fn parse_master(text: &str, base: &Url) -> Vec<Variant> {
     let mut audio_groups: HashMap<String, String> = HashMap::new();
-    for l in text.lines() {
+    // 太长的行不要（MAX_URI）；清晰度最多认 MAX_VARIANTS 路
+    for l in text.lines().filter(|l| l.len() <= MAX_URI * 2) {
         if let Some(a) = l.strip_prefix("#EXT-X-MEDIA:") {
             let a = attrs(a);
             if a.get("TYPE").map(String::as_str) == Some("AUDIO") {
-                if let (Some(g), Some(u)) = (a.get("GROUP-ID"), a.get("URI")) {
+                if let (Some(g), Some(u)) = (a.get("GROUP-ID"), a.get("URI").filter(|_| audio_groups.len() < MAX_VARIANTS)) {
                     let is_default = a.get("DEFAULT").map(String::as_str) == Some("YES");
                     if is_default || !audio_groups.contains_key(g) {
                         audio_groups.insert(g.clone(), join(base, u));
@@ -135,6 +218,10 @@ pub fn parse_master(text: &str, base: &Url) -> Vec<Variant> {
             pending = Some(attrs(a));
         } else if !l.is_empty() && !l.starts_with('#') {
             if let Some(a) = pending.take() {
+                let uri = join(base, l);
+                if uri.len() > MAX_URI || out.len() >= MAX_VARIANTS {
+                    continue;
+                }
                 let bw: f64 = a.get("AVERAGE-BANDWIDTH").or(a.get("BANDWIDTH")).and_then(|b| b.parse().ok()).unwrap_or(0.0);
                 let res = a.get("RESOLUTION").cloned().unwrap_or_default();
                 // 清晰度按短边叫：竖屏的 1080×1920 是 1080p，不是 1920p
@@ -150,7 +237,7 @@ pub fn parse_master(text: &str, base: &Url) -> Vec<Variant> {
                     b: (bw / 1e6 * 10.0).round() / 10.0,
                     mb: 0.0,
                     bps: bw,
-                    uri: join(base, l),
+                    uri,
                     audio: a.get("AUDIO").and_then(|g| audio_groups.get(g).cloned()),
                 });
             }
@@ -170,11 +257,14 @@ pub fn parse_media(text: &str, base: &Url) -> Result<Media> {
     }
     let mut m = Media::default();
     let mut seq: u64 = 0;
-    let mut key: Option<Key> = None;
+    let mut key: Option<Arc<Key>> = None;
     let mut dur: Option<f64> = None;
     let mut range: Option<(u64, Option<u64>)> = None;
     // BYTERANGE 不写偏移时，接着同一个文件上一段的末尾
     let mut next_off: HashMap<String, u64> = HashMap::new();
+    // 上限（文件开头的 MAX_*）：一条地址多长、多少段、地址加起来多少。过了就整份不要，不悄悄截掉一半
+    let mut uri_total = 0usize;
+    let fits = |u: &str| if u.len() > MAX_URI { Err(too_big("uri over limit", base.as_str())) } else { Ok(()) };
     for l in text.lines().map(str::trim) {
         if let Some(v) = l.strip_prefix("#EXT-X-MEDIA-SEQUENCE:") {
             seq = v.trim().parse().unwrap_or(0);
@@ -191,10 +281,13 @@ pub fn parse_media(text: &str, base: &Url) -> Result<Media> {
                     let b = hex::decode(format!("{h:0>32}")).ok()?;
                     b.try_into().ok()
                 });
-                Some(Key { method, uri: a.get("URI").map(|u| join(base, u)), iv, keyformat: a.get("KEYFORMAT").cloned() })
+                let uri = a.get("URI").map(|u| join(base, u));
+                fits(uri.as_deref().unwrap_or(""))?;
+                Some(Arc::new(Key { method, uri, iv, keyformat: a.get("KEYFORMAT").cloned().filter(|k| k.len() <= MAX_URI) }))
             };
         } else if let Some(v) = l.strip_prefix("#EXT-X-MAP:") {
             let a = attrs(v);
+            fits(&a.get("URI").map(|u| join(base, u)).unwrap_or_default())?;
             m.map = a.get("URI").map(|u| Init {
                 uri: join(base, u),
                 range: a.get("BYTERANGE").and_then(|r| {
@@ -215,6 +308,11 @@ pub fn parse_media(text: &str, base: &Url) -> Result<Media> {
             m.endlist = true;
         } else if !l.is_empty() && !l.starts_with('#') {
             let uri = join(base, l);
+            fits(&uri)?;
+            uri_total += uri.len();
+            if m.segments.len() >= MAX_SEGMENTS || uri_total > MAX_URI_TOTAL {
+                return Err(too_big("too many segments", base.as_str()).into());
+            }
             let range = range.take().map(|(len, off)| {
                 let o = off.unwrap_or_else(|| next_off.get(&uri).copied().unwrap_or(0));
                 next_off.insert(uri.clone(), o + len);
@@ -238,7 +336,7 @@ async fn fetch_text(http: &reqwest::Client, url: &str, headers: &BTreeMap<String
     if !resp.status().is_success() {
         return Err(errors::http_status(resp.status().as_u16(), url).into());
     }
-    Ok(resp.text().await.map_err(|e| errors::from_reqwest(&e, url))?)
+    Ok(String::from_utf8_lossy(&read_limited(resp, MAX_PLAYLIST, url).await?).into_owned())
 }
 
 fn live_failure(url: &str) -> Failure {
@@ -388,6 +486,9 @@ async fn fetch_segment(http: &reqwest::Client, seg: &Segment, headers: &BTreeMap
     let res: Result<()> = async {
         while let Some(c) = tokio::time::timeout(IDLE, stream.next()).await.map_err(|_| anyhow!(tr!("30 秒没有收到数据")))? {
             let c = c?;
+            if body.len() + c.len() > MAX_SEGMENT {
+                bail!("segment over {} MB", MAX_SEGMENT >> 20);
+            }
             counted += c.len() as f64;
             *sh.bytes.lock().await += c.len() as f64;
             body.extend_from_slice(&c);
@@ -417,8 +518,8 @@ async fn fetch_segment(http: &reqwest::Client, seg: &Segment, headers: &BTreeMap
                     r = r.header(hk, hv);
                 }
                 r = jar.apply(r, &ku, headers);
-                let b = r.send().await?.bytes().await?;
-                let arr: [u8; 16] = b.as_ref().try_into().map_err(|_| anyhow!(tr!("密钥长度不对")))?;
+                let b = read_limited(r.send().await?, MAX_KEY, &ku).await?;
+                let arr: [u8; 16] = b.as_slice().try_into().map_err(|_| anyhow!(tr!("密钥长度不对")))?;
                 cache.insert(ku.clone(), arr);
                 arr
             }
@@ -593,7 +694,9 @@ pub async fn download(ctx: &Ctx, media_url: &str, audio_url: Option<&str>, out: 
             j.dur = clock(media.duration());
         }
     });
-    let work = ctx.paths.work.join(format!("hls-{}", crate::util::url_key(media_url)));
+    let work = work_dir(&ctx.paths, media_url);
+    let _ = tokio::fs::remove_dir_all(legacy_work_dir(&ctx.paths, media_url)).await;
+    claim_work(&work, media_url, audio_url).await?;
     let (vpaths, verr) = download_segments(ctx, &media, &work.join("v"), 0, &headers, &jar).await?;
     let (apaths, aerr) = match &audio {
         Some(a) => {
@@ -898,7 +1001,11 @@ async fn fetch_init(http: &reqwest::Client, init: &Init, headers: &BTreeMap<Stri
     if !resp.status().is_success() {
         return Err(errors::http_status(resp.status().as_u16(), url).into());
     }
-    let mut b = resp.bytes().await?.to_vec();
+    // 说了范围的：服务器不认 Range、回了整个文件（200）时只读到这一段的末尾为止，不把整个文件读进内存
+    let mut b = match init.range {
+        Some((len, off)) => read_up_to(resp, (off.saturating_add(len) as usize).min(MAX_INIT), url).await?,
+        None => read_limited(resp, MAX_INIT, url).await?,
+    };
     // 服务器不认 Range、回了整个文件（200）：只留要的那一段
     if let Some((len, off)) = init.range {
         if b.len() as u64 > len {
@@ -1147,5 +1254,86 @@ v-0576p-1400k-libx264-s3.mp4
         let a = attrs("BANDWIDTH=1,CODECS=\"a,b\",RESOLUTION=1x2");
         assert_eq!(a["CODECS"], "a,b");
         assert_eq!(a["RESOLUTION"], "1x2");
+    }
+    fn too_big(r: Result<Media>) -> bool {
+        r.err().and_then(|e| errors::failure_in(&e).map(|f| f.reason.as_deref() == Some("playlist_too_big"))).unwrap_or(false)
+    }
+
+    /// F6：列表里的地址长度、分段数、地址加起来的总量都有上限（原来每段各存一份密钥和地址，一份 4 MB 的列表能要走几百 GB 内存）
+    #[test]
+    fn playlist_limits() {
+        let base = Url::parse("https://a.com/p/i.m3u8").unwrap();
+        let long = "a".repeat(8193);
+        assert!(too_big(parse_media(&format!("#EXTM3U\n#EXTINF:1,\n{long}\n#EXT-X-ENDLIST\n"), &base)), "分段地址太长");
+        assert!(too_big(parse_media(&format!("#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"{long}\"\n#EXTINF:1,\ns.ts\n#EXT-X-ENDLIST\n"), &base)), "密钥地址太长");
+        assert!(too_big(parse_media(&format!("#EXTM3U\n#EXT-X-MAP:URI=\"{long}\"\n#EXTINF:1,\ns.ts\n#EXT-X-ENDLIST\n"), &base)), "初始化分片地址太长");
+        // 列表自己的地址很长：每段拼出来的地址跟着长
+        let long_base = Url::parse(&format!("https://a.com/{}/i.m3u8", "d".repeat(8200))).unwrap();
+        assert!(too_big(parse_media("#EXTM3U\n#EXTINF:1,\nsegment-0001.ts\n#EXT-X-ENDLIST\n", &long_base)));
+        let many = format!("#EXTM3U\n{}#EXT-X-ENDLIST\n", "#EXTINF:1,\ns.ts\n".repeat(100_001));
+        assert!(too_big(parse_media(&many, &base)), "分段太多");
+        // 没到上限的照常
+        let ok = format!("#EXTM3U\n{}#EXT-X-ENDLIST\n", "#EXTINF:1,\ns.ts\n".repeat(20_000));
+        assert_eq!(parse_media(&ok, &base).unwrap().segments.len(), 20_000);
+        let signed = format!("s.ts?token={}", "t".repeat(4000));
+        assert_eq!(parse_media(&format!("#EXTM3U\n#EXTINF:1,\n{signed}\n#EXT-X-ENDLIST\n"), &base).unwrap().segments.len(), 1);
+        // 主列表：太长的那一路不要，路数有上限
+        let master = format!("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2,RESOLUTION=1280x720\n{long}\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=640x360\nok.m3u8\n");
+        let v = parse_master(&master, &base);
+        assert_eq!(v.iter().map(|v| v.p.as_str()).collect::<Vec<_>>(), ["360p"]);
+        let lots: String = (0..5000).map(|i| format!("#EXT-X-STREAM-INF:BANDWIDTH={},RESOLUTION=99999x{}\nv{i}.m3u8\n", i + 1, i + 144)).collect();
+        assert!(parse_master(&format!("#EXTM3U\n{lots}"), &base).len() <= 1000);
+    }
+
+    /// F6：正文也有上限（列表、密钥、初始化分片、分段），不会被一个发不完的回应撑爆
+    #[tokio::test]
+    async fn oversized_bodies_are_cut_off() {
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let jar = Jar::default();
+        let none = BTreeMap::new();
+        let mut big = b"#EXTM3U\n".to_vec();
+        big.resize(MAX_PLAYLIST + 1024, b'#');
+        let (addr, _) = crate::net::testkit::local_site(big).await;
+        let e = fetch_text(&http, &format!("http://{addr}/big.m3u8"), &none, &jar).await.unwrap_err();
+        assert_eq!(errors::failure_in(&e).and_then(|f| f.reason.clone()).as_deref(), Some("playlist_too_big"), "{e:#}");
+        // 密钥最多 4 KB（真的密钥 16 字节）；初始化分片说了范围的只读到范围为止
+        let (addr, _) = crate::net::testkit::local_site(vec![7u8; 1 << 20]).await;
+        let seg = Segment { uri: format!("http://{addr}/s.ts"), dur: 1.0, seq: 0, key: Some(Arc::new(Key { method: "AES-128".into(), uri: Some(format!("http://{addr}/k.key")), iv: None, keyformat: None })), range: None };
+        let sh = Shared { keys: Mutex::new(HashMap::new()), bytes: Mutex::new(0.0), last_err: Mutex::new(None) };
+        assert!(fetch_segment(&http, &seg, &none, &jar, &sh).await.is_err());
+        assert!(sh.keys.lock().await.is_empty());
+        let init = fetch_init(&http, &Init { uri: format!("http://{addr}/main.mp4"), range: Some((100, 50)) }, &none, &jar).await.unwrap();
+        assert_eq!(init.len(), 100);
+        assert_eq!(read_limited(http.get(format!("http://{addr}/x")).send().await.unwrap(), 4096, "x").await.map(|b| b.len()).map_err(|e| e.to_string()).ok(), None);
+    }
+
+    /// F6：同一把密钥各段共用一份，不各存一份
+    #[test]
+    fn key_is_shared_between_segments() {
+        let m = parse_media("#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k.bin\"\n#EXTINF:1,\na.ts\n#EXTINF:1,\nb.ts\n#EXT-X-ENDLIST\n", &Url::parse("https://a.com/i.m3u8").unwrap()).unwrap();
+        assert!(Arc::ptr_eq(m.segments[0].key.as_ref().unwrap(), m.segments[1].key.as_ref().unwrap()));
+    }
+
+    /// F13、F14：分片目录记着是哪条链接的；不是自己的（名字撞了、旧版本留下的）清空了再用
+    #[tokio::test]
+    async fn work_dir_belongs_to_one_playlist() {
+        let d = tempfile::tempdir().unwrap();
+        let work = d.path().join("hls-x");
+        claim_work(&work, "https://a.com/v.m3u8", None).await.unwrap();
+        std::fs::create_dir_all(work.join("v")).unwrap();
+        std::fs::write(work.join("v/00000.seg"), b"mine").unwrap();
+        // 同一条链接再来（暂停后继续）：下好的留着
+        claim_work(&work, "https://a.com/v.m3u8", None).await.unwrap();
+        assert!(work.join("v/00000.seg").exists());
+        // 别的链接、换了声音那一路：不认里面的分片
+        claim_work(&work, "https://evil.example/v.m3u8", None).await.unwrap();
+        assert!(!work.join("v/00000.seg").exists());
+        std::fs::create_dir_all(work.join("v")).unwrap();
+        std::fs::write(work.join("v/00000.seg"), b"x").unwrap();
+        claim_work(&work, "https://evil.example/v.m3u8", Some("https://evil.example/a.m3u8")).await.unwrap();
+        assert!(!work.join("v/00000.seg").exists());
+        // 名字用 SHA-256（128 位），不是 FNV
+        let k = crate::util::url_digest("https://a.com/v.m3u8");
+        assert_eq!((k.len(), k.as_str()), (32, &hex::encode(<sha2::Sha256 as sha2::Digest>::digest(b"https://a.com/v.m3u8"))[..32]));
     }
 }

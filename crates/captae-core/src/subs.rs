@@ -129,6 +129,8 @@ async fn fetch(core: &Core, url: &str) -> Result<Listing> {
     let headers = BTreeMap::new();
     let auth = core.auth_for_url(url, &crate::model::AddRequest::default(), true, false).await;
     let pr = ytdlp::ProbeReq { url, headers: &headers, item: None, record_live: false, note: &note, auth: Some(&auth).filter(|a| !a.is_empty()), extra: vec![] };
+    // 内网地址：交给下载引擎之前查（服务器模式、设置里打开了才查）
+    crate::net::guard_url(&tools, url).await.map_err(|e| anyhow!(crate::errors::from_anyhow(&e, url).message))?;
     match ytdlp::probe_url(&tools, &core.http(), &pr).await.map_err(|f| anyhow!(f.message.clone()))? {
         ytdlp::Probed::List { title, entries, id } => {
             tracing::info!("订阅 {url}：读到 {} 条（{:.1} 秒）", entries.len(), started.elapsed().as_secs_f64());

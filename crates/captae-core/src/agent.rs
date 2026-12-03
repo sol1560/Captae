@@ -861,10 +861,8 @@ async fn dispatch(core: &Core, client: &str, name: &str, a: &Value, adv: bool) -
         }
         "preset_run" => {
             let n = s(a, "name").ok_or_else(|| anyhow!(tr!("需要 {name}", name = "name")))?;
-            let p = core.preset(&n).ok_or_else(|| anyhow!("PRESET_NOT_FOUND: {}", tr!("没有叫「{name}」的预设", name = n)))?;
-            if !p.agent {
-                bail!("PRESET_NOT_ALLOWED: {}", tr!("用户没有允许 AI 使用预设「{name}」", name = n));
-            }
+            // 不存在的和用户没许 AI 用的回同一句话（试不出有哪些预设）；带 url 时 Core::add 里还会再查一次
+            let p = core.preset(&n).filter(|p| p.agent).ok_or_else(|| anyhow!("PRESET_NOT_FOUND: {}", tr!("没有叫「{name}」的预设，或者用户没有允许 AI 使用它", name = n)))?;
             if let Some(url) = s(a, "url") {
                 let job = core.add(AddRequest { url, preset: Some(n), origin: Some(format!("agent:{client}")), ..Default::default() })?;
                 let j = core.wait(job.id).await?;

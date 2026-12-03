@@ -289,8 +289,16 @@ mod tests {
     }
 }
 
+/// 按链接算一个抗碰撞的名字：SHA-256 的前 32 位十六进制（128 位）。目录里的东西会被当成「这条链接自己的」来接着用时用它
+/// （M3U8 的分片目录，engine/hls.rs）：`url_key` 是 FNV-1a，可以照着一条链接构造出另一条同名的（2026-10 安全扫描 F13、F14）
+pub fn url_digest(s: &str) -> String {
+    use sha2::Digest;
+    hex::encode(&sha2::Sha256::digest(s.as_bytes())[..16])
+}
+
 /// 按链接算一个稳定的短名字，用来命名临时目录。
 /// 任务编号每次启动都从 1 开始，用编号命名会把别的任务留下的分片当成自己的。
+/// 不抗碰撞（FNV-1a）：只用在名字撞了也不要紧的地方；要紧的用 `url_digest`
 pub fn url_key(s: &str) -> String {
     // FNV-1a 64
     let mut h: u64 = 0xcbf29ce484222325;

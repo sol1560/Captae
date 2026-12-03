@@ -294,7 +294,6 @@
     "other": "Combinar {n} vídeos"
   },
   "没有叫「{name}」的预设": "No hay ningún preajuste llamado “{name}”",
-  "用户没有允许 AI 使用预设「{name}」": "El usuario no ha permitido que la IA use el preajuste “{name}”",
   "已保存到 {path}": "Guardado en {path}",
   "找到 {n} 个": {
     "one": "Se encontró {n} elemento",

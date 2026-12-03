@@ -15,6 +15,8 @@ on:
         type: boolean
         default: false
 
+# 用到的 Actions 都钉在提交号上（后面的注释是当时对应的版本），手填的标签经环境变量交给脚本、不直接拼进命令。
+# contents: write 是往 Release 上挂安装包要的（gh release upload）
 permissions:
   contents: write
 
@@ -22,14 +24,15 @@ jobs:
   windows:
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.tag || github.ref }}
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable 分支 2026-12-03 的提交
         with:
+          toolchain: stable
           targets: x86_64-pc-windows-msvc
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v4
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - name: 打包并检查
@@ -42,7 +45,7 @@ jobs:
         run: |
           cd target/release/bundle/nsis
           for f in *.exe; do echo "CAPTAE-SHA256 $(sha256sum "$f" | cut -d' ' -f1)  $f"; done | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: captae-windows
           path: target/release/bundle/nsis/*.exe
@@ -52,17 +55,20 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ inputs.tag }}" target/release/bundle/nsis/*.exe --clobber
+          TAG: ${{ inputs.tag }}
+        run: gh release upload "$TAG" target/release/bundle/nsis/*.exe --clobber
 
   linux:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.tag || github.ref }}
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable 分支 2026-12-03 的提交
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - name: 打包并检查
@@ -71,7 +77,7 @@ jobs:
       - name: SHA256
         run: |
           for f in target/release/bundle/deb/*.deb target/release/bundle/appimage/*.AppImage; do echo "CAPTAE-SHA256 $(sha256sum "$f" | cut -d' ' -f1)  $(basename "$f")"; done | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: captae-linux
           path: |
@@ -82,4 +88,5 @@ jobs:
         if: inputs.upload && inputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ inputs.tag }}" target/release/bundle/deb/*.deb target/release/bundle/appimage/*.AppImage --clobber
+          TAG: ${{ inputs.tag }}
+        run: gh release upload "$TAG" target/release/bundle/deb/*.deb target/release/bundle/appimage/*.AppImage --clobber

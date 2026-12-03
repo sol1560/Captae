@@ -97,7 +97,8 @@ export function classify({ url, type, contentType, length, status }) {
 
 /* M3U8 文本 → 主列表的清晰度，或者分段列表的总时长 */
 export function parseM3U8(text, base) {
-  const lines = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  // 太长的行不看（MAX_LINE）：正常的列表没有这么长的行
+  const lines = text.split(/\r?\n/).filter(s => s.length <= MAX_LINE).map(s => s.trim()).filter(Boolean);
   if (!lines[0] || !lines[0].startsWith('#EXTM3U')) return null;
   const variants = [];
   let duration = 0, live = true, encrypted = false;
@@ -129,12 +130,109 @@ export function parseM3U8(text, base) {
   return { master: false, duration, live, encrypted };
 }
 
+/* `KEY="value",KEY2=value` 形式的属性列表。从左到右走一遍（和桌面端 hls.rs 的 attrs 一样）：
+ * 原来用 /([A-Z0-9-]+)=(…)/g，在一长串没有「=」的大写字母上每个位置都要往后试到头，行长翻一倍时间翻四倍，
+ * 几 MB 的一行能让后台卡死（2026-10 安全扫描 F12）。太长的行（MAX_LINE）parseM3U8 直接不看 */
 function attrs(s) {
   const out = {};
-  const re = /([A-Z0-9-]+)=("[^"]*"|[^,]*)/g;
-  let m;
-  while ((m = re.exec(s))) out[m[1]] = m[2].replace(/^"|"$/g, '');
+  const n = s.length;
+  let i = 0;
+  while (i < n) {
+    const eq = s.indexOf('=', i);
+    if (eq < 0) break;
+    const k = s.slice(i, eq).trim();
+    let v, j = eq + 1;
+    if (s[j] === '"') {
+      const end = s.indexOf('"', j + 1);
+      v = s.slice(j + 1, end < 0 ? n : end);
+      j = end < 0 ? n : end + 1;
+    } else {
+      const end = s.indexOf(',', j);
+      v = s.slice(j, end < 0 ? n : end);
+      j = end < 0 ? n : end;
+    }
+    while (j < n && (s[j] === ',' || s[j] === ' ')) j++;
+    if (k && k.length <= 64 && /^[A-Z0-9-]+$/.test(k)) out[k] = v;
+    i = j;
+  }
   return out;
+}
+
+/* 列表里一行最多看多长（带签名的地址实际 1–3 KB）、后台读列表正文最多读多少 */
+const MAX_LINE = 8192;
+export const MAX_LIST_BYTES = 4 * 1024 * 1024;
+
+/* ---------------- 后台自己去读列表时，带不带登录状态、读不读（2026-10 安全扫描 F10） ---------------- */
+
+/* 主机名（URL.hostname）是不是这台电脑自己或内网里的：回环、私网、链路本地（含云平台的元数据地址）、运营商级 NAT，
+ * localhost、.local、.internal、.lan、.home.arpa，不带点的名字。只看写明的，插件里解析不了域名。和桌面端 net.rs 的 is_internal_host 一个意思 */
+export function isInternalHost(hostname) {
+  let h = String(hostname || '').toLowerCase().replace(/\.$/, '');
+  // 十进制、十六进制、缺段写法的 IPv4（2130706433、0x7f.1）：照网址的规矩理成点分的再看
+  try { h = new URL(`http://${h}/`).hostname; } catch { return true; }
+  const v4 = s => {
+    const p = s.split('.').map(Number);
+    if (p.length !== 4 || p.some(x => !Number.isInteger(x) || x < 0 || x > 255)) return null;
+    const [a, b] = p;
+    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31)
+      || (a === 192 && b === 168) || (a === 192 && b === 0 && p[2] === 0) || a >= 224;
+  };
+  if (h.startsWith('[')) {
+    const ip = h.slice(1, -1);
+    if (ip === '::' || ip === '::1') return true;
+    // 映射、兼容 IPv4 的（::ffff:7f00:1、::7f00:1）：按里面的 IPv4 算
+    const m = ip.match(/^::(?:ffff:)?([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (m) {
+      const hi = parseInt(m[1], 16), lo = parseInt(m[2], 16);
+      return v4(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`) === true;
+    }
+    const first = parseInt(ip.split(':')[0] || '0', 16);
+    return (first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80 || (first & 0xffc0) === 0xfec0 || (first & 0xff00) === 0xff00;
+  }
+  const ip = v4(h);
+  if (ip !== null) return ip;
+  return !h.includes('.') || /\.(localhost|local|localdomain|internal|lan|home\.arpa)$/.test(h);
+}
+
+/* 两个主机是不是同一个网站：一样，或者一个是另一个的子域名（先去掉开头的 www.、m.）。
+ * 故意从严，不按「最后两段一样」算：evil.github.io 和 victim.github.io、evil.co.uk 和 bank.co.uk 不是一家。
+ * 认不出是一家时只是不带登录状态，列表照样读 */
+function sameSite(a, b) {
+  const base = h => h.toLowerCase().replace(/^(www|m)\./, '');
+  a = base(a); b = base(b);
+  return !!a && !!b && (a === b || a.endsWith('.' + b) || b.endsWith('.' + a));
+}
+
+const hostOf = u => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.hostname : ''; } catch { return ''; } };
+
+/* 交给 Captae 的请求头里的 Referer（防盗链要看它）：照浏览器自己的做法给（strict-origin-when-cross-origin）。
+ * 同一个源给完整的网页地址，去掉 # 后面那段；别的源只给「协议://主机/」；从 https 的网页去读 http 的地址不给。
+ * 原来一律给标签页的完整地址（连 # 后面的），等于把用户正在看的网页的完整地址告诉了页面里写的任何一个媒体地址（2026-10 安全扫描 F2 的后半条）。
+ * 返回请求头对象：{ Referer } 或者 {} */
+export function refererFor(pageUrl, targetUrl) {
+  let p, t;
+  try { p = new URL(pageUrl); t = new URL(targetUrl); } catch { return {}; }
+  if (!/^https?:$/.test(p.protocol) || !/^https?:$/.test(t.protocol)) return {};
+  if (p.protocol === 'https:' && t.protocol === 'http:') return {};
+  if (p.origin === t.origin) { p.hash = ''; p.username = ''; p.password = ''; return { Referer: p.href }; }
+  return { Referer: p.origin + '/' };
+}
+
+/* 嗅探到的列表（url），后台再读一次时带不带登录状态。initiator：发起那次请求的页面或框架（webRequest 的 initiator）。
+ * 和它同一个网站才带（这种请求网页自己本来就带着 cookie）；别的网站发起的不带：
+ * 插件有所有网站的权限，带上的话恶意网页、广告框架能借插件带着用户的登录状态去请求任何网站 */
+export function listCreds(url, initiator) {
+  const h = hostOf(url), from = hostOf(initiator);
+  return h && from && sameSite(h, from) ? 'include' : 'omit';
+}
+
+/* 列表里写的清晰度地址（uri）读不读、带不带登录状态。null：不读（不是 http(s)，或者列表在外网、这个地址却指到内网和本机）。
+ * 和列表同一个网站、列表本身带了登录状态才带 */
+export function variantCreds(uri, listUrl, listCreds) {
+  const h = hostOf(uri), lh = hostOf(listUrl);
+  if (!h || !lh) return null;
+  if (isInternalHost(h) && !isInternalHost(lh)) return null;
+  return listCreds === 'include' && sameSite(h, lh) && isInternalHost(h) === isInternalHost(lh) && (!isInternalHost(h) || h === lh) ? 'include' : 'omit';
 }
 
 /* 复制的文字里能下载的那条链接：一整段就是链接，或者 App「分享」复制出来的一小段文字（500 字以内、里面正好一条链接，

@@ -266,7 +266,11 @@ async fn end_to_end() {
     let media = format!("{base}/hls/180/index.m3u8");
     let segs = std::fs::read_dir(www.join("hls/180")).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().ends_with(".ts")).count();
     assert!(segs >= 5, "{segs}");
-    let work = paths.work.join(format!("hls-{}", util::url_key(&media))).join("v");
+    // 分片目录按链接的 SHA-256 命名、里面记着是哪条链接的（2026-10 安全扫描 F13、F14 以后）：先照引擎开始下这条列表时那样认领，
+    // 再放进「上次下好的」分片。没认领过的目录里的分片不会被接着用（queue::tests::planted_segments_are_not_reused）
+    let work = captae_core::engine::hls::work_dir(&paths, &media);
+    captae_core::engine::hls::claim_work(&work, &media, None).await.unwrap();
+    let work = work.join("v");
     std::fs::create_dir_all(&work).unwrap();
     for i in 0..3 {
         std::fs::copy(www.join(format!("hls/180/seg{i:03}.ts")), work.join(format!("{i:05}.seg"))).unwrap();

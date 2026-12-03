@@ -1,10 +1,15 @@
-# 每次推送和 PR 跑的检查：核心库和命令行的测试（macOS，和发版的主平台一样）、界面类型检查、多语言词表、插件面板构建产物是不是最新的。
+# 每次推送和 PR 跑的检查：核心库和命令行的测试（macOS 是发版的主平台，另在 Ubuntu 22.04 上跑一遍）、依赖审计、界面类型检查、多语言词表、
+# 插件的测试、插件面板构建产物是不是最新的。
+# 用到的 Actions 都钉在提交号上（后面的注释是当时对应的版本）：标签可以被改指到别的提交，提交号不能。要升级时两样一起改。
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
+  # 每周一早上再审计一次依赖：新公布的漏洞不等有人推代码才发现（只跑 audit）
+  schedule:
+    - cron: '17 1 * * 1'
 
 permissions:
   contents: read
@@ -15,29 +20,78 @@ concurrency:
 
 jobs:
   rust:
+    if: github.event_name != 'schedule'
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable 分支 2026-12-03 的提交
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # 端到端测试真的调用这几个程序（下载、转换、剪辑、拼接、嵌字幕）
       - run: brew install ffmpeg aria2 yt-dlp
       - run: cargo test -p captae-core -p captae-cli
 
-  ui:
+  # Linux 上再跑一遍（1.0 的服务器版跑在 Linux 上）。和维护者本机 Docker 里的 Ubuntu 22.04 用同一套 apt 的 ffmpeg（4.4）、aria2（1.36）。
+  # 不装 yt-dlp：端到端测试（tests/e2e.rs）三样都有才跑，而 apt 的 aria2 1.36 不认核心库给它的 --no-want-digest-header，直链那一步过不了；
+  # 端到端由上面 macOS 那一组跑。安装包里带的是自己编的 aria2 1.37（scripts/fetch-sidecars-linux.sh），不受这个影响
+  rust-linux:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable 分支 2026-12-03 的提交
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg aria2
+      # 跳过 engine::remux 的两个：它们拿本机 ffprobe 读出来的起点和源文件比，ffmpeg 4.4 的 ffprobe 读分段式 MP4 的起点和新版不一样
+      # （差一倍：0.024 对 0.047），在这个版本上一直不过（HANDOFF.md 里记着的老问题）。这两个由 macOS 那一组跑（ffmpeg 8）
+      - run: cargo test -p captae-core -p captae-cli -- --skip engine::remux::tests::fmp4_segments --skip engine::remux::tests::fmp4_separate_audio
+
+  # 依赖审计：Rust 依赖里已知的漏洞、没人维护的包、许可证、来源（配置和逐条豁免的理由在 deny.toml）；npm 的运行时依赖（不含只在开发时用的）
+  audit:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          command: check
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      # 只要 package-lock.json，不用先装依赖
+      - run: npm audit --omit=dev
+        working-directory: apps/desktop
+
+  ui:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
+      # 这里不审计（--no-audit）：审计在上面的 audit 里做，只看运行时依赖
       - run: npm ci --no-audit --no-fund
         working-directory: apps/desktop
       - run: npx tsc --noEmit -p .
         working-directory: apps/desktop
       - run: python3 scripts/i18n.py check
+      # 浏览器插件：每个 js 过一遍语法检查，再跑不碰真网页的测试（站点模块、M3U8 解析、登录状态带不带的规则）
+      - run: |
+          for f in extension/*.js extension/lib/*.js extension/lib/sites/*.js; do node --check "$f"; done
+          node --test scripts/test-extension.mjs
       # 插件的工具栏面板是构建产物、提交在仓库里：重新构建一次，和仓库里的不一样就说明忘了 npm run build:popup
       - run: npm run build:popup
         working-directory: apps/desktop

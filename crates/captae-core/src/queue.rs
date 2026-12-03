@@ -41,6 +41,10 @@ pub struct Inner {
     runner: Arc<dyn crate::tools::Runner>,
     /// 共用的 HTTP 客户端和建它时的代理设置；代理变了就换新的（见 `Core::http`）
     http: RwLock<(crate::net::Effective, reqwest::Client)>,
+    /// 带内网地址检查的那一个（`Core::http_for(true)`），用到时才建
+    http_guarded: RwLock<Option<(crate::net::Effective, reqwest::Client)>>,
+    /// 服务器模式（`Core::open_server`）：默认不读本机和内网的地址，直链用自己的下载器（见 `Core::block_internal`）
+    server: bool,
     pub lib: Library,
     jobs: Mutex<BTreeMap<JobId, Job>>,
     running: Mutex<HashMap<JobId, Running>>,
@@ -103,6 +107,10 @@ impl JobHandle {
     /// 马上把队列存进 queue.json（录直播开始写文件时：Captae 中途退出，下次打开要知道录到了哪）
     pub fn persist(&self) {
         self.core.persist_queue();
+    }
+    /// 这个 Core 对所有任务都拦内网地址（服务器模式，或者设置里打开了）。只是这一个任务要拦（插件交来的）不算
+    pub(crate) fn blocks_internal_everywhere(&self) -> bool {
+        self.core.block_internal()
     }
 }
 
@@ -196,6 +204,16 @@ impl Core {
 
     /// 指定外部程序怎么找、能不能跑（手机端：Android 的原生库目录、iOS 的进程内实现，见 `tools::Runner`）
     pub async fn open_with(o: Options, runner: Arc<dyn crate::tools::Runner>) -> Result<Core> {
+        Self::open_mode(o, runner, false).await
+    }
+
+    /// 服务器模式（放在公网上的网页版）：默认不读这台机器上和内网里的地址（云平台的元数据地址也在里面），
+    /// 设置里的 `blockInternal` 可以改；直链不交给 aria2c（它自己跟着跳转走，拦不住），用自己的下载器
+    pub async fn open_server(o: Options, runner: Arc<dyn crate::tools::Runner>) -> Result<Core> {
+        Self::open_mode(o, runner, true).await
+    }
+
+    async fn open_mode(o: Options, runner: Arc<dyn crate::tools::Runner>, server: bool) -> Result<Core> {
         o.paths.ensure()?;
         let settings = Settings::load(&o.paths.settings());
         // 界面语言：这个进程里生成的任务记录、错误说法都用它（i18n.rs）
@@ -225,6 +243,8 @@ impl Core {
             sidecar_dir: o.sidecar_dir,
             runner,
             http: RwLock::new((eff, http)),
+            http_guarded: RwLock::new(None),
+            server,
             lib,
             jobs: Mutex::new(BTreeMap::new()),
             running: Mutex::new(HashMap::new()),
@@ -255,10 +275,31 @@ impl Core {
         Ok(core)
     }
 
-    /// 共用的 HTTP 客户端（M3U8、直链、自动更新、翻译接口、oEmbed），跟着代理设置走：
-    /// 设置里的代理或系统代理变了，就换一个新的客户端。
+    /// 共用的 HTTP 客户端（M3U8、直链、自动更新、oEmbed），跟着代理设置走：设置里的代理或系统代理变了，就换一个新的客户端。
+    /// 去读别人给的地址（链接、列表里写的地址、网页里读出来的地址）都用它：要拦内网地址时（`block_internal`）它带着检查。
+    /// 主人自己在设置里填的地址（「AI 模型」的接口，常常就是本机的 Ollama）用 `http_trusted`
     pub fn http(&self) -> reqwest::Client {
+        self.http_for(self.block_internal())
+    }
+
+    /// 不带内网地址检查的客户端：只给主人自己在设置里填的地址用，不要拿它去读链接
+    pub fn http_trusted(&self) -> reqwest::Client {
+        self.http_for(false)
+    }
+
+    /// `guard` 为真：带内网地址检查的客户端（`net::build_guarded`）。浏览器插件交来的地址不管什么模式都用它
+    pub fn http_for(&self, guard: bool) -> reqwest::Client {
         let eff = crate::net::effective(&self.settings());
+        if guard {
+            if let Some((e, c)) = self.http_guarded.read().unwrap().as_ref() {
+                if *e == eff {
+                    return c.clone();
+                }
+            }
+            let c = crate::net::build_guarded(&eff);
+            *self.http_guarded.write().unwrap() = Some((eff, c.clone()));
+            return c;
+        }
         {
             let g = self.http.read().unwrap();
             if g.0 == eff {
@@ -268,6 +309,47 @@ impl Core {
         let c = crate::net::build_with(&eff);
         *self.http.write().unwrap() = (eff, c.clone());
         c
+    }
+
+    /// 「播放」「打开」能不能把这个路径交给系统的默认程序（桌面端 `open_path`）。返回解开符号链接以后的真路径
+    /// 两条都要满足（2026-10 安全扫描 F5：原来什么路径都开，下到的文件扩展名又由服务器定，等于服务器挑程序来开它）：
+    /// - 在素材库里（这个文件是一条素材，或者在复刻整站的文件夹里），或者在保存位置下面（设置里选的，影片、音乐、图片、文稿下的 Captae）；
+    /// - 是视频、声音、图片、字幕、文字稿（txt、md、pdf）。`.html` 只认存下的网页那条素材和复刻整站里的定格版。
+    /// 文件夹不开（macOS 的 .app 也是文件夹）：要看文件夹用「在访达中显示」
+    pub fn openable(&self, path: &Path) -> Result<PathBuf> {
+        let no = || anyhow!(tr!("Captae 只打开素材库里的视频、声音、图片和文稿"));
+        let real = path.canonicalize().map_err(|_| anyhow!(tr!("文件不见了")))?;
+        if !real.is_file() {
+            return Err(no());
+        }
+        let asset = [real.as_path(), path].into_iter().find_map(|p| self.lib.by_path(p).ok().flatten());
+        // 复刻整站：素材记的是文件夹，定格版在它里面
+        let in_site = || real.ancestors().skip(1).any(|d| self.lib.by_path(d).ok().flatten().is_some_and(|a| a.kind == "site"));
+        let ext = real.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+        if matches!(ext.as_str(), "html" | "htm") {
+            return if asset.as_ref().is_some_and(|a| a.kind == "page") || in_site() { Ok(real) } else { Err(no()) };
+        }
+        if crate::detect::media_kind_of_ext(&ext) == "other" && !matches!(ext.as_str(), "txt" | "md" | "pdf") {
+            return Err(no());
+        }
+        let s = self.settings();
+        let roots = [Some(PathBuf::from(&s.save_dir)).filter(|p| p.is_absolute()), Some(self.paths.movies.clone()), Some(self.paths.music.clone()), Some(self.paths.pictures.clone()), Some(self.paths.documents.clone())];
+        let under_root = roots.into_iter().flatten().filter_map(|r| r.canonicalize().ok()).any(|r| real.starts_with(&r));
+        if asset.is_some() || under_root || in_site() {
+            Ok(real)
+        } else {
+            Err(no())
+        }
+    }
+
+    /// 是不是服务器模式（`open_server` 打开的）
+    pub fn server_mode(&self) -> bool {
+        self.server
+    }
+
+    /// 读链接前拦不拦本机和内网的地址：设置里写了 `blockInternal` 照写的，没写按模式（桌面端不拦，服务器模式拦）
+    pub fn block_internal(&self) -> bool {
+        self.settings.read().unwrap().block_internal.unwrap_or(self.server)
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {
@@ -333,7 +415,14 @@ impl Core {
         *self.settings.write().unwrap() = s;
     }
     pub fn toolbox(&self) -> Toolbox {
-        self.tools.read().unwrap().clone()
+        self.toolbox_for(self.block_internal())
+    }
+
+    /// `guard` 为真：交给外部程序的地址先查内网（`net::guard_url` 看的就是这个开关）
+    pub fn toolbox_for(&self, guard: bool) -> Toolbox {
+        let mut t = self.tools.read().unwrap().clone();
+        t.block_internal = guard;
+        t
     }
 
     pub fn jobs(&self) -> Vec<Job> {
@@ -368,13 +457,24 @@ impl Core {
         let moved = login::take_cookie_header(&mut req.headers, &req.url);
         req.cookies.extend(moved);
         req.cookies.retain(login::Cookie::writable);
-        // 预设里的下载参数
+        // 预设里的下载参数。AI 助手交来的（origin 是 `agent:<客户端>`）只能用用户许 AI 用的预设：查在这里，download、preset_run、
+        // 以后别的工具，哪条路进来的都管到（2026-10 安全扫描 F7、F9：原来只有 preset_run 自己查）。
+        // 不存在的和不许用的回同一句话，试不出用户有哪些预设
+        let from_agent = req.origin.as_deref().is_some_and(|o| o.starts_with("agent:"));
         let preset = match &req.preset {
+            Some(n) if from_agent => Some(self.preset(n).filter(|p| p.agent).ok_or_else(|| anyhow!("PRESET_NOT_FOUND: {}", tr!("没有叫「{name}」的预设，或者用户没有允许 AI 使用它", name = n)))?),
             Some(n) => Some(self.preset(n).ok_or_else(|| anyhow!(tr!("没有叫「{name}」的预设", name = n)))?),
             None => None,
         };
         if let Some(p) = &preset {
             p.apply_download(&mut req);
+        }
+        // 格式、清晰度只收认得的（2026-10 安全扫描 F1：这两样原样拼进任务的格式那一栏，AI 助手传什么就是什么）
+        if let Some(f) = req.format.as_deref().filter(|f| *f != "保持原格式") {
+            crate::ffmpeg::target(f)?;
+        }
+        if let Some(q) = req.quality.as_deref().filter(|q| !known_quality(q)) {
+            bail!(tr!("不认识的清晰度「{quality}」，写成 1080p、720p 这样", quality = q.chars().take(24).collect::<String>()));
         }
         if let Some(sec) = &req.section {
             sec.check().map_err(|m| anyhow!(m))?;
@@ -763,7 +863,9 @@ impl Core {
 
     fn cleanup_partial(&self, j: &Job) {
         for v in j.vars.iter().map(|v| v.uri.as_str()).chain(std::iter::once(j.url.as_str())) {
-            let _ = std::fs::remove_dir_all(self.paths.work.join(format!("hls-{}", crate::util::url_key(v))));
+            let _ = std::fs::remove_dir_all(hls::work_dir(&self.paths, v));
+            // 0.5.0 及以前按另一种名字放的
+            let _ = std::fs::remove_dir_all(hls::legacy_work_dir(&self.paths, v));
         }
         // 取消录直播：录到的都不要了（M3U8 引擎的中间目录；yt-dlp 的在 remove_tmp 里删，电台流就是下面的 j.path）
         if let Some(raw) = j.rec.as_ref().and_then(|r| r.raw.as_ref()) {
@@ -961,7 +1063,16 @@ impl Core {
 
     fn ctx(&self, id: JobId) -> Ctx {
         let finish = self.running.lock().unwrap().get(&id).map(|r| r.finish.clone()).unwrap_or_default();
-        Ctx { tools: self.toolbox(), http: self.http(), paths: self.paths.clone(), settings: self.settings(), h: self.handle(id), auth: login::Auth::default(), finish }
+        // 网页给的地址（浏览器插件交来的任务）不管什么模式都查内网；别的按模式和设置
+        let guard = self.block_internal() || self.job(id).is_some_and(|j| j.req.from_web());
+        let tools = self.toolbox_for(guard);
+        let mut settings = self.settings();
+        // yt-dlp 的「用 aria2 加速」不开的两种情况：socks 代理（aria2c 不认 socks，yt-dlp 把代理交给它它就报错）；
+        // 对所有任务都拦内网地址的 Core（服务器模式：aria2c 自己跟着跳转走，拦不住，和直链不交给它是一个道理）
+        if tools.proxy().socks() || self.block_internal() {
+            settings.ytdlp_use_aria2 = false;
+        }
+        Ctx { tools, http: self.http_for(guard), paths: self.paths.clone(), settings, h: self.handle(id), auth: login::Auth::default(), finish }
     }
 
     /// 播放列表 / 多视频帖子选好了条目：每个条目单独成一个下载任务，原来那个等选择的任务去掉。
@@ -1023,6 +1134,8 @@ impl Core {
             }
         }
         let job = h.snapshot();
+        // 内网地址：交给下载引擎（外部程序）之前先查一次。Captae 自己的请求由 ctx.http 在连接时查，跳转以后的也查得到
+        crate::net::guard_url(&ctx.tools, &job.url).await?;
         // 登录状态：这次带不带、带哪一份（见 login.rs）。YouTube 只有这个任务报过要登录 / 要验证以后才带
         ctx.auth = self.auth_for(&job, job.needs_login).await;
         self.note_auth(&h, &ctx.auth, &job);
@@ -1373,6 +1486,17 @@ impl Core {
         // 开始下载时存一次 queue.json：下载中退出，重新打开时照旧暂停、等用户点继续（还记着「读取信息」的话会自己重新开始）；
         // 录直播要马上记下开始录了
         self.persist_queue();
+        // socks 代理：yt-dlp 自己的请求认 socks，但这两步它会交给 ffmpeg 去读网络地址（只下一段、录 M3U8 的直播），
+        // ffmpeg 不认 socks、给了也是直连。明说这一步做不了，不悄悄直连
+        if eng == Engine::YtDlp && ctx.tools.proxy().socks_for(&job.url) {
+            let protocol = std::fs::read(&info_json).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).and_then(|v| v["protocol"].as_str().map(str::to_string));
+            if let Some(step) = ytdlp_ffmpeg_step(h.snapshot().live, section.is_some(), protocol.as_deref()) {
+                if section.is_some() {
+                    h.update(|j| j.warn(tr!("也可以去掉时间段整个下载，下完在素材库里剪出这一段")));
+                }
+                return Err(crate::net::no_socks(&step, &job.url).into());
+            }
+        }
         let out = match eng {
             Engine::YtDlp => {
                 let mut ij = info_json.exists().then_some(info_json.as_path()).filter(|p| {
@@ -2407,6 +2531,28 @@ impl Core {
 }
 
 /// yt-dlp 读到的信息存在这里，下载时 `--load-info-json` 用。多视频帖子的每个条目各存一份。
+/// 清晰度认得的写法：空着、「最高可用」、`1080p` / `1080`、`4K`、M3U8 没写分辨率时的 `800 kbps`
+fn known_quality(q: &str) -> bool {
+    let q = q.trim();
+    if q.is_empty() || q == "最高可用" {
+        return true;
+    }
+    let digits = |s: &str| !s.is_empty() && s.len() <= 6 && s.chars().all(|c| c.is_ascii_digit());
+    let lower = q.to_ascii_lowercase();
+    digits(&lower) || lower.strip_suffix('p').is_some_and(digits) || lower.strip_suffix('k').is_some_and(digits) || lower.strip_suffix("kbps").is_some_and(|n| digits(n.trim_end()))
+}
+
+/// yt-dlp 这次下载会不会让 ffmpeg 自己去读网络地址（是的话返回这一步叫什么）：
+/// 只下一段（`--download-sections` 由 ffmpeg 下）；录直播、而且这一路是 M3U8 / RTMP 这类（yt-dlp 自己的 M3U8 下载器不录直播，交给 ffmpeg）。
+/// `protocol` 是读取信息时 yt-dlp 给的（`m3u8_native`、`https`、`http_dash_segments`……），读不到按会用 ffmpeg 算
+fn ytdlp_ffmpeg_step(live: bool, section: bool, protocol: Option<&str>) -> Option<String> {
+    if section {
+        return Some(tr!("只下一段"));
+    }
+    let by_ffmpeg = protocol.is_none_or(|p| ["m3u8", "rtmp", "rtsp", "mms"].iter().any(|x| p.contains(x)));
+    (live && by_ffmpeg).then(|| tr!("录这个直播"))
+}
+
 pub(crate) fn info_json_path(paths: &Paths, url: &str, item: Option<u32>) -> PathBuf {
     let key = match item {
         Some(n) => crate::util::url_key(&format!("{url}#item={n}")),
@@ -3197,7 +3343,6 @@ mod tests {
     }
 
     /// 用真的 ffmpeg 做几秒测试画面（没有 ffmpeg 的机器上跳过这几个测试）
-    #[cfg(unix)]
     fn make_media(args: &[&str], out: &Path) -> bool {
         let Some(ff) = crate::tools::which("ffmpeg") else { return false };
         std::process::Command::new(ff).args(["-hide_banner", "-loglevel", "error", "-y"]).args(args).arg(out).status().is_ok_and(|s| s.success()) && out.exists()
@@ -3335,5 +3480,397 @@ mod tests {
             }
         }
         assert_eq!(notices, 2, "每个被中断的录制提示一次放在哪");
+    }
+    // ---------------------------------------------------------------- 内网地址、socks 代理（1.0 第 1 阶段 C 块）
+
+    /// 一小段真的 MP4（入库前要过 ffprobe 的核对）。没有 ffmpeg / ffprobe 时 None
+    fn tiny_mp4(dir: &Path) -> Option<Vec<u8>> {
+        let p = dir.join("tiny-src.mp4");
+        if !make_media(&["-f", "lavfi", "-i", "testsrc2=size=160x90:rate=10", "-t", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart"], &p) || crate::tools::which("ffprobe").is_none() {
+            return None;
+        }
+        std::fs::read(&p).ok()
+    }
+
+    fn enc(s: &str) -> String {
+        url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
+    }
+
+    async fn run_job(core: &Core, req: AddRequest) -> Job {
+        let j = core.add(req).unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(60), core.wait(j.id)).await.expect("任务 60 秒没结束").unwrap()
+    }
+
+    fn blocked(j: &Job) -> bool {
+        j.state == JobState::Failed && j.fail.as_ref().is_some_and(|f| f.reason.as_deref() == Some("internal_address"))
+    }
+
+    /// S3 第 8.1 节（work/1.0/spikes/s3/scripts/extras.mjs 的 B 项）：只听回环的小服务。
+    /// 服务器模式：直接写它的地址、外网地址跳转到它、域名解析到它，三种都拒，小服务一次访问都收不到；
+    /// 桌面端模式：直链照旧能下（有人用它下自己 NAS 上的文件）；浏览器插件交来的地址两种模式都拒；设置里的 blockInternal 能改默认
+    #[tokio::test]
+    async fn internal_addresses_by_mode() {
+        use crate::net::{test_dns, testkit};
+        use std::sync::atomic::Ordering::SeqCst;
+        let dir = tempfile::tempdir().unwrap();
+        let Some(mp4) = tiny_mp4(dir.path()) else {
+            eprintln!("没有 ffmpeg（或者不带 libx264），跳过");
+            return;
+        };
+        let (addr, hits) = testkit::local_site(mp4).await;
+        let port = addr.port();
+        test_dns::set("pub-q.captae.test", &["127.0.0.1"], true);
+        test_dns::set("evil-q.captae.test", &["127.0.0.1"], false);
+        let secret = format!("http://127.0.0.1:{port}/internal-only.mp4");
+        let three = [secret.clone(), format!("http://pub-q.captae.test:{port}/go.mp4?to={}", enc(&secret)), format!("http://evil-q.captae.test:{port}/x.mp4")];
+        let ff = crate::tools::which("ffmpeg").unwrap().display().to_string();
+        let open = |name: &str, server: bool| {
+            let paths = Paths::portable(&dir.path().join(name));
+            paths.ensure().unwrap();
+            let o = Options { paths, sidecar_dir: None, restore: false };
+            async move {
+                if server {
+                    Core::open_server(o, Arc::new(crate::tools::DesktopRunner)).await.unwrap()
+                } else {
+                    Core::open(o).await.unwrap()
+                }
+            }
+        };
+
+        // ---- 服务器模式：默认拦
+        let srv = open("server", true).await;
+        assert!(srv.server_mode() && srv.block_internal());
+        // aria2c 指到一个不存在的程序：服务器模式下直链不该交给它（它自己跟着跳转走，拦不住）
+        srv.patch_settings(&serde_json::json!({"proxyMode": "none", "ffmpegPath": ff, "aria2Path": dir.path().join("no-aria2c").display().to_string()})).unwrap();
+        for u in &three {
+            let j = run_job(&srv, AddRequest { url: u.clone(), ..Default::default() }).await;
+            assert!(blocked(&j), "服务器模式没拒 {u}：{:?} {:?}", j.state, j.fail);
+            assert_eq!(j.fail.as_ref().unwrap().code, crate::errors::ErrorCode::Unavailable);
+        }
+        assert_eq!(hits.load(SeqCst), 0, "被拒的任务一个请求都不该到小服务");
+        // 外网的地址（替身）照常能下，用的是自己的下载器
+        let j = run_job(&srv, AddRequest { url: format!("http://pub-q.captae.test:{port}/ok.mp4"), ..Default::default() }).await;
+        assert_eq!(j.state, JobState::Done, "{:?} {:?}", j.fail, j.log);
+        let n1 = hits.load(SeqCst);
+        assert!(n1 > 0);
+        // 设置里写了 blockInternal: false（主人自己要下 NAS 上的文件）：不拦
+        srv.patch_settings(&serde_json::json!({"blockInternal": false, "aria2Path": ""})).unwrap();
+        assert!(!srv.block_internal());
+
+        // ---- 桌面端模式：默认不拦
+        let desk = open("desktop", false).await;
+        assert!(!desk.server_mode() && !desk.block_internal());
+        desk.patch_settings(&serde_json::json!({"proxyMode": "none", "ffmpegPath": ff})).unwrap();
+        // aria2 1.36（Ubuntu 22.04 的 apt 版）不认核心库给它的 --no-want-digest-header，直链本来就下不了（HANDOFF 里记着的老问题），那里跳过这一项
+        let aria2_ok = crate::tools::which("aria2c").and_then(|p| std::process::Command::new(p).arg("--version").output().ok()).is_some_and(|o| {
+            let v = String::from_utf8_lossy(&o.stdout).lines().next().unwrap_or("").to_string();
+            let mut n = v.rsplit(' ').next().unwrap_or("").split('.').filter_map(|x| x.parse::<u32>().ok());
+            (n.next().unwrap_or(0), n.next().unwrap_or(0)) >= (1, 37)
+        });
+        if aria2_ok {
+            let j = run_job(&desk, AddRequest { url: secret.clone(), ..Default::default() }).await;
+            assert_eq!(j.state, JobState::Done, "桌面端下回环地址上的文件应该照旧能下：{:?} {:?}", j.fail, j.log);
+            assert!(hits.load(SeqCst) > n1);
+        } else {
+            eprintln!("没有 aria2c（或者是不认新参数的 1.36），桌面端直链那一项跳过");
+        }
+        // 浏览器插件交来的（网页给的地址）：桌面端也拒。三种读法、三种标记
+        let n2 = hits.load(SeqCst);
+        for u in &three {
+            for req in [
+                AddRequest { url: u.clone(), origin: Some("extension".into()), ..Default::default() },
+                AddRequest { url: u.clone(), from_sniff: true, ..Default::default() },
+                AddRequest { url: u.clone(), origin: Some("share".into()), web: true, ..Default::default() },
+            ] {
+                let j = run_job(&desk, req).await;
+                assert!(blocked(&j), "桌面端没拒插件交来的 {u}：{:?} {:?}", j.state, j.fail);
+            }
+        }
+        // 服务器模式下插件交来的也拒（哪怕设置里关了默认的拦截）
+        let j = run_job(&srv, AddRequest { url: secret.clone(), origin: Some("extension".into()), ..Default::default() }).await;
+        assert!(blocked(&j), "{:?}", j.fail);
+        assert_eq!(hits.load(SeqCst), n2, "被拒的任务一个请求都不该到小服务");
+        // 桌面端设置里写 blockInternal: true：自己粘贴的也拒
+        desk.patch_settings(&serde_json::json!({"blockInternal": true})).unwrap();
+        let j = run_job(&desk, AddRequest { url: secret.clone(), ..Default::default() }).await;
+        assert!(blocked(&j), "{:?}", j.fail);
+        assert_eq!(hits.load(SeqCst), n2);
+    }
+
+    /// 用 ffmpeg 做一份 3 秒的 M3U8（主列表、分段列表、几个 .ts），放进 `dir/hls/`
+    fn tiny_hls(dir: &Path) -> bool {
+        let d = dir.join("hls");
+        std::fs::create_dir_all(&d).unwrap();
+        let ok = make_media(&["-f", "lavfi", "-i", "testsrc2=size=160x90:rate=10", "-t", "3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "10", "-f", "hls", "-hls_time", "1", "-hls_list_size", "0", "-hls_segment_filename", &d.join("s%d.ts").display().to_string()], &d.join("v.m3u8"));
+        ok && std::fs::write(d.join("master.m3u8"), "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=200000,RESOLUTION=160x90\nv.m3u8\n").is_ok()
+    }
+
+    /// S3 第 8.2 节（extras.mjs 的 C 项）：手动填 socks5 代理时，直链、M3U8、图集都经过代理（代理上有连接记录），不再悄悄直连。
+    /// 测试里的域名只有代理那头认得（本机解析不出来），所以直连的话根本下不下来；带用户名密码的代理也走得通，密码不出现在状态、任务记录里
+    #[tokio::test]
+    async fn socks_proxy_carries_direct_links_and_hls() {
+        use crate::net::testkit;
+        use std::sync::atomic::Ordering::SeqCst;
+        let dir = tempfile::tempdir().unwrap();
+        let Some(mp4) = tiny_mp4(dir.path()) else {
+            eprintln!("没有 ffmpeg（或者不带 libx264），跳过");
+            return;
+        };
+        let www = dir.path().join("www");
+        std::fs::create_dir_all(&www).unwrap();
+        std::fs::write(www.join("clip.mp4"), &mp4).unwrap();
+        assert!(tiny_hls(&www));
+        for n in ["1.jpg", "2.jpg"] {
+            assert!(make_media(&["-f", "lavfi", "-i", "testsrc2=size=64x64:rate=1", "-frames:v", "1"], &www.join(n)));
+        }
+        let (addr, hits) = testkit::site_dir(www).await;
+        let ff = crate::tools::which("ffmpeg").unwrap().display().to_string();
+        let names = vec![("dl-q.captae.test", addr), ("img-q.captae.test", addr), ("198.51.100.7", addr)];
+        let (port, log) = testkit::socks5(None, names.clone()).await;
+        let (port_auth, log_auth) = testkit::socks5(Some(("captae", "p@ss:w0rd")), names).await;
+        let through = |log: &std::sync::Arc<Mutex<Vec<String>>>, host: &str| log.lock().unwrap().iter().filter(|l| l.starts_with(&format!("CONNECT {host}:"))).count();
+
+        let paths = Paths::portable(&dir.path().join("home"));
+        paths.ensure().unwrap();
+        let core = Core::open(Options { paths, sidecar_dir: None, restore: false }).await.unwrap();
+        // 1. socks5h（代理那头解析域名）：直链
+        core.patch_settings(&serde_json::json!({"proxyMode": "manual", "proxyUrl": format!("socks5h://127.0.0.1:{port}"), "ffmpegPath": ff})).unwrap();
+        let j = run_job(&core, AddRequest { url: "http://dl-q.captae.test/clip.mp4".into(), ..Default::default() }).await;
+        assert_eq!(j.state, JobState::Done, "socks5h 下直链没下成：{:?} {:?}", j.fail, j.log);
+        assert!(through(&log, "dl-q.captae.test") > 0, "直链没经过代理：{:?}", log.lock().unwrap());
+        assert!(j.log.iter().any(|l| l.1.contains("socks")), "任务记录里要说一句换了下载器：{:?}", j.log);
+        // 2. M3U8：主列表、分段列表、每一段都经过代理
+        let before = through(&log, "dl-q.captae.test");
+        let n0 = hits.load(SeqCst);
+        let j = run_job(&core, AddRequest { url: "http://dl-q.captae.test/hls/master.m3u8".into(), ..Default::default() }).await;
+        assert_eq!(j.state, JobState::Done, "socks5h 下 M3U8 没下成：{:?} {:?}", j.fail, j.log);
+        assert!(hits.load(SeqCst) - n0 >= 5, "主列表、分段列表、3 段");
+        assert!(through(&log, "dl-q.captae.test") > before, "M3U8 没经过代理");
+        // 2.5 图集：每一张都经过代理（用的是同一个客户端，engine/gallery.rs）。图放在另一个名字下：同一个名字的连接会被接着用，代理上看不出新的记录
+        let img = |n: &str| crate::engine::gallery::Item { url: format!("http://img-q.captae.test/{n}"), alt: None, live: None };
+        let g = crate::engine::gallery::Gallery { title: "t".into(), author: None, page: "http://img-q.captae.test/post".into(), site: "小红书".into(), referer: "http://img-q.captae.test/".into(), items: vec![img("1.jpg"), img("2.jpg")] };
+        let env = crate::engine::gallery::Env { http: core.http(), jar: login::Auth::default().jar(), tools: core.toolbox() };
+        let pics = dir.path().join("pics");
+        std::fs::create_dir_all(&pics).unwrap();
+        let n0 = hits.load(SeqCst);
+        let got = crate::engine::gallery::download(&env, &g, &pics, |_, _, _| {}).await;
+        assert!(got.iter().all(|x| x.is_some()), "socks5h 下图集没下全");
+        assert_eq!(hits.load(SeqCst) - n0, 2);
+        assert!(through(&log, "img-q.captae.test") > 0, "图集没经过代理：{:?}", log.lock().unwrap());
+        // 3. socks5（本机解析域名，这里用写明 IP 的地址）
+        core.patch_settings(&serde_json::json!({"proxyUrl": format!("socks5://127.0.0.1:{port}")})).unwrap();
+        let j = run_job(&core, AddRequest { url: "http://198.51.100.7/clip.mp4".into(), ..Default::default() }).await;
+        assert_eq!(j.state, JobState::Done, "socks5 下直链没下成：{:?} {:?}", j.fail, j.log);
+        assert!(through(&log, "198.51.100.7") > 0);
+        // 4. 带用户名密码（密码里有 @ 和 :，要写成百分号编码）
+        let with_pass = format!("socks5h://captae:p%40ss%3Aw0rd@127.0.0.1:{port_auth}");
+        core.patch_settings(&serde_json::json!({"proxyUrl": with_pass})).unwrap();
+        let j = run_job(&core, AddRequest { url: "http://dl-q.captae.test/clip.mp4".into(), ..Default::default() }).await;
+        assert_eq!(j.state, JobState::Done, "带密码的 socks5h 下直链没下成：{:?} {:?} 代理：{:?}", j.fail, j.log, log_auth.lock().unwrap());
+        assert!(through(&log_auth, "dl-q.captae.test") > 0);
+        assert!(!log_auth.lock().unwrap().iter().any(|l| l.starts_with("AUTH-FAIL")));
+        let shown = format!("{:?} {}", j.log, crate::net::status(&core.settings()));
+        assert!(!shown.contains("p%40ss") && !shown.contains("p@ss") && !shown.contains("w0rd"), "密码露出来了：{shown}");
+        // 5. 密码不对：下不成，不会绕过代理直连
+        let n1 = hits.load(SeqCst);
+        core.patch_settings(&serde_json::json!({"proxyUrl": format!("socks5h://captae:wrong@127.0.0.1:{port_auth}")})).unwrap();
+        let j = run_job(&core, AddRequest { url: "http://dl-q.captae.test/clip.mp4".into(), ..Default::default() }).await;
+        assert_eq!(j.state, JobState::Failed);
+        assert_eq!(hits.load(SeqCst), n1, "代理认证没过时不该直连");
+        assert!(log_auth.lock().unwrap().iter().any(|l| l.starts_with("AUTH-FAIL")));
+        let raw = format!("{:?} {:?}", j.fail, j.log);
+        assert!(!raw.contains("wrong@"), "失败的原文里不该有代理密码：{raw}");
+    }
+    /// socks 代理下 yt-dlp 会让 ffmpeg 自己去读网络地址的两步（录 M3U8 的直播、只下一段）：ffmpeg 不支持 socks、给了也是直连，
+    /// 所以明说这一步做不了，yt-dlp 的下载不启动；换成 http 代理照常开始
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn socks_steps_that_need_ffmpeg_say_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("out");
+        let (live, live_pid) = fake_live_ytdlp(dir.path(), "exit 0");
+        // 点播的假 yt-dlp：读取时给一个 60 秒的视频；下载时只记下自己被启动了
+        let vod = dir.path().join("yt-dlp-vod");
+        let vod_ran = dir.path().join("vod.ran");
+        let info = r#"{"id":"v1","title":"点播测试","ext":"mp4","duration":60,"protocol":"https","url":"https://example.invalid/v.mp4","formats":[{"format_id":"h","url":"https://example.invalid/v.mp4","ext":"mp4","protocol":"https","vcodec":"avc1","acodec":"mp4a","width":640,"height":360}]}"#;
+        crate::tools::testkit::write_script(&vod, &format!("#!/bin/sh\nfor a; do if [ \"$a\" = \"-J\" ]; then echo '{info}'; exit 0; fi; done\necho ran > '{}'\nexit 1\n", vod_ran.display()));
+        let paths = Paths::portable(&dir.path().join("home"));
+        paths.ensure().unwrap();
+        let core = Core::open(Options { paths, sidecar_dir: None, restore: false }).await.unwrap();
+        let socks = serde_json::json!({"proxyMode": "manual", "proxyUrl": "socks5h://127.0.0.1:9"});
+        let no_socks = |j: &Job| j.state == JobState::Failed && j.fail.as_ref().is_some_and(|f| f.reason.as_deref() == Some("socks_proxy") && f.code == crate::errors::ErrorCode::Unsupported);
+
+        // 录直播（M3U8）
+        core.patch_settings(&socks).unwrap();
+        core.patch_settings(&serde_json::json!({"ytdlpPath": live.display().to_string()})).unwrap();
+        let j = run_job(&core, AddRequest { url: "https://example.com/live/9".into(), record_live: true, output_dir: Some(out.clone()), ..Default::default() }).await;
+        assert!(no_socks(&j), "{:?} {:?}", j.fail, j.log);
+        assert!(j.fail.as_ref().unwrap().message.contains("socks"), "{:?}", j.fail);
+        assert!(!live_pid.exists(), "录制不该启动");
+
+        // 只下一段
+        core.patch_settings(&serde_json::json!({"ytdlpPath": vod.display().to_string()})).unwrap();
+        let j = run_job(&core, AddRequest { url: "https://example.com/watch/1".into(), section: Some(Section { start: 5.0, end: Some(10.0), precise: false }), output_dir: Some(out.clone()), ..Default::default() }).await;
+        assert!(no_socks(&j), "{:?} {:?}", j.fail, j.log);
+        assert!(!vod_ran.exists(), "下载不该启动");
+        // 不只下一段的照常交给 yt-dlp（它自己认 socks）
+        let j = run_job(&core, AddRequest { url: "https://example.com/watch/2".into(), output_dir: Some(out.clone()), ..Default::default() }).await;
+        assert!(vod_ran.exists() && !no_socks(&j), "{:?}", j.fail);
+
+        // http 代理：只下一段照常开始
+        std::fs::remove_file(&vod_ran).unwrap();
+        core.patch_settings(&serde_json::json!({"proxyUrl": "http://127.0.0.1:9"})).unwrap();
+        let j = run_job(&core, AddRequest { url: "https://example.com/watch/3".into(), section: Some(Section { start: 5.0, end: Some(10.0), precise: false }), output_dir: Some(out.clone()), ..Default::default() }).await;
+        assert!(vod_ran.exists() && !no_socks(&j), "{:?}", j.fail);
+    }
+    // ---------------------------------------------------------------- 2026-10 安全扫描里的几条（F1、F5、F7 / F9、F13 / F14）
+
+    /// 不联网的 Core：yt-dlp 指到一个不存在的程序，加进去的任务马上失败，不会真去读网站
+    async fn offline_core(dir: &Path) -> Core {
+        let paths = Paths::portable(dir);
+        paths.ensure().unwrap();
+        let core = Core::open(Options { paths, sidecar_dir: None, restore: false }).await.unwrap();
+        core.patch_settings(&serde_json::json!({"proxyMode": "none", "ytdlpPath": dir.join("no-yt-dlp").display().to_string()})).unwrap();
+        core
+    }
+
+    /// F7、F9：AI 助手的 download（和 preset_run 带 url）不能用用户没许 AI 用的预设；查在 `Core::add` 里，哪条路进来的 agent 请求都管到。
+    /// 不存在的和不许用的回同一句话，试不出有哪些预设。界面、命令行照旧能用
+    #[tokio::test]
+    async fn agent_cannot_use_withheld_presets() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = offline_core(dir.path()).await;
+        let withheld = core.presets().into_iter().find(|p| !p.agent).expect("默认预设里有一个不许 AI 用的").name;
+        let allowed = core.presets().into_iter().find(|p| p.agent).unwrap().name;
+        let url = "https://example.com/watch/1";
+        let agent = |preset: &str| AddRequest { url: url.into(), preset: Some(preset.into()), origin: Some("agent:claude".into()), ..Default::default() };
+        let e1 = core.add(agent(&withheld)).unwrap_err().to_string();
+        assert!(e1.starts_with("PRESET_NOT_FOUND: "), "{e1}");
+        let e2 = core.add(agent("没有这个预设")).unwrap_err().to_string();
+        assert_eq!(e1.replace(&withheld, "X"), e2.replace("没有这个预设", "X"), "不存在的和不许用的要回同一句话");
+        assert!(core.jobs().is_empty(), "被拒的不该进队列");
+        // 经工具调用进来的两条路
+        for (tool, args) in [("download", serde_json::json!({"url": url, "preset": withheld, "wait": false})), ("preset_run", serde_json::json!({"url": url, "name": withheld}))] {
+            let e = crate::agent::call(&core, "claude", tool, args).await.unwrap_err().to_string();
+            assert!(e.starts_with("PRESET_NOT_FOUND: "), "{tool}: {e}");
+            assert_eq!(e, e1, "{tool}");
+        }
+        assert!(core.jobs().is_empty());
+        // 许 AI 用的预设、用户自己在界面上用不许 AI 用的预设：照旧
+        for req in [agent(&allowed), AddRequest { url: url.into(), preset: Some(withheld.clone()), origin: Some("ui".into()), ..Default::default() }, AddRequest { url: url.into(), preset: Some(withheld.clone()), ..Default::default() }] {
+            let j = core.add(req).unwrap();
+            let _ = core.act(j.id, JobAction::Cancel);
+        }
+    }
+
+    /// F1：格式、清晰度只收认得的（原来照原样拼进任务的格式那一栏）
+    #[tokio::test]
+    async fn add_checks_format_and_quality() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = offline_core(dir.path()).await;
+        let url = "https://example.com/watch/1";
+        let req = |format: Option<&str>, quality: Option<&str>| AddRequest { url: url.into(), format: format.map(str::to_string), quality: quality.map(str::to_string), origin: Some("agent:x".into()), ..Default::default() };
+        let long = "1".repeat(40);
+        for (f, q) in [(Some("<img src=x onerror=alert(1)>"), None), (Some("MP4<b>"), None), (Some("exe"), None), (None, Some("<svg/onload=1>")), (None, Some("1080p<i>")), (None, Some(long.as_str())), (Some("MP4"), Some("最高"))] {
+            assert!(core.add(req(f, q)).is_err(), "没拒 {f:?} {q:?}");
+        }
+        assert!(core.jobs().is_empty());
+        for (f, q) in [(None, None), (Some("MP4"), Some("1080p")), (Some("mp4"), Some("720P")), (Some("WebM"), Some("最高可用")), (Some("MKV"), Some("2160p")), (Some("保持原格式"), Some("")), (Some("ProRes 422"), Some("4K")), (Some("MP3"), Some("800 kbps")), (Some("AAC"), None), (Some("FLAC"), Some("1080"))] {
+            let j = core.add(req(f, q)).unwrap_or_else(|e| panic!("不该拒 {f:?} {q:?}：{e}"));
+            assert!(!j.fmt.contains('<'), "{}", j.fmt);
+            let _ = core.act(j.id, JobAction::Cancel);
+        }
+        // 预设步骤里写的清晰度也过同一道
+        let mut ps = core.presets();
+        ps.push(Preset { name: "怪预设".into(), steps: vec!["下载 <b>1080p</b>".into()], agent: true, dir: None });
+        core.set_presets(ps).unwrap();
+        assert!(core.add(AddRequest { url: url.into(), preset: Some("怪预设".into()), ..Default::default() }).is_err());
+    }
+
+    /// F5：「播放」只打开素材库里的、保存位置下面的媒体和文档；别的路径、别的类型（服务器起的 .hta、.command、.app）不交给系统默认程序
+    #[tokio::test]
+    async fn open_only_library_media() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let core = offline_core(&root.join("home")).await;
+        let movies = core.paths.movies.clone();
+        let put = |p: PathBuf| {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, b"x").unwrap();
+            p
+        };
+        let asset = |kind: &str, p: &Path| core.lib.add(&NewAsset { kind: kind.into(), title: "t".into(), path: p.to_path_buf(), ..Default::default() }).unwrap();
+        // 保存位置下面的媒体、字幕、文字稿：能开
+        for n in ["a.mp4", "b.MP3", "c.jpg", "d.srt", "e.txt", "sub/f.mkv"] {
+            let p = put(movies.join(n));
+            assert_eq!(core.openable(&p).unwrap_or_else(|e| panic!("{n}：{e}")), p);
+        }
+        // 保存位置下面、但不是媒体：不开
+        for n in ["trailer.hta", "run.command", "x.exe", "y.jar", "z.sh", "noext", "w.mp4.lnk", "page.html", "q.desktop"] {
+            let p = put(movies.join(n));
+            assert!(core.openable(&p).is_err(), "{n} 不该能打开");
+        }
+        std::fs::create_dir_all(movies.join("Evil.app")).unwrap();
+        assert!(core.openable(&movies.join("Evil.app")).is_err(), "文件夹（macOS 的 .app）不该能打开");
+        assert!(core.openable(&movies).is_err());
+        // 别处的文件：不在素材库里不开，进了素材库才开
+        let out = put(root.join("elsewhere/clip.mp4"));
+        assert!(core.openable(&out).is_err());
+        assert!(core.openable(Path::new("/etc/passwd")).is_err() && core.openable(&root.join("nope.mp4")).is_err());
+        asset("video", &out);
+        assert_eq!(core.openable(&out).unwrap(), out);
+        // 素材库里记着、可是类型不对的（旧版本下到的 .hta）：不开
+        let bad = put(root.join("elsewhere/old.hta"));
+        asset("video", &bad);
+        assert!(core.openable(&bad).is_err());
+        // 符号链接按它指到的真文件算
+        #[cfg(unix)]
+        {
+            let secret = put(root.join("elsewhere/secret.mp4"));
+            let script = put(root.join("elsewhere/run.sh"));
+            std::os::unix::fs::symlink(&secret, movies.join("link1.mp4")).unwrap();
+            std::os::unix::fs::symlink(&script, movies.join("link2.mp4")).unwrap();
+            assert!(core.openable(&movies.join("link1.mp4")).is_err(), "指到保存位置外面、不在素材库里的文件");
+            assert!(core.openable(&movies.join("link2.mp4")).is_err());
+        }
+        // 存下的网页（素材库里的 page）、复刻整站里的定格版：能开；别的 .html 不开
+        let page = put(core.paths.documents.join("存下的网页.html"));
+        asset("page", &page);
+        assert_eq!(core.openable(&page).unwrap(), page);
+        let site = core.paths.documents.join("站点 2026-12-03");
+        let snap = put(site.join("snapshots/p01.html"));
+        let js = put(site.join("files/ex.com/app.js"));
+        asset("site", &site);
+        assert_eq!(core.openable(&snap).unwrap(), snap);
+        assert!(core.openable(&js).is_err());
+    }
+
+    /// F13、F14：M3U8 的分片目录原来按链接的 FNV-1a 哈希命名（构造得出同名的另一条链接），目录里已有的 `NNNNN.seg` 一律当成自己下好的。
+    /// 这里直接在旧名字的目录里放几片假的：改之前它们被当成下好的分片拼进成品（成品是坏的），改之后不认、旧目录删掉、照常下完
+    #[tokio::test]
+    async fn planted_segments_are_not_reused() {
+        use crate::net::testkit;
+        let dir = tempfile::tempdir().unwrap();
+        let www = dir.path().join("www");
+        std::fs::create_dir_all(&www).unwrap();
+        if !tiny_hls(&www) || crate::tools::which("ffprobe").is_none() {
+            eprintln!("没有 ffmpeg（或者不带 libx264），跳过");
+            return;
+        }
+        let (addr, hits) = testkit::site_dir(www).await;
+        let paths = Paths::portable(&dir.path().join("home"));
+        paths.ensure().unwrap();
+        let core = Core::open(Options { paths: paths.clone(), sidecar_dir: None, restore: false }).await.unwrap();
+        core.patch_settings(&serde_json::json!({"proxyMode": "none", "ffmpegPath": crate::tools::which("ffmpeg").unwrap().display().to_string()})).unwrap();
+        let media = format!("http://{addr}/hls/v.m3u8");
+        let legacy = paths.work.join(format!("hls-{}", crate::util::url_key(&media)));
+        std::fs::create_dir_all(legacy.join("v")).unwrap();
+        for i in 0..3 {
+            std::fs::write(legacy.join("v").join(format!("{i:05}.seg")), b"planted by another job").unwrap();
+        }
+        let j = run_job(&core, AddRequest { url: format!("http://{addr}/hls/master.m3u8"), ..Default::default() }).await;
+        assert_eq!(j.state, JobState::Done, "{:?} {:?}", j.fail, j.log);
+        assert!(hits.load(std::sync::atomic::Ordering::SeqCst) >= 5, "3 个分片都该真的去下");
+        assert!(!legacy.exists(), "旧名字的目录不再用，删掉");
     }
 }

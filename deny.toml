@@ -1,0 +1,84 @@
+# cargo-deny 的配置：CI（.github/workflows/ci.yml 的 audit）和发版前跑 `cargo deny check`。
+# 查四样：依赖里已知的漏洞和没人维护的包（advisories）、许可证（licenses）、不许用的包（bans）、包从哪来（sources）。
+# 本机运行：cargo install cargo-deny --locked，然后在仓库根目录 cargo deny check
+# 新冒出来一条时：先 `cargo update -p <包>` 看能不能升级解决；升不了的在下面 ignore 里加一条，写明为什么不影响 Captae、什么时候能去掉。
+
+[graph]
+# 只看真的会编进安装包和手机端的平台
+targets = [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-apple-ios",
+    "aarch64-linux-android",
+]
+
+[advisories]
+version = 2
+# 被作者撤回的版本：报错（撤回多半是因为有问题），`cargo update -p <包>` 就能换掉
+yanked = "deny"
+ignore = [
+    # ---- pgp 0.21（只用来验证 yt-dlp 官方发布的签名，updater.rs）带进来的三个。pgp 0.21.1 是现在最新的，升不了；
+    #      Captae 手里没有任何私钥，只做「拿编进程序的公钥验签」，下面三条都要有私钥运算或者特定的编译方式才成立。pgp 换了依赖以后去掉
+    { id = "RUSTSEC-2023-0071", reason = "rsa 0.9 的私钥运算有计时旁路（Marvin Attack）。Captae 只用公钥验签，没有私钥运算；修好的 rsa 0.10 要等 pgp 换过去" },
+    { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5 里本该等时的运算不等时，泄露的是参与运算的秘密数。经 pgp → cx448 进来，Captae 只验签、没有秘密数；修好的 0.7.6 要等 pgp 换过去" },
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 的 AVX-512 后端算错。4.1.3 只有用 nightly 编译器编才会选到这个后端，Captae 的安装包都用 stable 编；修好的 5.1 要等 pgp（ed25519-dalek）换过去" },
+    # ---- 没人维护（不是漏洞），都是 Tauri 带进来的，Captae 自己换不掉。Tauri 换掉以后去掉
+    { id = "RUSTSEC-2024-0370", reason = "proc-macro-error 没人维护。只在编译时用（glib-macros 的过程宏，Linux 版的 gtk 0.18 带进来），不进安装包；要等 Tauri 换到 gtk4" },
+    { id = "RUSTSEC-2026-0370", reason = "zvariant 并进了 zbus 6，单独的包不再维护。经 tauri-plugin-opener、tauri-plugin-single-instance 的 zbus 5 进来（只在 Linux 上）；要等这两个插件换到 zbus 6" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names：同上，并进了 zbus 6" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive：同上，并进了 zbus 6" },
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.8
+# 白名单照 docs/LICENSING.md 和 THIRD_PARTY_NOTICES.md：链接进程序的依赖只许这些宽松的许可证，加上 MPL-2.0（不改动、列出源码地址）。
+# GPL / LGPL / AGPL 的库不许链接进来（yt-dlp、FFmpeg、aria2 是独立程序，不在这里查）。加了新的许可证要同时更新那两份文档和 licenses/（scripts/gen-licenses.py）
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "BSL-1.0",
+    "CC0-1.0",
+    "Unlicense",
+    "Unicode-3.0",
+    "MPL-2.0",
+    # 只有 webpki-roots（Mozilla 的根证书表）
+    "CDLA-Permissive-2.0",
+]
+# Captae 自己的几个包是 AGPL-3.0-or-later：只给它们放行，依赖里出现 AGPL 的照样报错
+exceptions = [
+    { allow = ["AGPL-3.0-or-later"], crate = "captae-core" },
+    { allow = ["AGPL-3.0-or-later"], crate = "captae-cli" },
+    { allow = ["AGPL-3.0-or-later"], crate = "captae-desktop" },
+    { allow = ["AGPL-3.0-or-later"], crate = "captae-mobile" },
+    { allow = ["AGPL-3.0-or-later"], crate = "captae-remote" },
+    { allow = ["AGPL-3.0-or-later"], crate = "captae-api" },
+]
+
+[bans]
+# 同一个包的几个版本并存不管（Tauri 和核心库各带一份 reqwest、base64 这类，有 60 来组，Captae 管不了）
+multiple-versions = "allow"
+# 工作区里的包互相用 path 依赖、不写版本，cargo-deny 把它算成通配（这几个包没标 publish = false）：不查这一项
+wildcards = "allow"
+deny = [
+    # 核心库的 HTTPS 一律走 rustls（reqwest 的 rustls-tls）：不引入 OpenSSL，交叉编译和各平台的行为才一致
+    { crate = "openssl-sys", reason = "用 rustls，不链接 OpenSSL" },
+    { crate = "native-tls", reason = "用 rustls，不走系统的 TLS 库" },
+]
+
+[sources]
+# 只许从 crates.io 来，不许 git 依赖和别的源
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
