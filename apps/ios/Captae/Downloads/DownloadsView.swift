@@ -147,7 +147,7 @@ private struct JobMenuItems: View, Equatable {
     // 换设备：等电脑上线的可以改成在手机上下；手机上还没下完的可以交给电脑。电脑上已经在跑的不换
     if computer != nil {
       if item.hold == .waitingComputer {
-        Button("在手机上下", systemImage: "iphone") { act(.moveToPhone) }
+        Button(ThisDevice.line { String(localized: "在\($0)上下") }, systemImage: ThisDevice.icon) { act(.moveToPhone) }
       } else if item.placement == .phone && (j.state.isActive || j.state == .failed) {
         Button("在电脑上下", systemImage: "laptopcomputer") { act(.moveToComputer) }
       }
@@ -181,10 +181,10 @@ private struct EmptyDownloads: View {
   ]
 
   /// 副标题照桌面端写法，按版本说清楚能下什么：上架版 YouTube 这类网站只能交给电脑（计划 2）
-  private var subtitle: LocalizedStringKey {
+  private var subtitle: String {
     model.appStoreBuild
-      ? "直链和 M3U8 在这台手机上下，YouTube、B 站这类网站交给电脑下"
-      : "YouTube、B 站、X、抖音等上千个网站都可以，M3U8 和直链也行"
+      ? ThisDevice.line { String(localized: "直链和 M3U8 在这台\($0)上下，YouTube、B 站这类网站交给电脑下") }
+      : String(localized: "YouTube、B 站、X、抖音等上千个网站都可以，M3U8 和直链也行")
   }
 
   var body: some View {
@@ -196,7 +196,7 @@ private struct EmptyDownloads: View {
           .font(.cpHero)
           .foregroundStyle(Palette.ink)
           .multilineTextAlignment(.center)
-        Text(subtitle)
+        Text(verbatim: subtitle)
           .font(.cpSecondary)
           .foregroundStyle(Palette.ink3)
           .multilineTextAlignment(.center)

@@ -60,6 +60,48 @@ enum Site {
 }
 
 /// 中文里夹名字时，名字是英文、数字开头 / 结尾的那一边加空格：「登录 YouTube」「登录哔哩哔哩」（桌面端 format.ts `cjk`）
+/// 句子里说「这台设备」的那个词，和带着它的整句话。
+/// 原文里写的是「手机」；在 iPad 上换成「iPad」（「用这台 iPad 扫电脑上的二维码」）。指电脑上菜单名的「设置 › 手机」不在此列，那是电脑上的名字。
+/// 写法：`ThisDevice.line { String(localized: "用这台\($0)扫电脑上的二维码") }`。整句是一个词条（键里是 %@），别的语言的译文把这个词放在自己的位置上；
+/// 填进去的词以字母开头、结尾，又紧挨着汉字或假名时两边各空一格（和 cjk() 同一个规矩），所以原文里占位符两边不要自己加空格
+enum ThisDevice {
+  static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+  /// 「手机」或者「iPad」
+  static var noun: String { isPad ? "iPad" : String(localized: "手机") }
+  /// 单独当标签用的（分享卡里「电脑 / 手机」那个分段）：别的语言里首字母要大写，和句子里的那个词不是同一条
+  static var title: String { isPad ? "iPad" : String(localized: "device.phone.title", defaultValue: "手机") }
+  /// 图标
+  static var icon: String { isPad ? "ipad" : "iphone" }
+
+  /// 填好这台设备的整句话
+  static func line(_ make: (String) -> String) -> String {
+    spaced(make(mark + noun + mark))
+  }
+
+  /// 夹在词两边的记号（看不见的「词连接符」，译文里不会出现它），用来在填好的句子里找到这个词的两头
+  private static let mark = "\u{2060}"
+
+  /// 去掉记号；词的那一头是字母或数字、外面紧挨着的又是汉字假名这类（不是空格、标点、字母）时补一个空格
+  static func spaced(_ s: String) -> String {
+    func latin(_ c: Character?) -> Bool { c.map { $0.isASCII && ($0.isLetter || $0.isNumber) } ?? false }
+    func wide(_ c: Character?) -> Bool { c.map { !$0.isASCII && ($0.isLetter || $0.isNumber) } ?? false }
+    let parts = s.components(separatedBy: mark)
+    // 记号成对出现：奇数位上的是填进去的词
+    guard parts.count >= 3, parts.count % 2 == 1 else { return parts.joined() }
+    var out = ""
+    for (i, p) in parts.enumerated() {
+      if i % 2 == 1 {
+        if latin(p.first), wide(out.last) { out += " " }
+        out += p
+        if latin(p.last), wide(parts[i + 1].first) { out += " " }
+      } else {
+        out += p
+      }
+    }
+    return out
+  }
+}
+
 func cjk(_ a: String, _ name: String, _ b: String = "") -> String {
   func ascii(_ c: Character?) -> Bool { c.map { $0.isASCII && ($0.isLetter || $0.isNumber) } ?? false }
   let left = !a.isEmpty && ascii(name.first) ? " " : ""

@@ -281,7 +281,7 @@ extension AppModel {
         let r = hub.moveToPhone(ids: [j.id])
         for m in r.moved { apply(.job(m)) }
         if !r.kept.isEmpty {
-          notice = AppNotice(title: cjk("", j.siteName, String(localized: "的视频在电脑上下")), text: String(localized: "这台手机只下直链和 M3U8，这一条留着等电脑"))
+          notice = AppNotice(title: cjk("", j.siteName, String(localized: "的视频在电脑上下")), text: ThisDevice.line { String(localized: "这台\($0)只下直链和 M3U8，这一条留着等电脑") })
         }
       default: break
       }
@@ -410,7 +410,7 @@ extension AppModel {
       savingAssets[p.id] = a
       applySave(p)
     } catch {
-      notice = AppNotice(title: String(localized: "没能开始存到手机"), text: error.localizedDescription)
+      notice = AppNotice(title: ThisDevice.line { String(localized: "没能开始存到\($0)") }, text: error.localizedDescription)
     }
   }
 
@@ -468,7 +468,7 @@ extension AppModel {
       }
     case .failed:
       saving[p.assetId] = nil
-      notice = AppNotice(title: String(localized: "没能存到手机"), text: p.error?.message ?? "")
+      notice = AppNotice(title: ThisDevice.line { String(localized: "没能存到\($0)") }, text: p.error?.message ?? "")
     case .cancelled:
       saving[p.assetId] = nil
       savingAssets[p.id] = nil

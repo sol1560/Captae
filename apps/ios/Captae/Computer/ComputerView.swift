@@ -87,15 +87,16 @@ struct ComputerView: View {
           Text("和电脑配对")
             .font(.cpTitle)
             .foregroundStyle(Palette.ink)
-          Text("配好以后，手机上的链接可以交给电脑下，也能看电脑上的素材库")
+          Text(verbatim: ThisDevice.line { String(localized: "配好以后，\($0)上的链接可以交给电脑下，也能看电脑上的素材库") })
             .font(.cpMeta)
             .foregroundStyle(Palette.ink3)
             .fixedSize(horizontal: false, vertical: true)
         }
         VStack(alignment: .leading, spacing: 12) {
-          StepLine(n: 1, text: "在电脑上打开 Captae › 设置 › 手机，打开「让手机连接」")
-          StepLine(n: 2, text: "用这台手机扫电脑上的二维码")
-          StepLine(n: 3, text: "好了。以后打开 Captae 会自动连上")
+          // 第 1 步里的「设置 › 手机」「让手机连接」是电脑上的名字，iPad 上也这么写
+          StepLine(n: 1, text: String(localized: "在电脑上打开 Captae › 设置 › 手机，打开「让手机连接」"))
+          StepLine(n: 2, text: ThisDevice.line { String(localized: "用这台\($0)扫电脑上的二维码") })
+          StepLine(n: 3, text: String(localized: "好了。以后打开 Captae 会自动连上"))
         }
         Button("扫码配对", systemImage: "qrcode.viewfinder") {
           scanning = true
@@ -191,7 +192,11 @@ struct ComputerView: View {
             if model.isDemo { return }
             model.moveWaitingToPhone()
           } label: {
-            Label(movable.count == model.waiting.count ? "都改成在这台手机上下" : "这 \(movable.count) 个改成在这台手机上下", systemImage: "iphone")
+            Label(
+              movable.count == model.waiting.count
+                ? ThisDevice.line { String(localized: "都改成在这台\($0)上下") }
+                : ThisDevice.line { String(localized: "这 \(movable.count) 个改成在这台\($0)上下") },
+              systemImage: ThisDevice.icon)
               .frame(maxWidth: .infinity)
           }
           .buttonStyle(.secondaryLarge)
@@ -211,7 +216,7 @@ struct ComputerView: View {
       .card()
       .padding(.top, 14)
 
-      Text("在电脑上，这台手机叫「\(model.phoneName)」，配对过的手机可以在电脑的「设置 › 手机」里撤销")
+      Text(verbatim: ThisDevice.line { String(localized: "在电脑上，这台\($0)叫「\(model.phoneName)」，可以在电脑的「设置 › 手机」里撤销配对") })
         .font(.cpMeta)
         .foregroundStyle(Palette.ink3)
         .fixedSize(horizontal: false, vertical: true)
@@ -274,7 +279,7 @@ struct ComputerView: View {
 
   /// 「等电脑上线」下面那句：上架版改不动的那几条另外说一句
   private var waitingFooter: String {
-    let base = String(localized: "回到同一个 Wi-Fi 后自动发过去。急着要的话，可以改成在这台手机上下")
+    let base = ThisDevice.line { String(localized: "回到同一个 Wi-Fi 后自动发过去。急着要的话，可以改成在这台\($0)上下") }
     guard movable.count < model.waiting.count else { return base }
     return base + String(localized: "；YouTube 这类网站的只能在电脑上下，会留着等电脑")
   }
@@ -286,7 +291,7 @@ private struct ComputerStatusLine: View {
 
   /// 版本 RemoteHub 现在不给，没有时不写
   private var statusText: String {
-    if computer.needsPairing { return String(localized: "要重新配对：在电脑上被撤销了，或者这台手机的钥匙串清掉了") }
+    if computer.needsPairing { return ThisDevice.line { String(localized: "要重新配对：在电脑上被撤销了，或者这台\($0)的钥匙串清掉了") } }
     if computer.connecting { return String(localized: "正在连接…") }
     if computer.online {
       // 没有在下的就不写「正在下 0 个」
@@ -402,7 +407,8 @@ struct ComputerDetailView: View {
         .card()
         .padding(.top, 6)
 
-        Text("撤销以后，这台手机不能再把链接发给这台电脑，也看不到它的素材库，等它上线的任务一起去掉。要再用就重新配对。电脑那边「已配对的手机」里还有这台手机，到电脑的「设置 › 手机」里撤销")
+        // 「已配对的手机」「设置 › 手机」是电脑上的名字，不跟着设备变
+        Text(verbatim: ThisDevice.line { String(localized: "撤销以后，这台\($0)不能再把链接发给这台电脑，也看不到它的素材库，等它上线的任务一起去掉。要再用就重新配对。电脑那边「已配对的手机」里还留着它，到电脑的「设置 › 手机」里撤销") })
           .font(.cpMeta)
           .foregroundStyle(Palette.ink3)
           .fixedSize(horizontal: false, vertical: true)
@@ -426,7 +432,8 @@ struct ComputerDetailView: View {
 /// 三步说明里的一步：圆圈数字 + 一句话
 private struct StepLine: View {
   var n: Int
-  var text: LocalizedStringKey
+  /// 已经按当前语言写好的一句（有的要填这台设备是手机还是 iPad）
+  var text: String
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 10) {

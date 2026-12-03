@@ -476,7 +476,7 @@ private struct SavingProgress: View {
           .monospacedDigit()
           .foregroundStyle(Palette.ink)
       }
-      ProgressBar(value: progress.fraction, label: "存到手机的进度")
+      ProgressBar(value: progress.fraction, label: ThisDevice.line { String(localized: "存到\($0)的进度") })
       HStack {
         Text("\(Fmt.mb(total * progress.fraction)) / \(Fmt.mb(total))\(remaining)")
           .font(.cpMeta)
