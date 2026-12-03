@@ -20,6 +20,10 @@ enum Motion {
   static let tint = Animation.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.12)
   /// 取消、移除：150ms ease-out-quint（MOTION c3；退场比进场短，审查第 6 条）
   static let exit = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.15)
+  /// 整格进出（窄的时候详情盖到列表上、收回去）：弹簧 0.35s，不回弹。比状态互换的 0.3s 略长：整格那么大、要走一整屏宽（MOTION 1.2「超过的要说得出理由」）
+  static let page = Animation.spring(duration: 0.35, bounce: 0)
+  /// 上面那个弹簧的时长：松手以后带着手的速度接着走时用（`interpolatingSpring(duration:bounce:initialVelocity:)`）
+  static let pageDuration = 0.35
   /// 进度条：匀速，时长等于核心推进度的间隔（手机上每 250ms 一次，MOTION c5），看起来一直在往前走
   static let progress = Animation.linear(duration: 0.25)
 }
