@@ -1,4 +1,5 @@
-//! 小红书的图文笔记（2026-11-30，参考 sdown）：桌面端粘笔记链接也能下原图和实况图（原来报「这是图片帖，用插件下」）。
+//! 小红书的图文笔记（2026-11-30，参考 sdown）：粘笔记链接也能下原图和实况图（原来报「这是图片帖，用插件下」）。
+//! 只依赖 Captae 里的小红书登录状态，桌面端、命令行、服务器都一样；没有登录状态时不读，交回 yt-dlp。
 //!
 //! 1. 短链（xhslink.com）先跟一次跳转。
 //! 2. 带这个网站的登录状态请求笔记网页，读里面的 `window.__INITIAL_STATE__`（JSON，里面的 `undefined` 换成 null）：
@@ -201,9 +202,9 @@ async fn fetch_page(http: &reqwest::Client, u: &str, test: Option<&str>, jar: Op
 
 /// 小红书的图文笔记：读成图集。不是小红书的笔记、是视频笔记、没有小红书的登录状态（没登录，或者设置成从浏览器读）时返回 None，
 /// 照旧交给 yt-dlp：视频笔记它不登录也能下；图文它报「图片帖」，`ytdlp::probe_url` 再翻成「要登录」。
-/// 只在桌面端读（有看不见的网页的那一端）：手机上下好的图集现在只会把第一张存进相册，先不做
+/// 只靠登录状态和普通的请求，不用网页环境：桌面端、命令行、服务器都能读（1.0 起；原来只在桌面端读）。
+/// 手机端不读，见 [`Xiaohongshu`] 的 `ready`
 pub async fn probe(http: &reqwest::Client, url: &str, jar: Option<&crate::login::Jar>) -> Option<Result<Gallery, Failure>> {
-    crate::webpage::reader()?;
     let start = if is_short(url) {
         let r = tokio::time::timeout(Duration::from_secs(15), http.get(url).send()).await.ok()?.ok()?;
         r.url().to_string()
@@ -266,6 +267,11 @@ impl crate::sites::Site for Xiaohongshu {
         crate::sites::Login::Required("小红书")
     }
 
+    /// 手机端不读：手机上下好的图集现在只会把第一张存进相册，先不做（原来靠「只有桌面端有隐藏网页」挡着）
+    fn ready(&self, tools: &crate::tools::Toolbox) -> bool {
+        tools.runner.kind() == "desktop"
+    }
+
     fn probe<'a>(&'a self, cx: &'a crate::sites::Cx<'a>, url: &'a str) -> futures_util::future::BoxFuture<'a, Option<Result<crate::engine::ytdlp::Probed, Failure>>> {
         Box::pin(async move {
             let jar = cx.req.auth.map(|a| a.jar());
@@ -286,6 +292,27 @@ impl crate::sites::Site for Xiaohongshu {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// 没有小红书的登录状态：不读、不联网，交回 yt-dlp（没有桌面端的隐藏网页也一样，命令行和服务器就是这种情况）；
+    /// yt-dlp 说「图片帖」时翻成「要登录」；手机端不归这个模块读
+    #[tokio::test]
+    async fn without_sign_in_goes_back_to_ytdlp() {
+        use crate::sites::Site;
+        if std::env::var_os("CAPTAE_TEST_XHS_ORIGIN").is_some() {
+            return;
+        }
+        let http = reqwest::Client::new();
+        let url = "https://www.xiaohongshu.com/explore/6b07ec1b000000002303f531?xsec_token=AB";
+        assert!(probe(&http, url, None).await.is_none());
+        let empty = crate::login::Auth::default().jar();
+        assert!(probe(&http, url, Some(&empty)).await.is_none());
+        let f = Xiaohongshu.retell(url, errors::image_post("ERROR: [XiaoHongShu] No video formats found!"));
+        assert_eq!(f.code, ErrorCode::NeedLogin);
+        let other = errors::by_code(ErrorCode::Network, url, "timeout");
+        assert_eq!(Xiaohongshu.retell(url, other.clone()), other);
+        assert!(Xiaohongshu.ready(&crate::tools::Toolbox::default()));
+        assert!(!Xiaohongshu.ready(&crate::tools::Toolbox::default().with_runner(std::sync::Arc::new(crate::tools::InProcessRunner))));
+    }
 
     #[test]
     fn ids_and_links() {
