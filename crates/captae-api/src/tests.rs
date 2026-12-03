@@ -572,7 +572,7 @@ async fn entries_and_allow_list() {
             t.call(cmd, json!({})).await.forbidden();
         }
     }
-    // 表里的 65 条：手机只调得到登记了 Lan 的那 9 条，别的全是 403；连请求体不是 JSON 也先看权限
+    // 表里的 65 条：手机只调得到登记了 Lan 的那 13 条，别的全是 403；连请求体不是 JSON 也先看权限
     let mut lan_ok = vec![];
     for c in COMMANDS {
         let r = lan.http.post(format!("{}/api/{}", lan.base, c.name)).body("{不是 JSON").send().await.unwrap();
@@ -582,7 +582,7 @@ async fn entries_and_allow_list() {
             (allowed, st) => panic!("{}：表里 Lan = {allowed}，回了 {st}", c.name),
         }
     }
-    assert_eq!(lan_ok.len(), 9, "{lan_ok:?}");
+    assert_eq!(lan_ok.len(), 13, "{lan_ok:?}");
     // 改设置、删素材：网页版的主人能调，手机不能
     lan.call("set_settings", json!({"patch": {"concurrency": 9}})).await.forbidden();
     assert_ne!(lan.core.settings().concurrency, 9);

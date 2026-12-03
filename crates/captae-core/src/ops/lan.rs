@@ -4,10 +4,22 @@
 //! 看到的任务和素材里没有电脑上的文件路径（文件、封面按素材编号另外取）。两处入口用同一套规则，写在这里。
 
 use crate::library::Asset;
-use crate::model::{AddRequest, Job};
+use crate::model::{AddRequest, Job, Section};
+use crate::tasks::TaskStatus;
 use crate::{tr, Core};
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
+
+/// 这台电脑会的、手机用得上的事（`GET /v1/info` 的 `caps`，1.0 第 4 阶段加的）。
+/// 手机按名字决定带不带新参数、调不调新地址、界面上出不出对应的入口；0.5.0 的电脑端不报这一项，就是一样都不会。
+/// - `categories`：`GET /v1/categories`，`/v1/library` 认 `category`
+/// - `cues`、`cues_search`：某条素材的逐句字幕、搜台词
+/// - `section`：加任务时认 `section`（只下一段）
+/// - `edl`：读写剪辑方案；`timeline`：关键帧、时间轴的小图、带范围的波形；`export`：按方案导出、看进度、取消
+/// - `playable`：系统播放器能不能放、换封装的那一份
+///
+/// 画面搜索（`frames_search`）的地址合进来以后在这里加一项
+pub const CAPS: &[&str] = &["categories", "cues", "cues_search", "section", "edl", "timeline", "export", "playable"];
 
 /// 手机发来的链接：去掉两头的空白，只认 http / https，最长 4096 个字符
 pub fn clean_url(url: &str) -> Result<String> {
@@ -25,6 +37,16 @@ pub const ADD_FIELDS: &[&str] = &["url", "quality", "format", "audio_only", "pre
 /// 手机加任务：只认链接、清晰度、格式、只要声音、预设名。来源记成 `remote:<手机名>`，桌面端写「来自 iPhone」
 pub fn add_request(url: &str, quality: Option<String>, format: Option<String>, audio_only: bool, preset: Option<String>, phone: &str) -> Result<AddRequest> {
     Ok(AddRequest { url: clean_url(url)?, quality, format, audio_only, preset, origin: Some(format!("remote:{phone}")), ..Default::default() })
+}
+
+/// 同 [`add_request`]，另外认「只下一段」（`section`：起止秒数；1.0 第 4 阶段加的）。时间段不对（结束早于开始、从头到尾）在这里就拒掉
+pub fn add_request_with(url: &str, quality: Option<String>, format: Option<String>, audio_only: bool, preset: Option<String>, section: Option<Section>, phone: &str) -> Result<AddRequest> {
+    let mut r = add_request(url, quality, format, audio_only, preset, phone)?;
+    if let Some(s) = &section {
+        s.check().map_err(|m| anyhow!(m))?;
+    }
+    r.section = section;
+    Ok(r)
 }
 
 /// 任务给手机看的样子：去掉电脑上的文件路径、录直播的中间目录、本机的封面文件路径
@@ -79,5 +101,89 @@ pub fn strip_cue_groups(v: &mut Value) {
                 strip_asset(a);
             }
         }
+    }
+}
+
+/// 一句要回给手机的说明里有没有电脑上的路径（文件不在了、ffmpeg 报的错里常带着完整路径）：有就换成一句不带路径的。
+/// 认的是保存位置、数据目录这几处和用户的主目录
+pub fn scrub(core: &Core, msg: &str) -> String {
+    let p = &core.paths;
+    let mut roots: Vec<String> = [&p.data, &p.work, &p.movies, &p.music, &p.pictures, &p.documents, &p.thumbs, &p.shares].iter().map(|x| x.display().to_string()).collect();
+    roots.push(core.settings().save_dir.clone());
+    for k in ["HOME", "USERPROFILE"] {
+        roots.extend(std::env::var(k).ok());
+    }
+    // 目录各退一层也算（「影片 › Captae」的上一层就是用户的影片文件夹）
+    let parents: Vec<String> = [&p.data, &p.movies, &p.music, &p.pictures, &p.documents].iter().filter_map(|x| x.parent()).map(|x| x.display().to_string()).collect();
+    roots.extend(parents);
+    if roots.iter().any(|r| r.len() > 3 && msg.contains(r.as_str())) {
+        return tr!("电脑上没有做成，原因在电脑上的 Captae 里看");
+    }
+    msg.to_string()
+}
+
+/// 「按剪辑方案导出」的任务给手机看的样子：进度、第几段、做完以后几个文件多长；没有电脑上的路径（`assets` 是导出好以后新素材的编号）。
+/// 别的后台任务（转换、字幕……）不给手机，回 None
+pub fn export_json(core: &Core, t: &TaskStatus, assets: Option<&[i64]>) -> Option<Value> {
+    if t.kind != "export" {
+        return None;
+    }
+    let r = t.result.as_ref();
+    let err = match t.st {
+        "cancel" => Some(crate::tasks::CANCELLED.to_string()),
+        "err" => Some(scrub(core, t.err.as_deref().unwrap_or_default())),
+        _ => None,
+    };
+    Some(json!({
+        "id": t.id,
+        "assetId": t.asset_id,
+        "title": t.title,
+        "pct": t.pct,
+        "st": t.st,
+        "note": t.note,
+        "eta": t.eta,
+        "step": t.step,
+        "err": err,
+        "files": r.and_then(|r| r["files"].as_array().map(Vec::len)),
+        "secs": r.and_then(|r| r["secs"].as_f64()),
+        "ranges": r.map(|r| r["ranges"].clone()),
+        "assetIds": assets,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn scrub_and_export_shape() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::open(crate::Options { paths: crate::Paths::portable(dir.path()), sidecar_dir: None, restore: false }).await.unwrap();
+        let inside = core.paths.movies.join("片子.mp4").display().to_string();
+        assert!(!scrub(&core, &format!("文件已经不在了：{inside}")).contains(&inside));
+        assert_eq!(scrub(&core, "还没有标出要留的片段"), "还没有标出要留的片段");
+        let mut t = TaskStatus { id: 7, kind: "export".into(), title: "导出「片子」的 2 段".into(), asset_id: Some(3), pct: 40.0, st: "run", result: None, err: None, note: Some("正在导出第 1 段，共 2 段".into()), eta: None, src: None, step: Some((1, 2)) };
+        let v = export_json(&core, &t, None).unwrap();
+        assert_eq!((v["id"].as_u64(), v["assetId"].as_i64(), v["st"].as_str(), v["step"].clone()), (Some(7), Some(3), Some("run"), json!([1, 2])));
+        // 做完：只说几个文件、多长，不带路径
+        t.st = "ok";
+        t.result = Some(json!({"files": [inside.clone()], "ranges": [[0.0, 3.0]], "secs": 3.0}));
+        let v = export_json(&core, &t, Some(&[9]));
+        let text = v.as_ref().unwrap().to_string();
+        assert!(!text.contains(&inside) && !text.contains("Movies"), "{text}");
+        assert_eq!((v.as_ref().unwrap()["files"].as_u64(), v.as_ref().unwrap()["assetIds"].clone()), (Some(1), json!([9])));
+        // 出错：原因里带着路径的换掉
+        t.st = "err";
+        t.err = Some(format!("{inside}: No such file or directory"));
+        assert!(!export_json(&core, &t, None).unwrap().to_string().contains(&inside));
+        // 别的任务不给
+        t.kind = "convert".into();
+        assert!(export_json(&core, &t, None).is_none());
+        // 只下一段：时间段不对的拒掉
+        let sec = |start, end| Some(Section { start, end, precise: false });
+        assert!(add_request_with("https://example.com/a", None, None, false, None, sec(90.0, Some(30.0)), "iPhone").is_err());
+        assert!(add_request_with("https://example.com/a", None, None, false, None, sec(0.0, None), "iPhone").is_err());
+        let r = add_request_with("https://example.com/a", None, None, false, None, sec(90.0, Some(185.0)), "iPhone").unwrap();
+        assert_eq!((r.section.map(|s| (s.start, s.end)), r.origin.as_deref()), (Some((90.0, Some(185.0))), Some("remote:iPhone")));
     }
 }

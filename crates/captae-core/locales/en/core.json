@@ -409,5 +409,10 @@
   },
   "正在导出第 {k} 段，共 {n} 段": "Exporting clip {k} of {n}",
   "正在导出": "Exporting",
-  "只有视频有画面": "Only videos have frames"
+  "只有视频有画面": "Only videos have frames",
+  "电脑上没有做成，原因在电脑上的 Captae 里看": "That didn’t work on the computer. Open Captae on the computer to see why",
+  "这条素材直接就能放，不用换封装": "This item plays as it is. It doesn’t need repackaging",
+  "这条素材的编码手机放不了，换封装也不行": "Your phone can’t play this item’s codec, and repackaging won’t help",
+  "这条素材没能换成手机能放的封装": "Couldn’t repackage this item into a format your phone can play",
+  "换封装的那一份还没准备好": "The repackaged copy isn’t ready yet"
 }

@@ -215,5 +215,9 @@
     "other": "Join into one clip ({n} lines)"
   },
   "剪出这一句": "Cut out this line",
-  "文件已经不在了": "File is missing"
+  "文件已经不在了": "File is missing",
+  "没能开始导出": "Couldn’t start the export",
+  "这台电脑上的 Captae 版本太旧，做不了这件事。先把电脑上的 Captae 更新到最新": "Captae on this computer is too old for this. Update Captae on the computer first",
+  "这次导出没有成功": "This export didn’t finish",
+  "这台电脑上的 Captae 版本太旧，不能只下一段。先把电脑上的 Captae 更新到最新": "Captae on this computer is too old to download just a section. Update Captae on the computer first"
 }

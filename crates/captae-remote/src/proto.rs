@@ -244,6 +244,66 @@ pub struct AddJob {
     /// 电脑上的预设名
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preset: Option<String>,
+    /// 只下一段（起止秒数）。1.0 加的：旧的电脑端不认这个字段（整个请求回 BAD_REQUEST），电脑报了 `section` 这项能力才带
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<ClipSection>,
+}
+
+/// 只下一段：从第几秒到第几秒
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClipSection {
+    pub start: f64,
+    /// 不写就下到最后
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<f64>,
+    /// 精确到帧（重新编码，慢）；否则按关键帧切
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub precise: bool,
+}
+
+/// 这台电脑会的事的名字（`GET /v1/info` 的 `caps`，1.0 加的）。0.5.0 的电脑端不报，就是一样都不会：
+/// 新地址一律回 NOT_ALLOWED、带了新参数的请求整个回 BAD_REQUEST，所以手机先看这里再决定调不调、带不带
+pub mod cap {
+    /// `GET /v1/categories`，`/v1/library` 认 `category`
+    pub const CATEGORIES: &str = "categories";
+    /// `GET /v1/cues`
+    pub const CUES: &str = "cues";
+    /// `GET /v1/cues/search`
+    pub const CUES_SEARCH: &str = "cues_search";
+    /// `POST /v1/jobs` 认 `section`
+    pub const SECTION: &str = "section";
+    /// `GET` / `PUT /v1/library/{id}/edl`
+    pub const EDL: &str = "edl";
+    /// 关键帧、时间轴的小图、带范围的波形
+    pub const TIMELINE: &str = "timeline";
+    /// `/v1/exports`：按剪辑方案导出、看进度、取消
+    pub const EXPORT: &str = "export";
+    /// `/v1/library/{id}/playable`、`prepare`、`stream`
+    pub const PLAYABLE: &str = "playable";
+    /// 画面搜索（地址在搜索那一块里，合进来以后电脑端才报）
+    pub const FRAMES_SEARCH: &str = "frames_search";
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// `POST /v1/exports`：按存着的剪辑方案在电脑上导出
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExportReq {
+    /// 素材编号
+    pub id: i64,
+    /// 无损（每段从最近的关键帧开始，不重新编码）；否则精确（重新编码）
+    #[serde(default = "yes")]
+    pub lossless: bool,
+    /// 拼成一条；否则每段各自一个文件
+    #[serde(default = "yes")]
+    pub join: bool,
+    /// 只导出这一段（段的 id）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only: Option<u32>,
 }
 
 /// `GET /v1/library` 的查询参数
