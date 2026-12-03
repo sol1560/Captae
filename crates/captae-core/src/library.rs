@@ -640,13 +640,21 @@ impl Library {
                 sql.push_str(" AND a.id IN (SELECT rowid FROM assets_fts WHERE assets_fts MATCH ?)");
                 args.push(Box::new(format!("\"{}\"", text.replace('"', "\"\""))));
             } else {
+                // 不到 3 个字也查字幕（1.0）：3 个字以上的全文检索里有文字稿那一栏，原来这一路没有，中文两个字的词（很常见）搜不到字幕里说过它的素材。
+                // 逐句字幕（cues）和文字稿（transcript）都查：有的旧素材只有文字稿、没有逐句。两处都要扫表，耗时见 DESIGN 6.0
                 sql.push_str(
                     " AND (a.title LIKE ? OR a.description LIKE ? OR a.site LIKE ? OR a.id IN (SELECT asset_id FROM tags WHERE tag LIKE ?)
-                      OR a.category_id IN (SELECT id FROM categories WHERE name LIKE ?) OR a.id IN (SELECT asset_id FROM asset_cache WHERE key = 'ai_caption' AND value LIKE ?))",
+                      OR a.category_id IN (SELECT id FROM categories WHERE name LIKE ?) OR a.id IN (SELECT asset_id FROM asset_cache WHERE key = 'ai_caption' AND value LIKE ?)
+                      OR a.transcript LIKE ? ESCAPE '\\' OR a.id IN (SELECT asset_id FROM cues WHERE text LIKE ? ESCAPE '\\'))",
                 );
                 let like = format!("%{text}%");
                 for _ in 0..6 {
                     args.push(Box::new(like.clone()));
+                }
+                // 字幕这两处转义通配符（和搜台词 search_cues_in 一样）：搜「%」不该把有字幕的素材全搜出来
+                let escaped = format!("%{}%", text.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+                for _ in 0..2 {
+                    args.push(Box::new(escaped.clone()));
                 }
             }
         }
@@ -1146,6 +1154,78 @@ mod tests {
         assert_eq!(l.query(&Query { q: Some("sintel".into()), ..Default::default() }).unwrap().1, 2);
         // 中文两个字走 LIKE，也能搜标签
         assert_eq!(l.query(&Query { q: Some("奇幻".into()), ..Default::default() }).unwrap().1, 1);
+    }
+
+    /// 两个字的中文词：字幕里说过它的素材，网格那一路也搜得到（原来只有 3 个字以上的全文检索查得到字幕）
+    #[test]
+    fn short_words_also_search_subtitles() {
+        use crate::subtitle::Cue;
+        let l = lib();
+        let q = |text: &str| l.query(&Query { q: Some(text.into()), ..Default::default() }).unwrap();
+        assert_eq!(q("蝴蝶").1, 0);
+        // 逐句字幕里说到了
+        l.set_cues(2, "zh", "platform", &[Cue { start: 131.0, end: 134.0, text: "一只蝴蝶停在它的鼻子上".into() }]).unwrap();
+        let (items, total) = q("蝴蝶");
+        assert_eq!((total, items[0].id), (1, 2));
+        // 只有文字稿、没有逐句的旧素材也算
+        l.set_transcript(3, "原声里有人说了一句：蝴蝶飞走了").unwrap();
+        assert_eq!(q("蝴蝶").1, 2);
+        // 一个字也行；和类型筛选一起用
+        assert_eq!(q("蝶").1, 2);
+        assert_eq!(l.query(&Query { q: Some("蝴蝶".into()), kind: Some("audio".into()), ..Default::default() }).unwrap().1, 1);
+        // 标题、标签照旧
+        assert_eq!(q("奇幻").1, 1);
+        // 字幕删了（素材换了字幕）就搜不到了
+        l.set_cues(2, "zh", "platform", &[Cue { start: 1.0, end: 2.0, text: "换了一份".into() }]).unwrap();
+        assert_eq!(q("蝴蝶").1, 1);
+    }
+
+    /// 量一下：几万句字幕时，两个字的词在网格那一路要多久（LIKE 要扫整张逐句字幕表）。平时不跑：
+    /// `cargo test -p captae-core --release --lib short_query_timing -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn short_query_timing() {
+        use crate::subtitle::Cue;
+        let dir = tempfile::tempdir().unwrap();
+        let l = Library::open(&dir.path().join("lib.db")).unwrap();
+        let words = ["今天", "我们", "来看", "这个", "视频", "下载", "的时候", "要注意", "画面", "声音", "字幕", "然后", "所以", "大家", "可以", "试试", "非常", "简单", "一下", "就好"];
+        let mut seed = 0x2545F4914F6CDD1Du64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for (assets, per) in [(100usize, 300usize), (300, 300)] {
+            let have: i64 = l.with_db(|db| Ok(db.query_row("SELECT count(*) FROM assets", [], |r| r.get(0))?)).unwrap();
+            for i in have as usize..assets {
+                let id = l.add(&NewAsset { kind: "video".into(), title: format!("第 {i} 条"), path: format!("/m/{i}.mp4").into(), ..Default::default() }).unwrap();
+                let cues: Vec<Cue> = (0..per).map(|k| Cue { start: k as f64 * 4.0, end: k as f64 * 4.0 + 3.0, text: (0..8).map(|_| words[(next() % 20) as usize]).collect::<String>() }).collect();
+                l.set_cues(id, "zh", "platform", &cues).unwrap();
+                l.set_transcript(id, &cues.iter().map(|c| c.text.as_str()).collect::<Vec<_>>().join(" ")).unwrap();
+            }
+            // 一句里有「蝴蝶」的只有一条素材
+            l.set_cues(1, "zh", "platform", &[Cue { start: 1.0, end: 2.0, text: "一只蝴蝶".into() }]).unwrap();
+            let n: i64 = l.with_db(|db| Ok(db.query_row("SELECT count(*) FROM cues", [], |r| r.get(0))?)).unwrap();
+            for (label, text) in [("搜得到的（蝴蝶）", "蝴蝶"), ("搜不到的（企鹅）", "企鹅"), ("很常见的（视频）", "视频")] {
+                let mut ms = vec![];
+                let mut total = 0;
+                for _ in 0..7 {
+                    let t = std::time::Instant::now();
+                    total = l.query(&Query { q: Some(text.into()), limit: Some(60), ..Default::default() }).unwrap().1;
+                    ms.push(t.elapsed().as_secs_f64() * 1000.0);
+                }
+                ms.sort_by(|a, b| a.total_cmp(b));
+                let mut ms2 = vec![];
+                for _ in 0..7 {
+                    let t = std::time::Instant::now();
+                    let _ = l.search_cues_in(text, None, 3, 50).unwrap();
+                    ms2.push(t.elapsed().as_secs_f64() * 1000.0);
+                }
+                ms2.sort_by(|a, b| a.total_cmp(b));
+                eprintln!("{assets} 条素材、{n} 句字幕：网格 {label} {total} 条，中位 {:.1} 毫秒；搜台词那一路 中位 {:.1} 毫秒", ms[3], ms2[3]);
+            }
+        }
     }
     #[test]
     fn tags_and_fts() {

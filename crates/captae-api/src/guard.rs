@@ -79,6 +79,7 @@ pub(crate) fn shape(api: &Api, cmd: &str, mut out: Value) -> Value {
         }
         "library_get" if out.is_object() => lan::strip_asset(&mut out),
         "library_cues_search" => lan::strip_cue_groups(&mut out),
+        "library_frames_search" => captae_core::ops::vision::strip_for_lan(&mut out),
         _ => {}
     }
     out

@@ -35,6 +35,8 @@ mod menu;
 mod open_browser;
 mod subs_cmds;
 mod task_cmds;
+// 搜画面（1.0 第 2 阶段 C 块）
+mod vision_cmds;
 
 type R<T> = Result<T, String>;
 fn e<E: std::fmt::Display>(x: E) -> String {
@@ -785,7 +787,9 @@ fn invoke_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'stat
             login::login_bar_state, login::login_done, login::login_cancel, login::login_browser, login::login_show_extension,
             task_cmds::task_cancel,
             remote_cmds::remote_status, remote_cmds::remote_enable, remote_cmds::remote_pairing, remote_cmds::remote_revoke,
-            app_update::app_update_status, app_update::app_update_check, app_update::app_update_download, app_update::app_update_restart
+            app_update::app_update_status, app_update::app_update_check, app_update::app_update_download, app_update::app_update_restart,
+            // 搜画面（1.0 第 2 阶段 C 块）
+            vision_cmds::library_frames_search, vision_cmds::frame_index_status, vision_cmds::frame_index_set
         ]);
     move |invoke| {
         let (label, cmd) = (invoke.message.webview_ref().label().to_string(), invoke.message.command().to_string());

@@ -482,7 +482,20 @@ async fn every_command_is_called() {
     assert_eq!(yt(&t.call("login_sites", json!({})).await.ok())["state"], "out");
     assert!(t.call("login_logout", json!({"site": "不是网站"})).await.failed().contains("不是网站"));
 
-    // ---------------- 最后：移除一条素材；60 条都调过
+    // ---------------- 搜画面：这个测试里没有模型（captae-api 依赖核心库时不开 vision 特性），三条命令都不报错，状态说得清
+    let st = t.call("frame_index_status", json!({})).await.ok();
+    assert_eq!((st["model"]["have"].as_bool(), st["indexed"].as_u64(), st["paused"].as_bool()), (Some(false), Some(0), Some(false)), "{st}");
+    assert_eq!(st["model"]["bytes"].as_u64(), Some(412_354_647));
+    let found = t.call("library_frames_search", json!({"q": "有猫的镜头", "kind": "video"})).await.ok();
+    assert_eq!((found["total"].as_u64(), found["groups"].as_array().map(Vec::len), found["status"]["model"]["have"].as_bool()), (Some(0), Some(0), Some(false)), "{found}");
+    t.call("library_frames_search", json!({})).await.bad_request();
+    assert_eq!(t.call("frame_index_set", json!({"action": "pause", "on": true})).await.ok()["paused"], true);
+    assert_eq!(t.call("frame_index_set", json!({"action": "pause", "on": false})).await.ok()["paused"], false);
+    assert_eq!(t.call("frame_index_set", json!({"action": "enable", "on": false})).await.ok()["enabled"], false);
+    t.call("frame_index_set", json!({"action": "不认识的"})).await.failed();
+    t.call("frame_index_set", json!({})).await.bad_request();
+
+    // ---------------- 最后：移除一条素材；63 条都调过
     t.call("library_remove", json!({"id": did})).await.ok();
     assert!(t.core.lib.get(did).unwrap().is_none() && dl.is_file(), "只去掉记录，不碰文件");
     t.call("library_remove", json!({"id": did})).await.failed();
@@ -537,7 +550,7 @@ async fn entries_and_allow_list() {
             (allowed, st) => panic!("{}：表里 Lan = {allowed}，回了 {st}", c.name),
         }
     }
-    assert_eq!(lan_ok.len(), 9, "{lan_ok:?}");
+    assert_eq!(lan_ok.len(), 10, "{lan_ok:?}");
     // 改设置、删素材：网页版的主人能调，手机不能
     lan.call("set_settings", json!({"patch": {"concurrency": 9}})).await.forbidden();
     assert_ne!(lan.core.settings().concurrency, 9);
@@ -571,6 +584,11 @@ async fn entries_and_allow_list() {
     let s = lan.call("library_cues_search", json!({"q": "下载视频"})).await.ok();
     assert_eq!((s["total"].as_u64(), s["groups"][0]["asset"]["id"].as_i64()), (Some(1), Some(id)));
     assert!(s["groups"][0]["asset"].get("path").is_none() && s["groups"][0]["asset"]["hasThumb"] == false, "{s}");
+    // 手机也能搜画面（只读）；开关、下载模型不行
+    let f = lan.call("library_frames_search", json!({"q": "下载视频"})).await.ok();
+    assert_eq!((f["total"].as_u64(), f["groups"].as_array().map(Vec::len)), (Some(0), Some(0)), "{f}");
+    lan.call("frame_index_set", json!({"action": "download"})).await.forbidden();
+    lan.call("frame_index_status", json!({})).await.forbidden();
     // 素材：没有电脑上的路径
     let page = lan.call("library_query", json!({"q": {"limit": 5000}})).await.ok();
     let item = &page["items"][0];

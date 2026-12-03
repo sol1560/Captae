@@ -6,7 +6,9 @@
 //! 3. **订阅定时检查**：先 `subs::reconcile` 对一遍账（队列已经恢复好了：上次加进下载、但队列里没有了的条目改回新的，任务编号换成这次的），
 //!    60 秒后看一遍到期的，之后每 10 分钟看一遍（每个订阅 6 小时到期，到期时间各不相同，不会一起打网站），查出新的发 `subs` 事件。
 //!
-//! 1.0 之前这三段写在桌面端的 `main.rs` 和 `subs_cmds.rs` 里，间隔和延迟原样搬过来。
+//! 4. **搜画面的后台队列**（1.0 第 2 阶段加的）：`vision::index::spawn`，启动 45 秒后开始一条条看素材里的画面；间隔写在 `vision/index.rs`。
+//!
+//! 1.0 之前前三段写在桌面端的 `main.rs` 和 `subs_cmds.rs` 里，间隔和延迟原样搬过来。
 
 use crate::Core;
 use std::time::Duration;
@@ -78,6 +80,7 @@ pub fn start_with(core: Core, t: Timing) -> Background {
             }
         })
     };
+    let c2 = core.clone();
     let subs = tokio::spawn(async move {
         tokio::time::sleep(t.subs_after).await;
         loop {
@@ -85,7 +88,9 @@ pub fn start_with(core: Core, t: Timing) -> Background {
             tokio::time::sleep(t.subs_every).await;
         }
     });
-    Background { tasks: vec![sweep, backfill, subs] }
+    // 搜画面的后台队列（vision/index.rs，启动 45 秒后开始）：一条条看素材里的画面，空闲时做；开关关着、模型没下时只是等着
+    let frames = crate::vision::index::spawn(c2);
+    Background { tasks: vec![sweep, backfill, subs, frames] }
 }
 
 /// 看一遍到期的订阅，有就查，查出新的发 `subs` 事件。回查了几个
