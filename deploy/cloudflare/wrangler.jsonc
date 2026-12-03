@@ -1,0 +1,38 @@
+{
+	// Captae 在 Cloudflare Containers 上的配置。部署：在这个目录里 `npm install && npx wrangler deploy`（要 Workers 付费版，本机要开着 Docker）。
+	// 说明见同目录的 README.md 和 docs/DESIGN.md 17.10。
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "captae",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-09-29",
+	"workers_dev": true,
+	"preview_urls": false,
+	// 打开日志：没有预设认领码（SETUP_TOKEN）时，第一次启动的认领码打在容器的日志里，在控制台的日志里找 CAPTAE_CLAIM_CODE
+	"observability": { "enabled": true },
+	"containers": [
+		{
+			"class_name": "CaptaeContainer",
+			// 容器什么时候起、用哪个机型由 Durable Object 的代码定（src/index.ts）
+			"scheduling_policy": "durable_object",
+			"images": {
+				"base": {
+					"dockerfile": "./Dockerfile"
+					// 还没有公开镜像、用自己构建的服务器镜像时：
+					// "build_vars": { "BASE_IMAGE": "captae-server:dev" }
+				}
+			}
+		}
+	],
+	"durable_objects": { "bindings": [{ "name": "CAPTAE", "class_name": "CaptaeContainer" }] },
+	"exports": { "CaptaeContainer": { "type": "durable-object", "storage": "sqlite" } },
+	// 素材文件、封面和素材库的复制都在这一个桶里（第一次部署时自动建）
+	"r2_buckets": [{ "binding": "BUCKET", "bucket_name": "captae" }],
+	"vars": {
+		// 机型。standard-1：4 GiB 内存、8 GB 磁盘（单个文件不能比剩下的磁盘大，约 7 GB）。basic 便宜一些（1 GiB、4 GB），一次下一条够用。lite 不能用（内存不够）
+		"INSTANCE_TYPE": "standard-1",
+		// 最后一个请求之后多少秒让容器停。实际停下来还要再过一两分钟；有下载、转换在做时不会停
+		"SLEEP_AFTER_SECONDS": "120"
+	},
+	// 每 15 分钟看一眼有没有订阅到期。没有到期的不会把容器叫醒，不产生容器的费用
+	"triggers": { "crons": ["*/15 * * * *"] }
+}

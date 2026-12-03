@@ -1,0 +1,6 @@
+# 部署时可以填的密钥（都可以不填）。本机 `wrangler dev` 用：把这个文件拷成 .dev.vars 再改。
+# Deploy to Cloudflare 按钮会照这个文件问你要这些值；自己部署的话用 `npx wrangler secret put SETUP_TOKEN`。
+
+# 认领码：第一次打开网页时要输它，抢先打开网址的人没有它就设不了通行密钥。16 个字母或数字（中间的横线随意）。
+# 不填的话，容器第一次启动时自己生成一个，打在日志里（Cloudflare 控制台 › 这个 Worker › 日志，找 CAPTAE_CLAIM_CODE）
+SETUP_TOKEN=""

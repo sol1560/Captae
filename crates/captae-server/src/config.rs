@@ -82,6 +82,11 @@ pub struct Config {
     pub busy_hook: Option<String>,
     /// 订阅多久算到期（`CAPTAE_SUBS_DUE_SECS`，最小 60）。测试用：正式的是 6 小时
     pub subs_due: Option<u64>,
+    /// 不自动更新下载引擎（`CAPTAE_ENGINE_UPDATE=off`）。磁盘是临时的平台上（Cloudflare）更新下来的引擎留不住，
+    /// 每次被叫醒都会重新下一遍；那里靠换镜像来更新
+    pub engine_update_off: bool,
+    /// 启动脚本记下的几样（`CAPTAE_BOOT_NOTE`，一段 JSON：取回库用了多久……），原样放进「忙不忙」的回答里
+    pub boot_note: Option<serde_json::Value>,
 }
 
 /// 对象存储的配置（都是环境变量，表在 docs/DESIGN.md 17.2）。设了 `CAPTAE_S3_BUCKET` 就是用对象存储：
@@ -249,6 +254,8 @@ impl Config {
                 None => None,
             },
             subs_due: val("CAPTAE_SUBS_DUE_SECS").and_then(|v| v.parse::<u64>().ok()).map(|n| n.max(60)),
+            engine_update_off: matches!(val("CAPTAE_ENGINE_UPDATE").map(|v| v.to_ascii_lowercase()).as_deref(), Some("off" | "0" | "false" | "no")),
+            boot_note: val("CAPTAE_BOOT_NOTE").filter(|v| v.len() <= 2000).and_then(|v| serde_json::from_str(&v).ok()),
         })
     }
 }

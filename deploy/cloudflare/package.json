@@ -1,0 +1,18 @@
+{
+  "name": "captae-cloudflare",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Captae on Cloudflare Containers: the Worker in front of the container (request forwarding, R2 gateway, signed file URLs, keep-alive, scheduled wake-up)",
+  "license": "AGPL-3.0-or-later",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261201.1",
+    "typescript": "^5.9.0",
+    "wrangler": "^4.170.0"
+  }
+}

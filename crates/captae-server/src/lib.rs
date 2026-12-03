@@ -93,6 +93,11 @@ impl Srv {
         let paths = Paths::portable(&cfg.home);
         check_writable(&cfg.home, &paths)?;
         let core = Core::open_server_with(Options { paths, sidecar_dir: cfg.sidecar_dir.clone(), restore: true }, Arc::new(captae_core::tools::DesktopRunner), cfg.storage.clone()).await?;
+        if cfg.engine_update_off && core.settings().auto_update {
+            // 设置里那个开关跟着关掉（它在库里，库是跟着走的）：界面上看到的和实际的一样
+            core.patch_settings(&json!({"autoUpdate": false}))?;
+            tracing::info!("CAPTAE_ENGINE_UPDATE=off：不自动更新下载引擎（这个平台上靠换镜像更新）");
+        }
         if let Some(secs) = cfg.subs_due {
             tracing::warn!("CAPTAE_SUBS_DUE_SECS：订阅 {secs} 秒就算到期（测试用，正式的是 6 小时）");
             captae_core::subs::set_due_after(Duration::from_secs(secs));
@@ -165,7 +170,11 @@ impl Srv {
         let storing = self.core.storage().uploading();
         let subs = self.ticking.load(std::sync::atomic::Ordering::SeqCst);
         // nextDue：最早到期的订阅什么时候到期（没有订阅是 null）。实例睡着以后，外面的定时触发到了这个时间才把它叫醒
-        json!({"busy": jobs + tasks + storing > 0 || uploads || subs, "jobs": jobs, "tasks": tasks, "uploads": uploads, "storing": storing, "subs": subs, "nextDue": captae_core::subs::next_due(&self.core)})
+        let mut v = json!({"busy": jobs + tasks + storing > 0 || uploads || subs, "jobs": jobs, "tasks": tasks, "uploads": uploads, "storing": storing, "subs": subs, "nextDue": captae_core::subs::next_due(&self.core)});
+        if let Some(b) = &self.cfg.boot_note {
+            v["boot"] = b.clone();
+        }
+        v
     }
 
     /// 收到停止信号：结束 yt-dlp / ffmpeg / aria2 子进程（没写完的输出删掉，断点续传的留着）、停后台循环、把库写完
