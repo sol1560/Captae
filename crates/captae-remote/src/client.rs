@@ -384,14 +384,15 @@ impl Client {
         self.post("/v1/probe", &json!({"url": url})).await
     }
 
-    /// 素材库：`{items: [...], total}`
-    pub async fn library(&self, q: &LibQuery) -> Result<Value> {
-        let mut u = url::Url::parse(&format!("{}/v1/library", self.base()))?;
+    /// GET 带查询参数（`q` 里是 null 的不带）
+    async fn get_query(&self, path: &str, q: Value) -> Result<Value> {
+        let mut u = url::Url::parse(&format!("{}{path}", self.base()))?;
         {
             let mut qp = u.query_pairs_mut();
-            if let Value::Object(m) = serde_json::to_value(q)? {
+            if let Value::Object(m) = q {
                 for (k, v) in m {
                     let s = match v {
+                        Value::Null => continue,
                         Value::String(s) => s,
                         other => other.to_string(),
                     };
@@ -401,6 +402,26 @@ impl Client {
         }
         let r = self.http.get(u).bearer_auth(self.token()).send().await.map_err(|e| send_err(&self.tls, e))?;
         json_of(r).await
+    }
+
+    /// 素材库：`{items: [...], total}`
+    pub async fn library(&self, q: &LibQuery) -> Result<Value> {
+        self.get_query("/v1/library", serde_json::to_value(q)?).await
+    }
+
+    /// 素材库的分类：`{items: [{id, name, desc, sort, count, …}], none}`（`none` 是未分类的条数）。电脑端 1.0 起有；旧的电脑端回 `NOT_ALLOWED`
+    pub async fn categories(&self) -> Result<Value> {
+        self.get("/v1/categories").await
+    }
+
+    /// 某条素材的逐句字幕：`{lang, langs, cues: [{start, end, text}]}`。`lang` 不给是原文那一份。电脑端 1.0 起有
+    pub async fn cues(&self, id: i64, lang: Option<&str>) -> Result<Value> {
+        self.get_query("/v1/cues", json!({"id": id, "lang": lang})).await
+    }
+
+    /// 搜台词：`{total, assets, groups: [{asset, lines, more}]}`。`kind` 是 video / audio（不给就都找），`per` 是每个素材给前几句（不给是 3）。电脑端 1.0 起有
+    pub async fn cues_search(&self, q: &str, kind: Option<&str>, per: Option<usize>) -> Result<Value> {
+        self.get_query("/v1/cues/search", json!({"q": q, "kind": kind, "per": per})).await
     }
 
     pub async fn asset(&self, id: i64) -> Result<Value> {

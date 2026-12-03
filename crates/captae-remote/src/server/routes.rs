@@ -3,6 +3,9 @@
 //!
 //! 不用登录：`GET /v1/info`、`POST /v1/pair`、`POST /v1/pair/start`、`POST /v1/pair/finish`
 //! 要带 `Authorization: Bearer <设备令牌>`：其余全部。
+//!
+//! 手机能带什么、看到什么（加任务只认那几个字段、任务和素材里没有电脑上的路径）这套规则在核心库的 `ops::lan`，
+//! `captae-api` 的 `Lan` 入口用的是同一份；查素材库、分类、逐句字幕、搜台词也是调 `captae_core::ops` 里和桌面端界面同一批函数。
 
 use super::{now_ms, Remote, Session, Shared};
 use crate::proto::{self, code, AddJob, LibQuery, PairReq, SpakeFinish, SpakeStart, SpakeStarted};
@@ -15,8 +18,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use captae_core::errors::{code_in, failure_in};
-use captae_core::model::{AddRequest, Event, Job, JobAction};
-use captae_core::tr;
+use captae_core::model::{Event, JobAction};
+use captae_core::ops::lan::{asset_json, job_json};
+use captae_core::{ops, tr};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -45,6 +49,9 @@ pub fn router(r: Remote) -> Router {
         .route("/v1/library/{id}", get(asset))
         .route("/v1/library/{id}/thumb", get(thumb))
         .route("/v1/library/{id}/file", get(file))
+        .route("/v1/categories", get(categories))
+        .route("/v1/cues", get(cues))
+        .route("/v1/cues/search", get(cues_search))
         .route("/v1/events", get(events))
         .route_layer(middleware::from_fn_with_state(r.clone(), auth));
     Router::new()
@@ -102,34 +109,6 @@ fn parse<T: DeserializeOwned>(b: &Bytes) -> Result<T, Response> {
 
 fn path_id(p: Result<Path<u64>, axum::extract::rejection::PathRejection>) -> Result<u64, Response> {
     p.map(|x| x.0).map_err(|_| not_found())
-}
-
-/// 任务给手机看的样子：去掉电脑上的文件路径、录直播的中间目录、本机的封面文件路径
-pub(crate) fn job_json(j: &Job) -> Value {
-    let mut v = serde_json::to_value(j).unwrap_or_default();
-    if let Some(o) = v.as_object_mut() {
-        o.remove("path");
-        if let Some(r) = o.get_mut("rec").and_then(Value::as_object_mut) {
-            r.remove("raw");
-            r.remove("out");
-        }
-        if o.get("thumb").and_then(Value::as_str).is_some_and(|t| !t.starts_with("http://") && !t.starts_with("https://")) {
-            o.remove("thumb");
-        }
-    }
-    v
-}
-
-/// 素材给手机看的样子：没有电脑上的路径，封面只说有没有（用 `/v1/library/{id}/thumb` 拿）
-fn asset_json(a: &captae_core::library::Asset) -> Value {
-    let mut v = serde_json::to_value(a).unwrap_or_default();
-    if let Some(o) = v.as_object_mut() {
-        o.remove("path");
-        let has = a.thumb.as_ref().is_some_and(|p| p.exists());
-        o.remove("thumb");
-        o.insert("hasThumb".into(), json!(has));
-    }
-    v
 }
 
 // ------------------------------------------------------------------ 登录
@@ -298,19 +277,9 @@ async fn add(State(r): St, Extension(p): Extension<Phone>, body: Bytes) -> Respo
         Ok(x) => x,
         Err(e) => return e,
     };
-    let url = a.url.trim();
-    let ok = url.len() <= 4096 && url::Url::parse(url).is_ok_and(|u| matches!(u.scheme(), "http" | "https"));
-    if !ok {
-        return bad(tr!("链接好像不完整，检查一下是不是少复制了开头的 https://"));
-    }
-    let req = AddRequest {
-        url: url.to_string(),
-        quality: a.quality,
-        format: a.format,
-        audio_only: a.audio_only,
-        preset: a.preset,
-        origin: Some(format!("remote:{}", p.name)),
-        ..Default::default()
+    let req = match ops::lan::add_request(&a.url, a.quality, a.format, a.audio_only, a.preset, &p.name) {
+        Ok(x) => x,
+        Err(e) => return bad(e.to_string()),
     };
     match r.0.core.add(req) {
         Ok(j) => Json(job_json(&j)).into_response(),
@@ -404,10 +373,10 @@ async fn probe(State(r): St, body: Bytes) -> Response {
         Ok(x) => x,
         Err(e) => return e,
     };
-    let url = b.url.trim().to_string();
-    if !url::Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https")) {
-        return bad(tr!("链接好像不完整，检查一下是不是少复制了开头的 https://"));
-    }
+    let url = match ops::lan::clean_url(&b.url) {
+        Ok(u) => u,
+        Err(e) => return bad(e.to_string()),
+    };
     let core = &r.0.core;
     let (tools, http) = (core.toolbox(), core.http());
     match captae_core::probe::probe(&tools, &http, &url, &Default::default()).await {
@@ -428,14 +397,70 @@ async fn library(State(r): St, q: Result<Query<LibQuery>, axum::extract::rejecti
         days: q.days,
         since: None,
         tags: q.tag.into_iter().collect(),
-        // 按分类筛手机端还没有（协议里没有这个参数），以后手机端做分类时再加
-        cat: None,
+        // 按分类筛（1.0 加的，可选）：分类编号，0 = 未分类。旧客户端不带，照旧不筛
+        cat: q.category,
         category: None,
         limit: Some(q.limit.unwrap_or(60).clamp(1, 200)),
         offset: q.offset,
     };
     match r.0.core.lib.query(&query) {
         Ok((items, total)) => Json(json!({"items": items.iter().map(asset_json).collect::<Vec<_>>(), "total": total})).into_response(),
+        Err(e) => fail(e),
+    }
+}
+
+/// 全部分类（各带条数）和未分类的条数：`{items: [{id, name, desc, sort, count, …}], none}`。只读
+async fn categories(State(r): St) -> Response {
+    match ops::category::list(&r.0.core) {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => fail(e),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CuesQuery {
+    /// 素材编号
+    id: u64,
+    /// 要哪种语言的那一份；不给是原文那一份
+    lang: Option<String>,
+}
+
+/// 某条素材的逐句字幕：`{lang, langs, cues: [{start, end, text}]}`。只读；素材没有逐句字幕时 `cues` 是空的
+async fn cues(State(r): St, q: Result<Query<CuesQuery>, axum::extract::rejection::QueryRejection>) -> Response {
+    let Ok(Query(q)) = q else { return bad(tr!("请求的格式不对")) };
+    let core = &r.0.core;
+    match core.lib.get(q.id as i64) {
+        Ok(Some(_)) => {}
+        Ok(None) => return not_found(),
+        Err(e) => return fail(e),
+    }
+    match ops::library::cues(core, q.id as i64, q.lang.as_deref()) {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => fail(e),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CueSearchQuery {
+    /// 要找的字
+    q: String,
+    /// video / audio：只在这一类素材里找
+    kind: Option<String>,
+    /// 每个素材给前几句（默认 3，最多 20）
+    per: Option<usize>,
+}
+
+/// 搜台词：哪些素材的哪几句里有这几个字。`{total, assets, groups: [{asset, lines: [{start, end, text}], more}]}`，
+/// 最多 50 个素材；`asset` 和 `/v1/library` 里的一样（没有电脑上的路径）。只读
+async fn cues_search(State(r): St, q: Result<Query<CueSearchQuery>, axum::extract::rejection::QueryRejection>) -> Response {
+    let Ok(Query(q)) = q else { return bad(tr!("请求的格式不对")) };
+    if q.q.trim().is_empty() || q.q.len() > 400 {
+        return bad(tr!("请求的格式不对"));
+    }
+    match ops::lan::cues_search(&r.0.core, &q.q, q.per, q.kind) {
+        Ok(v) => Json(v).into_response(),
         Err(e) => fail(e),
     }
 }

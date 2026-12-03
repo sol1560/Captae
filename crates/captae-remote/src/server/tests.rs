@@ -1,5 +1,6 @@
 //! 远程控制的单元测试：服务只听 127.0.0.1、不广播 Bonjour，用本 crate 的客户端去连。
-//! 覆盖：二维码配对和用一次作废、配对码过期、6 位数错 5 次作废、撤销后被拒、白名单外的请求全被拒、Range 下载、事件推送。
+//! 覆盖：二维码配对和用一次作废、配对码过期、6 位数错 5 次作废、撤销后被拒、白名单外的请求全被拒、Range 下载、事件推送、
+//! 1.0 加的只读接口（分类、逐句字幕、搜台词）。
 
 use super::*;
 use crate::client::{self, error_code, pair_code, pair_qr, Client, Credentials, RemoteEvent};
@@ -277,6 +278,89 @@ async fn range_download() {
     std::fs::write(t._dir.path().join("phone.mp4.etag"), "\"old\"").unwrap();
     c.download_to(id, &out, |_, _| {}).await.unwrap();
     assert_eq!(std::fs::read(&out).unwrap(), data);
+}
+
+/// 1.0 加的三个只读接口（分类、某条素材的逐句字幕、搜台词）和 `/v1/library` 的 `category` 参数。旧客户端不带新参数时和原来一样
+#[tokio::test]
+async fn categories_and_cues_are_read_only() {
+    let t = setup().await;
+    let (creds, c) = paired(&t).await;
+    let lib = &t.core.lib;
+    let dir = t.core.paths.movies.clone();
+    std::fs::create_dir_all(&dir).unwrap();
+    let add = |title: &str, kind: &str| {
+        let p = dir.join(format!("{title}.mp4"));
+        std::fs::write(&p, b"x").unwrap();
+        lib.add(&captae_core::library::NewAsset { kind: kind.into(), title: title.into(), path: p, format: "MP4".into(), size: 1, ..Default::default() }).unwrap()
+    };
+    let (a, b, pod) = (add("怎么下载视频", "video"), add("没归类的", "video"), add("一期播客", "audio"));
+    let cat = lib.add_category("教程", "讲怎么做的", "user").unwrap();
+    lib.set_category(&[a], Some(cat), "user").unwrap();
+    let cue = |s: f64, text: &str| captae_core::subtitle::Cue { start: s, end: s + 2.0, text: text.into() };
+    lib.set_cues(a, "zh", "site", &[cue(0.0, "大家好，欢迎来到这一期"), cue(2.0, "今天讲怎么下载视频"), cue(4.0, "下载视频其实很简单")]).unwrap();
+    lib.set_cues(a, "en", "translate", &[cue(0.0, "Hello and welcome")]).unwrap();
+    lib.set_cues(pod, "zh", "whisper", &[cue(10.0, "这期播客聊聊下载视频的工具")]).unwrap();
+
+    // 分类
+    let cats = c.categories().await.unwrap();
+    assert_eq!((cats["items"].as_array().unwrap().len(), cats["items"][0]["id"].as_i64(), cats["items"][0]["name"].as_str(), cats["none"].as_u64()), (1, Some(cat), Some("教程"), Some(2)), "{cats}");
+
+    // 素材库按分类筛；0 = 未分类；不带这个参数和原来一样
+    let q = |category: Option<i64>| LibQuery { category, ..Default::default() };
+    let all = c.library(&q(None)).await.unwrap();
+    assert_eq!(all["total"], 3);
+    let in_cat = c.library(&q(Some(cat))).await.unwrap();
+    assert_eq!((in_cat["total"].as_u64(), in_cat["items"][0]["id"].as_i64()), (Some(1), Some(a)));
+    assert!(in_cat["items"][0].get("path").is_none());
+    let none = c.library(&q(Some(0))).await.unwrap();
+    let mut ids: Vec<i64> = none["items"].as_array().unwrap().iter().map(|x| x["id"].as_i64().unwrap()).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, [b, pod]);
+    assert_eq!(c.library(&q(Some(9999))).await.unwrap()["total"], 0);
+
+    // 逐句字幕：不说语言是原文那一份
+    let v = c.cues(a, None).await.unwrap();
+    assert_eq!((v["lang"].as_str(), v["cues"].as_array().unwrap().len(), v["cues"][1].clone()), (Some("zh"), 3, json!({"start": 2.0, "end": 4.0, "text": "今天讲怎么下载视频"})), "{v}");
+    let mut langs: Vec<String> = serde_json::from_value(v["langs"].clone()).unwrap();
+    langs.sort();
+    assert_eq!(langs, ["en", "zh"]);
+    let v = c.cues(a, Some("en")).await.unwrap();
+    assert_eq!((v["lang"].as_str(), v["cues"][0]["text"].as_str()), (Some("en"), Some("Hello and welcome")));
+    // 没有逐句字幕的素材：空的；没有这条素材：404
+    assert_eq!(c.cues(b, None).await.unwrap()["cues"], json!([]));
+    assert_eq!(error_code(&c.cues(9999, None).await.unwrap_err()), Some(code::NOT_FOUND));
+
+    // 搜台词：两条素材、三句；每个素材给前 per 句；素材里没有电脑上的路径
+    let v = c.cues_search("下载视频", None, None).await.unwrap();
+    assert_eq!((v["total"].as_u64(), v["assets"].as_u64(), v["groups"].as_array().unwrap().len()), (Some(3), Some(2), 2), "{v}");
+    for g in v["groups"].as_array().unwrap() {
+        assert!(g["asset"].get("path").is_none() && g["asset"]["hasThumb"] == false && g["asset"]["title"].is_string(), "{g}");
+        assert!(g["lines"].as_array().unwrap().iter().all(|l| l["text"].as_str().unwrap().contains("下载视频")));
+    }
+    let v = c.cues_search("下载视频", Some("video"), Some(1)).await.unwrap();
+    assert_eq!((v["assets"].as_u64(), v["groups"][0]["asset"]["id"].as_i64(), v["groups"][0]["lines"].as_array().unwrap().len(), v["groups"][0]["more"].as_u64()), (Some(1), Some(a), 1, Some(1)), "{v}");
+    assert_eq!(c.cues_search("没有人说过这句话", None, None).await.unwrap()["total"], 0);
+
+    // 参数不对、带了不认的参数：400；这三个都只读，别的方法 403
+    let tls = client::tls(Some(&creds.fp));
+    let http = client::http_client(&tls, Some(Duration::from_secs(10))).unwrap();
+    let base = proto::base_url("127.0.0.1", creds.port);
+    for p in ["/v1/cues", "/v1/cues?id=abc", "/v1/cues?id=1&path=/etc/passwd", "/v1/cues/search", "/v1/cues/search?q=", "/v1/cues/search?q=x&limit=9", "/v1/library?category=abc", "/v1/library?cat=1"] {
+        let r = http.get(format!("{base}{p}")).bearer_auth(&creds.token).send().await.unwrap();
+        assert_eq!(r.status().as_u16(), 400, "{p}");
+        assert_eq!(r.json::<Value>().await.unwrap()["code"], code::BAD_REQUEST, "{p}");
+    }
+    use reqwest::Method;
+    for (m, p) in [(Method::POST, "/v1/categories"), (Method::DELETE, "/v1/categories"), (Method::PUT, "/v1/categories/1"), (Method::POST, "/v1/cues"), (Method::DELETE, "/v1/cues"), (Method::POST, "/v1/cues/search")] {
+        let r = http.request(m.clone(), format!("{base}{p}")).bearer_auth(&creds.token).body("{}").header("content-type", "application/json").send().await.unwrap();
+        assert_eq!(r.status().as_u16(), 403, "{m} {p}");
+    }
+    // 没带令牌：401
+    for p in ["/v1/categories", "/v1/cues?id=1", "/v1/cues/search?q=x"] {
+        assert_eq!(http.get(format!("{base}{p}")).send().await.unwrap().status().as_u16(), 401, "{p}");
+    }
+    // 什么都没改
+    assert_eq!((lib.categories().unwrap().0.len(), lib.count().unwrap()), (1, 3));
 }
 
 /// 等下一条满足条件的事件（最多 10 秒）

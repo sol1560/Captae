@@ -24,6 +24,8 @@ pub mod library;
 pub mod login;
 pub mod subs;
 pub mod tasks;
+#[cfg(test)]
+mod tests;
 
 use crate::library::Asset;
 use crate::{tr, Core};

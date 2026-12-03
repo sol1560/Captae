@@ -264,6 +264,9 @@ pub struct LibQuery {
     /// 一个标签
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tag: Option<String>,
+    /// 分类编号（`/v1/categories` 里的 `id`），0 = 未分类。1.0 加的：旧的电脑端不认这个参数（整个请求回 BAD_REQUEST），不筛分类时不要带
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub category: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
