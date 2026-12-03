@@ -173,11 +173,9 @@ static UNDO_KEYS: AtomicBool = AtomicBool::new(false);
 /// 于是带 ⌘ 的按键先到菜单栏：菜单里有「撤销 ⌘Z」，页面根本收不到 ⌘Z 的 keydown，剪辑的撤销按了没反应（2026-12-03 在真窗口里实测）。
 /// 所以菜单里这两项不用系统预设的，改成我们自己的：剪辑页开着、主窗口又是键窗口时交给页面（由它定是撤销剪辑还是撤销输入框里的字），
 /// 别的时候照系统的老办法发给第一响应者
+#[cfg(target_os = "macos")]
 pub fn menu_undo(app: &tauri::AppHandle, redo: bool) {
-    #[cfg(target_os = "macos")]
     mac::menu_undo(app, redo, UNDO_KEYS.load(Ordering::SeqCst));
-    #[cfg(not(target_os = "macos"))]
-    let _ = (app, redo);
 }
 
 /// 现在的状态（macOS 上由窗口的通知更新，别的系统上每次让它进出以后更新）
