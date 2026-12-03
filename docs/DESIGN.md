@@ -1012,7 +1012,8 @@ assets/               字体（Geist）、上手引导的剧照、站点图标
 ### 9.4 素材库的播放器（1.0，macOS 上是 libmpv）
 
 右栏的小预览点了播放、放大后的预览、剪辑页，画面都由同一个播放器来放。macOS 上是 libmpv：什么封装和编码都放得了（MKV、WebM、AV1、HEVC 10bit、多音轨、内嵌字幕），
-能逐帧、能精确跳转。Windows、Linux 这一版没有原生画面层，放大后的预览和剪辑页用系统的 `<video>` 套同一套控制条（没有换音轨、截一帧），右栏照旧是 `LegacyPreview`；网页版一直是 `<video>`。
+能逐帧、能精确跳转。Windows、Linux 这一版没有原生画面层，放大后的预览和剪辑页用系统的 `<video>` 套同一套控制条（没有换音轨、截一帧，逐帧按 30 帧每秒挪，
+字幕由页面按逐句字幕画），右栏照旧是 `LegacyPreview`、多一个「放大」；网页版一直是 `<video>`。这套壳只在 Mac 的 WebKit 里强行打开冒烟过（2026-12-03），Windows、Linux 真机上还没看。
 
 ```
 页面（apps/desktop/src/pages/library/player/）
@@ -1129,6 +1130,8 @@ assets/               字体（Geist）、上手引导的剧照、站点图标
     `CAPTAE_TEST_PLAYER_OFFSET=<点>`：原生画面层故意偏这么多（量位置同步时做对照）。
     `player_cmd` 另有几个只在调试版里管用的操作：`info`（mpv 版本、硬解、掉帧数、原生视图在哪）、`hit`（某个点上最上面的原生视图是哪个类）、
     `testWindow`（一步步改主窗口大小）、`testMini`（最小化 / 放回来）、`testMouse`（合成鼠标按下抬起，不动真鼠标）。
+    前端构建时 `VITE_PLAYER_BACKEND=video npm run build`：在 Mac 上强行用 Windows、Linux 的 `<video>` 版播放器壳（`player/engine.ts`），不设就按系统定。
+    藏着的窗口里要注意两件事：网页的过渡动画不走（控制条收没收起看 `pointer-events`，别看透明度；换素材时旧的详情卡不退场），页面没在播放时脚本会被系统挂起到下一次 `eval.js`。
   - `<数据目录>/eval.js`：写进去的 JS 会在主窗口里执行一次（自动化走查界面用；结果用 `invoke('js_log', …)` 写进日志再读）。
   - `<数据目录>/login-test.json`：登录窗口的测试钩子（在网站那块或工具条里执行 JS、让网站那块跳到某个网址、往存储里放假的登录 cookie、列出 cookie 名字、改窗口大小、关窗……）。
     `{"pageRead": "网址", "secs": 8}` 让看不见的读取网页（4.8）打开一个网址、等满几秒，测它出不出声、读完停没停。

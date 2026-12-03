@@ -17,7 +17,9 @@ import type { Asset } from "../model";
 import type { AudioTrack, PlayerCmd, PlayerInfo, PlayerPush, SubTrack } from "./model";
 
 export type Backend = "native" | "video" | "mock";
-export const BACKEND: Backend = !native ? "mock" : platform === "mac" ? "native" : "video";
+/** 构建时可以强行指定（`VITE_PLAYER_BACKEND=video npm run build`）：在 Mac 上试 Windows、Linux 用的 <video> 壳。正式构建不设它 */
+const FORCED: unknown = import.meta.env.VITE_PLAYER_BACKEND;
+export const BACKEND: Backend = !native ? "mock" : FORCED === "video" || FORCED === "native" ? FORCED : platform === "mac" ? "native" : "video";
 
 export type Live = {
   /** 现在开着哪条素材 */
