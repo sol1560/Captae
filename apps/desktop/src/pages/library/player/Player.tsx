@@ -10,11 +10,19 @@
 // 动效（docs/MOTION.md 的 l「视频上的按钮」，课程 Timing and purpose、Accessibility）：控制条出现和收起只动透明度，进 150ms、退 120ms，
 //       `ease`（透明度这类小变化用它）；是过渡不是关键帧，移进移出来回晃时从当时的透明度接着走。菜单用 affectUI 自带的；
 //       拖进度条不加缓动。只有透明度在变，「减少动态效果」时不用另外处理。
-import { ArrowExpand01Icon, ArrowShrink01Icon, AudioWave01Icon, Camera01Icon, PauseIcon, PlayIcon, SubtitleIcon } from "@hugeicons/core-free-icons";
+// 音量：一颗按钮（点一下静音 / 恢复，图标跟着音量大小和静音换）加一条滑块（原生 range，样子和进度条一套；样子参考 BoardUI Slider：细轨、小圆把手）。
+//       控制条够宽（520px 以上，放大后的预览一般都够）时滑块一直在按钮右边；不够宽（右栏的小预览、竖屏的片子）时收着，
+//       鼠标停到按钮上、键盘焦点走到按钮上才在按钮右边出来，盖在时间那里（时间先让开）。只动透明度，不挤别的按钮。
+//       键盘 ↑ ↓ 一次调 5、M 静音（照 mpv / IINA）；键盘调的时候画面上方闪一下现在的音量（控制条多半收着，不然按了看不出有没有用）。
+// 全屏：只在放大后的预览里有（按钮、F、双击画面、Esc 退出），版式怎么换、窗口怎么进全屏在 Workspace.tsx。
+//       全屏时鼠标 2.5 秒不动，控制条和鼠标指针一起藏；动一下就回来。暂停着、菜单开着、键盘焦点在控制条里时不藏。
+import { ArrowExpand01Icon, ArrowShrink01Icon, AudioWave01Icon, Camera01Icon, FullScreenIcon, MinimizeScreenIcon, PauseIcon, PlayIcon, SubtitleIcon, VolumeHighIcon, VolumeLowIcon, VolumeOffIcon } from "@hugeicons/core-free-icons";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FocusEvent as RFocusEvent, type KeyboardEvent as RKeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, type DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { IconButton } from "@/components/ui/icon-button";
 import { ShimmerText } from "@/components/ui/shimmer-loader";
+import { Tooltip } from "@/components/ui/tooltip";
 import { t } from "@/i18n";
 import { fileSrc } from "@/lib/bridge";
 import { useDelayed } from "@/lib/hooks";
@@ -22,7 +30,7 @@ import { Icon, IconSwap, TipIcon } from "@/parts";
 import { openFile } from "../act";
 import { Wave } from "../Grid";
 import type { Asset } from "../model";
-import { bindMedia, setSubLift } from "./engine";
+import { bindMedia, setSubLift, VOL_STEP } from "./engine";
 import { mountHole } from "./hole";
 import { mmss, speedLabel, SPEEDS, subLabel, type Cue } from "./model";
 import { stillAt, type Player } from "./state";
@@ -37,10 +45,18 @@ export type PlayerViewProps = {
   /** 放大 / 缩回去 */
   onExpand?: () => void;
   onShrink?: () => void;
+  /** 现在是不是全屏；onFull = 进、出全屏（给了才有「全屏」按钮，双击画面也是它） */
+  full?: boolean;
+  onFull?: () => void;
 };
 
+/** 全屏时鼠标多久不动就把控制条和指针藏起来 */
+const IDLE_MS = 2500;
+/** 键盘调了音量以后，画面上那一小块显示多久 */
+const OSD_MS = 1100;
+
 /** 播放器里的快捷键（放大后整页都认，小预览只在焦点在里面时认）。返回 true = 这个键用掉了。
- *  照 mpv / IINA 的习惯：空格播放暂停，←→ 跳 5 秒，, . 逐帧，[ ] 调速；I O 标段在剪辑里（Workspace.tsx） */
+ *  照 mpv / IINA 的习惯：空格播放暂停，←→ 跳 5 秒，↑↓ 调音量，M 静音，, . 逐帧，[ ] 调速；I O 标段、F 全屏在 Workspace.tsx */
 export function playerKey(e: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, p: Player): boolean {
   if (e.metaKey || e.ctrlKey || e.altKey || p.status !== "ready") return false;
   const i = SPEEDS.indexOf(p.speed as (typeof SPEEDS)[number]);
@@ -53,6 +69,16 @@ export function playerKey(e: { key: string; metaKey: boolean; ctrlKey: boolean; 
       return true;
     case "ArrowRight":
       p.seek(p.pos + 5);
+      return true;
+    case "ArrowUp":
+      p.nudgeVolume(VOL_STEP);
+      return true;
+    case "ArrowDown":
+      p.nudgeVolume(-VOL_STEP);
+      return true;
+    case "m":
+    case "M":
+      p.toggleMute();
       return true;
     case ",":
       p.step(-1);
@@ -74,7 +100,7 @@ export function playerKey(e: { key: string; metaKey: boolean; ctrlKey: boolean; 
   return false;
 }
 
-export function PlayerView({ a, p, size, cues, onExpand, onShrink }: PlayerViewProps) {
+export function PlayerView({ a, p, size, cues, onExpand, onShrink, full = false, onFull }: PlayerViewProps) {
   /** 开着的菜单数：菜单开着时控制条不收 */
   const [menus, setMenus] = useState(0);
   const track = (open: boolean) => setMenus((n) => Math.max(0, n + (open ? 1 : -1)));
@@ -98,7 +124,56 @@ export function PlayerView({ a, p, size, cues, onExpand, onShrink }: PlayerViewP
   // 还没出第一帧：超过 300ms 才写「正在打开」（配方 m：等待文字晚一拍出现，快的时候不闪）
   const slow = useDelayed(p.status === "loading", 300);
   const pct = p.dur > 0 ? (p.pos / p.dur) * 100 : 0;
-  const barShown = ready && (over || keyFocus || !p.playing || menus > 0);
+
+  // 全屏：鼠标一直在窗口里，「鼠标在画面上就显示」不管用了，改成看它动没动。不动满 IDLE_MS 就藏（连指针一起），动一下回来；
+  // 鼠标停在控制条上时不藏（正要点）。WebKit 在版式变了以后会自己补发位置没变的移动事件，那种不算动
+  const [rested, setStill] = useState(false);
+  const idleTimer = useRef(0);
+  const onBar = useRef(false);
+  const lastXY = useRef("");
+  useEffect(() => {
+    if (!full) return;
+    const arm = () => {
+      window.clearTimeout(idleTimer.current);
+      idleTimer.current = window.setTimeout(() => !onBar.current && setStill(true), IDLE_MS);
+    };
+    const wake = (e?: Event) => {
+      if (e instanceof PointerEvent && e.type === "pointermove") {
+        const xy = `${e.screenX},${e.screenY}`;
+        if (xy === lastXY.current) return;
+        lastXY.current = xy;
+      }
+      setStill(false);
+      arm();
+    };
+    arm();
+    addEventListener("pointermove", wake);
+    addEventListener("pointerdown", wake);
+    addEventListener("keydown", wake);
+    return () => {
+      window.clearTimeout(idleTimer.current);
+      removeEventListener("pointermove", wake);
+      removeEventListener("pointerdown", wake);
+      removeEventListener("keydown", wake);
+      setStill(false);
+    };
+  }, [full]);
+  /** 全屏、在播、没有菜单开着、键盘焦点不在控制条里、鼠标好一会儿没动：控制条和指针都藏 */
+  const idle = full && rested && ready && p.playing && menus === 0 && !keyFocus;
+  const barShown = ready && (full ? !idle : over || keyFocus || !p.playing || menus > 0);
+
+  // 键盘调了音量、静音（↑ ↓ M）：画面上方闪一下现在的音量。出现不做动画（键盘操作），过一秒淡掉
+  const [osd, setOsd] = useState<string | null>(null);
+  const [osdOn, setOsdOn] = useState(false);
+  const seenKey = useRef(p.volKey);
+  useEffect(() => {
+    if (p.volKey === seenKey.current) return;
+    seenKey.current = p.volKey;
+    setOsd(p.muted || p.volume === 0 ? t("静音§画面上闪一下的音量") : t("音量 {n}%", { n: p.volume }));
+    setOsdOn(true);
+    const id = window.setTimeout(() => setOsdOn(false), OSD_MS);
+    return () => window.clearTimeout(id);
+  }, [p.volKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const holeRef = useCallback((node: HTMLDivElement | null) => {
     if (!node) return;
@@ -118,8 +193,8 @@ export function PlayerView({ a, p, size, cues, onExpand, onShrink }: PlayerViewP
   }, [holed, barShown, size]);
 
   const onKey = (e: RKeyboardEvent<HTMLDivElement>) => {
-    // 放大后由整页接键盘（Workspace.tsx）；菜单、按钮自己要用的键不抢
-    if (size === "big" || (e.target as HTMLElement).closest("[role=menu], input")) return;
+    // 放大后由整页接键盘（Workspace.tsx）；菜单自己要用的键不抢。进度条上的方向键和整页的一样（跳 5 秒、调音量），音量滑块自己接走了
+    if (size === "big" || (e.target as HTMLElement).closest("[role=menu], input:not([type=range])")) return;
     if (playerKey(e, p)) e.preventDefault();
   };
   const onFocus = (e: RFocusEvent<HTMLDivElement>) => setKeyFocus((e.target as HTMLElement).matches(":focus-visible"));
@@ -166,6 +241,8 @@ export function PlayerView({ a, p, size, cues, onExpand, onShrink }: PlayerViewP
       data-menu={menus > 0 || undefined}
       data-focus={keyFocus || undefined}
       data-hole={(holed && placed) || undefined}
+      data-full={full || undefined}
+      data-idle={idle || undefined}
       tabIndex={size === "mini" ? 0 : undefined}
       onKeyDown={onKey}
       onFocus={onFocus}
@@ -173,7 +250,8 @@ export function PlayerView({ a, p, size, cues, onExpand, onShrink }: PlayerViewP
       onPointerEnter={() => setOver(true)}
       onPointerLeave={() => setOver(false)}
     >
-      <div className="pl-stage" ref={stage} onClick={() => ready && p.toggle()}>
+      {/* 双击画面进、出全屏（放大后的预览里）。双击的两下各切一次播放暂停，正好抵消 */}
+      <div className="pl-stage" ref={stage} onClick={() => ready && p.toggle()} onDoubleClick={() => ready && onFull?.()}>
         {audio ? (
           <>
             <Wave a={a} bars={size === "big" ? 120 : 56} className="lib-wave pl-wave" />
@@ -185,7 +263,8 @@ export function PlayerView({ a, p, size, cues, onExpand, onShrink }: PlayerViewP
           <img className="pl-still" src={still} alt="" draggable={false} />
         ) : (
           <>
-            {holed && <div className="pl-hole" ref={holeRef} />}
+            {/* data-fill：全屏时原生层钉在整个窗口上（黑边由 mpv 自己画），不跟着这一块的位置走（hole.ts） */}
+            {holed && <div className="pl-hole" ref={holeRef} data-fill={full || undefined} />}
             {media && <video className="pl-still pl-video" ref={bindMedia} src={p.src} playsInline preload="auto" />}
             {/* 还没出第一帧、放不了、原生层还没摆到位：垫着封面 */}
             {poster && <img className="pl-still pl-poster" src={fileSrc(a.thumb)} alt="" draggable={false} />}
@@ -208,8 +287,23 @@ export function PlayerView({ a, p, size, cues, onExpand, onShrink }: PlayerViewP
         </div>
       )}
 
+      {/* 键盘调音量时闪一下的那一小块。一直挂着（读屏靠它念出新的音量），字只在按键时换 */}
       {ready && (
-        <div className="pl-bar" ref={bar} role="group" aria-label={t("播放控制")}>
+        <div className="pl-osd" data-on={osdOn || undefined} role="status" aria-live="polite">
+          {osd && <Icon icon={volumeIcon(p)} size={15} />}
+          <span className="num">{osd}</span>
+        </div>
+      )}
+
+      {ready && (
+        <div
+          className="pl-bar"
+          ref={bar}
+          role="group"
+          aria-label={t("播放控制")}
+          onPointerEnter={() => (onBar.current = true)}
+          onPointerLeave={() => (onBar.current = false)}
+        >
           <input
             type="range"
             className="pl-seek"
@@ -231,7 +325,8 @@ export function PlayerView({ a, p, size, cues, onExpand, onShrink }: PlayerViewP
               icon={<IconSwap k={p.playing ? "pause" : "play"}>{<Icon icon={p.playing ? PauseIcon : PlayIcon} size={16} />}</IconSwap>}
               onClick={p.toggle}
             />
-            <span className="pl-time num">
+            <Volume p={p} />
+            <span className="pl-time num" data-long={p.dur >= 3600 || undefined}>
               {mmss(p.pos)}
               <i> / {mmss(p.dur)}</i>
             </span>
@@ -273,10 +368,67 @@ export function PlayerView({ a, p, size, cues, onExpand, onShrink }: PlayerViewP
             )}
             {!audio && p.canShot && <TipIcon size="sm" variant="ghost" icon={Camera01Icon} label={t("截一帧，存进素材库")} onClick={p.shot} />}
             {onExpand && <TipIcon size="sm" variant="ghost" icon={ArrowExpand01Icon} label={t("放大")} onClick={onExpand} />}
-            {onShrink && <TipIcon size="sm" variant="ghost" icon={ArrowShrink01Icon} label={t("缩回去")} onClick={onShrink} />}
+            {onFull && (
+              <Tooltip content={full ? t("退出全屏") : t("全屏")} shortcut={full ? "Esc" : "F"}>
+                <IconButton size="sm" variant="ghost" title="" icon={full ? MinimizeScreenIcon : FullScreenIcon} label={full ? t("退出全屏") : t("全屏")} onClick={onFull} />
+              </Tooltip>
+            )}
+            {onShrink && !full && <TipIcon size="sm" variant="ghost" icon={ArrowShrink01Icon} label={t("缩回去")} onClick={onShrink} />}
           </div>
         </div>
       )}
     </div>
+  );
+}
+
+/** 音量按钮上的图标：静音或者音量是 0 → 划掉的喇叭；一半以下 → 小声；其余 → 大声 */
+const volumeIcon = (p: Pick<Player, "volume" | "muted">) => (p.muted || p.volume === 0 ? VolumeOffIcon : p.volume < 50 ? VolumeLowIcon : VolumeHighIcon);
+
+/** 音量：按钮点一下静音 / 恢复；滑块 1:1 跟手，不加缓动。静着音时滑块在 0，拖它就取消静音。
+ *  图标直接换、不做互换动画：拖滑块时跨过一半会来回换，每次都弹一下太吵 */
+function Volume({ p }: { p: Player }) {
+  const quiet = p.muted || p.volume === 0;
+  const shown = quiet ? 0 : p.volume;
+  /** 正在拖：鼠标拖出了这一小块滑块也留着（data-drag），松手才收 */
+  const [drag, setDrag] = useState(false);
+  const end = useCallback(() => {
+    removeEventListener("pointerup", end);
+    removeEventListener("pointercancel", end);
+    setDrag(false);
+  }, []);
+  useEffect(() => end, [end]);
+  const start = () => {
+    setDrag(true);
+    addEventListener("pointerup", end);
+    addEventListener("pointercancel", end);
+  };
+  const label = quiet ? t("取消静音") : t("静音");
+  return (
+    <span className="pl-vol" data-drag={drag || undefined}>
+      <Tooltip content={label} shortcut="M">
+        <IconButton size="sm" variant="ghost" title="" icon={volumeIcon(p)} label={label} onClick={() => p.setMuted(!quiet)} />
+      </Tooltip>
+      <input
+        type="range"
+        className="pl-volbar"
+        aria-label={t("音量")}
+        aria-valuetext={quiet ? t("静音§画面上闪一下的音量") : `${p.volume}%`}
+        min={0}
+        max={100}
+        step={1}
+        value={shown}
+        style={{ "--pl-vol": `${shown}%` } as CSSProperties}
+        onPointerDown={start}
+        onChange={(e) => p.setVolume(Number(e.target.value))}
+        // 滑块上的方向键归它自己：和整页的 ↑ ↓ 是同一件事（一次调一档，原生的是一次 1），也不让整页的 ←→ 再跳 5 秒
+        onKeyDown={(e) => {
+          const d = e.key === "ArrowUp" || e.key === "ArrowRight" ? VOL_STEP : e.key === "ArrowDown" || e.key === "ArrowLeft" ? -VOL_STEP : 0;
+          if (!d || e.metaKey || e.ctrlKey || e.altKey) return;
+          e.preventDefault();
+          e.stopPropagation();
+          p.nudgeVolume(d);
+        }}
+      />
+    </span>
   );
 }

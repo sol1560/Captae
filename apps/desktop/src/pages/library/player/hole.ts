@@ -16,6 +16,9 @@
 //    - body 和窗口骨架（.cp-window）：它们的底色和窗口本身的背景色是同一个（tauri.conf.json 的 backgroundColor = theme.css 的 --side），
 //      这一块挂着的时候不画（:root[data-under]），露出来的还是那个颜色
 //    样式都在 player.css 的「原生画面层」一段。
+// 3. 全屏（这一块带 data-fill）：原生层不再跟着这一块走，直接钉在整个窗口上、跟着窗口变大小（player_rect 带 fill），
+//    黑边由 mpv 自己画。窗口进出系统全屏有半秒的过渡，这段时间里窗口大小由系统一路在改；位置要是还靠网页量了再报，
+//    每一步都晚一拍（就是拖窗口边时画面边上那条缝）。钉住以后这段时间和网页无关，不会露出窗口的底色。
 import { invoke } from "@/lib/bridge";
 
 /** 底由 ::before 画、要开洞的祖先 */
@@ -30,7 +33,7 @@ let frame: HTMLElement | null = null;
 let raf = 0;
 let ro: ResizeObserver | null = null;
 
-type Rect = { x: number; y: number; w: number; h: number; vh: number };
+type Rect = { x: number; y: number; w: number; h: number; vh: number; fill: boolean };
 /** 上一次量到的（连同要开洞的几层在哪）：没变就不重算洞的路径 */
 let lastClip = "";
 /** 上一次发给原生层的 */
@@ -92,11 +95,12 @@ function measure(): Rect | null {
       a.style.setProperty("--hole-clip", holePath(ab.width, ab.height, x - ab.left, y - ab.top, w, h, r));
     });
   }
-  return { x, y, w, h, vh: window.innerHeight };
+  return { x, y, w, h, vh: window.innerHeight, fill: el.dataset.fill != null };
 }
 
 function send(r: Rect): Promise<unknown> | null {
-  const key = `${r.x},${r.y},${r.w},${r.h},${r.vh}`;
+  // 钉在整个窗口上的时候位置由原生那头自己跟，窗口怎么变都不用再报
+  const key = r.fill ? "fill" : `${r.x},${r.y},${r.w},${r.h},${r.vh}`;
   if (key === sent) return null;
   sent = key;
   return invoke("player_rect", { ...r }).catch(() => undefined);
@@ -113,6 +117,10 @@ const follow = () => {
   const r = measure();
   if (r && started) void send(r);
 };
+
+/** 版式刚换（进、出全屏）：马上量一次、报一次，不等下一帧。看得见的窗口里每帧本来就量，这是给窗口没在画的时候兜底
+ *  （被完全挡住、在别的桌面上：那时没有帧，原生层会一直停在老地方） */
+export const refitHole = () => follow();
 
 /** 画面那一块挂上了。placed 在原生层第一次摆到位以后调（这之前页面还盖着封面，免得中间露一下别的）。返回摘掉时要调的函数 */
 export function mountHole(node: HTMLElement, placed: () => void): () => void {
@@ -170,7 +178,7 @@ export function mountHole(node: HTMLElement, placed: () => void): () => void {
       if (at !== epoch || !hiding) return;
       hiding = false;
       sent = "";
-      invoke("player_rect", { x: 0, y: 0, w: 0, h: 0, vh: window.innerHeight }).catch(() => undefined);
+      invoke("player_rect", { x: 0, y: 0, w: 0, h: 0, vh: window.innerHeight, fill: false }).catch(() => undefined);
     });
   };
 }

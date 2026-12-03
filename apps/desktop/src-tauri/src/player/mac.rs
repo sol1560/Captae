@@ -25,7 +25,8 @@ use tauri::{AppHandle, Emitter, Manager};
 
 extern "C" {
     fn cap_player_attach(wk: *mut c_void, mpv: *mut c_void, fns: *const mpv::RenderFns, on_visible: extern "C" fn(c_int, *mut c_void), ud: *mut c_void, err: *mut c_int) -> *mut c_void;
-    fn cap_player_set_rect(view: *mut c_void, x: f64, y: f64, w: f64, h: f64, vh: f64);
+    fn cap_player_set_rect(view: *mut c_void, x: f64, y: f64, w: f64, h: f64, vh: f64, fill: c_int);
+    fn cap_fs_observe(wk: *mut c_void, f: extern "C" fn(c_int)) -> c_int;
     fn cap_player_visible(view: *mut c_void) -> c_int;
     fn cap_player_stats(view: *mut c_void, out: *mut f64);
     fn cap_player_detach(view: *mut c_void);
@@ -42,6 +43,12 @@ extern "C" {
     fn cap_debug_window_setup(wk: *mut c_void) -> std::ffi::c_long;
     #[cfg(debug_assertions)]
     fn cap_debug_window_resize(wk: *mut c_void, w: f64, h: f64);
+    #[cfg(debug_assertions)]
+    fn cap_debug_key(wk: *mut c_void, code: c_int, chars: *const c_char, raw: *const c_char, flags: c_int);
+    #[cfg(debug_assertions)]
+    fn cap_debug_key_stat(wk: *mut c_void, out: *mut f64, last: *mut c_char, n: usize);
+    #[cfg(debug_assertions)]
+    fn cap_debug_window_info(wk: *mut c_void, out: *mut f64);
 }
 
 /// 调试版的测试开关 CAPTAE_TEST_NO_ACTIVATE：窗口显示出来但不抢焦点、台前调度下不被收进侧边条（验证画面时用，见 docs/DESIGN.md 第 11 节）。
@@ -252,7 +259,7 @@ impl Mac {
         Ok(e)
     }
 
-    pub async fn open(&self, src: Source, at: Option<f64>, play: Option<bool>) -> R<Info> {
+    pub async fn open(&self, src: Source, at: Option<f64>, play: Option<bool>, volume: Option<f64>, muted: Option<bool>) -> R<Info> {
         let (kind, dur) = (src.kind, src.asset.duration.unwrap_or(0.0));
         // 引擎在阻塞线程上建：要等主线程把原生层接好
         let eng = {
@@ -266,7 +273,7 @@ impl Mac {
                 return Ok(Info::cant(kind, dur, why));
             }
         };
-        tokio::task::spawn_blocking(move || eng.open(src, at, play)).await.map_err(e)?
+        tokio::task::spawn_blocking(move || eng.open(src, at, play, volume, muted)).await.map_err(e)?
     }
 
     pub fn close(&self) {
@@ -282,7 +289,7 @@ impl Mac {
         eng.sync_activity();
         let _ = eng.mpv.command_async(&["stop"]);
         let e2 = eng.clone();
-        let _ = self.app.run_on_main_thread(move || e2.set_rect(0.0, 0.0, 0.0, 0.0, 0.0));
+        let _ = self.app.run_on_main_thread(move || e2.set_rect(0.0, 0.0, 0.0, 0.0, 0.0, false));
     }
 
     pub fn cmd(&self, c: Cmd) -> R<Value> {
@@ -291,9 +298,9 @@ impl Mac {
     }
 
     /// 在主线程上调
-    pub fn set_rect(&self, x: f64, y: f64, w: f64, h: f64, vh: f64) {
+    pub fn set_rect(&self, x: f64, y: f64, w: f64, h: f64, vh: f64, fill: bool) {
         if let Some(eng) = self.current() {
-            eng.set_rect(x, y, w, h, vh);
+            eng.set_rect(x, y, w, h, vh, fill);
         }
     }
 
@@ -497,7 +504,7 @@ impl Engine {
     }
 
     /// 打开一条素材，等到出第一帧（或者放不了）才回来。在阻塞线程上调
-    fn open(self: &Arc<Self>, src: Source, at: Option<f64>, play: Option<bool>) -> R<Info> {
+    fn open(self: &Arc<Self>, src: Source, at: Option<f64>, play: Option<bool>, volume: Option<f64>, muted: Option<bool>) -> R<Info> {
         let id = src.asset.id;
         let dur = src.asset.duration.unwrap_or(0.0);
         let kind = src.kind;
@@ -536,8 +543,21 @@ impl Engine {
             l.paused = !want_play || hold;
             l.auto_paused = hold;
             l.ext = src.ext_subs.clone();
+            // 页面记着的音量、静音（上次用到哪）：先记上，下面在加载文件之前设给 mpv
+            if let Some(v) = volume.filter(|v| v.is_finite()) {
+                l.volume = v.clamp(0.0, 100.0);
+            }
+            if let Some(m) = muted {
+                l.muted = m;
+            }
             g
         };
+        if let Some(v) = volume.filter(|v| v.is_finite()) {
+            let _ = self.mpv.set("volume", &format!("{:.1}", v.clamp(0.0, 100.0)));
+        }
+        if let Some(m) = muted {
+            let _ = self.mpv.set("mute", yes(m));
+        }
         let _ = self.mpv.set("pause", yes(!want_play || hold));
         let _ = self.mpv.set("sub-pos", "100");
         // 每个文件自己的选项：从哪开始、字幕先不选（内嵌的不自动开；有 Captae 的字幕时加载完选它）
@@ -648,6 +668,8 @@ impl Engine {
                 #[cfg(not(debug_assertions))]
                 let _ = (kind, x, y);
             }
+            // 全屏、调试用的按键和窗口信息在 mod.rs 里就处理掉了（它们管的是窗口，不用播放器开着），到不了这里
+            Cmd::Fullscreen { .. } | Cmd::FsState | Cmd::TestKey { .. } | Cmd::TestWin => {}
             Cmd::TestMini { on } => {
                 #[cfg(debug_assertions)]
                 if let Some(win) = self.app.get_webview_window("main") {
@@ -661,7 +683,7 @@ impl Engine {
     }
 
     /// 在主线程上调
-    fn set_rect(&self, x: f64, y: f64, w: f64, h: f64, vh: f64) {
+    fn set_rect(&self, x: f64, y: f64, w: f64, h: f64, vh: f64, fill: bool) {
         // 调试版的测试开关 CAPTAE_TEST_PLAYER_OFFSET=<点>：原生层故意偏这么多（横竖都偏）。量位置同步的方法先拿它做对照，确认量得出错位
         #[cfg(debug_assertions)]
         let (x, y) = {
@@ -670,7 +692,7 @@ impl Engine {
         };
         let v = self.view.load(Ordering::SeqCst);
         if !v.is_null() {
-            unsafe { cap_player_set_rect(v, x, y, w, h, vh) };
+            unsafe { cap_player_set_rect(v, x, y, w, h, vh, fill as c_int) };
         }
     }
 
@@ -948,4 +970,59 @@ fn debug_hit_class(app: &AppHandle, x: f64, y: f64) -> Option<String> {
     })
     .ok()?;
     rx.recv_timeout(Duration::from_secs(5)).ok()
+}
+
+/// 主窗口的全屏状态变了（native.m 的 CapFsWatcher，在主线程上调）
+extern "C" fn on_fullscreen(state: c_int) {
+    if let Some(app) = FS_APP.get() {
+        super::fs_changed(app, super::FsState::from(state.clamp(0, 3) as u8));
+    }
+}
+static FS_APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
+
+/// 启动时（主线程）：听主窗口进出全屏，变了告诉页面（事件 `captae://player-fs`）。播放器的「全屏」靠它知道系统的过渡什么时候做完，
+/// 也靠它知道窗口被别的办法（绿色按钮、菜单、调度中心）弄进、弄出了全屏
+pub fn watch_fullscreen(app: &AppHandle) {
+    let Some(win) = app.get_webview_window("main") else { return };
+    let _ = FS_APP.set(app.clone());
+    let app2 = app.clone();
+    let _ = win.with_webview(move |wv| {
+        let now = unsafe { cap_fs_observe(wv.inner() as *mut c_void, on_fullscreen) };
+        super::fs_changed(&app2, super::FsState::from(now.clamp(0, 3) as u8));
+    });
+}
+
+/// 调试版：往测试窗口自己发一次按键（见 native.m 的 cap_debug_key）
+#[cfg(debug_assertions)]
+pub fn debug_key(app: &AppHandle, code: u16, chars: &str, raw: &str, meta: bool, shift: bool) {
+    let Some(win) = app.get_webview_window("main") else { return };
+    let (Ok(c), Ok(r)) = (std::ffi::CString::new(chars), std::ffi::CString::new(raw)) else { return };
+    let flags = (meta as c_int) | ((shift as c_int) << 1);
+    let _ = win.with_webview(move |wv| unsafe { cap_debug_key(wv.inner() as *mut c_void, code as c_int, c.as_ptr(), r.as_ptr(), flags) });
+}
+
+/// 调试版：菜单项发过几次动作、测试窗口是不是键窗口、是不是全屏、在不在当前的桌面上、窗口和屏幕多大
+#[cfg(debug_assertions)]
+pub fn debug_win(app: &AppHandle) -> Value {
+    let Some(win) = app.get_webview_window("main") else { return Value::Null };
+    let (tx, rx) = std::sync::mpsc::channel();
+    let sent = win.with_webview(move |wv| {
+        let wk = wv.inner() as *mut c_void;
+        let (mut k, mut w, mut last) = ([0f64; 4], [0f64; 12], vec![0u8; 96]);
+        let name = unsafe {
+            cap_debug_key_stat(wk, k.as_mut_ptr(), last.as_mut_ptr() as *mut c_char, last.len());
+            cap_debug_window_info(wk, w.as_mut_ptr());
+            CStr::from_ptr(last.as_ptr() as *const c_char).to_string_lossy().into_owned()
+        };
+        let _ = tx.send(json!({
+            "menuActions": k[0], "menuLast": name, "isKey": k[1] != 0.0, "webFocused": k[2] != 0.0, "appActive": k[3] != 0.0,
+            "fullscreen": w[0] != 0.0, "onActiveSpace": w[1] != 0.0, "visible": w[2] != 0.0,
+            "frame": [w[3], w[4], w[5], w[6]], "screen": [w[7], w[8]], "scale": w[9], "content": [w[10], w[11]],
+            "window": debug_window(),
+        }));
+    });
+    if sent.is_err() {
+        return Value::Null;
+    }
+    rx.recv_timeout(Duration::from_secs(5)).unwrap_or(Value::Null)
 }

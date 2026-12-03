@@ -56,7 +56,11 @@ export type PlayerCmd =
   | { op: "mute"; on: boolean }
   | { op: "sid"; id: number | null }
   | { op: "aid"; id: number }
-  | { op: "subLift"; frac: number };
+  | { op: "subLift"; frac: number }
+  /** 主窗口进、出全屏（放大后的预览里的「全屏」） */
+  | { op: "fullscreen"; on: boolean }
+  /** 主窗口现在是不是全屏：回 off / entering / on / exiting */
+  | { op: "fsState" };
 
 // 剪辑方案的结构和算法在 edl.ts（和核心库同一套规则，两边用同一组例子核对）
 export { cutLines, keepLines, lineKept, nextId, NO_EDL, restoreLine, sorted, subtract, total, type Edl, type Segment } from "./edl";
