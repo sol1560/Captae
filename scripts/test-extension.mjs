@@ -13,6 +13,7 @@ const bili = await import('../extension/lib/sites/bili.js');
 const ig = await import('../extension/lib/sites/instagram.js');
 const fb = await import('../extension/lib/sites/facebook.js');
 const tt = await import('../extension/lib/sites/tiktok.js');
+const x = await import('../extension/lib/sites/x.js');
 const subs = await import('../extension/lib/subs.js');
 const sniff = await import('../extension/lib/sniff.js');
 
@@ -138,4 +139,37 @@ test('复制的文字：一整段链接、App 分享出来的一小段文字都�
   // 没有空白、前面贴着中文、后面紧跟全角逗号；不是有效网址的不算一条（和 detect.rs pick_links 一样）
   assert.equal(sniff.mediaLinkIn('看这个https://youtu.be/aaaaaaaaaaa，好看'), 'https://youtu.be/aaaaaaaaaaa');
   assert.equal(sniff.mediaLinkIn('https://localhost:8080/a 看 https://youtu.be/aaaaaaaaaaa'), 'https://youtu.be/aaaaaaaaaaa');
+});
+
+test('X 图片帖：没有 /photo/ 链接时仍从 pbs.twimg.com/media/ 图片兜底，且帖子页缺少帖子链接时从网址识别', () => {
+  const mkImg = (src, art) => ({ src, currentSrc: src, closest: sel => (sel === 'article' ? art : null) });
+  const art = {
+    parentElement: null,
+    querySelectorAll(sel) {
+      if (sel === 'a[href*="/photo/"]') return [];
+      if (sel === 'img[src*="pbs.twimg.com/media/"]') return imgs;
+      if (sel === 'a[href*="/status/"]') return [];
+      if (sel === '[lang]') return [];
+      return [];
+    },
+  };
+  const imgs = [
+    mkImg('https://pbs.twimg.com/media/AAA111?format=jpg&name=small', art),
+    mkImg('https://pbs.twimg.com/media/AAA111?format=jpg&name=900x900', art),
+    mkImg('https://pbs.twimg.com/media/BBB222?format=png&name=small', art),
+  ];
+  const got = x.images(art);
+  assert.equal(got.list.length, 2);
+  assert.equal(got.list[0].url, 'https://pbs.twimg.com/media/AAA111?format=jpg&name=orig');
+  assert.equal(got.list[1].url, 'https://pbs.twimg.com/media/BBB222?format=png&name=orig');
+
+  // 详情页主帖没有 /status/ 链接时按网址兜底，引用帖不借用主帖网址
+  const detailLoc = loc('https://x.com/alice/status/2128255390471102530');
+  const own = x.note(art, detailLoc);
+  assert.equal(own?.key, '2128255390471102530');
+  assert.equal(own?.url, 'https://x.com/alice/status/2128255390471102530');
+  assert.equal(x.imageMeta(art, detailLoc).author, '@alice');
+
+  const quoted = { ...art, parentElement: { closest: sel => (sel === 'article' ? art : null) } };
+  assert.equal(x.note(quoted, detailLoc), null);
 });

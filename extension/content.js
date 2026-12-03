@@ -35,6 +35,15 @@
     dead = true;
     hostEl.remove();
     ff.remove();
+    try {
+      for (const nb of natives.values()) nb.host.remove();
+      natives.clear();
+    } catch { /* 初始化未到 natives 声明 */ }
+    try {
+      for (const t of tools.values()) t.host.remove();
+      tools.clear();
+      toolPosts.clear();
+    } catch { /* 初始化未到 tools 声明 */ }
   }
   /** 和后台说话；失败时错误上带着 code（HOST_MISSING…）和 fail（桌面端分类过的失败：{code, message, raw, action}） */
   function send(m) {
@@ -2128,6 +2137,8 @@ svg { display: block; flex: none; }
   };
   new MutationObserver(scanSoon).observe(document.documentElement, { childList: true, subtree: true });
   for (const ev of ['play', 'playing', 'loadedmetadata']) addEventListener(ev, e => { if (e.target instanceof HTMLVideoElement && !overlays.has(e.target)) scanSoon(); }, true);
+  // 懒加载图片（如 X 详情页首屏占位加载完成后才填上 src）：属性变化不触发 childList，图载完再扫一次补出图片下载按钮
+  addEventListener('load', e => { if (site?.slots && e.target instanceof HTMLImageElement) scanSoon(); }, true);
 
   /* 鼠标在视频上停一下（100ms，免得划过就闪）才显示按钮组；菜单开着、焦点在按钮上时一直显示（配方 l1） */
   let pt = { x: -1, y: -1 }, hoverT = 0;

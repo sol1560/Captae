@@ -137,7 +137,7 @@ function photos(a) {
   const linked = [...seen.entries()].sort((x, y) => x[0] - y[0]).map(e => e[1]);
   // 帖子页（没登录时，2026-11-28 实测）上图片不在 /photo/<n> 的链接里：按网页上的顺序取这条帖子自己的图（引用帖里的不算），一个编号只取一次
   const links = new Set([...a.querySelectorAll('a[href*="/photo/"]')].filter(l => l.closest('article') === a).map(l => l.getAttribute('href'))).size;
-  if (linked.length >= links) return linked;
+  if (linked.length && linked.length >= links) return linked;
   const ids = new Map();
   for (const img of a.querySelectorAll('img[src*="pbs.twimg.com/media/"]')) {
     if (img.closest('article') !== a) continue;
@@ -163,13 +163,17 @@ export function images(a) {
 }
 /** 图片帖是哪条帖子（和 owner 一样的地址和编号，比对用帖子编号） */
 export function note(a, loc = location) {
-  const p = postOf(a);
+  let p = a && postOf(a);
+  const lm = loc && loc.pathname && loc.pathname.match(/^\/(\w{1,15})\/status\/(\d+)/);
+  if (!p && lm && (!a || !a.parentElement?.closest('article'))) p = { user: lm[1], id: lm[2] };
   if (!p) return null;
   return { url: `https://x.com/${p.user}/status/${p.id}`, key: p.id, user: p.user, n: 1, of: 1, el: a, match: x => x == null ? null : String(x) === p.id };
 }
 /** 文件名用：帖子文字的开头 + @作者 */
-export function imageMeta(a) {
-  const p = postOf(a);
+export function imageMeta(a, loc = location) {
+  let p = a && postOf(a);
+  const lm = loc && loc.pathname && loc.pathname.match(/^\/(\w{1,15})\/status\/(\d+)/);
+  if (!p && lm && (!a || !a.parentElement?.closest('article'))) p = { user: lm[1], id: lm[2] };
   const text = [...a.querySelectorAll('[lang]')].find(e => e.closest('article') === a)?.textContent || '';
   return { title: text.replace(/\s+/g, ' ').trim().slice(0, 40) || (p ? `@${p.user} ${p.id}` : 'x'), author: p ? '@' + p.user : '' };
 }
