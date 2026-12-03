@@ -5,15 +5,16 @@ import type { RefObject } from "react";
 import { Kbd } from "@/components/ui/kbd";
 import { Popover } from "@/components/ui/popover";
 import { N_, t, type Key } from "@/i18n";
+import { BACKEND } from "./engine";
 
-type Row = { label: Key; keys: string[][]; edit?: boolean };
+type Row = { label: Key; keys: string[][]; edit?: boolean; shot?: boolean };
 
 const ROWS: Row[] = [
   { label: N_("播放、暂停"), keys: [["Space"]] },
   { label: N_("往回、往前跳 5 秒"), keys: [["←"], ["→"]] },
   { label: N_("上一帧、下一帧"), keys: [[","], ["."]] },
   { label: N_("慢一档、快一档"), keys: [["["], ["]"]] },
-  { label: N_("截一帧，存进素材库"), keys: [["S"]] },
+  { label: N_("截一帧，存进素材库"), keys: [["S"]], shot: true },
   { label: N_("标起点、标终点"), keys: [["I"], ["O"]], edit: true },
   { label: N_("回到素材库"), keys: [["Esc"]] },
   { label: N_("看这张小抄"), keys: [["?"]] },
@@ -23,7 +24,8 @@ export function Shortcuts({ open, onClose, anchor, edit }: { open: boolean; onCl
   return (
     <Popover open={open} onClose={onClose} anchor={anchor} side="bottom" align="end" width={292} title={t("快捷键")} className="cp ws-keys">
       <dl>
-        {ROWS.map((r) => (
+        {/* 截一帧只有 libmpv 能（Windows、Linux 这一版是系统的 <video>，没有这一行） */}
+        {ROWS.filter((r) => !r.shot || BACKEND !== "video").map((r) => (
           <div key={r.label} data-dim={(r.edit && !edit) || undefined}>
             <dt>
               {t(r.label)}

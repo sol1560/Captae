@@ -1,0 +1,344 @@
+// 播放器本身（1.0）。整个窗口里同一时刻只有一个：macOS 上的原生画面层只有一个，右栏的小预览放大成整页是同一个播放器换位置，
+// 所以状态放在模块里，不放在某个组件里；组件用 state.ts 的 usePlayer 订阅它。
+//
+// 三种后端，启动时就定了、不会中途换：
+// - native：macOS 桌面端。libmpv 播放，画面是网页下面的原生层（hole.ts 报位置）。这里只发命令（player_open / player_cmd …），
+//           位置、暂停、轨道这些由后端的事件推过来（captae://player，一秒最多十次）。
+// - video： Windows、Linux 桌面端（这一版没有原生画面层）。同一套控制条，底下是系统的 <video>；逐帧按 30 帧算，没有换音轨、截一帧。
+// - mock：  演示构建。不在这里，还是 state.ts 里那份只在本地记的（画面是剧照）。
+//
+// 跳转：拖的过程中按关键帧跳（快），一帧最多发一次；松手、点一下、键盘是精确跳。「跳完了」认后端的 restarts 加一（mpv 的 playback-restart），
+// 不认位置（S1：命令发出去不到 3 毫秒位置就变成目标值了，那时一帧都还没解）。本地刚跳过以后，后端这之前推来的旧位置不认，不然进度条会往回跳一下。
+import { t } from "@/i18n";
+import { errText, fileSrc, invoke, listenPlayer, native, platform } from "@/lib/bridge";
+import { notify } from "@/lib/notify";
+import { showAsset } from "../act";
+import type { Asset } from "../model";
+import type { AudioTrack, PlayerCmd, PlayerInfo, PlayerPush, SubTrack } from "./model";
+
+export type Backend = "native" | "video" | "mock";
+export const BACKEND: Backend = !native ? "mock" : platform === "mac" ? "native" : "video";
+
+export type Live = {
+  /** 现在开着哪条素材 */
+  id: number | null;
+  status: "idle" | "loading" | "ready" | "cant";
+  info: PlayerInfo | null;
+  dur: number;
+  pos: number;
+  playing: boolean;
+  speed: number;
+  /** 0–100 */
+  volume: number;
+  muted: boolean;
+  sid: number | null;
+  aid: number | null;
+  subs: SubTrack[];
+  audio: AudioTrack[];
+  seeking: boolean;
+  ended: boolean;
+  restarts: number;
+  /** video 后端：<video> 要读的地址 */
+  src: string;
+};
+
+const IDLE: Live = { id: null, status: "idle", info: null, dur: 0, pos: 0, playing: false, speed: 1, volume: 100, muted: false, sid: null, aid: null, subs: [], audio: [], seeking: false, ended: false, restarts: 0, src: "" };
+
+let live: Live = IDLE;
+const subs = new Set<() => void>();
+function set(patch: Partial<Live>) {
+  live = { ...live, ...patch };
+  subs.forEach((f) => f());
+}
+export const subscribe = (f: () => void) => {
+  subs.add(f);
+  return () => {
+    subs.delete(f);
+  };
+};
+export const snapshot = () => live;
+
+/** 第几次打开：回来得晚的结果靠它知道自己已经被后来的顶掉了 */
+let gen = 0;
+/** 有几个部件在用（小预览、放大后的预览各算一个） */
+let holders = 0;
+let closeTimer = 0;
+/** 本地刚跳过：这个时刻之前，后端推来的位置不认。restarts ≥ 0 时，后端的 restarts 超过它（这次跳转做完了）就提前放开 */
+let hold = { until: 0, restarts: -1 };
+
+const cmd = (c: PlayerCmd) => invoke("player_cmd", { cmd: c }).catch(() => undefined);
+const cantInfo = (a: Asset): PlayerInfo => ({ status: "cant", kind: a.type === "audio" ? "audio" : "video", dur: a.durS ?? 0, subs: [], audio: [], sid: null, aid: null });
+
+if (BACKEND === "native") {
+  listenPlayer<PlayerPush>((p) => {
+    if (live.id !== p.id || live.status !== "ready") return;
+    const held = performance.now() < hold.until && !(hold.restarts >= 0 && p.restarts > hold.restarts && !p.seeking);
+    if (!held) hold.until = 0;
+    set({
+      pos: held ? live.pos : p.pos,
+      dur: p.dur || live.dur,
+      playing: !p.paused,
+      speed: p.speed,
+      volume: p.volume,
+      muted: p.muted,
+      sid: p.sid,
+      aid: p.aid,
+      subs: p.subs,
+      audio: p.audio,
+      seeking: held ? live.seeking : p.seeking,
+      ended: p.ended,
+      restarts: p.restarts,
+    });
+  });
+}
+
+/* ---------------- 打开、关掉 ---------------- */
+
+export type Start = { at?: number; play?: boolean };
+
+/** 一个部件开始用播放器。这条素材已经开着时不重新加载：给了 at 就跳过去，给了 play 就接着播 */
+export function acquire(a: Asset, start?: Start) {
+  holders++;
+  window.clearTimeout(closeTimer);
+  if (live.id === a.id && (live.status === "ready" || live.status === "loading")) {
+    if (live.status === "ready") {
+      if (start?.at != null && Math.abs(live.pos - start.at) > 0.3) seek(start.at);
+      if (start?.play && !live.playing) toggle();
+    }
+    return;
+  }
+  open(a, start);
+}
+
+/** 一个部件不用了。等一小会儿再关：小预览放大成整页时，旧的那个先走、新的那个马上来，中间不该把文件关掉 */
+export function release() {
+  holders = Math.max(0, holders - 1);
+  if (holders > 0) return;
+  window.clearTimeout(closeTimer);
+  closeTimer = window.setTimeout(() => {
+    if (holders === 0) close();
+  }, 250);
+}
+
+function open(a: Asset, start?: Start) {
+  const g = ++gen;
+  hold = { until: 0, restarts: -1 };
+  const at = Math.max(0, start?.at ?? 0);
+  // 倍速、音量跟着播放器走，不跟着素材走
+  set({ ...IDLE, speed: live.speed, volume: live.volume, muted: live.muted, id: a.id, status: "loading", dur: a.durS ?? 0, pos: at, playing: !!start?.play });
+  if (BACKEND === "native") {
+    invoke<PlayerInfo>("player_open", { id: a.id, at, play: !!start?.play })
+      .then((info) => {
+        if (g !== gen) return;
+        if (info.status !== "ready") set({ status: "cant", info });
+        else set({ status: "ready", info, dur: info.dur || live.dur, sid: info.sid, aid: info.aid, subs: info.subs, audio: info.audio });
+      })
+      .catch(() => g === gen && set({ status: "cant", info: cantInfo(a) }));
+    return;
+  }
+  openVideo(a, g);
+}
+
+function close() {
+  gen++;
+  window.clearTimeout(stall);
+  const was = live.id;
+  set({ ...IDLE, speed: live.speed, volume: live.volume, muted: live.muted });
+  if (BACKEND === "native" && was != null) invoke("player_close").catch(() => undefined);
+}
+
+/* ---------------- 操作 ---------------- */
+
+export function toggle() {
+  if (live.status !== "ready") return;
+  const play = !live.playing;
+  set({ playing: play });
+  if (BACKEND === "native") void cmd({ op: "pause", on: !play });
+  else if (media) play ? void media.play().catch(() => set({ playing: false })) : media.pause();
+}
+
+let scrubTo: number | null = null;
+let scrubTick = 0;
+function flushScrub() {
+  scrubTick = 0;
+  if (scrubTo == null) return;
+  const to = scrubTo;
+  scrubTo = null;
+  if (BACKEND === "native") void cmd({ op: "seek", to, exact: false });
+  else if (media) "fastSeek" in media ? media.fastSeek(to) : ((media as HTMLMediaElement).currentTime = to);
+}
+
+/** 跳到某一秒。scrub = 正在拖：按关键帧跳，一帧最多发一次；松手时调用方再不带 scrub 调一次，精确落到那一帧 */
+export function seek(to: number, scrub = false) {
+  if (live.status !== "ready") return;
+  const x = Math.max(0, live.dur > 0 ? Math.min(live.dur, to) : to);
+  if (scrub) {
+    hold = { until: performance.now() + 400, restarts: -1 };
+    set({ pos: x });
+    scrubTo = x;
+    if (!scrubTick) {
+      // 窗口看不见时 requestAnimationFrame 不来，用定时器顶上
+      scrubTick = 1;
+      let done = false;
+      const go = () => {
+        if (!done) {
+          done = true;
+          flushScrub();
+        }
+      };
+      requestAnimationFrame(go);
+      window.setTimeout(go, 50);
+    }
+    return;
+  }
+  scrubTo = null;
+  hold = { until: performance.now() + 2000, restarts: live.restarts };
+  set({ pos: x, seeking: true, ended: false });
+  if (BACKEND === "native") void cmd({ op: "seek", to: x, exact: true });
+  else if (media) media.currentTime = x;
+}
+
+/** 往后（正）往前（负）走几帧，走完停着 */
+export function step(frames: number) {
+  if (live.status !== "ready" || !frames) return;
+  if (BACKEND === "native") {
+    hold.until = 0;
+    set({ playing: false });
+    void cmd({ op: "step", frames });
+    return;
+  }
+  if (media) {
+    media.pause();
+    seek(live.pos + frames / (live.info?.fps || 30));
+  }
+}
+
+export function setSpeed(v: number) {
+  set({ speed: v });
+  if (BACKEND === "native") void cmd({ op: "speed", v });
+  else if (media) media.playbackRate = v;
+}
+export function setVolume(v: number) {
+  const x = Math.max(0, Math.min(100, Math.round(v)));
+  set({ volume: x, muted: x === 0 ? live.muted : false });
+  if (BACKEND === "native") {
+    void cmd({ op: "volume", v: x });
+    if (live.muted && x > 0) void cmd({ op: "mute", on: false });
+  } else if (media) {
+    media.volume = x / 100;
+    media.muted = false;
+  }
+}
+export function setMuted(on: boolean) {
+  set({ muted: on });
+  if (BACKEND === "native") void cmd({ op: "mute", on });
+  else if (media) media.muted = on;
+}
+export function setSid(id: number | null) {
+  set({ sid: id });
+  if (BACKEND === "native") void cmd({ op: "sid", id });
+}
+export function setAid(id: number) {
+  set({ aid: id });
+  if (BACKEND === "native") void cmd({ op: "aid", id });
+}
+/** 控制条出来时，mpv 画的字幕往上让多少（占画面高度的几分之几；0 放回原位） */
+export function setSubLift(frac: number) {
+  if (BACKEND === "native" && live.status === "ready") void cmd({ op: "subLift", frac });
+}
+
+/** 截现在这一帧存进素材库，挂在这条素材下面 */
+export function shot(a: Asset) {
+  if (BACKEND !== "native" || live.id !== a.id || live.status !== "ready") return;
+  invoke<{ assetId: number }>("player_shot", { id: a.id })
+    .then((r) => notify(t("这一帧存进素材库了"), t("放在「{title}」下面", { title: a.title }), { label: t("去看"), run: () => showAsset(r.assetId) }))
+    .catch((e) => notify(t("没有存成"), errText(e)));
+}
+
+/** 给时间轴这类不走 React 的地方用：现在播到哪 */
+export const now = () => live.pos;
+
+/* ---------------- video 后端（Windows、Linux）：系统的 <video> ---------------- */
+
+let media: HTMLMediaElement | null = null;
+let unbind: (() => void) | null = null;
+let stall = 0;
+/** 点了以后多久还没读出画面就算放不了（同 Detail.tsx 的 STALL_MS：有的格式不报错、只是一直停着） */
+const STALL_MS = 6000;
+
+function openVideo(a: Asset, g: number) {
+  // Linux 上 WebKitGTK 放不了 asset 协议的视频，先问 Captae 要一个本机小服务的地址（media_server.rs）
+  const src = platform === "linux" ? invoke<string>("media_src", { path: a.path }) : Promise.resolve(fileSrc(a.path));
+  // 字幕：这两个系统上是页面按逐句字幕画的，有就给一条「Captae 生成」的轨、默认开着
+  const cues = invoke<{ lang: string; cues: unknown[] }>("library_cues", { id: a.id }).catch(() => ({ lang: "", cues: [] }));
+  Promise.all([src, cues])
+    .then(([u, c]) => {
+      if (g !== gen) return;
+      const track: SubTrack[] = c.cues.length ? [{ id: 1, source: "captae", lang: langName(c.lang) }] : [];
+      set({ src: u, subs: track, sid: track.length ? 1 : null });
+      window.clearTimeout(stall);
+      stall = window.setTimeout(() => g === gen && live.status === "loading" && set({ status: "cant", info: cantInfo(a) }), STALL_MS);
+    })
+    .catch(() => g === gen && set({ status: "cant", info: cantInfo(a) }));
+}
+
+/** 语言代码在界面上的叫法（「中文」「英文」）：交给系统的语言名表，认不出就原样 */
+function langName(code: string): string {
+  if (!code) return t("字幕");
+  try {
+    return new Intl.DisplayNames([document.documentElement.lang || navigator.language], { type: "language" }).of(code) || code;
+  } catch {
+    return code;
+  }
+}
+
+/** <video> / <audio> 挂上、摘掉时调（Player.tsx 的 ref）。同一个播放器换地方（小预览放大）时新的元素接着原来的位置和状态 */
+export function bindMedia(el: HTMLMediaElement | null) {
+  if (el === media) return;
+  unbind?.();
+  unbind = null;
+  media = el;
+  if (!el) return;
+  const g = gen;
+  const mine = () => g === gen && media === el;
+  const on = <K extends keyof HTMLMediaElementEventMap>(k: K, f: () => void) => {
+    el.addEventListener(k, f);
+    return () => el.removeEventListener(k, f);
+  };
+  const offs = [
+    on("loadedmetadata", () => {
+      if (!mine()) return;
+      if (live.pos > 0.05) el.currentTime = live.pos;
+      el.playbackRate = live.speed;
+      el.volume = live.volume / 100;
+      el.muted = live.muted;
+    }),
+    on("loadeddata", () => {
+      if (!mine()) return;
+      window.clearTimeout(stall);
+      const kind = el instanceof HTMLVideoElement && el.videoWidth > 0 ? "video" : "audio";
+      const dur = Number.isFinite(el.duration) ? el.duration : live.dur;
+      if (live.status !== "ready") set({ status: "ready", dur, info: { status: "ready", kind, dur, subs: live.subs, audio: [], sid: live.sid, aid: null } });
+      if (live.playing) void el.play().catch(() => mine() && set({ playing: false }));
+    }),
+    on("timeupdate", () => mine() && performance.now() >= hold.until && set({ pos: el.currentTime })),
+    on("seeked", () => {
+      if (!mine()) return;
+      hold.until = 0;
+      set({ pos: el.currentTime, seeking: false, restarts: live.restarts + 1 });
+    }),
+    on("play", () => mine() && set({ playing: true, ended: false })),
+    on("pause", () => mine() && set({ playing: false })),
+    on("ended", () => mine() && set({ playing: false, ended: true })),
+    on("ratechange", () => mine() && set({ speed: el.playbackRate })),
+    on("error", () => {
+      if (!mine()) return;
+      window.clearTimeout(stall);
+      set({ status: "cant", info: live.info ? { ...live.info, status: "cant" } : null });
+    }),
+  ];
+  unbind = () => {
+    offs.forEach((f) => f());
+    el.pause();
+  };
+}

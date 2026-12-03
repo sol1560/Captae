@@ -8,7 +8,7 @@ export type SubTrack = { id: number; source: "embedded" | "captae"; lang: string
 /** 音轨：label 是后端写好的一句（「英语 · 立体声」） */
 export type AudioTrack = { id: number; label: string };
 
-/** player_open 的结果。status = cant：这台电脑上原生播放器不可用（Linux 上验证不过时的退路） */
+/** player_open 的结果。status = cant：这台电脑上没法在这里播放（macOS 上没找到 libmpv、文件读不了） */
 export type PlayerInfo = {
   status: "ready" | "cant";
   kind: "video" | "audio";
@@ -22,6 +22,42 @@ export type PlayerInfo = {
   /** 没有原生画面层的地方（演示构建、网页版的退路）用来顶替画面的静态图，按时间排 */
   stills?: { at: number; src: string }[];
 };
+
+/** 后端推过来的播放器状态（桌面端的事件 captae://player，`src-tauri/src/player/mod.rs` 的 Snapshot）。位置一秒最多推十次 */
+export type PlayerPush = {
+  /** 哪条素材 */
+  id: number;
+  dur: number;
+  fps?: number;
+  pos: number;
+  paused: boolean;
+  speed: number;
+  /** 0–100 */
+  volume: number;
+  muted: boolean;
+  sid: number | null;
+  aid: number | null;
+  subs: SubTrack[];
+  audio: AudioTrack[];
+  /** 跳转还没完成（等 mpv 的 playback-restart） */
+  seeking: boolean;
+  /** 播到头了，停在最后一帧 */
+  ended: boolean;
+  /** 第几次「画面到了」：靠它知道某一次跳转做完了 */
+  restarts: number;
+};
+
+/** 发给后端的一条操作（命令 player_cmd） */
+export type PlayerCmd =
+  | { op: "pause"; on: boolean }
+  | { op: "seek"; to: number; exact: boolean }
+  | { op: "step"; frames: number }
+  | { op: "speed"; v: number }
+  | { op: "volume"; v: number }
+  | { op: "mute"; on: boolean }
+  | { op: "sid"; id: number | null }
+  | { op: "aid"; id: number }
+  | { op: "subLift"; frac: number };
 
 /** 剪辑方案里的一段 */
 export type Segment = { id: number; start: number; end: number };

@@ -84,7 +84,7 @@
 }
 .pl[data-paused] .pl-cap,
 .pl[data-menu] .pl-cap,
-.pl:focus-within .pl-cap {
+.pl[data-focus] .pl-cap {
   bottom: 74px;
 }
 @media (hover: hover) and (pointer: fine) {
@@ -115,7 +115,9 @@
   color: rgba(255, 255, 255, 0.62);
 }
 
-/* 控制条：轻玻璃，浮在画面上。播放中鼠标移开就收起（只动透明度，进 150ms、退 120ms） */
+/* 控制条：轻玻璃，浮在画面上。四种时候显示：鼠标在画面上、键盘焦点在里面（[data-focus]，鼠标点出来的焦点不算）、暂停着、菜单开着；
+ * 播放中鼠标移开就收起。只动透明度，进 150ms、退 120ms，ease（docs/MOTION.md 的 l；课程：透明度这类小变化用 ease，退场比进场短）。
+ * 用过渡不用关键帧：鼠标来回晃时从当时的透明度接着走。只有透明度在变，减少动态效果时也是这样，不用另写 */
 .pl-bar {
   position: absolute;
   left: 8px;
@@ -141,7 +143,7 @@
 }
 .pl[data-paused] .pl-bar,
 .pl[data-menu] .pl-bar,
-.pl:focus-within .pl-bar {
+.pl[data-focus] .pl-bar {
   opacity: 1;
   pointer-events: auto;
   transition-duration: 150ms;
@@ -1065,4 +1067,74 @@
 }
 .ws-layer-card.solo {
   grid-template-columns: minmax(0, 1fr);
+}
+
+/* ---------------- Windows、Linux：画面是系统的 <video>（engine.ts 的 video 后端） ---------------- */
+.pl .pl-video {
+  background: #000;
+}
+.pl audio {
+  display: none;
+}
+
+/* ---------------- 原生画面层（macOS，libmpv）：给画面那一块让路，哪几层、为什么见 hole.ts ---------------- */
+/* body 和窗口骨架的底色就是窗口本身的背景色（tauri.conf.json 的 backgroundColor = --side）：画面挂着的时候不画，露出来的还是它 */
+:root[data-under] body,
+:root[data-under] .cp-window {
+  background: transparent;
+}
+/* 画面的外框和播放器自己：整块就是画面，不画底。原生层摆到位之前 .pl 还垫着深色和封面 */
+.ws-screen[data-hole-frame],
+.cp-preview[data-hole-frame],
+.pl[data-hole] {
+  background: transparent;
+}
+/* 主区的面板、右栏的卡片：底改由 ::before 画，裁掉画面那一块（路径连圆角一起算好放在 --hole-clip 里）。
+ * 不直接裁它们自己：那样里面的控制条、菜单也跟着被裁，而且它们的磨砂会换一个取样的范围 */
+.cp-main[data-hole],
+.cp-dcard[data-hole] {
+  background: none;
+  isolation: isolate;
+}
+.cp-main[data-hole]::before,
+.cp-dcard[data-hole]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  clip-path: var(--hole-clip, none);
+}
+.cp-main[data-hole]::before {
+  background: var(--main);
+}
+.cp-dcard[data-hole]::before {
+  background: var(--card);
+}
+/* 右栏是浮卡时，卡片底下压着的素材网格：整个让开画面那一块 */
+.cp-listwrap[data-hole-cut] {
+  clip-path: var(--hole-clip, none);
+}
+/* 右栏的详情卡：预览固定在上面，下面那一截自己滚（原生层跟不上另一条线程上的滚动，画面那一块不能在会滚的容器里）。
+ * 只在画面是原生层的时候这样排（Detail.tsx 给卡片加 .lib-dpin），别的时候 .lib-dscroll 不参与排版 */
+.lib-dscroll {
+  display: contents;
+}
+.lib-dcard.lib-dpin {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.lib-dcard.lib-dpin > .cp-preview {
+  flex: none;
+}
+.lib-dcard.lib-dpin > .lib-dscroll {
+  display: block;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  /* 滚动条还是贴着卡片的边 */
+  margin: 0 -10px -4px;
+  padding: 0 10px 4px;
 }
