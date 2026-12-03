@@ -258,7 +258,17 @@ export type FrameIndex = {
   enabled: boolean;
   /** 这个程序算不算得了（Linux、Windows 上找不到 ONNX Runtime 的库时是 false）。false 时界面上不出现搜画面 */
   available: boolean;
-  model: { name: string; bytes: number; have: boolean; downloading: { done: number; total: number } | null; /** 上一次没下成的原因 */ error?: string | null };
+  model: {
+    name: string;
+    /** 要下多少字节。跟着平台用的精度走：macOS 是 int8 的 412 MB，Linux、Windows 是 fp16 的 785 MB */
+    bytes: number;
+    have: boolean;
+    downloading: { done: number; total: number } | null;
+    /** 上一次没下成的原因 */
+    error?: string | null;
+    /** 模型在、但在这台电脑上用不了的原因（模型自检没过或者没做成）。有它时不建索引、不出画面结果，界面上说明一句 */
+    unusable?: string | null;
+  };
   /** 已经看了多少条素材，一共多少条（视频和图片） */
   indexed: number;
   total: number;

@@ -219,7 +219,7 @@ export function SearchSettings({ open }: { open: boolean }) {
   }, [open]);
   // 下载的进度、看到第几条：后端推过来
   useEffect(() => (open ? onEvent("frame_index", (ev) => setSt(ev.status)) : undefined), [open]);
-  // 这个程序算不了（没带 ONNX Runtime 的库）时不出这一组
+  // 这个程序算不了（没带 ONNX Runtime 的库）时不出这一组。模型在、但自检没过（model.unusable）时照样出：「模型」那一行说明原因，下面两行（看过的素材、重新来过）不出
   if (!st || !st.available) return null;
   const act = (action: string, on?: boolean) =>
     invoke<FrameIndex>("frame_index_set", { action, on })
@@ -247,7 +247,9 @@ export function SearchSettings({ open }: { open: boolean }) {
               <b>{t("模型")}</b>
               <small>
                 {st.model.have
-                  ? t("{name} · 占 {size}", { name: st.model.name, size })
+                  ? st.model.unusable
+                    ? t("搜画面在这台电脑上用不了：{why}", { why: st.model.unusable })
+                    : t("{name} · 占 {size}", { name: st.model.name, size })
                   : dl
                     ? t("正在下载 · {done} / {total}", { done: mb(dl.done / 1e6), total: mb(dl.total / 1e6) })
                     : st.model.error
@@ -275,7 +277,7 @@ export function SearchSettings({ open }: { open: boolean }) {
               </Button>
             )}
           </div>
-          {st.model.have && (
+          {st.model.have && !st.model.unusable && (
             <>
               <div className="cp-set-row cp-set-in">
                 <div>
