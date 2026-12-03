@@ -1,0 +1,6 @@
+# Captae 服务器镜像 full 变体：语音转文字的 Python 环境要的包。
+# 和桌面端「一键安装」装的是同一组（crates/captae-core/src/whisper_setup.rs）：faster-whisper 加上 av<19
+#（faster-whisper 1.2.1 传给 av.open 的 metadata_errors 在 PyAV 19 里删了）。
+# 改了这里要重新生成 requirements-full.txt（做法写在那个文件的开头）。
+faster-whisper
+av<19

@@ -6,7 +6,11 @@
 #                  目录版比单文件版启动快：单文件版每次启动都要把自己解压到 /tmp
 #   deno           官方 deno-<架构>-unknown-linux-gnu.zip 2.9.8（MIT），核对写死的 SHA256 和官方 .sha256sum
 #   ffmpeg/ffprobe BtbN/FFmpeg-Builds 的 GPL 构建（带 libass），月末那次自动构建（BtbN 长期保留月末的构建，其余的只留几周），
-#                  n9.0.2（和 macOS 版的 9.0.2 对齐）。只依赖 glibc 2.28 以上，核对写死的 SHA256 和 release 里的 checksums.sha256
+#                  n9.0.2（和 macOS 版的 9.0.2 对齐）。只依赖 glibc 2.28 以上，核对写死的 SHA256 和 release 里的 checksums.sha256。
+#                  安装包用静态的那一份（两个程序各 126 MB，各自什么都不依赖）。服务器镜像设 CAPTAE_SIDECARS_FFMPEG=shared 用
+#                  同一次构建的 gpl-shared（同一个提交、同一组 configure 参数，只是 --enable-shared）：两个程序一共不到 1 MB，
+#                  共用 lib/ 里七个 libav*.so（arm64 147 MB、x86_64 见 docs/DESIGN.md 17.7），比两个静态程序省一百 MB 上下。
+#                  这时产物在 ffmpeg-shared/{bin,lib}/（程序的 RPATH 是 $ORIGIN/../lib，这两层目录不能拆），不放 bin/ffmpeg
 #   aria2c         官方没有 Linux 二进制。在这台机器（Ubuntu 22.04）上从源码编：aria2 1.37.0，OpenSSL 3.5（LTS）、c-ares、
 #                  zlib、expat、SQLite 都用官方源码包编成静态库链进去，只动态依赖 glibc。源码包都核对写死的校验值。
 #                  OpenSSL 用 no-module 编：aria2 一启动就加载 legacy 提供者，no-module 时它编进 libcrypto，不用另带模块文件
@@ -74,6 +78,8 @@ case "$ARCH" in
     DENO_SHA256="e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609"
     FFMPEG_ASSET="ffmpeg-$FFMPEG_BUILD-linux64-gpl-9.0.tar.xz"
     FFMPEG_SHA256="73e29a56974ae5a651133a04584c7483b21afe941e17dc91d79814a758b608d3"
+    FFMPEG_SHARED_ASSET="ffmpeg-$FFMPEG_BUILD-linux64-gpl-shared-9.0.tar.xz"
+    FFMPEG_SHARED_SHA256="90a42a7d9689c031beacc3d03b139fd8243351d616988e8a74188df949fe5d08"
     OPENSSL_TARGET="linux-x86_64"
     ORT_ASSET="onnxruntime-$ORT_VER-cp312-cp312-manylinux_2_28_x86_64.whl"
     ORT_URL="https://files.pythonhosted.org/packages/a3/81/55845186c20cba59f614991f4065dea148e48eeb9749893768c85ce64327/$ORT_ASSET"
@@ -86,6 +92,8 @@ case "$ARCH" in
     DENO_SHA256="d49596c20b9788cf8f5d8ddf644103d4bde56ed239753f0bdb92ba9361d51905"
     FFMPEG_ASSET="ffmpeg-$FFMPEG_BUILD-linuxarm64-gpl-9.0.tar.xz"
     FFMPEG_SHA256="6cad88ae5bcec356cfc5d7979a036cc4007128201928a0cf243df3db483276cc"
+    FFMPEG_SHARED_ASSET="ffmpeg-$FFMPEG_BUILD-linuxarm64-gpl-shared-9.0.tar.xz"
+    FFMPEG_SHARED_SHA256="d0a01c8a3c2e31f8613b42c2f7190869e2b87bb3044748702ec4fef71c0bd1b9"
     OPENSSL_TARGET="linux-aarch64"
     ORT_ASSET="onnxruntime-$ORT_VER-cp312-cp312-manylinux_2_28_aarch64.whl"
     ORT_URL="https://files.pythonhosted.org/packages/4a/8f/1e43fb994513c7c7a9c6965272ef89d963c1bd4080993a6267bf913701d1/$ORT_ASSET"
@@ -185,8 +193,17 @@ if ! version_is "$OUT/deno.version" "$DENO_VER" || [[ ! -x "$OUT/bin/deno" ]]; t
 fi
 
 # ---------- ffmpeg / ffprobe ----------
-if ! version_is "$OUT/ffmpeg.version" "$FFMPEG_BUILD" || [[ ! -x "$OUT/bin/ffmpeg" || ! -x "$OUT/bin/ffprobe" ]]; then
-  echo "准备 ffmpeg $FFMPEG_BUILD（BtbN $FFMPEG_TAG）…"
+# CAPTAE_SIDECARS_FFMPEG=shared（服务器镜像）：取 gpl-shared 那一份，放在 ffmpeg-shared/{bin,lib}/；不设就是静态的两个程序，放在 bin/
+FFMPEG_KIND="${CAPTAE_SIDECARS_FFMPEG:-static}"
+case "$FFMPEG_KIND" in
+  static) FFMPEG_BIN="$OUT/bin" ;;
+  shared) FFMPEG_BIN="$OUT/ffmpeg-shared/bin"; FFMPEG_ASSET="$FFMPEG_SHARED_ASSET"; FFMPEG_SHA256="$FFMPEG_SHARED_SHA256" ;;
+  *) echo "CAPTAE_SIDECARS_FFMPEG 只认 static、shared：$FFMPEG_KIND" >&2; exit 1 ;;
+esac
+FFMPEG_ID="$FFMPEG_BUILD"
+[[ $FFMPEG_KIND == shared ]] && FFMPEG_ID="$FFMPEG_BUILD shared"
+if ! version_is "$OUT/ffmpeg.version" "$FFMPEG_ID" || [[ ! -x "$FFMPEG_BIN/ffmpeg" || ! -x "$FFMPEG_BIN/ffprobe" ]]; then
+  echo "准备 ffmpeg $FFMPEG_BUILD（BtbN ${FFMPEG_TAG}，${FFMPEG_KIND}）…"
   curl -fsSL --retry 3 -o "$TMP/checksums.sha256" "$FFMPEG_BASE/checksums.sha256"
   listed="$(awk -v a="$FFMPEG_ASSET" '$2==a || $2=="*"a {print $1}' "$TMP/checksums.sha256")"
   if [[ "$listed" != "$FFMPEG_SHA256" ]]; then
@@ -194,10 +211,20 @@ if ! version_is "$OUT/ffmpeg.version" "$FFMPEG_BUILD" || [[ ! -x "$OUT/bin/ffmpe
     exit 1
   fi
   fetch "$FFMPEG_BASE/$FFMPEG_ASSET" "$FFMPEG_ASSET" "$FFMPEG_SHA256"
-  tar -xJf "$CACHE/$FFMPEG_ASSET" -C "$TMP" --wildcards '*/bin/ffmpeg' '*/bin/ffprobe'
-  install -m 755 "$TMP"/ffmpeg-*/bin/ffmpeg "$OUT/bin/ffmpeg"
-  install -m 755 "$TMP"/ffmpeg-*/bin/ffprobe "$OUT/bin/ffprobe"
-  echo "$FFMPEG_BUILD" >"$OUT/ffmpeg.version"
+  if [[ $FFMPEG_KIND == shared ]]; then
+    # 只要两个程序和它们加载的库（带完整版本号的真文件和 libavcodec.so.63 这一层链接）；ffplay、头文件、.so 的开发用链接、pkgconfig 不要
+    tar -xJf "$CACHE/$FFMPEG_ASSET" -C "$TMP" --wildcards '*/bin/ffmpeg' '*/bin/ffprobe' '*/lib/lib*.so.*'
+    rm -rf "$OUT/ffmpeg-shared" "$OUT/bin/ffmpeg" "$OUT/bin/ffprobe"
+    mkdir -p "$OUT/ffmpeg-shared/bin" "$OUT/ffmpeg-shared/lib"
+    install -m 755 "$TMP"/ffmpeg-*/bin/ffmpeg "$TMP"/ffmpeg-*/bin/ffprobe "$OUT/ffmpeg-shared/bin/"
+    cp -a "$TMP"/ffmpeg-*/lib/lib*.so.* "$OUT/ffmpeg-shared/lib/"
+  else
+    tar -xJf "$CACHE/$FFMPEG_ASSET" -C "$TMP" --wildcards '*/bin/ffmpeg' '*/bin/ffprobe'
+    rm -rf "$OUT/ffmpeg-shared"
+    install -m 755 "$TMP"/ffmpeg-*/bin/ffmpeg "$OUT/bin/ffmpeg"
+    install -m 755 "$TMP"/ffmpeg-*/bin/ffprobe "$OUT/bin/ffprobe"
+  fi
+  echo "$FFMPEG_ID" >"$OUT/ffmpeg.version"
 fi
 
 # ---------- aria2c（从源码编） ----------
@@ -282,8 +309,8 @@ print(lib.OrtGetApiBase().contents.GetVersionString().decode())
 ' "$1" 2>&1 | tail -1
 }
 ORT_OUT="$OUT/lib/$ORT_LIB"
-# 服务器镜像（CAPTAE_SIDECARS_ONLY=1）不带它：服务器程序编的时候没开核心库的 vision 特性，带了也用不上（白占二三十 MB）。
-# 以后出带搜画面的镜像变体时设 CAPTAE_SIDECARS_ORT=1
+# 服务器镜像（CAPTAE_SIDECARS_ONLY=1）默认不带它：默认的镜像不搜画面（库有二三十 MB，模型另要下 785 MB）。
+# 带搜画面的 full 变体设 CAPTAE_SIDECARS_ORT=1（deploy/docker/Dockerfile 的 extras-full 一段）
 WITH_ORT=1
 [[ "${CAPTAE_SIDECARS_ONLY:-}" == 1 && "${CAPTAE_SIDECARS_ORT:-}" != 1 ]] && WITH_ORT=0
 if [[ $WITH_ORT == 1 ]] && { ! version_is "$OUT/onnxruntime.version" "$ORT_VER" || [[ ! -f "$ORT_OUT" || "$(sha256 "$ORT_OUT")" != "$ORT_LIB_SHA256" ]]; }; then
@@ -329,6 +356,7 @@ mkdir -p "$HOMETMP"
 for tool in $CHECK_TOOLS; do
   f="$OUT/bin/$tool"
   [[ $tool == yt-dlp ]] && f="$OUT/yt-dlp/$YTDLP_EXE"
+  [[ $tool == ffmpeg || $tool == ffprobe ]] && f="$FFMPEG_BIN/$tool"
   case $tool in
     ffmpeg | ffprobe) arg=-version ;;
     captae) arg=--help ;;
@@ -340,8 +368,23 @@ for tool in $CHECK_TOOLS; do
   fi
   printf '  %-8s %s\n' "$tool" "$out"
 done
-filters="$("$OUT/bin/ffmpeg" -hide_banner -filters 2>/dev/null)"
+filters="$("$FFMPEG_BIN/ffmpeg" -hide_banner -filters 2>/dev/null)"
 grep -q " subtitles " <<<"$filters" || { echo "  ffmpeg 不支持字幕烧录（缺 libass）" >&2; exit 1; }
+# 共用库的那一份：两个程序和七个库除了彼此只能动态依赖 glibc 自己的库和 libgcc_s（Debian、Ubuntu 的最小系统都带）
+if [[ $FFMPEG_KIND == shared ]]; then
+  for f in "$FFMPEG_BIN/ffmpeg" "$FFMPEG_BIN/ffprobe" "$OUT"/ffmpeg-shared/lib/lib*.so.*; do
+    [[ -L "$f" ]] && continue
+    for lib in $(LC_ALL=C readelf -d "$f" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p'); do
+      case "$lib" in
+        libc.so.* | libm.so.* | libpthread.so.* | libdl.so.* | librt.so.* | ld-linux* | libgcc_s.so.1) ;;
+        libavcodec.so.* | libavdevice.so.* | libavfilter.so.* | libavformat.so.* | libavutil.so.* | libswresample.so.* | libswscale.so.*)
+          [[ -e "$OUT/ffmpeg-shared/lib/$lib" ]] || { echo "  $(basename "$f") 要的 $lib 不在 ffmpeg-shared/lib/ 里" >&2; exit 1; } ;;
+        *) echo "  $(basename "$f") 动态依赖了系统不一定有的库：$lib" >&2; exit 1 ;;
+      esac
+    done
+  done
+  echo "  ffmpeg（共用库）：$(du -sh "$OUT/ffmpeg-shared" | awk '{print $1}')，只动态依赖 glibc、libgcc_s 和自己的七个库"
+fi
 # aria2c 只能动态依赖 glibc 自己的库
 needed="$(LC_ALL=C readelf -d "$OUT/bin/aria2c" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p' | tr '\n' ' ')"
 for lib in $needed; do
