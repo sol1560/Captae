@@ -724,7 +724,16 @@ AI 助手 `download` 的 `start` / `end` / `precise`（秒或「1:23」，错的
   **怎么链接**：macOS 用 `ort` 预编译的静态库（ONNX Runtime 1.31.0，编译时下载并核对）；Linux、Windows 运行时按完整路径加载官方的动态库
   （`vision/runtime.rs`，依次找环境变量 `CAPTAE_ORT_DYLIB`、程序旁边、附带程序的目录、数据目录的 `models/vision/runtime/`）：`ort` 的静态库要 glibc 2.38，
   Ubuntu 22.04（2.35）链接不上；Windows 的 System32 里有一个系统自带的旧 `onnxruntime.dll`，按名字找会加载到它。找不到库时状态里 `available` 是假的，界面上不出现搜画面。
-  **打包脚本还没带这个库**（Linux、Windows 的安装包要把官方 1.32.0 的 `libonnxruntime.so.1.32.0` / `onnxruntime.dll` 放在程序旁边，见 `licenses/onnxruntime/SOURCE.md`），带上之前这两个平台搜不了画面。
+  **安装包带着这个库**（2026-12-03，来源和校验值见 `licenses/onnxruntime/SOURCE.md`，打包见 14.7）：Linux 的 deb 和 AppImage 在 `/usr/lib/Captae/libonnxruntime.so.1.32.0`
+  （桌面端 `/usr/bin/captae-desktop` 找 `../lib/Captae`，命令行 `/usr/lib/Captae/captae` 找自己旁边），Windows 在安装目录的 `lib\onnxruntime.dll`
+  （不放根上：程序所在的目录排在 Windows 找 DLL 的顺序最前面，放在那里别的按名字找 `onnxruntime.dll` 的东西会拿到它）。`runtime.rs` 原来就找这两处，没有改。
+  AppImage 版拷到数据目录 `host/` 的那份命令行（14.3）旁边没有这个库，桌面端没开时它搜不了画面。
+  **Linux arm64 上 int8 的模型算不准**（2026-12-03，Docker 的 Ubuntu 22.04，官方 1.31.1、1.32.0 的动态库都一样）：图片向量和 Python fp32 参考的余弦只有 0.68–0.87（macOS 上 0.98 以上），
+  换成 fp16 的模型是 0.98 以上。S2 测试集在那上面重算，主集前 1 / 前 5 是中文 67% / 73%、英文 53% / 87%（macOS：80% / 87%、93% / 100%）。
+  Captae 不发 Linux arm64 的包；**x86_64（Linux、Windows）上 int8 准不准还没有在真机上量过**，要量（设 `CAPTAE_TEST_VISION_MODELS` 执行 `vision::` 的测试，加 `--nocapture` 看数；
+  没设这个变量时那 7 条只打印一行「跳过」就算通过，不加 `--nocapture` 看不出来）。
+  **macOS 12.0–12.2 上起不来**（推出来的，没有老系统可试）：`ort` 的静态库是按 13.4 编的，带进来 18 个 libc++ 里 12.3 才有的符号（`<sstream>`、`<fstream>` 的显式实例化），硬引用；
+  12.3 以上没有发现缺的。细节和几种改法在维护者本机的 `work/1.0/p2/d/RESULT.md`。
 - **特性开关**：算向量的部分（`ort`、`tokenizers`、`image`）在核心库的 `vision` 特性后面，默认开（桌面端、命令行）；手机端、`default-features = false` 的 `captae-api`、`captae-remote` 不开。
   不开时 `vision` 模块照样编（表、队列、查询的算术都不依赖它），只是 `available` 为假。
 - **模型从哪下**（`vision/manifest.rs`）：编进程序的一份清单 `vision/manifest.json`（文件名、大小、SHA-256、地址），地址只写在这一处。
@@ -771,8 +780,10 @@ AI 助手 `download` 的 `start` / `end` / `precise`（秒或「1:23」，错的
   测试版桌面端里 45 条素材（39 条视频共 170 分钟、6 张图）：910 帧，建完一共 503 秒，平均每分钟视频 3 秒、每帧 0.55 秒（大头是 ffmpeg 一帧一帧定位截图，算向量只占 28 毫秒；一条 28 分钟的讲课视频 62 秒）；
   910 帧时一次查询连同界面往返约 50 毫秒（打分加过门 0.01 毫秒，文字塔 10 毫秒，其余是读状态、读素材、调试版的分词）。
 - **体积**（2026-12-03，macOS arm64 的发布版命令行，带和不带 `vision` 各编一次）：去掉符号以后 39.0 MB 对 18.1 MB，多 20.9 MB（gzip 以后多约 8 MB），
-  几乎都是静态链接进来的 ONNX Runtime（预编译库里连 CoreML 的部分也带着，没有用）。桌面端的程序多出来的也是这么多；Linux 要带的动态库 27 MB（arm64），Windows 的约 17 MB（整个官方包的大小）。
-- **没做的**：批量截帧（一次 ffmpeg 截多帧，建索引能快几倍）；按相似度留帧；CoreML / 显卡加速；中英以外语言的平均向量；手机上显示小图的接口；Linux、Windows 安装包带上 ONNX Runtime 的库。
+  几乎都是静态链接进来的 ONNX Runtime（预编译库里连 CoreML 的部分也带着，没有用）。桌面端的程序多出来的也是这么多。
+  Linux、Windows 带的动态库：x86_64 的 `libonnxruntime.so.1.32.0` 34.8 MB（gzip 以后 13.1 MB，deb 大这么多；zstd 以后 10.4 MB，AppImage 大这么多），
+  `onnxruntime.dll` 22.7 MB（xz 以后 5.4 MB，NSIS 安装程序大约大这么多，没实际打过）；arm64 的 27.2 MB（实际打出来的 deb 259.4 MB、AppImage 320.2 MB）。
+- **没做的**：批量截帧（一次 ffmpeg 截多帧，建索引能快几倍）；按相似度留帧；CoreML / 显卡加速；中英以外语言的平均向量；手机上显示小图的接口；x86_64 上 int8 的精度；Windows 上缺 VC++ 运行库时的提示。
 
 ## 7. AI 助手（MCP）
 
@@ -1294,6 +1305,7 @@ ARM 的 Windows、Linux 没有安装包（代码能编，附带程序没准备�
 | 保存位置 | 影片 / 音乐 / 图片 › Captae | 视频 / 音乐 / 图片 › Captae | XDG 用户目录（没设退回 `~/Videos`） |
 | 安装位置 | `/Applications/Captae.app` | `%LOCALAPPDATA%\Captae`（NSIS，装给当前用户，不要管理员） | deb：`/usr/bin/captae-desktop` + `/usr/lib/Captae/`；AppImage 单个文件 |
 | 附带程序 | `Contents/MacOS/` + `Contents/Resources/yt-dlp/` | 安装目录（和 captae-desktop.exe 同一层）+ `yt-dlp\` | `/usr/lib/Captae/`（平铺，`tools::sidecar_dir_of`） |
+| ONNX Runtime（搜画面，6.3） | 静态链接在程序里 | `lib\onnxruntime.dll` | `/usr/lib/Captae/libonnxruntime.so.<版本>` |
 
 Linux 的附带程序不放 `/usr/bin`：会和系统的 ffmpeg、aria2c 冲突，dpkg 拒装（`scripts/build-release-linux.sh` 的说明）。
 桌面端、命令行、找插件宿主都用 `tools::sidecar_dir_of`：`<exe 目录>/../lib/Captae/captae` 在就用那里，不然用 exe 所在的目录。
@@ -1369,6 +1381,8 @@ Linux 的附带程序不放 `/usr/bin`：会和系统的 ffmpeg、aria2c 冲突�
 
 - Windows：`scripts/build-release-windows.ps1`（PowerShell 5.1 也能跑；三个 ps1 存成带 BOM 的 UTF-8）→ `fetch-sidecars-windows.ps1`（yt-dlp 目录版验签、deno、BtbN 的 GPL ffmpeg 9.0.2、aria2 官方 1.37.0，校验值写死）
   → `cargo tauri build --bundles nsis` → `check-bundle-windows.ps1`。NSIS：当前用户、WebView2 缺了静默下载、中英文；
+  搜画面用的 `onnxruntime.dll`（官方 1.32.0，取自 PyPI 的 wheel，wheel 和 DLL 的校验值都写死）放 `binaries\windows\lib\`，作为 resources 进安装目录的 `lib\`；
+  它依赖微软 VC++ 运行库，安装程序不带，检查脚本试着加载它、缺运行库时提醒（这几处改动 2026-12-03 只在 Mac 上过了语法解析，没在 Windows 上执行过）。
   安装钩子 `src-tauri/windows/installer-hooks.nsh`：装和卸之前结束安装目录里的附带程序（浏览器拉起的 captae.exe 不是桌面端的子进程；`stop-helpers.ps1`，
   安装程序是 32 位的，要运行 Sysnative 下的 64 位 PowerShell、进程列表从 WMI 取，32 位的 PowerShell 读不到 64 位进程的路径），装的时候再把旧的 captae.exe 挪开
   （结束以后到写新文件之间浏览器可能又拉起宿主），卸载删三个注册表键，勾了「删除应用程序数据」再删数据目录。
@@ -1378,7 +1392,10 @@ Linux 的附带程序不放 `/usr/bin`：会和系统的 ffmpeg、aria2c 冲突�
   `captae.exe` 自己的版本资源（文件属性里的版本号）由 `crates/captae-cli/build.rs` 写（tauri-winres，和桌面端同一套），桌面端的由 tauri-build 写。
   安装程序不签名（2026-11-24 定：这一版是测试版），第一次打开会被 SmartScreen 拦，点「仍要运行」。
 - Linux：`scripts/build-release-linux.sh`（在 Ubuntu 22.04 上，glibc 2.35）→ deb 和 AppImage → `check-bundle-linux.sh`。aria2 官方没有 Linux 版，脚本从源码静态编（OpenSSL 3.5、c-ares、zlib、Expat、SQLite）；
-  ffmpeg 用 BtbN 的静态版。素材库里播放靠 WebKitGTK 经 GStreamer 解码：deb 依赖 `gstreamer1.0-plugins-good`、`gstreamer1.0-libav`（Ubuntu 默认不装 libav，H.264 / AAC 播不了），
+  ffmpeg 用 BtbN 的静态版。搜画面用的 `libonnxruntime.so.1.32.0`（官方，取自 PyPI 的 wheel，x86_64 和 aarch64 的校验值都写死）放 `binaries/linux/lib/`，
+  deb 里作为 resources 平铺进 `/usr/lib/Captae/`，AppImage 里和别的附带程序一样后放（不经过 linuxdeploy，文件原样）；deb 的依赖写明 `libstdc++6`；
+  检查脚本核对它在、只有一个、校验值对、加载得了、版本对、要的 glibc 不超过 2.35（换版本时两个 Tauri 配置里的文件名要跟着改）。
+  素材库里播放靠 WebKitGTK 经 GStreamer 解码：deb 依赖 `gstreamer1.0-plugins-good`、`gstreamer1.0-libav`（Ubuntu 默认不装 libav，H.264 / AAC 播不了），
   AppImage 打开 `bundleMediaFramework` 带上打包机器上的 GStreamer 插件（随带哪些看打包机器装了什么，清单要在打包机器上重新生成）。
   WebKitGTK 放不了 asset 协议给的视频（一律 FormatError），素材库详情里的 `<video>`、`<audio>` 在 Linux 上改用桌面端起的本机小服务
   （`media_server.rs`：只听 127.0.0.1、地址带每次启动随机的令牌、只给 asset 协议放行范围里页面要过的文件、支持 Range），
