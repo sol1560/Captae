@@ -8,19 +8,28 @@ on:
   pull_request_target:
     types: [opened, closed, synchronize]
 
-permissions:
-  actions: write
-  contents: write
-  pull-requests: write
-  statuses: write
+# 这个工作流由 pull_request_target 触发：它在仓库自己的上下文里跑，拿得到能写仓库的令牌，哪怕 PR 来自别人的 fork。
+# 所以这里**不要**检出、构建、运行 PR 里的代码（不加 actions/checkout、不跑任何脚本），只让下面这一个 Action 读 PR 的作者、回评论、记签名。
+# 权限只给这一个任务，给的是这个 Action 文档里要的四样：
+#   contents: write       往 cla-signatures 分支的 signatures/cla.json 里记签名
+#   pull-requests: write  在 PR 里回评论、改标签
+#   statuses: write       写「签没签」的状态
+#   actions: write        有人签了以后重新跑这次检查
+permissions: {}
 
 jobs:
   cla:
-    runs-on: ubuntu-latest
+    # 别的评论（不是签署那句话、也不是 recheck）不起这个任务
+    if: github.event_name == 'pull_request_target' || (github.event.issue.pull_request && (github.event.comment.body == 'recheck' || github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA'))
+    runs-on: ubuntu-22.04
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+      statuses: write
     steps:
       - name: CLA Assistant
-        if: (github.event.comment.body == 'recheck' || github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA') || github.event_name == 'pull_request_target'
-        uses: contributor-assistant/github-action@v2.6.1
+        uses: contributor-assistant/github-action@ca4a40a7d1004f18d9960b404b97e5f30a505a08 # v2.6.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
