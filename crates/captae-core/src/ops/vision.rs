@@ -56,7 +56,11 @@ mod tests {
         // 桌面端：没设过就是开着的，但模型没下，什么都没看
         assert!(st.enabled && !st.model.have && st.model.downloading.is_none() && !st.paused);
         assert_eq!((st.indexed, st.total, st.frames), (0, 1, 0));
-        assert_eq!((st.model.name.as_str(), st.model.bytes), ("SigLIP 2 base", 412_354_647));
+        // 要下多少跟着这个平台用的精度走（macOS 是 int8 的 412 MB，Linux、Windows 是 fp16 的 785 MB）
+        let bytes = crate::vision::manifest::Manifest::builtin().bytes();
+        assert_eq!((st.model.name.as_str(), st.model.bytes), ("SigLIP 2 base", bytes));
+        assert_eq!(bytes, if crate::vision::Precision::current() == crate::vision::Precision::Int8 { 412_354_647 } else { 785_264_785 });
+        assert!(st.model.unusable.is_none() && serde_json::to_value(&st).unwrap()["model"].get("unusable").is_none());
         // 没模型时搜：不报错，回空的结果和状态
         let f = frames_search(&c, "有猫的镜头", None, None).await.unwrap();
         assert_eq!((f.total, f.groups.len(), f.status.model.have), (0, 0, false));
@@ -81,7 +85,8 @@ mod tests {
         let r = call(json!({"q": "a cat on a sofa"})).await.unwrap();
         assert_eq!((r["frames"].as_u64(), r["items"].as_u64(), r["results"].as_array().map(Vec::len)), (Some(0), Some(0), Some(0)), "{r}");
         // 带 vision 特性编的：说模型还没下；不带的（captae-api 单独测时）：说这个版本搜不了
-        let want: &[&str] = if cfg!(feature = "vision") { &["isn't downloaded yet", "412 MB", "Settings"] } else { &["isn't available in this build"] };
+        let size = format!("{} MB", crate::vision::manifest::Manifest::builtin().bytes() / 1_000_000);
+        let want: &[&str] = if cfg!(feature = "vision") && vision::available(&c) { &["isn't downloaded yet", &size, "Settings"] } else { &["isn't available in this build"] };
         assert!(r["note"].as_str().is_some_and(|n| want.iter().all(|w| n.contains(w))), "{r}");
         assert!(call(json!({})).await.unwrap_err().to_string().contains("BAD_ARGS"));
         set(&c, "enable", Some(false)).unwrap();
@@ -105,6 +110,69 @@ mod tests {
         // 工具在清单里，是只读的
         let t = crate::agent::TOOLS.iter().find(|t| t.name == "search_frames").unwrap();
         assert!(t.read_only && (t.schema)()["required"] == json!(["q"]));
+    }
+
+    /// 模型自检没过：状态里有一句原因，不建索引、不出画面结果；结论是读记录得来的，没有重算（这里的「模型」是空文件，真去算的话会变成「没做成」）
+    #[tokio::test]
+    async fn a_failed_self_check_is_explained_and_nothing_runs() {
+        use crate::vision::{manifest, selfcheck, Precision};
+        let dir = tempfile::tempdir().unwrap();
+        let c = core(dir.path()).await;
+        add(&c, "video", "a.mp4");
+        let md = vision::model_dir(&c);
+        manifest::fake_ready(&md, &manifest::Manifest::builtin());
+        assert!(status(&c).model.have && status(&c).model.unusable.is_none(), "还没自检过：先不说用不了");
+        let record = |runtime: &str, ok: bool| {
+            let key = selfcheck::Key { model: Precision::current().model().into(), runtime: runtime.into(), ready_at: manifest::ready_at(&md) };
+            selfcheck::forget(&md);
+            selfcheck::ensure(&md, &key, || Ok(if ok { selfcheck::Scores { image: 0.999, text: 0.999 } } else { selfcheck::Scores { image: 0.71, text: 0.97 } })).unwrap()
+        };
+        // 上次记下的是「没过」：一打开状态里就有那句话（先照记录显示），队列不动
+        record("别的版本的运行库", false);
+        let st = status(&c);
+        let why = st.model.unusable.clone().expect("状态里要说用不了");
+        assert!(why.contains("自检没过") && why.contains("0.71") && why.contains("0.97"), "{why}");
+        assert_eq!(serde_json::to_value(&st).unwrap()["model"]["unusable"], json!(why));
+        assert!(st.model.have && st.enabled && !crate::vision::index::runnable(&c) && !vision::usable(&c));
+        // 别的精度、重新下过的模型留下的记录不作数
+        let other = Precision::ALL.into_iter().find(|p| *p != Precision::current()).unwrap();
+        std::fs::write(md.join("selfcheck.json"), serde_json::to_vec(&selfcheck::Record { model: other.model().into(), ..selfcheck::load(&md).unwrap() }).unwrap()).unwrap();
+        assert!(status(&c).model.unusable.is_none());
+
+        // 下面要真的走到运行库（不带 vision 特性、Linux 上没有运行库时走不到）
+        #[cfg(feature = "vision")]
+        if vision::available(&c) {
+            let runtime = crate::vision::model::Embedder::new(crate::vision::model::Files::in_dir(&md, Precision::current()), vec![]).runtime();
+            if let Ok(runtime) = runtime {
+                assert!(!runtime.is_empty());
+                // 运行库没换、记的是「没过」：不重算，照样不过；搜画面回空的结果和原因，不报错
+                record(&runtime, false);
+                let c = core(dir.path()).await;
+                assert!(!vision::ensure_checked(&c).await && !vision::usable(&c) && !crate::vision::index::runnable(&c));
+                let f = frames_search(&c, "a rocket launch", None, None).await.unwrap();
+                assert_eq!((f.total, f.groups.len()), (0, 0));
+                assert!(f.status.model.unusable.as_deref().is_some_and(|w| w.contains("自检没过")), "{:?}", f.status.model);
+                assert_eq!(vision::embedder(&c).unwrap().loaded(), (false, false), "有记录就不该把模型加载起来再算一遍");
+                // AI 助手那边也有一句说明
+                let r = crate::agent::call(&c, "test", "search_frames", json!({"q": "a rocket launch"})).await.unwrap();
+                assert!(r["note"].as_str().is_some_and(|n| n.contains("self-check")), "{r}");
+                // 运行库没换、记的是「过了」：不重算，能用
+                record(&runtime, true);
+                let c = core(dir.path()).await;
+                assert!(vision::ensure_checked(&c).await && vision::usable(&c) && crate::vision::index::runnable(&c));
+                assert!(status(&c).model.unusable.is_none());
+                assert_eq!(vision::embedder(&c).unwrap().loaded(), (false, false));
+                // 运行库换了版本：旧结论不作数，重做。这里的模型是空文件，加载不了：说「没做成」，不建索引，也不往记录里写
+                record("别的版本的运行库", true);
+                let c = core(dir.path()).await;
+                assert!(!vision::ensure_checked(&c).await && !crate::vision::index::runnable(&c));
+                assert!(status(&c).model.unusable.as_deref().is_some_and(|w| w.contains("自检没做成")), "{:?}", status(&c).model);
+                assert_eq!(selfcheck::load(&md).unwrap().runtime, "别的版本的运行库", "没做成的不记");
+                // 删掉模型：记录和结论一起忘掉
+                set(&c, "delete", None).unwrap();
+                assert!(selfcheck::load(&md).is_none() && !status(&c).model.have && status(&c).model.unusable.is_none());
+            }
+        }
     }
 
     #[tokio::test]

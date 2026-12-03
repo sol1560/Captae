@@ -1,16 +1,21 @@
 //! 搜画面的模型从哪下、怎么下：一份清单（文件名、大小、SHA-256）+ 逐个文件下载、核对、断点续传、能取消。
 //!
 //! **地址只写在一处**：编进程序的 `manifest.json`。这一阶段它指向 Hugging Face 上现成的转换版
-//! `onnx-community/siglip2-base-patch16-224-ONNX`，钉在提交 `ba1f3b0`（2025-02-21），三个文件的 SHA-256 写死在清单里
-//! （和 Hugging Face 接口报的、S2 下到本机的三份都对过）。正式发布时要换成自己从谷歌的权重导出、放自己的下载地址的
+//! `onnx-community/siglip2-base-patch16-224-ONNX`，钉在提交 `ba1f3b0`（2025-02-21），每个文件的 SHA-256 写死在清单里
+//! （本机下到的文件自己算的，和 Hugging Face 接口报的摘要对过）。正式发布时要换成自己从谷歌的权重导出、放自己的下载地址的
 //! （现成的转换版仓库页没写许可、没有转换记录，见 `work/1.0/spikes/s2/RESULT.md` 第 1 节），到时候只改 `manifest.json`。
+//!
+//! **两种精度各一组文件**（`sets`：int8 一组、fp16 一组，分词器两组里都有、是同一个文件），程序按 [`Precision`] 选一组
+//! （macOS 用 int8，Linux、Windows 用 fp16，见 [`super::Precision::platform`]）；选出来的那一组就是 [`Manifest`]。
+//!
 //! 另外可以用环境变量 `CAPTAE_VISION_MANIFEST` 指到另一份清单（本机文件或 http(s) 地址）：测试用本机假服务，以后自己托管也用得上。
-//! 清单里的型号和编进程序的不一样时不用它（平均向量、分数下限都和型号绑定）。
+//! 它可以和编进程序的一样带几组（`sets`），也可以只有一组（`model` + `files`）。没有现在这种精度的那一组时不用它（平均向量、分数下限都和型号、精度绑定）。
 //!
 //! 下载走调用方给的 HTTP 客户端（`Core::http()`：跟着 Captae 的代理设置，服务器模式下带内网地址检查）。
 //! 下到一半的文件放在 `<模型目录>/dl/<文件名>.part`，再下时带 `Range` 接着下；每个文件下完核对大小和 SHA-256，对不上就删掉报错。
 //! 全部核对过以后，标了 `external` 的模型在本机改存成外部数据格式（[`super::external`]），最后写一个 `ready.json`：有它才算模型在。
 
+use super::Precision;
 use crate::tr;
 use anyhow::{anyhow, bail, Context, Result};
 use futures_util::StreamExt;
@@ -26,14 +31,27 @@ use tokio_util::sync::CancellationToken;
 const BUILTIN: &str = include_str!("manifest.json");
 /// 换一份清单用的环境变量（本机文件或 http(s) 地址）
 pub const MANIFEST_ENV: &str = "CAPTAE_VISION_MANIFEST";
-/// 清单里的型号要和这个一样（型号 + 精度，[`super::MODEL_TAG`] 去掉量化办法那一段）
-pub const MODEL: &str = "siglip2-base-patch16-224/int8";
 /// 一个文件断了以后再试几次（每次都接着上次下到的地方）
 const RETRIES: usize = 3;
 
+/// 清单文件的样子：几种精度各一组文件，名字和地址前缀共用
+#[derive(Debug, Clone, Deserialize)]
+struct Bundle {
+    title: String,
+    base: String,
+    sets: Vec<Set>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct Set {
+    model: String,
+    files: Vec<Item>,
+}
+
+/// 一种精度的那一组：要下哪些文件
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Manifest {
-    /// 型号和精度
+    /// 型号和精度（[`Precision::model`]）
     pub model: String,
     /// 界面上的名字
     pub title: String,
@@ -57,9 +75,30 @@ pub struct Item {
 }
 
 impl Manifest {
-    /// 编进程序的那一份
+    /// 编进程序的那一份里，现在这种精度的一组
     pub fn builtin() -> Manifest {
-        serde_json::from_str(BUILTIN).expect("编进程序的模型清单是合法的 JSON")
+        Self::builtin_for(Precision::current())
+    }
+
+    /// 编进程序的那一份里，`p` 这种精度的一组
+    pub fn builtin_for(p: Precision) -> Manifest {
+        Self::parse(BUILTIN, p).expect("编进程序的模型清单是合法的，两种精度各有一组")
+    }
+
+    /// 读一份清单（带几组的、或者只有一组的），取出 `p` 这种精度的那一组并检查。没有这一组、哪一条不对都报错
+    pub fn parse(text: &str, p: Precision) -> Result<Manifest> {
+        let v: serde_json::Value = serde_json::from_str(text).context("模型清单读不懂")?;
+        let m = if v.get("sets").is_some() {
+            let b: Bundle = serde_json::from_value(v).context("模型清单读不懂")?;
+            let Some(set) = b.sets.into_iter().find(|s| s.model == p.model()) else {
+                bail!("模型清单里没有 {} 这一组", p.model());
+            };
+            Manifest { model: set.model, title: b.title, base: b.base, files: set.files }
+        } else {
+            serde_json::from_value::<Manifest>(v).context("模型清单读不懂")?
+        };
+        m.check_for(p)?;
+        Ok(m)
     }
 
     /// 现在该用哪一份：设了 [`MANIFEST_ENV`] 就读它（读不了、型号不对就报错，不悄悄退回编进程序的那份），没设用编进程序的
@@ -73,15 +112,18 @@ impl Manifest {
         } else {
             tokio::fs::read_to_string(at).await.with_context(|| format!("读不了 {at}"))?
         };
-        let m: Manifest = serde_json::from_str(&text).context("模型清单读不懂")?;
-        m.check()?;
-        Ok(m)
+        Self::parse(&text, Precision::current())
     }
 
-    /// 清单本身对不对：型号是编进程序的那个，文件名是普通的名字，校验和是 64 个十六进制字符
+    /// 清单本身对不对（按现在这种精度）
     pub fn check(&self) -> Result<()> {
-        if self.model != MODEL {
-            bail!("模型清单里的型号是 {}，这个版本的 Captae 用的是 {MODEL}", self.model);
+        self.check_for(Precision::current())
+    }
+
+    /// 清单本身对不对：型号和精度是 `p` 的那个，文件名是普通的名字，校验和是 64 个十六进制字符
+    pub fn check_for(&self, p: Precision) -> Result<()> {
+        if self.model != p.model() {
+            bail!("模型清单里的型号是 {}，这个版本的 Captae 在这台电脑上用的是 {}", self.model, p.model());
         }
         for f in &self.files {
             let plain = !f.name.is_empty() && Path::new(&f.name).components().count() == 1 && matches!(Path::new(&f.name).components().next(), Some(std::path::Component::Normal(_)));
@@ -131,6 +173,11 @@ struct Ready {
 
 const READY: &str = "ready.json";
 
+/// 模型是什么时候放到位的（记号里的时间，毫秒）。模型自检的记录带着它：重新下过就重做
+pub fn ready_at(dir: &Path) -> Option<i64> {
+    std::fs::read(dir.join(READY)).ok().and_then(|b| serde_json::from_slice::<Ready>(&b).ok()).map(|r| r.at)
+}
+
 /// 模型在不在：有记号、型号对、文件都在
 pub fn have(dir: &Path, m: &Manifest) -> bool {
     let Some(r) = std::fs::read(dir.join(READY)).ok().and_then(|b| serde_json::from_slice::<Ready>(&b).ok()) else {
@@ -139,10 +186,22 @@ pub fn have(dir: &Path, m: &Manifest) -> bool {
     r.model == m.model && m.final_files(dir).iter().all(|p| p.is_file())
 }
 
-/// 删掉模型（设置里的「删掉模型」）：模型目录里我们放的东西都删，下到一半的也删
+/// 测试用：不下载，直接在 `dir` 里放上清单里该有的文件（空的）和记号，让它「模型在」
+#[cfg(test)]
+pub(crate) fn fake_ready(dir: &Path, m: &Manifest) {
+    std::fs::create_dir_all(dir).unwrap();
+    for p in m.final_files(dir) {
+        std::fs::write(p, b"").unwrap();
+    }
+    let ready = Ready { model: m.model.clone(), files: vec![], at: 1_700_000_000_000 };
+    std::fs::write(dir.join(READY), serde_json::to_vec(&ready).unwrap()).unwrap();
+}
+
+/// 删掉模型（设置里的「删掉模型」）：模型目录里我们放的东西都删，下到一半的也删。
+/// 另一种精度留下的（用环境变量换过精度）也一起删，不让它白占几百 MB
 pub fn remove(dir: &Path, m: &Manifest) {
     let _ = std::fs::remove_file(dir.join(READY));
-    for p in m.final_files(dir) {
+    for p in m.final_files(dir).into_iter().chain(Precision::ALL.into_iter().flat_map(|p| Manifest::builtin_for(p).final_files(dir))) {
         let _ = std::fs::remove_file(p);
     }
     let _ = std::fs::remove_dir_all(dir.join("dl"));
@@ -402,7 +461,7 @@ mod tests {
 
     fn manifest(base: &str, files: &[(&str, &[u8])]) -> Manifest {
         Manifest {
-            model: MODEL.into(),
+            model: Precision::current().model().into(),
             title: "t".into(),
             base: base.into(),
             files: files.iter().map(|(n, b)| Item { name: n.to_string(), path: format!("repo/{n}"), bytes: b.len() as u64, sha256: hex(&Sha256::digest(b)), external: false }).collect(),
@@ -413,18 +472,57 @@ mod tests {
         reqwest::Client::builder().no_proxy().build().unwrap()
     }
 
+    /// 两种精度各一组，都钉在同一个提交上，各三个文件；程序按平台选一组
     #[test]
-    fn builtin_manifest_is_pinned_to_a_commit_with_three_files() {
-        let m = Manifest::builtin();
-        m.check().unwrap();
-        assert_eq!(m.model, MODEL);
-        assert!(super::super::MODEL_TAG.starts_with(MODEL));
-        assert!(m.base.contains("/resolve/ba1f3b0843f24bc5417d38e19c37b287d719b2f4/"), "钉在一个提交上，不是 main");
-        assert_eq!(m.files.len(), 3);
-        // S2：图片塔 95 + 文字塔 283 + 分词器 34 = 412 MB
-        assert_eq!(m.bytes(), 412_354_647);
-        assert_eq!(m.files.iter().filter(|f| f.external).count(), 2);
-        assert_eq!(m.final_files(Path::new("/m")).len(), 5);
+    fn builtin_manifest_has_a_pinned_set_for_each_precision() {
+        // S2：int8 是图片塔 95 + 文字塔 283 + 分词器 34 = 412 MB；fp16 是 186 + 565 + 34 = 785 MB
+        for (p, bytes) in [(Precision::Int8, 412_354_647u64), (Precision::Fp16, 785_264_785)] {
+            let m = Manifest::builtin_for(p);
+            m.check_for(p).unwrap();
+            assert_eq!(m.model, p.model());
+            assert!(p.tag().starts_with(p.model()));
+            assert_eq!(m.title, "SigLIP 2 base");
+            assert!(m.base.contains("/resolve/ba1f3b0843f24bc5417d38e19c37b287d719b2f4/"), "钉在一个提交上，不是 main");
+            assert_eq!(m.files.len(), 3);
+            assert_eq!(m.bytes(), bytes, "{p:?}");
+            assert_eq!(m.files.iter().filter(|f| f.external).count(), 2);
+            assert_eq!(m.final_files(Path::new("/m")).len(), 5);
+            // 文件名里带着精度：两种精度的模型放在同一个目录里也不会互相盖掉
+            assert!(m.files.iter().filter(|f| f.external).all(|f| f.name.ends_with(&format!("_{}.onnx", p.name()))), "{p:?}");
+            // 另一种精度的那一组不能当成这一种用
+            let other = Precision::ALL.into_iter().find(|o| *o != p).unwrap();
+            assert!(m.check_for(other).is_err());
+        }
+        // 素材库里记的名字两种精度不一样：换了精度，旧的向量不再参与查询、素材重新看
+        assert_ne!(Precision::Int8.tag(), Precision::Fp16.tag());
+        assert_ne!(Precision::Int8.model(), Precision::Fp16.model());
+        // 分词器两组里是同一个文件
+        let tok = |p| Manifest::builtin_for(p).files.into_iter().find(|f| f.name == "tokenizer.json").unwrap();
+        assert_eq!(tok(Precision::Int8), tok(Precision::Fp16));
+        // 现在用的那一组就是现在这种精度的
+        assert_eq!(Manifest::builtin(), Manifest::builtin_for(Precision::current()));
+    }
+
+    /// 这个平台正式用哪种精度；环境变量里的名字怎么认
+    #[test]
+    fn precision_follows_the_platform() {
+        assert_eq!(Precision::platform(), if cfg!(target_os = "macos") { Precision::Int8 } else { Precision::Fp16 });
+        assert_eq!((Precision::parse("int8"), Precision::parse(" FP16 "), Precision::parse("fp32"), Precision::parse("")), (Some(Precision::Int8), Some(Precision::Fp16), None, None));
+    }
+
+    /// 另给的清单：带几组的取现在这种精度的一组；只有一组的要正好是这种精度；没有这一组就拒绝
+    #[test]
+    fn a_manifest_from_elsewhere_must_have_the_set_for_this_precision() {
+        for p in Precision::ALL {
+            let other = Precision::ALL.into_iter().find(|o| *o != p).unwrap();
+            assert_eq!(Manifest::parse(BUILTIN, p).unwrap().model, p.model());
+            let single = serde_json::to_string(&Manifest::builtin_for(p)).unwrap();
+            assert_eq!(Manifest::parse(&single, p).unwrap(), Manifest::builtin_for(p));
+            assert!(Manifest::parse(&single, other).unwrap_err().to_string().contains(p.model()));
+            let only_other = format!(r#"{{"title":"t","base":"http://x/","sets":[{{"model":"{}","files":[]}}]}}"#, other.model());
+            assert!(Manifest::parse(&only_other, p).unwrap_err().to_string().contains(p.model()));
+        }
+        assert!(Manifest::parse("{", Precision::Int8).is_err());
     }
 
     #[test]
@@ -452,6 +550,7 @@ mod tests {
         let p = Arc::new(Progress::default());
         download(&http(), &m, dir.path(), p.clone(), CancellationToken::new()).await.unwrap();
         assert!(have(dir.path(), &m));
+        assert!(ready_at(dir.path()).is_some_and(|t| t > 0));
         assert_eq!(p.done.load(Ordering::Relaxed), 59_000);
         assert_eq!(std::fs::read(dir.path().join("a.bin")).unwrap(), a);
         assert_eq!(std::fs::read(dir.path().join("b.json")).unwrap(), b);

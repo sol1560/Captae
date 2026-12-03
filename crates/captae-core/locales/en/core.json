@@ -370,6 +370,8 @@
   "整理搜画面的模型失败": "Couldn't prepare the visual search model",
   "这个版本的 Captae 还不能搜画面": "This version of Captae can't search by picture yet",
   "搜画面的模型还没下载": "The visual search model isn't downloaded yet",
+  "模型自检没过（图片 {image}，文字 {text}）": "The model failed its self-check (image {image}, text {text})",
+  "模型自检没做成：{why}": "Couldn't run the model's self-check: {why}",
   "没有找到 ONNX Runtime 的库，搜画面用不了。重新安装 Captae 可以修好": "ONNX Runtime wasn't found, so visual search can't run. Reinstalling Captae fixes this",
   "没有选句子": "No lines selected",
   "找不到这个素材，可能已经从素材库里移除了": "Can't find this item. It may have been removed from the library",

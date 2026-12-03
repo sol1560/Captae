@@ -853,6 +853,8 @@ async fn dispatch(core: &Core, client: &str, name: &str, a: &Value, adv: bool) -
                 Some("Frame search is turned off. The user can turn it on in Captae: Settings › Search.".to_string())
             } else if !st.model.have {
                 Some(format!("Frame search needs a model that isn't downloaded yet (about {} MB). The user can download it in Captae: Settings › Search. Titles and subtitles can still be searched with library_query and search_cues.", st.model.bytes / 1_000_000))
+            } else if st.model.unusable.is_some() {
+                Some("Frame search can't be used on this computer: the downloaded model fails Captae's self-check here (its results come out wrong on this machine). Titles and subtitles can still be searched with library_query and search_cues.".to_string())
             } else if st.indexed < st.total {
                 Some(format!("Captae has looked at {} of {} items so far{}; only those are searched.", st.indexed, st.total, if st.paused { " (paused by the user)" } else { "" }))
             } else {

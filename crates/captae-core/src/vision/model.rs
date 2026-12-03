@@ -1,9 +1,10 @@
-//! 图文向量模型：SigLIP 2 base（patch16，224），图、文两个塔都是 int8 的 ONNX，用 ONNX Runtime（`ort`）在 CPU 上算。只在开了 `vision` 特性时编。
+//! 图文向量模型：SigLIP 2 base（patch16，224），图、文两个塔的 ONNX，用 ONNX Runtime（`ort`）在 CPU 上算。只在开了 `vision` 特性时编。
+//! 精度按平台选（[`super::Precision`]）：macOS 是 int8 的，Linux、Windows 是 fp16 的；这里不关心是哪种，给什么文件就加载什么。
 //!
 //! 怎么配都出自 `work/1.0/spikes/s2/RESULT.md`（第 2、3、12、13 节），每一条都是量出来的：
 //! - **明确要 CPU**（`with_auto_device(PreferCPU)`）：`ort` 这一版建会话时默认「自动选设备 = 最省电」，在 Mac 上会悄悄用默认参数的 CoreML，
 //!   图片推理慢一倍、文字塔内存 7.6 GB，显式登记 CPU 也盖不过它。不报错不提示。CoreML 本身每帧只要 4 毫秒，但每次加载 20 秒、内存 5–7 GB，不用。
-//! - **4 线程**：图片塔每帧 28 毫秒、内存 195 MB；文字塔每条 14 毫秒。
+//! - **4 线程**：int8 的图片塔每帧 28 毫秒、内存 195 MB，文字塔每条 14 毫秒（macOS）；fp16 的数见 `docs/DESIGN.md` 6.3。
 //! - **关掉 `ort` 的 `tracing` 特性和遥测**（Cargo.toml 里没开 tracing；这里 `with_telemetry(false)`）。
 //! - **模型是外部数据格式的**（[`super::external`]）：文字塔内存 858 → 361 MB。
 //! - **图片预处理**：直接拉成 224×224（不保持比例、不裁剪），双线性（`image` 库的 Triangle），`(x / 255 − 0.5) / 0.5`，通道在前。
@@ -36,9 +37,9 @@ pub struct Files {
 }
 
 impl Files {
-    /// 模型目录里的那三个（文件名和 `manifest.json` 里的一样）
-    pub fn in_dir(dir: &Path) -> Files {
-        Files { image: dir.join("vision_model_int8.onnx"), text: dir.join("text_model_int8.onnx"), tokenizer: dir.join("tokenizer.json") }
+    /// 模型目录里 `p` 这种精度的那三个（文件名和 `manifest.json` 里这种精度的一组一样）
+    pub fn in_dir(dir: &Path, p: super::Precision) -> Files {
+        Files { image: dir.join(format!("vision_model_{}.onnx", p.name())), text: dir.join(format!("text_model_{}.onnx", p.name())), tokenizer: dir.join("tokenizer.json") }
     }
 }
 
@@ -167,6 +168,13 @@ impl Embedder {
         &self.files
     }
 
+    /// 用的是哪个 ONNX Runtime：它自己报的那一行（分支名里带版本号、提交号、编译选项）。模型自检的记录带着它，换了就重做。
+    /// 会把运行库加载起来（Linux、Windows 上是动态库）
+    pub fn runtime(&self) -> Result<String> {
+        env(&self.lib_dirs)?;
+        Ok(ort::info().trim().to_string())
+    }
+
     /// 一张图（已经解码）的向量：768 维，归一化过
     pub fn image_rgb(&self, img: &image::RgbImage) -> Result<Vec<f32>> {
         let px = preprocess(img);
@@ -251,6 +259,7 @@ impl Embedder {
 #[cfg(test)]
 pub(crate) mod testkit {
     use super::*;
+    use crate::vision::Precision;
 
     pub const ENV: &str = "CAPTAE_TEST_VISION_MODELS";
 
@@ -258,14 +267,15 @@ pub(crate) mod testkit {
     /// 2026-12-03 就这样把 Linux 容器里一次「7 条都过」看错了（其实一条都没执行）
     pub const REQUIRE: &str = "CAPTAE_TEST_VISION_REQUIRE";
 
-    /// S2 的模型目录；没有设、或者目录里没有 base-224 那一份时回 None 并打印一行（设了 [`REQUIRE`] 时直接失败）
+    /// S2 的模型目录；没有设、或者目录里没有 base-224 那一份（int8 和 fp16 都要）时回 None 并打印一行（设了 [`REQUIRE`] 时直接失败）
     pub fn s2_models(test: &str) -> Option<PathBuf> {
         let set = std::env::var_os(ENV).map(PathBuf::from);
-        let dir = set.clone().filter(|d| d.join("_external/b224/vision_model_int8.onnx").is_file());
+        let need = ["_external/b224/vision_model_int8.onnx", "_external/b224/vision_model_fp16.onnx"];
+        let dir = set.clone().filter(|d| need.iter().all(|n| d.join(n).is_file()));
         if dir.is_none() {
             let why = match &set {
                 None => format!("没有设 {ENV}（指到 work/1.0/spikes/s2/models）"),
-                Some(d) => format!("{ENV} 指的 {} 里没有 _external/b224/vision_model_int8.onnx", d.display()),
+                Some(d) => format!("{ENV} 指的 {} 里没有 {}", d.display(), need.join("、")),
             };
             if std::env::var_os(REQUIRE).is_some_and(|v| v == "1") {
                 panic!("{test}：{why}，而 {REQUIRE}=1 要求这条必须真的执行");
@@ -275,22 +285,31 @@ pub(crate) mod testkit {
         dir
     }
 
-    /// S2 改存好的 int8 模型（正式用的那一种精度）
-    pub fn int8(models: &Path) -> Files {
+    const HUB: &str = "onnx-community__siglip2-base-patch16-224-ONNX";
+
+    /// S2 改存成外部数据的那一份，`p` 这种精度的（各平台正式用的就是这种存法）
+    pub fn of(models: &Path, p: Precision) -> Files {
         Files {
-            image: models.join("_external/b224/vision_model_int8.onnx"),
-            text: models.join("_external/b224/text_model_int8.onnx"),
-            tokenizer: models.join("onnx-community__siglip2-base-patch16-224-ONNX/tokenizer.json"),
+            image: models.join(format!("_external/b224/vision_model_{}.onnx", p.name())),
+            text: models.join(format!("_external/b224/text_model_{}.onnx", p.name())),
+            tokenizer: models.join(HUB).join("tokenizer.json"),
         }
     }
 
-    /// fp32 的（只用来核对预处理和分词：和 Python 的 fp32 输出比，余弦要在 0.99 以上）
+    /// 从 Hugging Face 下来的原样（单文件的模型），`p` 这种精度的
+    pub fn single(models: &Path, p: Precision) -> Files {
+        let hub = models.join(HUB);
+        Files { image: hub.join(format!("onnx/vision_model_{}.onnx", p.name())), text: hub.join(format!("onnx/text_model_{}.onnx", p.name())), tokenizer: hub.join("tokenizer.json") }
+    }
+
+    /// int8 的（macOS 正式用的精度）
+    pub fn int8(models: &Path) -> Files {
+        of(models, Precision::Int8)
+    }
+
+    /// fp32 的（核对预处理和分词：和 Python 的 fp32 输出比，余弦要在 0.99 以上；也是模型自检那份参考向量的来历）
     pub fn fp32(models: &Path) -> Files {
-        Files {
-            image: models.join("onnx-community__siglip2-base-patch16-224-ONNX/onnx/vision_model.onnx"),
-            text: models.join("_external/b224/text_model.onnx"),
-            tokenizer: models.join("onnx-community__siglip2-base-patch16-224-ONNX/tokenizer.json"),
-        }
+        Files { image: models.join(HUB).join("onnx/vision_model.onnx"), text: models.join("_external/b224/text_model.onnx"), tokenizer: models.join(HUB).join("tokenizer.json") }
     }
 
     /// S2 的数据目录（`spikes/s2/data`）：模型目录旁边
@@ -303,16 +322,40 @@ pub(crate) mod testkit {
         b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect::<Vec<_>>().chunks_exact(dim).map(|c| c.to_vec()).collect()
     }
 
+    pub fn write_f32(p: &Path, rows: &[Vec<f32>]) {
+        let b: Vec<u8> = rows.iter().flatten().flat_map(|x| x.to_le_bytes()).collect();
+        std::fs::write(p, b).unwrap_or_else(|e| panic!("写不了 {}：{e}", p.display()));
+    }
+
     pub fn lines(p: &Path) -> Vec<String> {
         std::fs::read_to_string(p).unwrap().lines().filter(|l| !l.trim().is_empty()).map(str::to_string).collect()
     }
+
+    /// 这个进程现在占多少内存、最多占过多少（MB）。Linux 读 /proc，macOS 问 ps（只有现在的；最高值在外面用 `/usr/bin/time -l` 看）
+    pub fn rss_mb() -> (f64, Option<f64>) {
+        if let Ok(s) = std::fs::read_to_string("/proc/self/status") {
+            let kb = |k: &str| s.lines().find(|l| l.starts_with(k)).and_then(|l| l.split_whitespace().nth(1)).and_then(|x| x.parse::<f64>().ok());
+            return (kb("VmRSS:").unwrap_or(0.0) / 1024.0, kb("VmHWM:").map(|x| x / 1024.0));
+        }
+        let out = std::process::Command::new("ps").args(["-o", "rss=", "-p", &std::process::id().to_string()]).output().ok();
+        (out.and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse::<f64>().ok()).unwrap_or(0.0) / 1024.0, None)
+    }
 }
 
+/// 要真模型的测试**按精度各有一份**（设 `CAPTAE_TEST_VISION_MODELS`，验收时再设 `CAPTAE_TEST_VISION_REQUIRE=1`）：
+///
+/// | | 哪里执行 |
+/// |---|---|
+/// | 分词、fp32 对 Python、fp16 的各条（对 Python、平均向量、改存外部数据） | 所有平台 |
+/// | int8 的「和 Python 接近」「平均向量」 | **只在 macOS**：int8 只在 macOS 上算得对（2026-12-03 量的，见 `docs/DESIGN.md` 6.3），别的平台上这两条本来就过不了，不编进去 |
+/// | int8 改存外部数据前后一位不差 | 所有平台（算得对不对是另一回事，改存前后要一样） |
+///
+/// int8 在别的平台上「算不对」这件事本身由模型自检的测试看着（`selfcheck.rs` 的 `int8_fails_the_self_check_off_macos`）。
 #[cfg(test)]
 mod tests {
     use super::testkit::*;
     use super::*;
-    use crate::vision::{quant, search};
+    use crate::vision::{quant, search, Precision};
 
     fn cos(a: &[f32], b: &[f32]) -> f32 {
         quant::dot_f32(a, b)
@@ -351,34 +394,9 @@ mod tests {
         }
     }
 
-    /// 预处理和整条链路对着 Python（PyTorch，fp32）的输出核对，照 S2 第 3 节的口径：
-    /// fp32 的模型，文字向量余弦 1.000、图片向量最小 0.9986（差在缩放算法上），都要在 0.99 以上
-    #[test]
-    fn fp32_embeddings_match_python() {
-        let Some(m) = s2_models("fp32_embeddings_match_python") else { return };
-        let data = s2_data(&m);
-        let e = Embedder::new(fp32(&m), vec![]);
-        let want_txt = read_f32(&data.join("check/ref224.txt.f32"), 768);
-        for (t, w) in lines(&data.join("check/txts.txt")).iter().zip(&want_txt) {
-            let c = cos(&e.text_with(t, false).unwrap(), w);
-            assert!(c > 0.999, "文字「{t}」和 Python 的余弦只有 {c}");
-        }
-        let want_img = read_f32(&data.join("check/ref224.img.f32"), 768);
-        let mut worst = 1f32;
-        for (p, w) in lines(&data.join("check/imgs.txt")).iter().zip(&want_img) {
-            let c = cos(&e.image(Path::new(p)).unwrap(), w);
-            worst = worst.min(c);
-        }
-        eprintln!("fp32 图片向量和 Python 的最小余弦：{worst:.4}（S2：0.9986）");
-        assert!(worst > 0.99, "{worst}");
-    }
-
-    /// 正式用的 int8：S2 第 3 节量的是文字最小 0.9926、图片 0.981–0.988（base-256 的数；int8 的图片塔本来就到不了 0.99，命中率没受影响）
-    #[test]
-    fn int8_embeddings_stay_close_to_python() {
-        let Some(m) = s2_models("int8_embeddings_stay_close_to_python") else { return };
-        let data = s2_data(&m);
-        let e = Embedder::new(int8(&m), vec![]);
+    /// 9 句话、4 张图各算一遍，和 Python（PyTorch，fp32）的输出比：回（文字最小余弦，图片最小余弦）
+    fn worst_against_python(e: &Embedder, m: &Path) -> (f32, f32) {
+        let data = s2_data(m);
         let (mut worst_t, mut worst_i) = (1f32, 1f32);
         for (t, w) in lines(&data.join("check/txts.txt")).iter().zip(&read_f32(&data.join("check/ref224.txt.f32"), 768)) {
             worst_t = worst_t.min(cos(&e.text_with(t, false).unwrap(), w));
@@ -386,6 +404,43 @@ mod tests {
         for (p, w) in lines(&data.join("check/imgs.txt")).iter().zip(&read_f32(&data.join("check/ref224.img.f32"), 768)) {
             worst_i = worst_i.min(cos(&e.image(Path::new(p)).unwrap(), w));
         }
+        (worst_t, worst_i)
+    }
+
+    /// 预处理和整条链路对着 Python（PyTorch，fp32）的输出核对，照 S2 第 3 节的口径：
+    /// fp32 的模型，文字向量余弦 1.000、图片向量最小 0.9986（差在缩放算法上），都要在 0.99 以上
+    #[test]
+    fn fp32_embeddings_match_python() {
+        let Some(m) = s2_models("fp32_embeddings_match_python") else { return };
+        let (t, i) = worst_against_python(&Embedder::new(fp32(&m), vec![]), &m);
+        eprintln!("fp32 和 Python fp32 的最小余弦：文字 {t:.4}，图片 {i:.4}（S2：1.000、0.9986）");
+        assert!(t > 0.999, "{t}");
+        assert!(i > 0.99, "{i}");
+    }
+
+    /// Linux、Windows 正式用的 fp16：和 fp32 是同一个口径（S2 第 3 节：fp16 和 fp32 都在 0.99 以上；2026-12-03 四台机器上 fp16 对 fp32 的余弦都在 0.9996 以上）。
+    /// 所有平台都执行：fp16 在哪都该算得对
+    #[test]
+    fn fp16_embeddings_match_python() {
+        let Some(m) = s2_models("fp16_embeddings_match_python") else { return };
+        let e = Embedder::new(of(&m, Precision::Fp16), vec![]);
+        let (t, i) = worst_against_python(&e, &m);
+        eprintln!("fp16 和 Python fp32 的最小余弦：文字 {t:.4}，图片 {i:.4}");
+        assert!(t > 0.999, "{t}");
+        assert!(i > 0.99, "{i}");
+        assert_eq!(e.loaded(), (true, true));
+        e.release_idle(Duration::ZERO);
+        assert_eq!(e.loaded(), (false, false));
+    }
+
+    /// macOS 正式用的 int8：S2 第 3 节量的是文字最小 0.9926、图片 0.981–0.988（base-256 的数；int8 的图片塔本来就到不了 0.99，命中率没受影响）。
+    /// 只在 macOS 上有这条：别的平台上 int8 算不对（图片 0.65–0.91），那里不用它
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn int8_embeddings_stay_close_to_python() {
+        let Some(m) = s2_models("int8_embeddings_stay_close_to_python") else { return };
+        let e = Embedder::new(int8(&m), vec![]);
+        let (worst_t, worst_i) = worst_against_python(&e, &m);
         eprintln!("int8 和 Python fp32 的最小余弦：文字 {worst_t:.4}，图片 {worst_i:.4}");
         assert!(worst_t > 0.985, "{worst_t}");
         assert!(worst_i > 0.97, "{worst_i}");
@@ -394,14 +449,11 @@ mod tests {
         assert_eq!(e.loaded(), (false, false));
     }
 
-    /// 随应用带的两个平均向量就是「背景词库过 int8 文字塔再取平均」：有模型时重算一遍对照。换了型号、精度忘了重算，这条会红
-    #[test]
-    fn mean_vectors_match_the_bank() {
-        let Some(m) = s2_models("mean_vectors_match_the_bank") else { return };
-        let e = Embedder::new(int8(&m), vec![]);
+    /// 背景词库过 `e` 的文字塔，中文、英文各取平均（[`search::mean`] 那两个向量就是这么来的）
+    fn bank_means(e: &Embedder) -> [(search::Lang, Vec<f32>); 2] {
         let bank: Vec<&str> = include_str!("data/bank.txt").lines().filter(|l| !l.trim().is_empty()).collect();
         assert_eq!(bank.len(), 120, "先 60 条中文、再 60 条英文");
-        for (lang, rows) in [(search::Lang::Zh, &bank[..60]), (search::Lang::En, &bank[60..])] {
+        [(search::Lang::Zh, &bank[..60]), (search::Lang::En, &bank[60..])].map(|(lang, rows)| {
             assert!(rows.iter().all(|r| search::lang_of(r) == lang), "{lang:?}");
             let mut mean = vec![0f32; 768];
             for r in rows {
@@ -409,29 +461,149 @@ mod tests {
                     *a += b / 60.0;
                 }
             }
-            let shipped = search::mean(lang);
+            (lang, mean)
+        })
+    }
+
+    /// 随应用带的平均向量就是「背景词库过这种精度的文字塔再取平均」：有模型时重算一遍对照。换了型号、精度忘了重算，这条会红
+    fn mean_vectors_match(p: Precision, m: &Path) {
+        for (lang, mean) in bank_means(&Embedder::new(of(m, p), vec![])) {
+            let shipped = search::mean(lang, p);
             let diff = mean.iter().zip(&shipped).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
-            assert!(diff < 2e-3, "{lang:?} 的平均向量和随应用带的差了 {diff}");
+            eprintln!("{p:?} {lang:?} 的平均向量和随应用带的最大差 {diff:.5}");
+            assert!(diff < 2e-3, "{p:?} {lang:?} 的平均向量和随应用带的差了 {diff}");
+        }
+    }
+
+    #[test]
+    fn mean_vectors_match_the_bank_fp16() {
+        let Some(m) = s2_models("mean_vectors_match_the_bank_fp16") else { return };
+        mean_vectors_match(Precision::Fp16, &m);
+    }
+
+    /// 只在 macOS 上有这条（别的平台上 int8 的文字塔也偏：对 fp32 的余弦 0.955–0.988）
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mean_vectors_match_the_bank_int8() {
+        let Some(m) = s2_models("mean_vectors_match_the_bank_int8") else { return };
+        mean_vectors_match(Precision::Int8, &m);
+    }
+
+    /// 重算随应用带的平均向量，写到 `CAPTAE_VISION_WRITE` 指的目录里（`mean_zh_<精度>.f32`、`mean_en_<精度>.f32`，两种精度都写）。平时不执行：
+    /// `CAPTAE_TEST_VISION_MODELS=… CAPTAE_VISION_WRITE=<目录> cargo test --release -p captae-core --lib vision::model::tests::write_mean_vectors -- --ignored --nocapture`，
+    /// 核对过以后拷进 `src/vision/data/`。fp16 的那两个就是这么来的（2026-12-03，macOS；int8 的沿用 S2 算的，这里重算的和它差 0.0005 以内）
+    #[test]
+    #[ignore = "生成随应用带的数据，要真模型和 CAPTAE_VISION_WRITE"]
+    fn write_mean_vectors() {
+        let m = s2_models("write_mean_vectors").expect("要真模型");
+        let out = PathBuf::from(std::env::var_os("CAPTAE_VISION_WRITE").expect("设 CAPTAE_VISION_WRITE=<写到哪个目录>"));
+        std::fs::create_dir_all(&out).unwrap();
+        for p in Precision::ALL {
+            for (lang, mean) in bank_means(&Embedder::new(of(&m, p), vec![])) {
+                let name = format!("mean_{}_{}.f32", if lang == search::Lang::Zh { "zh" } else { "en" }, p.name());
+                let norm = mean.iter().map(|x| x * x).sum::<f32>().sqrt();
+                eprintln!("{name}：长度 {norm:.4}");
+                write_f32(&out.join(name), &[mean]);
+            }
         }
     }
 
     /// 自己写的「改存外部数据」和原来的单文件模型算出来的一位不差（图、文两个塔都试）
-    #[test]
-    fn external_conversion_keeps_outputs_identical() {
-        let Some(m) = s2_models("external_conversion_keeps_outputs_identical") else { return };
-        let hub = m.join("onnx-community__siglip2-base-patch16-224-ONNX");
-        let single = Files { image: hub.join("onnx/vision_model_int8.onnx"), text: hub.join("onnx/text_model_int8.onnx"), tokenizer: hub.join("tokenizer.json") };
+    fn external_conversion_is_lossless(p: Precision, m: &Path) {
+        let one = single(m, p);
         let dir = tempfile::tempdir().unwrap();
-        let ours = Files::in_dir(dir.path());
-        let r = crate::vision::external::convert(&single.image, &ours.image).unwrap();
-        assert!(r.tensors > 10 && r.data_bytes > 80_000_000, "{r:?}");
-        let r = crate::vision::external::convert(&single.text, &ours.text).unwrap();
-        assert!(r.tensors > 10 && r.data_bytes > 250_000_000 && r.graph_bytes < 20_000_000, "{r:?}");
-        let (a, b) = (Embedder::new(single.clone(), vec![]), Embedder::new(Files { tokenizer: single.tokenizer.clone(), ..ours }, vec![]));
-        let img = s2_data(&m).join("check/bbb_200.jpg");
+        let ours = Files::in_dir(dir.path(), p);
+        let size = |f: &Path| std::fs::metadata(f).unwrap().len();
+        let r = crate::vision::external::convert(&one.image, &ours.image).unwrap();
+        eprintln!("{p:?} 图片塔改存：{r:?}");
+        assert!(r.tensors > 10 && r.data_bytes > size(&one.image) * 85 / 100, "{r:?}");
+        let r = crate::vision::external::convert(&one.text, &ours.text).unwrap();
+        eprintln!("{p:?} 文字塔改存：{r:?}");
+        assert!(r.tensors > 10 && r.data_bytes > size(&one.text) * 85 / 100 && r.graph_bytes < 20_000_000, "{r:?}");
+        let (a, b) = (Embedder::new(one.clone(), vec![]), Embedder::new(Files { tokenizer: one.tokenizer.clone(), ..ours }, vec![]));
+        let img = s2_data(m).join("check/bbb_200.jpg");
         assert_eq!(a.image(&img).unwrap(), b.image(&img).unwrap());
         for q in ["有猫的镜头", "a rocket launch"] {
             assert_eq!(a.text(q).unwrap(), b.text(q).unwrap(), "{q}");
         }
+    }
+
+    #[test]
+    fn external_conversion_keeps_outputs_identical_int8() {
+        let Some(m) = s2_models("external_conversion_keeps_outputs_identical_int8") else { return };
+        external_conversion_is_lossless(Precision::Int8, &m);
+    }
+
+    /// fp16 的模型里权重也是 `raw_data`（半精度浮点的字节），改存的办法一样管用
+    #[test]
+    fn external_conversion_keeps_outputs_identical_fp16() {
+        let Some(m) = s2_models("external_conversion_keeps_outputs_identical_fp16") else { return };
+        external_conversion_is_lossless(Precision::Fp16, &m);
+    }
+
+    /// 量内存和速度（平时不执行，一次量一种配置：内存的最高值要一个干净的进程）。
+    /// `CAPTAE_VISION_BENCH=<精度>,<存法>,<哪个塔>`：精度 int8 / fp16 / fp32；存法 single（Hugging Face 下来的单文件）、ours（用 [`super::super::external`] 改存到
+    /// `CAPTAE_VISION_BENCH_DIR`，没有就现改）；塔 image / text / both。图片塔算 S2 测试集的前 40 帧（含解码、缩放），文字塔算 40 条查询，各取中位数。
+    /// `cargo test --release -p captae-core --lib vision::model::tests::bench -- --ignored --nocapture`
+    #[test]
+    #[ignore = "量内存和速度，要真模型和 CAPTAE_VISION_BENCH"]
+    fn bench() {
+        let m = s2_models("bench").expect("要真模型");
+        let spec = std::env::var("CAPTAE_VISION_BENCH").expect("设 CAPTAE_VISION_BENCH=<精度>,<存法>,<哪个塔>");
+        let parts: Vec<&str> = spec.split(',').map(str::trim).collect();
+        let [prec, form, tower] = parts[..] else { panic!("CAPTAE_VISION_BENCH={spec}：要三段") };
+        let one = match prec {
+            "fp32" => Files { text: m.join("onnx-community__siglip2-base-patch16-224-ONNX/onnx/text_model.onnx"), ..fp32(&m) },
+            p => single(&m, Precision::parse(p).expect("精度：int8 / fp16 / fp32")),
+        };
+        let files = match form {
+            "single" => one,
+            "ours" => {
+                let dir = PathBuf::from(std::env::var_os("CAPTAE_VISION_BENCH_DIR").expect("存法是 ours 时设 CAPTAE_VISION_BENCH_DIR")).join(prec);
+                std::fs::create_dir_all(&dir).unwrap();
+                let to = Files { image: dir.join("vision_model.onnx"), text: dir.join("text_model.onnx"), tokenizer: one.tokenizer.clone() };
+                for (src, dst) in [(&one.image, &to.image), (&one.text, &to.text)] {
+                    if !dst.is_file() {
+                        let r = crate::vision::external::convert(src, dst).unwrap();
+                        eprintln!("改存 {}：{r:?}", dst.display());
+                    }
+                }
+                to
+            }
+            other => panic!("存法 {other}：single / ours"),
+        };
+        let e = Embedder::new(files, vec![]);
+        let (rss0, _) = rss_mb();
+        let median = |mut v: Vec<f64>| {
+            v.sort_by(f64::total_cmp);
+            v[v.len() / 2]
+        };
+        let mut line = format!("BENCH {prec},{form},{tower}：加载前 {rss0:.0} MB");
+        if tower == "image" || tower == "both" {
+            let frames = lines(&s2_data(&m).join("frames.txt"));
+            let t = Instant::now();
+            e.image(Path::new(&frames[0])).unwrap();
+            let first = t.elapsed().as_secs_f64();
+            let ms: Vec<f64> = frames.iter().take(40).map(|f| {
+                let t = Instant::now();
+                e.image(Path::new(f)).unwrap();
+                t.elapsed().as_secs_f64() * 1000.0
+            }).collect();
+            line += &format!("；图片塔 第一帧（含加载）{first:.2} 秒，每帧中位 {:.1} 毫秒（含解码、缩放），现在 {:.0} MB", median(ms), rss_mb().0);
+        }
+        if tower == "text" || tower == "both" {
+            let qs = lines(&s2_data(&m).join("queries.txt"));
+            let t = Instant::now();
+            e.text(&qs[0]).unwrap();
+            let first = t.elapsed().as_secs_f64();
+            let ms: Vec<f64> = qs.iter().take(40).map(|q| {
+                let t = Instant::now();
+                e.text(q).unwrap();
+                t.elapsed().as_secs_f64() * 1000.0
+            }).collect();
+            line += &format!("；文字塔 第一条（含加载分词器）{first:.2} 秒，每条中位 {:.1} 毫秒，现在 {:.0} MB", median(ms), rss_mb().0);
+        }
+        let (now, peak) = rss_mb();
+        eprintln!("{line}；结束时 {now:.0} MB{}", peak.map(|p| format!("，最高 {p:.0} MB")).unwrap_or_default());
     }
 }
