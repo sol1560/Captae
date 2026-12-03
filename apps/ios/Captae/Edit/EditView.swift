@@ -876,6 +876,7 @@ private struct EditScript: View {
   var showsTimeline: Bool
   @Environment(AppModel.self) private var model
   @Environment(\.accessibilityReduceMotion) private var reduce
+  @Environment(\.dynamicTypeSize) private var typeSize
   @State private var ink = InkSession()
 
   private var cues: [Cue] { model.cues(for: ref) }
@@ -1041,11 +1042,13 @@ private struct EditScript: View {
         .font(.cpMetaMedium)
         .monospacedDigit()
         .foregroundStyle(Palette.ink)
+        // 辅助功能的大字号下可以折成两行，不把「共多长」截掉（下面那句说明还是一行）
+        .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
       Text(verbatim: summaryNote)
         .font(.cpSmall)
         .foregroundStyle(Palette.ink2)
+        .lineLimit(1)
     }
-    .lineLimit(1)
     .minimumScaleFactor(0.85)
     Spacer(minLength: 4)
     if !localOnlyNote {

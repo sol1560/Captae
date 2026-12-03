@@ -3,7 +3,8 @@
 // Widget 扩展目标 CaptaeLive（apps/ios/CaptaeLive/）用 `ActivityConfiguration` 把这几个视图挂上去
 // （锁屏 → `LiveLockScreen`，灵动岛的 compact / minimal / expanded → 下面对应的几个）；App 里在任务开始、进度变化、结束时更新
 // （Live/LiveActivityController.swift）。这个文件 App 和扩展各编一份。
-// iPhone Duo 合上时灵动岛沿侧边竖着放，摄像头在上，内容往下排（`LiveIslandSide`）；模拟器上量到的地方大小记在 work/1.0/p4/a/RESULT.md。
+// iPhone Duo 上灵动岛沿侧边竖着放，摄像头在上，compact 的两半一上一下。模拟器上量到整块是 37×79 点（展开横放，离上边 24、离右边 30），
+// 每半格里放得下的不到 20 点宽，所以环和百分比都写成「最大这么大，不够就缩」。
 // 设计稿里这些视图由 Demo/LiveDemo.swift 摆在一页上截图。
 import SwiftUI
 import UIKit
@@ -29,6 +30,8 @@ nonisolated struct LiveDownload: Hashable, Codable, Sendable {
 /// 锁屏上的那一块（底是系统给的，这里只管内容）：封面、标题、进度条、速度和剩余时间，右上角是一共几个
 struct LiveLockScreen: View {
   var d: LiveDownload
+  /// 好一阵没更新了（App 被系统挂起，两分钟以后系统把它标成过期）：不再报速度和剩余时间，说一句怎么看最新的
+  var stale = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
@@ -54,9 +57,13 @@ struct LiveLockScreen: View {
       }
       ProgressBar(value: d.progress, label: String(localized: "下载进度"))
       HStack(spacing: 10) {
-        Text(Fmt.percent(d.progress)).foregroundStyle(Palette.ink)
-        Text(verbatim: d.speed)
-        Text(verbatim: d.remaining)
+        Text(Fmt.percent(d.progress)).foregroundStyle(stale ? Palette.ink3 : Palette.ink)
+        if stale {
+          Text("打开 Captae 看最新进度")
+        } else {
+          Text(verbatim: d.speed)
+          Text(verbatim: d.remaining)
+        }
         Spacer(minLength: 0)
       }
       .font(.cpMeta)
@@ -87,16 +94,21 @@ struct LiveThumb: View {
 struct LiveRing: View {
   var progress: Double
   var size: CGFloat = 20
+  /// 好一阵没更新了：环变灰，不再像还在走
+  var stale = false
 
   var body: some View {
     ZStack {
       Circle().stroke(.white.opacity(0.22), lineWidth: 2.5)
       Circle()
         .trim(from: 0, to: max(0.02, progress))
-        .stroke(Palette.accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+        .stroke(stale ? Color.white.opacity(0.55) : Palette.accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
         .rotationEffect(.degrees(-90))
     }
-    .frame(width: size, height: size)
+    // 最大这么大，地方不够就跟着缩（iPhone Duo 展开时灵动岛竖着贴在侧边，实测只有 37 点宽，每半格里能用的更窄）
+    .padding(1.25)
+    .aspectRatio(1, contentMode: .fit)
+    .frame(maxWidth: size, maxHeight: size)
     .accessibilityHidden(true)
   }
 }
@@ -104,15 +116,20 @@ struct LiveRing: View {
 /// 灵动岛 compact：左边环，右边百分比
 struct LiveIslandCompactLeading: View {
   var d: LiveDownload
-  var body: some View { LiveRing(progress: d.progress) }
+  var stale = false
+  var body: some View { LiveRing(progress: d.progress, stale: stale) }
 }
 
 struct LiveIslandCompactTrailing: View {
   var d: LiveDownload
+  var stale = false
   var body: some View {
     Text(Fmt.percent(d.progress))
       .font(.cpMono(13, relativeTo: .footnote, weight: .monoMedium))
-      .foregroundStyle(.white)
+      .foregroundStyle(.white.opacity(stale ? 0.55 : 1))
+      // 放不下时缩小，不被灵动岛的边切掉（竖着的灵动岛里「100%」放不下 13 点的字）
+      .lineLimit(1)
+      .minimumScaleFactor(0.5)
   }
 }
 

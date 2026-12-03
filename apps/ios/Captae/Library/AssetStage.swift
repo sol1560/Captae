@@ -397,6 +397,8 @@ struct CueList: View {
   /// 要不要画选择圈（剪辑页）
   var selectable = false
   var onTap: (Cue) -> Void
+  /// 时间那一列多宽：跟着字号放大（大字号时「0:23」不折成两行）
+  @ScaledMetric(relativeTo: .caption) private var timeWidth: CGFloat = 38
 
   private func current(_ cue: Cue) -> Bool {
     guard let position else { return false }
@@ -432,7 +434,8 @@ struct CueList: View {
       Text(verbatim: Fmt.clock(cue.start))
         .font(.cpMono(12, relativeTo: .caption))
         .foregroundStyle(now ? Palette.accentInk : Palette.ink3)
-        .frame(width: 38, alignment: .leading)
+        .lineLimit(1)
+        .frame(width: timeWidth, alignment: .leading)
       Text(verbatim: cue.text)
         .font(now ? .cpSecondaryMedium : .cpSecondary)
         .foregroundStyle(gone ? Palette.ink4 : now ? Palette.ink : Palette.ink2)

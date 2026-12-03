@@ -1145,6 +1145,16 @@
         }
       }
     },
+    "打开 Captae 看最新进度" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Captae to see the latest progress"
+          }
+        }
+      }
+    },
     "扫服务器网页上 设置 › 手机里的二维码，在哪都连得上" : {
       "localizations" : {
         "en" : {
