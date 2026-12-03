@@ -251,22 +251,41 @@ final class AppModel {
   var posture: Posture = .none
   @ObservationIgnored var hingeTask: Task<Void, Never>?
   /// 素材库第二格里看的那一条（窄的时候它盖在网格上面，够宽时在右格）。开合前后是同一条
-  var librarySelection: AssetRef?
+  var librarySelection: AssetRef? { didSet { settleStage() } }
   /// 搜索页第二格里看的那一条
-  var searchSelection: AssetRef?
+  var searchSelection: AssetRef? { didSet { settleStage() } }
   /// 预览和播放：整个 App 一份
   let stage = StageSession()
   /// 正在做的剪辑
   var edit = EditState()
-  /// 逐句字幕（按素材 id）。电脑、服务器上的素材从那边取
-  var cues: [Int64: [Cue]] = [:]
-  /// 电脑 / 服务器上的分类，和素材库现在按哪个分类看（nil = 全部）
+  /// 逐句字幕（按「设备/素材编号」，`key(_:)`）。电脑、服务器上的素材从那边取，这台设备上的从自己的素材库取
+  var cueSheets: [String: [Cue]] = [:]
+  /// 电脑 / 服务器上的分类（现在看的那台的），和素材库现在按哪个分类看（nil = 全部）
   var categories: [String] = []
   var libraryCategory: String?
   var librarySort: LibrarySort = .recent
+  /// 各台电脑的分类（带编号，按分类查素材库时用）
+  var categoryLists: [String: [RemoteCategory]] = [:]
   /// 搜索：台词命中、画面相近的（发给电脑或服务器去搜），和是哪台搜的
   var cueHits: [CueHit] = []
   var frameHits: [FrameHit] = []
+  /// 搜索：电脑素材库里标题、标签对得上的
+  var remoteHits: [RemoteHit] = []
+  /// 电脑会什么变了就加一（界面按 `can(_:)` 决定出不出入口，读它一下就会跟着刷新）
+  var capsVersion = 0
+  /// 在电脑上按剪辑方案导出的任务（按设备 id），下载页里看得到进度、能取消
+  var exports: [String: [RemoteExport]] = [:]
+  @ObservationIgnored var playTask: Task<Void, Never>?
+  @ObservationIgnored var searchTask: Task<Void, Never>?
+  @ObservationIgnored var editSaveTask: Task<Void, Never>?
+  @ObservationIgnored var exportTask: Task<Void, Never>?
+  /// 剪辑方案改了几次（存的时候认是不是最新的那一次）
+  @ObservationIgnored var editVersion = 0
+  /// 下载进度的 Live Activity（Live/LiveActivityController.swift）
+  @ObservationIgnored let live = LiveActivityController()
+  /// Live Activity 上那张封面是给哪个任务存的、存在哪
+  @ObservationIgnored var liveThumbFor: String?
+  @ObservationIgnored var liveThumbPath: String?
   /// 有链接正拖在窗口上、还没松手（分屏时从别的 App 拖进来）
   var dropTargeted = false
   /// 设计稿：合上时输入卡用系统 sheet 的样子（给用户对照）；平常有竖栏时是内容区底部的玻璃卡片
@@ -283,7 +302,7 @@ final class AppModel {
 
   var computerName: String? { computer?.name }
 
-  /// 这条素材从哪放：这台设备上的是文件；电脑 / 服务器上的经接口边下边播（带 Range，远程协议接上以后给地址）。
+  /// 这台设备上的素材从哪放（文件）。电脑 / 服务器上的不走地址：经 RemoteHub 一段段取（`play(_:)`，Engine/RemoteMedia.swift）。
   /// 演示数据里没有真文件，放一段用开放电影剧照做的片子
   func mediaURL(for ref: AssetRef) -> URL? {
     #if DEBUG

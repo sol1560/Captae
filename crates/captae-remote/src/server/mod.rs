@@ -132,6 +132,10 @@ pub(crate) struct Shared {
     /// 打开时出的错
     error: Mutex<Option<String>>,
     next_gen: std::sync::atomic::AtomicU64,
+    /// 手机发起的「按剪辑方案导出」：任务编号，和导出好以后新素材的编号（最近 30 个）。手机只看得到、取消得了这些
+    exports: Mutex<std::collections::VecDeque<(u64, Option<Vec<i64>>)>>,
+    /// 不是核心库发的、要推给手机的事件（导出好了以后新素材的编号）
+    push: tokio::sync::broadcast::Sender<serde_json::Value>,
 }
 
 /// 电脑端的远程控制服务。克隆出来的是同一个
@@ -161,6 +165,8 @@ impl Remote {
             seen_saved: Mutex::new(HashMap::new()),
             error: Mutex::new(None),
             next_gen: std::sync::atomic::AtomicU64::new(1),
+            exports: Mutex::new(Default::default()),
+            push: tokio::sync::broadcast::channel(64).0,
         }))
     }
 
@@ -374,6 +380,40 @@ impl Shared {
             *n = (*n as isize + delta).max(0) as usize;
         }
         self.changed();
+    }
+
+    /// 手机发起了一次导出：记下任务编号
+    fn export_started(&self, task: u64) {
+        let mut e = self.exports.lock().unwrap();
+        e.push_back((task, None));
+        while e.len() > 30 {
+            e.pop_front();
+        }
+    }
+
+    /// 还没开始就出错了的不算
+    fn export_forget(&self, task: u64) {
+        self.exports.lock().unwrap().retain(|x| x.0 != task);
+    }
+
+    /// 是不是手机发起的导出；是的话带上导出好以后新素材的编号
+    fn export_of(&self, task: u64) -> Option<Option<Vec<i64>>> {
+        self.exports.lock().unwrap().iter().find(|x| x.0 == task).map(|x| x.1.clone())
+    }
+
+    /// 手机发起的导出，新的在前
+    fn export_ids(&self) -> Vec<(u64, Option<Vec<i64>>)> {
+        self.exports.lock().unwrap().iter().rev().cloned().collect()
+    }
+
+    /// 导出好了、结果进了素材库：记下新素材的编号，推给连着的手机
+    fn export_done(&self, task: u64, assets: Vec<i64>) {
+        if let Some(x) = self.exports.lock().unwrap().iter_mut().find(|x| x.0 == task) {
+            x.1 = Some(assets.clone());
+        }
+        if let Some(v) = self.core.task(task).and_then(|t| captae_core::ops::lan::export_json(&self.core, &t, Some(&assets))) {
+            let _ = self.push.send(serde_json::json!({"type": "export", "task": v}));
+        }
     }
 
     fn cancel_token(&self) -> Option<CancellationToken> {

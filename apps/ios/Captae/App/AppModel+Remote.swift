@@ -54,9 +54,9 @@ nonisolated final class RemoteEvents: RemoteListener {
 }
 
 extension Computer {
-  init(_ d: MobileDevice) {
+  init(_ d: MobileDevice, version: String = "") {
     self.init(
-      id: d.id, name: d.name, online: d.status == .online, version: "", running: Int(d.running),
+      id: d.id, name: d.name, online: d.status == .online, version: version, running: Int(d.running),
       lastSeen: d.lastSeen.map { Fmt.when(Date(timeIntervalSince1970: Double($0) / 1000)) } ?? "",
       needsPairing: d.status == .revoked || d.status == .needsPairing, connecting: d.status == .connecting)
   }
@@ -75,6 +75,8 @@ extension AppModel {
         secure: KeychainStore())
       self.hub = hub
       hub.setListener(listener: RemoteEvents { [weak self] e in self?.applyRemote(e) })
+      // 1.0 加的事件：导出的进度、电脑会什么变了
+      hub.setEditListener(listener: RemoteEditEvents { [weak self] e in self?.applyEdit(e) })
     } catch {
       Self.remoteLog.error("打开遥控电脑失败：\(error.localizedDescription, privacy: .public)")
       return
@@ -135,8 +137,10 @@ extension AppModel {
     let list = hub.devices().filter { !$0.local }
     // 最近用过的排前面：没选过电脑时，「发到…」默认发给它（REMOTE.md 第 4 节）
     let sorted = list.sorted { ($0.lastUsed ?? 0, $0.pairedAt ?? 0) > ($1.lastUsed ?? 0, $1.pairedAt ?? 0) }
-    computers = sorted.map(Computer.init)
+    computers = sorted.map { Computer($0, version: hub.computerVersion(device: $0.id)) }
     if let id = computerID, !computers.contains(where: { $0.id == id }) { computerID = nil }
+    // 电脑的版本、会什么可能跟着变了（刚连上问到的）：界面上按能力出的入口跟着刷新
+    capsVersion += 1
     nearby = hub.nearby()
     if computers.isEmpty { scope = .phone }
     // 分享扩展要知道发到哪台（它不开 RemoteHub，见 CaptaeShare/ShareRoot.swift）
@@ -161,10 +165,13 @@ extension AppModel {
   func remoteItems() -> [DownloadItem] {
     var list: [DownloadItem] = []
     for c in computers {
+      // 在这台电脑上按剪辑方案导出的（看得到进度、能取消）
+      list += exportItems(of: c.id)
       for p in (pendingTasks[c.id] ?? []).reversed() {
+        let section = p.section.map { String(localized: "只下 \(Fmt.clock($0.start))–\($0.end.map { Fmt.clock($0) } ?? String(localized: "结尾"))") }
         let job = Job(
           id: p.id, title: p.title ?? Self.shortLink(p.url), src: Self.shortLink(p.url), url: p.url, eng: .ytDlp,
-          fmt: [p.format, p.quality].compactMap { $0 }.joined(separator: " · "), audio: p.audioOnly, state: .queue, phase: .probe,
+          fmt: [p.format, p.quality, section].compactMap { $0 }.joined(separator: " · "), audio: p.audioOnly, state: .queue, phase: .probe,
           fail: p.error.map(Failure.init))
         list.append(DownloadItem(job: job, placement: .computer, hold: .waitingComputer, device: c.id))
       }
@@ -256,10 +263,10 @@ extension AppModel {
 
   /// 发到电脑：在线就发，离线进「等电脑上线」（RemoteHub 自己处理）。没配对时返回 false（调用的存进待发列表）
   @discardableResult
-  func sendToComputer(url: String, title: String? = nil, quality: String?, format: String? = nil, audioOnly: Bool) async throws -> Bool {
+  func sendToComputer(url: String, title: String? = nil, quality: String?, format: String? = nil, audioOnly: Bool, section: ClipRange? = nil) async throws -> Bool {
     guard let hub, let c = computer else { return false }
     let r = try await hub.send(
-      device: c.id, options: SendOptions(url: url, quality: quality, format: format, audioOnly: audioOnly, preset: nil, title: title))
+      device: c.id, options: SendOptions(url: url, quality: quality, format: format, audioOnly: audioOnly, preset: nil, title: title, section: section))
     if case let .sent(job) = r {
       remoteJobs[c.id, default: [:]][job.id] = Job(job)
     }
@@ -272,6 +279,18 @@ extension AppModel {
   func performRemote(_ action: JobCardAction, on item: DownloadItem) {
     guard let hub, let device = item.device else { return }
     let j = item.job
+    // 在电脑上导出的那一行：只有取消（不能暂停）；做完、没成的从列表里去掉
+    if let task = item.export {
+      if case .cancel = action {
+        if j.state == .run {
+          cancelExport(task, on: device)
+        } else {
+          exports[device]?.removeAll { $0.id == task }
+          rebuildItems(animated: true)
+        }
+      }
+      return
+    }
     if item.hold == .waitingComputer {
       switch action {
       case .cancel: try? hub.removePending(id: j.id)
@@ -327,15 +346,33 @@ extension AppModel {
   /// 选「全部设备」时每台电脑查一页（mergedLibrary，几台同时查）；选了某台时查那一台
   func reloadComputerLibrary() {
     guard let hub, !computers.isEmpty else { return }
-    let query = LibraryQuery(kind: libraryKind.coreKind, search: nil, limit: Self.libraryPage, offset: 0)
+    reloadCategories()
     let only = effectiveScope == .computer ? computer?.id : nil
+    // 分类是某一台电脑上的：只看一台时才带（「全部设备」而又只配了一台也算）。电脑不会分类时绑定那头不会把它发出去
+    let category = only != nil || computers.count == 1 ? libraryCategoryID : nil
+    let query = LibraryQuery(kind: libraryKind.coreKind, search: nil, limit: Self.libraryPage, offset: 0, category: category)
     Task {
       let sections = await hub.mergedLibrary(query: query, device: only)
       for s in sections where !s.device.local {
         shelves[s.device.id] = ComputerShelf(
-          assets: s.items.map { Asset($0.asset) }, total: Int(s.total), error: s.error?.message)
-        await loadThumbs(device: s.device.id)
+          assets: s.items.map { asset($0.asset, on: s.device.id) }, total: Int(s.total), error: s.error?.message)
       }
+      // 按名字、按大小排要整个素材库都在手上才排得对：只看一台电脑时把剩下的几页读完（最多 2000 条）
+      if let only, librarySort != .recent { await loadWholeShelf(only, category: category) }
+      for s in sections where !s.device.local { await loadThumbs(device: s.device.id) }
+    }
+  }
+
+  /// 把这台电脑的素材库剩下的几页读完（按名字、按大小排时用）
+  private func loadWholeShelf(_ device: String, category: Int64?) async {
+    guard let hub else { return }
+    while var shelf = shelves[device], shelf.error == nil, shelf.assets.count < min(shelf.total, 2000) {
+      let query = LibraryQuery(kind: libraryKind.coreKind, search: nil, limit: 200, offset: UInt32(shelf.assets.count), category: category)
+      guard let page = try? await hub.remoteLibrary(device: device, query: query), !page.items.isEmpty else { return }
+      let known = Set(shelf.assets.map(\.id))
+      shelf.assets += page.items.map { asset($0, on: device) }.filter { !known.contains($0.id) }
+      shelf.total = Int(page.total)
+      shelves[device] = shelf
     }
   }
 
@@ -343,12 +380,12 @@ extension AppModel {
   func loadMoreComputerLibrary() {
     guard let hub, let c = computer, var shelf = shelves[c.id], shelf.assets.count < shelf.total, !loadingMoreShelf else { return }
     loadingMoreShelf = true
-    let query = LibraryQuery(kind: libraryKind.coreKind, search: nil, limit: Self.libraryPage, offset: UInt32(shelf.assets.count))
+    let query = LibraryQuery(kind: libraryKind.coreKind, search: nil, limit: Self.libraryPage, offset: UInt32(shelf.assets.count), category: libraryCategoryID)
     Task {
       do {
         let page = try await hub.remoteLibrary(device: c.id, query: query)
         let known = Set(shelf.assets.map(\.id))
-        shelf.assets += page.items.map(Asset.init).filter { !known.contains($0.id) }
+        shelf.assets += page.items.map { asset($0, on: c.id) }.filter { !known.contains($0.id) }
         shelf.total = Int(page.total)
         // 先复位再放数据：条数一变，素材库的转圈马上要下一页（task(id:)），不能被这个标记挡住
         loadingMoreShelf = false
@@ -395,8 +432,8 @@ extension AppModel {
   static var fromComputerDir: URL { LocalEngine.root.appending(path: "FromComputer", directoryHint: .isDirectory) }
 
   /// 把电脑上的一条素材下到手机（断点续传），下完存相册 /「文件」
-  func saveToPhone(_ asset: Asset) {
-    guard let hub, let device = computer?.id else { return }
+  func saveToPhone(_ asset: Asset, from device: String? = nil) {
+    guard let hub, let device = device ?? computer?.id else { return }
     try? FileManager.default.createDirectory(at: Self.fromComputerDir, withIntermediateDirectories: true)
     let ext = asset.fmt.isEmpty ? "mp4" : asset.fmt.lowercased()
     // 标题本身带着扩展名（直链的标题常是文件名）时不再加一层

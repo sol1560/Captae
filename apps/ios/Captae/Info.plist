@@ -38,6 +38,8 @@
 	<string>在同一个 Wi-Fi 里找到你电脑上的 Captae，把下载交给它、看它的素材库。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>把下载好的视频和图片存进相册。</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UIAppFonts</key>
 	<array>
 		<string>Geist-Regular.ttf</string>

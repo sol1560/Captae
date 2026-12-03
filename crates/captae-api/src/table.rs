@@ -36,7 +36,8 @@ use Entry::{Desktop, Lan, Web};
 /// 主人才能做的：桌面端的界面、网页版登录过的主人。手机不能（改设置、删素材、整理分类、订阅、处理素材……）
 const OWNER: &[Entry] = &[Desktop, Web];
 /// 手机也能做的：`captae-remote` 现在的白名单（加任务、对任务做动作、选清晰度、选条目、查素材库、看一条素材），
-/// 加上只读的分类、逐句字幕、搜台词。手机拿到的任务和素材里没有电脑上的路径（`captae_core::ops::lan`）
+/// 加上只读的分类、逐句字幕、搜台词，和简单剪辑里回去的东西不带路径的那 4 条（读写剪辑方案、关键帧、波形；1.0 第 4 阶段）。
+/// 手机拿到的任务和素材里没有电脑上的路径（`captae_core::ops::lan`）
 const ANYONE: &[Entry] = &[Desktop, Lan, Web];
 
 const fn owner(name: &'static str) -> Cmd {
@@ -90,14 +91,17 @@ pub const COMMANDS: &[Cmd] = &[
     owner("library_find_url"),
     owner("library_import"),
     owner("library_frames"),
-    owner("library_waveform"),
+    anyone("library_waveform"),
     owner("subtitle_tracks"),
     owner("site_snapshot"),
-    // ---- 简单剪辑（1.0）：读写剪辑方案、按方案导出、时间轴的关键帧和小图。主人才能调；手机（Lan）先不放开
-    owner("edl_get"),
-    owner("edl_set"),
+    // ---- 简单剪辑（1.0）：读写剪辑方案、按方案导出、时间轴的关键帧和小图。
+    // 手机（Lan）放开了读写方案、关键帧（还有上面的波形）：回去的东西里没有路径。
+    // 按方案导出、时间轴的小图回的是电脑上的路径，这个入口先不给手机：`captae-remote` 里另有不带路径的写法
+    // （`/v1/exports`、`/v1/library/{id}/frame`），这里要放开得先在 `guard.rs` 的 `shape` 里把路径去掉
+    anyone("edl_get"),
+    anyone("edl_set"),
     owner("task_export_edl"),
-    owner("library_keyframes"),
+    anyone("library_keyframes"),
     owner("library_frames_at"),
     // ---- 分类
     anyone("library_categories"),
@@ -225,8 +229,8 @@ mod tests {
     #[test]
     fn lan_is_the_remote_allow_list_plus_read_only_extras() {
         let lan: Vec<&str> = COMMANDS.iter().filter(|c| c.entries.contains(&Lan)).map(|c| c.name).collect();
-        assert_eq!(lan, ["add_job", "job_action", "set_variant", "choose_entries", "library_query", "library_get", "library_cues", "library_cues_search", "library_categories", "library_frames_search"]);
-        for cmd in ["set_settings", "library_remove", "boot", "task_convert", "category_delete", "sub_add", "login_logout", "library_import", "set_presets", "frame_index_set", "frame_index_status"] {
+        assert_eq!(lan, ["add_job", "job_action", "set_variant", "choose_entries", "library_query", "library_get", "library_cues", "library_cues_search", "library_waveform", "edl_get", "edl_set", "library_keyframes", "library_categories", "library_frames_search"]);
+        for cmd in ["set_settings", "library_remove", "boot", "task_convert", "category_delete", "sub_add", "login_logout", "library_import", "set_presets", "task_export_edl", "library_frames_at", "task_cancel", "frame_index_set", "frame_index_status"] {
             assert!(allowed(Web, cmd) && allowed(Desktop, cmd) && !allowed(Lan, cmd), "{cmd}");
         }
         assert!(!allowed(Web, "no_such_command") && !allowed(Desktop, ""));

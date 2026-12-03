@@ -44,6 +44,22 @@
         }
       }
     },
+    "%@ 片段 %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ clip %2$lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ 片段 %2$lld"
+          }
+        }
+      }
+    },
     "%@ 的视频在电脑上下" : {
       "localizations" : {
         "en" : {
@@ -65,18 +81,38 @@
         }
       }
     },
+    "%@系统播放器不认。可以存下来用别的 App 看，或者在电脑上转成 MP4 再放" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The system player can’t play %@. Save it to watch in another app, or convert it to MP4 on the computer"
+          }
+        }
+      }
+    },
+    "%@（剪辑）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (cut)"
+          }
+        }
+      }
+    },
     "%@，%@" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@，%2$@"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@, %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@，%2$@"
           }
         }
       }
@@ -151,6 +187,36 @@
       }
     },
     "%lld 项" : {},
+    "0.3 秒" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "0.3 s"
+          }
+        }
+      }
+    },
+    "0.5 秒" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "0.5 s"
+          }
+        }
+      }
+    },
+    "1 秒" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 s"
+          }
+        }
+      }
+    },
     "Big Buck Bunny" : {},
     "Captae" : {},
     "Captae 版本" : {},
@@ -170,16 +236,16 @@
     "device.phone.title" : {
       "extractionState" : "manual",
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "手机"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Phone"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手机"
           }
         }
       }
@@ -288,12 +354,32 @@
         }
       }
     },
+    "不留" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "None"
+          }
+        }
+      }
+    },
     "不重新编码，原文件不动" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "No re-encoding. The original file stays untouched"
+          }
+        }
+      }
+    },
+    "不重新编码，接缝处会顿一下" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No re-encoding. Joins pause for a moment"
           }
         }
       }
@@ -479,6 +565,16 @@
         }
       }
     },
+    "删掉" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete"
+          }
+        }
+      }
+    },
     "删掉这 %lld 句" : {
       "localizations" : {
         "en" : {
@@ -511,6 +607,26 @@
         }
       }
     },
+    "剪辑方案没存上" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t save your cuts"
+          }
+        }
+      }
+    },
+    "剪辑方案没存上：%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t save your cuts: %@"
+          }
+        }
+      }
+    },
     "去下载" : {},
     "去掉这一段" : {
       "localizations" : {
@@ -522,16 +638,6 @@
         }
       }
     },
-    "去搜，它不在线时只搜标题" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "searches dialogue and frames. When it is offline, only titles are searched"
-          }
-        }
-      }
-    },
     "去配对" : {},
     "发到" : {},
     "发到电脑" : {},
@@ -539,7 +645,33 @@
     "取消" : {},
     "取消下载" : {},
     "取消录制" : {},
+    "取消选择" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear Selection"
+          }
+        }
+      }
+    },
     "受版权保护的视频，所有下载工具都下不了" : {},
+    "只下 %@–%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only %1$@–%2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "只下 %1$@–%2$@"
+          }
+        }
+      }
+    },
     "只下一段" : {
       "localizations" : {
         "en" : {
@@ -556,6 +688,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Only this section"
+          }
+        }
+      }
+    },
+    "只留" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep"
           }
         }
       }
@@ -581,12 +723,52 @@
         }
       }
     },
+    "台词交给%@去搜，它不在线时只搜标题" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ searches dialogue. When it is offline, only titles are searched"
+          }
+        }
+      }
+    },
+    "台词和画面交给%@去搜，它不在线时只搜标题" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ searches dialogue and frames. When it is offline, only titles are searched"
+          }
+        }
+      }
+    },
+    "台词和画面是%@搜的" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ran the dialogue and frame search"
+          }
+        }
+      }
+    },
     "台词和画面要配对电脑或服务器以后才能搜" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pair a computer or server to search dialogue and frames"
+          }
+        }
+      }
+    },
+    "台词是%@搜的" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ran the dialogue search"
           }
         }
       }
@@ -647,7 +829,27 @@
     },
     "在「文件」中查看" : {},
     "在同一个 Wi-Fi 里 · 输入电脑上的 6 位数配对" : {},
+    "在时间轴上拖出一段，或者删掉几句" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag on the timeline to mark a clip, or delete some lines"
+          }
+        }
+      }
+    },
     "在电脑上下" : {},
+    "在电脑上导出" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export on Computer"
+          }
+        }
+      }
+    },
     "在电脑上打开 Captae › 设置 › 手机，打开「让手机连接」" : {},
     "在电脑上打开 Captae › 设置 › 手机，打开「让手机连接」就能看到" : {},
     "在电脑上打开 Captae › 设置 › 手机，扫那里的二维码" : {
@@ -714,6 +916,16 @@
       }
     },
     "填进输入框" : {},
+    "声音的编码（%@）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "this audio codec (%@)"
+          }
+        }
+      }
+    },
     "复制链接" : {},
     "大小" : {},
     "好" : {
@@ -770,6 +982,56 @@
         }
       }
     },
+    "导出好了，在电脑的素材库里" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exported to the computer’s library"
+          }
+        }
+      }
+    },
+    "导出好了，在素材库里" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exported to your library"
+          }
+        }
+      }
+    },
+    "导出成" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export As"
+          }
+        }
+      }
+    },
+    "导出进度" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export progress"
+          }
+        }
+      }
+    },
+    "导出选项" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export Options"
+          }
+        }
+      }
+    },
     "已下载 %@" : {},
     "已下载的部分会保留" : {},
     "已存到「文件」" : {
@@ -822,7 +1084,37 @@
     "开源、免费的视频下载工具" : {},
     "开源许可" : {},
     "快好了，正在生成视频文件" : {},
+    "怎么切" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cut Mode"
+          }
+        }
+      }
+    },
     "总进度" : {},
+    "恢复" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restore"
+          }
+        }
+      }
+    },
+    "恢复这 %lld 句" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restore %lld Lines"
+          }
+        }
+      }
+    },
     "手机" : {
       "localizations" : {
         "en" : {
@@ -853,6 +1145,16 @@
         }
       }
     },
+    "打开 Captae 看最新进度" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Captae to see the latest progress"
+          }
+        }
+      }
+    },
     "扫服务器网页上 设置 › 手机里的二维码，在哪都连得上" : {
       "localizations" : {
         "en" : {
@@ -874,6 +1176,36 @@
       }
     },
     "扫码配对" : {},
+    "拼成一条" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One joined file"
+          }
+        }
+      }
+    },
+    "按剪辑方案导出" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export cuts"
+          }
+        }
+      }
+    },
+    "按字幕剪时的留白" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Padding when cutting by transcript"
+          }
+        }
+      }
+    },
     "按画面内容找的，不一定都对" : {
       "localizations" : {
         "en" : {
@@ -918,6 +1250,16 @@
         }
       }
     },
+    "搜标题、台词" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Titles, dialogue"
+          }
+        }
+      }
+    },
     "搜标题、台词、画面" : {
       "localizations" : {
         "en" : {
@@ -928,12 +1270,12 @@
         }
       }
     },
-    "搜的" : {
+    "搜标题、来源、标签" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ran this search"
+            "value" : "Titles, sources, tags"
           }
         }
       }
@@ -961,6 +1303,26 @@
     },
     "撤销配对" : {},
     "播放" : {},
+    "放大" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zoom In"
+          }
+        }
+      }
+    },
+    "放进电脑的素材库" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add to the computer’s library"
+          }
+        }
+      }
+    },
     "放进素材库" : {},
     "整理成视频文件" : {},
     "文件会从 Captae 里删掉。已经存进相册的不受影响" : {
@@ -984,7 +1346,37 @@
       }
     },
     "新下载" : {},
+    "无损（从关键帧开始，不重新编码）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lossless (starts at a keyframe, no re-encoding)"
+          }
+        }
+      }
+    },
     "时长" : {},
+    "时间写成 1:30 这样，结束要晚于开始" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Write times like 1:30. The end must be later than the start"
+          }
+        }
+      }
+    },
+    "时间轴" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timeline"
+          }
+        }
+      }
+    },
     "时间轴，标了 %lld 段" : {
       "localizations" : {
         "en" : {
@@ -1051,6 +1443,16 @@
         }
       }
     },
+    "查看" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View"
+          }
+        }
+      }
+    },
     "查看全部 %lld 项" : {},
     "标一段" : {
       "localizations" : {
@@ -1087,7 +1489,53 @@
         }
       }
     },
+    "正在准备播放…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Getting ready to play…"
+          }
+        }
+      }
+    },
+    "正在导出" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exporting"
+          }
+        }
+      }
+    },
+    "正在导出第 %lld 段，共 %lld 段" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exporting clip %1$lld of %2$lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "正在导出第 %1$lld 段，共 %2$lld 段"
+          }
+        }
+      }
+    },
     "正在打开网页" : {},
+    "正在电脑上导出" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exporting on the computer"
+          }
+        }
+      }
+    },
     "正在读取" : {},
     "正在读取视频信息" : {},
     "正在读取视频信息…" : {},
@@ -1097,6 +1545,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Connecting…"
+          }
+        }
+      }
+    },
+    "每段各自一个文件" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "One file per clip"
           }
         }
       }
@@ -1118,6 +1576,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Couldn't send to computer"
+          }
+        }
+      }
+    },
+    "没能取消" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t cancel"
           }
         }
       }
@@ -1162,12 +1630,32 @@
         }
       }
     },
+    "没能导出" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t export"
+          }
+        }
+      }
+    },
     "没能开始存到%@" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Couldn’t start saving to this %@"
+          }
+        }
+      }
+    },
+    "没能播放" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t play"
           }
         }
       }
@@ -1329,6 +1817,16 @@
         }
       }
     },
+    "片段" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "clip"
+          }
+        }
+      }
+    },
     "版本" : {},
     "版本 %@" : {},
     "环是总进度，下面是百分比。系统给这一列多大地方、展开时往哪边长，还没有在真机上量过，正式做的时候照实测的来" : {
@@ -1366,12 +1864,42 @@
     },
     "电脑" : {},
     "电脑上有登录状态，交给电脑下" : {},
+    "电脑不在线，连上以后才能导出" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The computer is offline. Export once it reconnects"
+          }
+        }
+      }
+    },
     "电脑和服务器" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Computers and Servers"
+          }
+        }
+      }
+    },
+    "电脑正在换成能放的封装…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The computer is repackaging it for playback…"
+          }
+        }
+      }
+    },
+    "画面的编码（%@）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "this video codec (%@)"
           }
         }
       }
@@ -1398,16 +1926,26 @@
     },
     "留 %lld 段 · 共 %@" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld segments · %2$@ total"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "new",
             "value" : "留 %1$lld 段 · 共 %2$@"
           }
-        },
+        }
+      }
+    },
+    "留白" : {
+      "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$lld segments · %2$@ total"
+            "value" : "Padding"
           }
         }
       }
@@ -1434,6 +1972,16 @@
       }
     },
     "省流量" : {},
+    "看整条" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Whole Clip"
+          }
+        }
+      }
+    },
     "看详情" : {},
     "离线" : {
       "localizations" : {
@@ -1564,6 +2112,26 @@
     "粘贴视频、音乐或图片的链接" : {},
     "粘贴链接下载" : {},
     "粘贴链接，开始下载" : {},
+    "精确到帧，要重新编码" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frame-exact. Needs re-encoding"
+          }
+        }
+      }
+    },
+    "精确（从标的那一帧开始，重新编码）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exact (starts at the marked frame, re-encodes)"
+          }
+        }
+      }
+    },
     "素材库" : {},
     "素材库还是空的" : {},
     "终点" : {
@@ -1587,6 +2155,16 @@
       }
     },
     "继续" : {},
+    "缩小" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zoom Out"
+          }
+        }
+      }
+    },
     "网络" : {},
     "网络恢复以后重试，会从停下的地方继续" : {},
     "网络有点不稳，正在自动重试" : {},
@@ -1679,6 +2257,16 @@
         }
       }
     },
+    "还没标要留的片段" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No clips marked yet"
+          }
+        }
+      }
+    },
     "还没读到标题" : {},
     "这 %lld 个改成在这台%@上下" : {
       "localizations" : {
@@ -1751,12 +2339,62 @@
         }
       }
     },
+    "这条在%@上放不了" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This can’t play on this %@"
+          }
+        }
+      }
+    },
+    "这条素材没有字幕。时间轴上照样可以标出要留的几段" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This asset has no subtitles. You can still mark clips on the timeline"
+          }
+        }
+      }
+    },
     "这条素材还没有字幕。在电脑上生成以后，这里可以按句子剪" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "This asset has no subtitles yet. Generate them on the computer to edit by sentence here"
+          }
+        }
+      }
+    },
+    "这次导出没有成功" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This export didn’t finish"
+          }
+        }
+      }
+    },
+    "这种格式在这台设备上剪不了，可以发到电脑上剪" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This format can’t be cut on this device. Send it to the computer to cut"
+          }
+        }
+      }
+    },
+    "这种格式在这台设备上导不出，可以发到电脑上剪" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This format can’t be exported on this device. Send it to the computer to cut"
           }
         }
       }
@@ -1923,6 +2561,16 @@
         }
       }
     },
+    "重做" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Redo"
+          }
+        }
+      }
+    },
     "重新扫码" : {},
     "重试" : {},
     "链接" : {},
@@ -1940,6 +2588,16 @@
     "马上开始" : {},
     "高清" : {},
     "默认清晰度" : {},
+    "（剪辑）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " (cut)"
+          }
+        }
+      }
+    },
     "；YouTube 这类网站的只能在电脑上下，会留着等电脑" : {},
     "？" : {
       "localizations" : {

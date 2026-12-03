@@ -96,7 +96,8 @@ struct JobDetailBody: View {
               .frame(maxWidth: .infinity, alignment: .leading)
               .card()
           }
-          if j.state != .failed {
+          // 在电脑上导出的：结果放在原文件旁边，电脑上的路径不给手机看，这一节不摆
+          if j.state != .failed, item.export == nil {
             section("会保存为") { saveAs }
           }
           let log = model.log(of: item)
@@ -139,7 +140,7 @@ struct JobDetailBody: View {
   /// 标题下面一行：网站 · 在哪台设备（「哔哩哔哩 · 这台 iPhone」「YouTube · Sol 的 MacBook Pro」）
   private var whereLine: String {
     let device = item.placement == .computer ? (model.computerName ?? String(localized: "电脑")) : model.phoneLabel
-    return "\(j.siteName) · \(device)"
+    return item.export != nil ? device : "\(j.siteName) · \(device)"
   }
 
   /// 标题 + 网站和设备 + 链接（链接一行，截掉中间）
@@ -150,17 +151,23 @@ struct JobDetailBody: View {
         .foregroundStyle(j.untitled ? Palette.ink2 : Palette.ink)
         .fixedSize(horizontal: false, vertical: true)
       HStack(alignment: .firstTextBaseline, spacing: 5) {
-        SiteIcon(plat: j.plat, url: j.url)
+        if item.export == nil { SiteIcon(plat: j.plat, url: j.url) }
         Text(verbatim: whereLine)
           .font(.cpMeta)
           .foregroundStyle(Palette.ink3)
           .lineLimit(2)
       }
-      Text(verbatim: j.src)
-        .font(.cpMono(12, relativeTo: .caption))
-        .foregroundStyle(Palette.accentInk)
-        .lineLimit(1)
-        .truncationMode(.middle)
+      if item.export == nil {
+        Text(verbatim: j.src)
+          .font(.cpMono(12, relativeTo: .caption))
+          .foregroundStyle(Palette.accentInk)
+          .lineLimit(1)
+          .truncationMode(.middle)
+      } else {
+        Text(verbatim: j.fmt)
+          .font(.cpMeta)
+          .foregroundStyle(Palette.ink3)
+      }
     }
   }
 

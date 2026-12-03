@@ -101,6 +101,7 @@ struct RootTabs: View {
     }
     #if DEBUG
       .overlay(alignment: .bottomLeading) { CreationCounter() }
+      .overlay(alignment: .topLeading) { DragProbe() }
     #endif
   }
 
@@ -131,6 +132,26 @@ extension View {
 }
 
 #if DEBUG
+/// 回归用：左上角一个能拖的链接（启动参数 `-captaeDragProbe <链接>`）。跨 App 的拖动自动化做不出来，
+/// 用它在同一个窗口里拖一次：松手以后走的是 `dropDestination` 那同一段代码
+private struct DragProbe: View {
+  private let link = UserDefaults.standard.string(forKey: "captaeDragProbe").flatMap(URL.init(string:))
+
+  var body: some View {
+    if let link {
+      Text(verbatim: "拖我")
+        .font(.system(size: 12, weight: .semibold))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(.yellow, in: .capsule)
+        .draggable(link)
+        .accessibilityIdentifier("drag-probe")
+        .padding(.leading, 150)
+        .padding(.top, 4)
+    }
+  }
+}
+
 /// 回归用：屏幕左下角一行小字，播放器和几块视图各创建了几次（启动参数 `-captaeCounters 1`）
 private struct CreationCounter: View {
   @Environment(AppModel.self) private var model

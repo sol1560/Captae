@@ -21,9 +21,14 @@ enum Motion {
   /// 取消、移除：150ms ease-out-quint（MOTION c3；退场比进场短，审查第 6 条）
   static let exit = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.15)
   /// 整格进出（窄的时候详情盖到列表上、收回去）：弹簧 0.35s，不回弹。比状态互换的 0.3s 略长：整格那么大、要走一整屏宽（MOTION 1.2「超过的要说得出理由」）
-  static let page = Animation.spring(duration: 0.35, bounce: 0)
+  static var page: Animation { .spring(duration: pageDuration, bounce: 0) }
   /// 上面那个弹簧的时长：松手以后带着手的速度接着走时用（`interpolatingSpring(duration:bounce:initialVelocity:)`）
-  static let pageDuration = 0.35
+  #if DEBUG
+    /// 调试：启动参数 `-captaeSlowPage <倍数>` 把整格进出放慢（自动化验证「飞到一半再按住」时用：0.35 秒里设备命令来不及按第二下）
+    static let pageDuration: Double = 0.35 * max(1, UserDefaults.standard.double(forKey: "captaeSlowPage"))
+  #else
+    static let pageDuration = 0.35
+  #endif
   /// 进度条：匀速，时长等于核心推进度的间隔（手机上每 250ms 一次，MOTION c5），看起来一直在往前走
   static let progress = Animation.linear(duration: 0.25)
 }

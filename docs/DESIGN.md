@@ -375,7 +375,7 @@ AI 助手 `download` 的 `start` / `end` / `precise`（秒或「1:23」，错的
 - **直链、M3U8**：没法只下一段，整个下完再用 `ffmpeg::trim`（素材库剪辑的同一个函数）截出这一段，删掉整个文件，进度在「处理」那一步。
   读不出时长、其实是图片、截失败（编码截不了、文件有点坏、磁盘满）时整个保存并说明（`drop_section`，不标片段），不把下好的整个文件删掉；Captae 正在退出时照旧算没下完。
 - **下完以后**：4.5 的「比网页说的短很多就是试看片段」不核对只下一段的任务。素材库标题后面加上时间段；`assets.clip = 1`（老的素材库打开时补列），按链接查「下载过没有」（`find_by_url`）时跳过，
-  和直播录像一样（插件按钮、发给 AI 找现成素材都不把一段当成整个视频）；从它转换、剪辑出来的跟着标。手机端导入（`captae-mobile` 的 `ImportInfo`）还没带这个标记。
+  和直播录像一样（插件按钮、发给 AI 找现成素材都不把一段当成整个视频）；从它转换、剪辑出来的跟着标。手机端导入（`captae-mobile` 的 `ImportInfo`）带 `clip` 和 `parent_id`（1.0 第 4 阶段加的，默认是整条、没有上一级）：手机上按剪辑方案导出的片段照样标。
 - **界面**：任务的 `fmt` 后面写「只下 1:23–4:56」（下载列表、详情、插件面板都直接显示 `fmt`），任务上另有 `section` 字段。测试：`model::section_tests`、`ytdlp::tests::args_section`、`agent::tests::section_args`、
   `library::tests::clips_are_not_downloaded`、端到端 `tests/e2e.rs` 的 `section_download`（网页、直链、M3U8、AI 工具、开始超过时长各一次）。
 
@@ -712,7 +712,7 @@ AI 助手 `download` 的 `start` / `end` / `precise`（秒或「1:23」，错的
 - 同一时间只读一条素材的关键帧、只算一条的波形（时间轴刚打开时几个请求一起来，不重复读同一个文件）。
 - 实测（一小时的片子：上面那条循环拼 5 遍，61 分钟、1.86 GB，Apple Silicon，文件刚写完、在系统的缓存里）：关键帧 4985 个，第一次 0.43 秒，之后 3 毫秒；
   全长 12 张小图第一次 0.17 秒，放大到 5 分钟、12 秒各 0.16–0.17 秒，取过的 1 毫秒；波形第一次 2.8 秒（整条解码），之后任何一段 2 毫秒。12 分钟那条：关键帧 0.16 秒，波形 0.6 秒。
-- 命令都进 `captae-api`（主人能调，手机先不放开），见 16.3。`ffmpeg::strip_frames`、`ffmpeg::peaks`、`ffmpeg::scan` 没动。
+- 命令都进 `captae-api`，见 16.3。主人都能调；配对过的手机（1.0 第 4 阶段）能读写剪辑方案、读关键帧和波形，导出和时间轴的小图走 `captae-remote` 自己不带路径的那几条（第 18 节）。`ffmpeg::strip_frames`、`ffmpeg::peaks`、`ffmpeg::scan` 没动。
 
 ### 6.3 搜画面（`vision/`、`ops/vision.rs`，2026-12-03，1.0 第 2 阶段）
 
@@ -1351,7 +1351,8 @@ assets/               字体（Geist）、上手引导的剧照、站点图标
   搜画面（6.3）要真模型的测试（分词和预处理对着 Python 的输出、平均向量、改存外部数据、S2 测试集的命中率、模型自检；**按精度各有一份**：fp32、fp16 的各平台都执行，
   int8 的「和 Python 接近」「平均向量」「命中率」只在 macOS 上有，macOS 以外另有一条看着「int8 过不了自检」）在没设 `CAPTAE_TEST_VISION_MODELS=<放着 S2 模型的目录>` 时跳过并打印一行（跳过的测试照样算通过，所以验收和真机上另设 `CAPTAE_TEST_VISION_REQUIRE=1`：找不到模型就失败。2026-12-03 Linux 容器里一次「7 条都过」其实一条都没执行，就是这样看错的）；
   队列、下载（本机假服务）、两道门、抽帧规则不用模型。Linux 上另设 `CAPTAE_ORT_DYLIB=<libonnxruntime.so 的路径>`。
-  `cargo test -p captae-remote`：给手机的局域网服务（配对、白名单、Range 下载、事件、只读的分类和逐句字幕）。
+  `cargo test -p captae-remote`：给手机的局域网服务（配对、白名单、Range 下载、事件、只读的分类和逐句字幕；1.0 第 4 阶段的能力清单、剪辑方案、时间轴、按方案导出和取消、能不能放和换封装、只下一段）。
+  `cargo test -p captae-mobile`：手机端的绑定。里面有一条 `nothing_new_is_sent_to_an_old_computer`：电脑没报能力时 1.0 的每一条都不发请求（第 18 节）。
   `node --test scripts/test-extension.mjs`：插件里不碰真网页也能测的部分（站点模块认帖子的规则、av 号换算、字幕语言代码），不用装任何包。真网站的 DOM 在测试浏览器和 Aside 里看。
   内网地址、socks 代理不联网也测得了（`net::testkit`）：只听回环的小网站（记每一次访问、认 Range、带 `?to=` 的回跳转）、会记账的 SOCKS5 代理（可以要用户名密码，
   自带一张「域名 → 地址」的表，测试里的假域名只有它认得，直连根本连不上）。本机的假服务都在回环上，要测「外网地址跳转到内网」「域名解析到内网」得有外网的替身：
@@ -1788,8 +1789,10 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
 `COMMANDS` 里登记了 68 条命令各自能调的入口，**没登记的一律 403**（沿用 `captae-remote`「没列出来的一律拒绝」的做法）。先查表、再看请求体。
 
 - `Desktop`、`Web`（主人）：68 条都能调。
-- `Lan`（手机）：只有 10 条。`captae-remote` 现在的白名单对应的 6 条（`add_job`、`job_action`、`set_variant`、`choose_entries`、`library_query`、`library_get`），
-  加上只读的 `library_categories`、`library_cues`、`library_cues_search`、`library_frames_search`（搜画面，6.3；开关、暂停、下载模型手机不能）。改设置、删素材、整理分类、订阅、处理素材这些手机都不能。
+- `Lan`（手机）：只有 14 条。`captae-remote` 现在的白名单对应的 6 条（`add_job`、`job_action`、`set_variant`、`choose_entries`、`library_query`、`library_get`），
+  加上只读的 `library_categories`、`library_cues`、`library_cues_search`、`library_frames_search`（搜画面，6.3；开关、暂停、下载模型手机不能），和 1.0 第 4 阶段放开的 4 条：`edl_get`、`edl_set`、`library_keyframes`、`library_waveform`（回去的东西里没有路径）。
+  `task_export_edl`、`library_frames_at` 回的是电脑上的路径，这个入口不给手机；手机导出、取时间轴的小图走 `captae-remote` 里不带路径的写法（`/v1/exports`、`/v1/library/{id}/frame`，第 18 节）。
+  改设置、删素材、整理分类、订阅、转换这些手机都不能。
   手机也不能连 `/events`、不能取 `/files`：事件里有完整的设置和电脑上的路径，`captae-remote` 给手机的是筛过的事件、按素材编号取的文件。
 - 桌面端另外 49 条命令不在表里：它们要的是用户面前那台电脑的窗口、访达、剪贴板、浏览器、登录窗口、应用内更新、本机 MCP 配置、主窗口里的原生播放器，在服务器上没有意义。
   `table.rs` 的 `ELSEWHERE` 逐条记着它们在网页版（第 3 阶段）换成什么。68 + 49 = 117，就是桌面端全部的 Tauri 命令（S3 归类时是 59 + 43 = 102，1.0 加了 `engine_parts`、只在桌面端有的 `open_licenses`，简单剪辑的 5 条（`edl_get`、`edl_set`、`task_export_edl`、`library_keyframes`、`library_frames_at`），和搜画面的 3 条（`library_frames_search`、`frame_index_status`、`frame_index_set`），和只在桌面端有的播放器 5 条 `player_*`：网页版用浏览器的 `<video>`），测试里核对这个数。
@@ -1830,6 +1833,8 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
 协议不变（`crates/captae-remote/CLIENT.md`）。加任务和读取信息时对链接的检查、任务和素材给手机看的样子改成调 `ops::lan`；
 `GET /v1/library` 多一个可选的 `category`（分类编号，0 = 未分类）；新加三个只读接口 `GET /v1/categories`、`GET /v1/cues`（某条素材的逐句字幕）、`GET /v1/cues/search`（搜台词）。
 旧客户端不带新参数时行为不变；新客户端连旧的电脑端时，这三个新接口回 403 `NOT_ALLOWED`，带 `category` 的请求回 400。
+
+第 4 阶段（2026-12-03）又加了一批给手机的接口，和一份「这台电脑会什么」的清单，让新 App 连旧电脑端时不用靠碰 403 / 400 来试：见第 18 节。
 
 ### 16.6 这一阶段没做的
 
@@ -1991,3 +1996,80 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
 数据目录写不了时的说明、设备令牌的范围和吊销、cookies.txt 的解析和上限、cookies 不出现在回应和日志里、上传的上限 / 取消 / 文件名、沙盒头、越界路径、网页版才有的命令、能不能放；
 `tests/signal.rs` 起真的程序，开着事件连接和一个子进程发 SIGTERM，3 秒内退出。给人看的句子跟着语言变，断言按状态码和代码写。
 通行密钥的注册和登录要认证器，在容器里的浏览器脚本里做（虚拟认证器，脚本和结果不在仓库里）。
+
+## 18. 手机端 1.0：电脑上的素材边下边播、剪辑方案、导出（`captae-remote`、`crates/captae-mobile`、`apps/ios`，2026-12-03）
+
+1.0 第 4 阶段。手机 App（iOS；Android 照着接，`crates/captae-mobile/REMOTE.md` 第 13 节）里 1.0 新加的页面连到真数据：电脑上的素材边下边播、逐句字幕、搜台词、分类、只下一段、简单剪辑。
+接口一览在 `crates/captae-remote/CLIENT.md` 第 7 节，这里只记为什么这么做。
+
+### 18.1 这台电脑会什么（`GET /v1/info` 的 `caps`）
+
+0.5.0 的电脑端对白名单以外的地址回 403、对不认识的参数整个回 400（`deny_unknown_fields`），新 App 不能靠「试一下」来判断。所以电脑报一组能力的名字（`ops::lan::CAPS`，名字在 `captae_remote::proto::cap`）：
+`categories`、`cues`、`cues_search`、`section`、`edl`、`timeline`、`export`、`playable`；`frames_search`（画面搜索，`GET /v1/frames/search`）不是固定报的：电脑上现在搜得了时才报（这个程序算得了向量、开关开着、模型下好了、模型自检没说用不了，`ops::lan::caps`），模型没下时手机上「画面」那一组不出现。
+用名字不用版本号：以后某一项可以按构建、按设置单独有没有（服务器版默认镜像不带语音转文字那一类），客户端不用背版本表。
+
+手机这头（`RemoteHub`）连上时读一次、记进 `computers.json`，离线也答得出；每条新方法先看能力，电脑没报就不发请求、回错误码 `too_old`。
+**界面按能力决定出不出入口**：连着 0.5.0 时没有「剪辑」、没有字幕和分类、没有「只下一段」，搜索只搜标题，播放按扩展名猜。实测见 18.6。
+
+### 18.2 给手机放开了哪几条、怎么不漏路径
+
+| 接口 | 逻辑 | 回去的东西 |
+|---|---|---|
+| `GET` / `PUT /v1/library/{id}/edl` | `ops::edit::edl_get` / `edl_set`（6.2） | 剪辑方案，只有秒数 |
+| `GET /v1/library/{id}/keyframes`、`/waveform` | `ops::edit` 里桌面端在用的同一批 | 秒数、0–1 的峰值 |
+| `GET /v1/library/{id}/frame?tier&idx` | `ops::edit` 的时间轴小图，取出来读成字节 | 一张 JPEG（桌面端那条命令回的是缓存文件的路径，不能照搬给手机） |
+| `POST /v1/exports`、`GET /v1/exports`、`POST /v1/exports/{任务}/cancel` | `ops::edit::export_edl_as` | 任务的进度和做完以后的素材编号；没有文件路径 |
+| `GET /v1/library/{id}/playable`、`POST …/prepare`、`GET …/stream` | `ops::play`（新） | 封装和编码的名字、进度、文件的字节 |
+| `POST /v1/jobs` 认 `section` | `ops::lan::add_request_with`（4.9 的只下一段） | 和原来一样 |
+
+- 出错的说明里常带着电脑上的路径（「文件已经不在了：/Users/…」）：给手机之前过一遍 `ops::lan::scrub`，带路径的换成一句不带路径的。
+- 导出马上回任务编号、在后台接着做（`export_edl` 拆出 `export_edl_as`，编号由调用方先拿）；进度经实时事件推 `{"type": "export", …}`。
+  手机**只看得到、取消得了手机发起的导出**（服务里记着最近 30 个任务编号）：别的后台任务（转换、语音转文字）手机照旧看不到、碰不到。
+  取消就是 `Core::cancel_task`：正在写的文件由 `tasks::Partial` 删，拼到一半的临时目录由 `Scratch` 删，素材库不多东西（6.2）。
+- 剪辑方案整份读、整份写。手机和桌面端同时改同一条时后写的算数，不做合并（手机停手 500 毫秒存一次，桌面端 400 毫秒）。
+
+### 18.3 电脑上的素材在手机上边下边播（`ops/play.rs`）
+
+手机不带 libmpv，用系统播放器（iOS 的 AVPlayer），认的封装和编码少。播之前先问 `playable`（ffprobe 看封装和编码，不看扩展名）：
+
+- `direct`：按素材编号带 Range 取原文件（0.5.0 就有的 `/file`）。
+- `remux`：编码认、封装不认（MKV / TS / FLV 里的 H.264 加 AAC，标成 hev1 的 HEVC）。电脑照搬成一份 MP4（不重新编码，几秒），放在缩略图目录的 `play/<素材>-<修改时间>.mp4`，7 天没人再放就删；手机带 Range 取这一份（`/stream`）。
+- `no`：编码就不认（VP9、AV1、10 位 H.264、Opus……），手机上说清楚是哪一样，给「存到手机」。
+
+「换个封装」比较过 HLS 分片（系统播放器的自定义读取给不了 HLS 的媒体分片，得在手机里再起一个本机代理）和边读边写的分段 MP4（写完之前拖不到后面），选了先换好一份：换好以后就是普通的 MP4，拖进度条和直接能放的一样。
+结果按「文件路径 + 修改时间」记在内存里（不按素材编号：两个素材库编号会重）。
+
+手机这头不能把地址直接交给系统播放器：令牌和按指纹钉证书都在 Rust 里。iOS 用 `AVAssetResourceLoader`（自定义地址 `captae-media://`，`apps/ios/Captae/Engine/RemoteMedia.swift`），
+播放器要哪一段就调 `RemoteHub.remoteMediaRange` 取哪一段；拖进度条就是换一段要。
+
+### 18.4 手机上的剪辑（`apps/ios/Captae/Edit/`、`App/AppModel+Edit.swift`）
+
+- 按字幕删句子、只留几句、恢复的换算**只有核心库那一份**（6.2），经 `captae-mobile` 包成不联网的函数（`edl_cut_lines` 这些），用 `edl_cases.json` 核对。手机上不另写。
+- 电脑上的素材：方案存在电脑的素材库里，导出交给电脑（无损 / 精确 × 拼成一条 / 各自导出），结果留在电脑的素材库。
+- 这台设备上的素材：方案存在手机自己的素材库（`edls` 表本来就在）；导出用 AVFoundation 直通（`LocalExport.swift`，不带 ffmpeg），只有无损，认 MP4 / MOV / M4V / M4A；
+  起点不用吸到关键帧（AVFoundation 用编辑表标明从哪开始放）。精确那一档这台设备上没有，界面上不出现。导完放进手机的素材库，挂在原素材下面、标成片段。
+- 在逐句字幕上画：横着划一道 = 删掉这一句，圈住几句 = 一起选中（`Edit/Ink.swift` 是纯计算，`scripts/test-ink.sh` 在电脑上用 25 个例子核对；`InkLayer.swift` 是手势）。
+  手指和笔同一条规矩，只看位置：横着起笔是笔画，竖着起笔是滚动。门槛：圈 = 收笔离起笔不超过总长的 32% 且绕外框中心半圈以上，或者绕了八成以上；
+  划一道 = 上下不超过左右的六成、不超过 1.75 句高、至少 36 点；一句被划到要占它 35% 且 24 点以上。
+  这个手势要压过两样东西：列表的滚动，和 iOS 26 起「在内容上往右滑就返回」的系统手势（不拦的话划一道就退回上一页）。所以它不让别的手势挤掉，拖动手势都等它判完；贴着页面边缘 28 点以内起手的让给返回。
+- 排布：两块（画面、字幕），iOS 27.1 起是系统的 `ArrangementView`（split），分界对齐折痕。两处不交给它：上下分又没有折痕时上面那块只占画面和控制要的高度；
+  又宽又矮（iPhone Duo 外屏横放）时系统的 split 只剩第一块，改用普通的左右分栏。
+
+### 18.5 Live Activity（`apps/ios/CaptaeLive/`、`Captae/Live/`）
+
+有任务在下（手机自己下的、发到电脑的都算）就开着，都下完、都停了就结束；系统设置里关了实时活动时什么都不做。**没有推送服务器**：只有 App 活着的时候更新，
+被挂起以后停在最后一次的样子，两分钟后系统标成过期，这时环和百分比变灰、锁屏那一块改说「打开 Captae 看最新进度」。
+iPhone Duo 上灵动岛沿侧边竖着放，compact 的两半一上一下；模拟器上量到整块 37 点宽（展开横放 79 点高，合上 121 点高），每半格里放得下的不到 20 点，所以环和百分比都写成「最大这么大，不够就缩」。
+
+### 18.6 新旧搭配实测过的
+
+新 App 连真的 0.5.0 电脑端（`git archive v0.5.0` 编的藏着窗口的开发版）：配对、看素材库、播放、存到手机、搜标题、发任务照常；「剪辑」、字幕、分类、「只下一段」不出现；电脑端的调试日志里没有一次「请求不对」。
+旧 App 连新电脑端：协议版本还是 1，旧的地址和字段一个没改。
+
+### 18.7 没做的
+
+- 配对自己的服务器（等网页版的服务器程序）：`RemoteHub` 现在假设电脑在局域网里的地方有三处：发现靠 Bonjour / NSD；连接按配对时记下的证书指纹认（自签证书，不看域名、不走系统证书）；
+  不走手机上设的代理、连接 4 秒超时、地址是配对时电脑报的局域网地址加发现到的。服务器要的是域名、公网证书、登录后的会话。
+- 画面搜索两头在合并时对上了（`ops::lan::frames_search`、`captae-remote` 的 `/v1/frames/search`，回去的东西里没有路径和小图，小图按「素材 + 第几秒」走时间轴的那条取），有接口的测试；**手机上真的搜一次画面还没做过**（要电脑上有模型和索引）。图片素材的命中在手机上垫的是封面、时间写 0:00。能力是连上时读的：手机连着的时候电脑才下好模型，要重连才出现。
+- Android 的页面。绑定（`captae-mobile`）是共用的，`apps/android` 现在照样编得过（`:app:assembleDebug`）。
+

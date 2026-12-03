@@ -7,7 +7,7 @@
 //! - 错误：服务端的回应变成 [`RemoteError`]（`code` 见 `proto::code`）；连不上、证书对不上另有代码（[`code`]）。
 //!   给人看的文字由 App 按代码自己写（这里的 message 只给开发者看，不跟界面语言走）。
 
-use crate::proto::{self, AddJob, LibQuery, PairLink, Paired, PhoneHello, SpakeFinish, SpakeStart, SpakeStarted};
+use crate::proto::{self, AddJob, ExportReq, LibQuery, PairLink, Paired, PhoneHello, SpakeFinish, SpakeStart, SpakeStarted};
 use anyhow::{anyhow, Context, Result};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
@@ -261,6 +261,8 @@ pub enum RemoteEvent {
     JobRemoved(u64),
     Finished { id: u64, title: String, asset_id: Option<i64> },
     Library,
+    /// 手机发起的一次「按剪辑方案导出」变了（进度、做完、出错、取消）。电脑端 1.0 起有
+    Export(Value),
     /// 断开了，等一会儿自动重连。`reason` 只给开发者看
     Disconnected { reason: String, retry_in: Duration },
     /// 这台手机在电脑上被撤销了：不再重连，App 应该删掉这台电脑的令牌
@@ -354,6 +356,89 @@ impl Client {
         self.get("/v1/me").await
     }
 
+    /// `{app, v, version, name, caps}`：电脑端的版本和它会什么（`caps`，名字见 `proto::cap`）。0.5.0 的电脑端没有 `caps`
+    pub async fn info(&self) -> Result<Value> {
+        self.get("/v1/info").await
+    }
+
+    /// 这台电脑会的事（`proto::cap` 里的名字）。0.5.0 的电脑端回空的：新地址不要调、新参数不要带
+    pub async fn caps(&self) -> Result<Vec<String>> {
+        Ok(self.info().await?["caps"].as_array().map(|a| a.iter().filter_map(|c| c.as_str().map(str::to_string)).collect()).unwrap_or_default())
+    }
+
+    async fn put(&self, path: &str, body: &Value) -> Result<Value> {
+        let r = self.http.put(format!("{}{path}", self.base())).bearer_auth(self.token()).json(body).send().await.map_err(|e| send_err(&self.tls, e))?;
+        json_of(r).await
+    }
+
+    // ---- 1.0 第 4 阶段：剪辑方案、时间轴、导出、能不能放。都要电脑报了对应的能力才调
+
+    /// 这条素材的剪辑方案：`{v, segments: [{id, start, end}], cut, pad}`（能力 `edl`）
+    pub async fn edl_get(&self, id: i64) -> Result<Value> {
+        self.get(&format!("/v1/library/{id}/edl")).await
+    }
+
+    /// 存剪辑方案（整份换掉），回存下的那一份
+    pub async fn edl_set(&self, id: i64, edl: &Value) -> Result<Value> {
+        self.put(&format!("/v1/library/{id}/edl"), edl).await
+    }
+
+    /// 关键帧：`{keys, total, from, to}`（能力 `timeline`）
+    pub async fn keyframes(&self, id: i64, from: Option<f64>, to: Option<f64>) -> Result<Value> {
+        self.get_query(&format!("/v1/library/{id}/keyframes"), json!({"from": from, "to": to})).await
+    }
+
+    /// 时间轴的一张小图（JPEG）：`tier_ms` 是哪一级（相邻两张隔多少毫秒），`idx` 是这一级里的第几张
+    pub async fn frame(&self, id: i64, tier_ms: u64, idx: u64) -> Result<Vec<u8>> {
+        let url = format!("{}/v1/library/{id}/frame?tier={tier_ms}&idx={idx}", self.base());
+        let r = self.http.get(url).bearer_auth(self.token()).send().await.map_err(|e| send_err(&self.tls, e))?;
+        if !r.status().is_success() {
+            return Err(json_of(r).await.err().unwrap_or_else(|| anyhow!("no frame")));
+        }
+        Ok(r.bytes().await?.to_vec())
+    }
+
+    /// 波形：n 个 0..1 的峰值。带 `from` / `to` 是那一段的
+    pub async fn waveform(&self, id: i64, n: Option<usize>, from: Option<f64>, to: Option<f64>) -> Result<Vec<f32>> {
+        let v = self.get_query(&format!("/v1/library/{id}/waveform"), json!({"n": n, "from": from, "to": to})).await?;
+        Ok(v["peaks"].as_array().map(|a| a.iter().map(|x| x.as_f64().unwrap_or(0.0) as f32).collect()).unwrap_or_default())
+    }
+
+    /// 按存着的剪辑方案在电脑上导出（能力 `export`）。马上回这次导出的任务，进度看 [`RemoteEvent::Export`]
+    pub async fn export(&self, req: &ExportReq) -> Result<Value> {
+        Ok(self.post("/v1/exports", &serde_json::to_value(req)?).await?["task"].clone())
+    }
+
+    /// 手机发起的导出，新的在前
+    pub async fn exports(&self) -> Result<Vec<Value>> {
+        Ok(self.get("/v1/exports").await?.as_array().cloned().unwrap_or_default())
+    }
+
+    /// 取消一次导出。已经结束的回 false
+    pub async fn export_cancel(&self, task: u64) -> Result<bool> {
+        Ok(self.post(&format!("/v1/exports/{task}/cancel"), &json!({})).await?["ok"].as_bool().unwrap_or(false))
+    }
+
+    /// 系统播放器能不能放：`{play: direct / remux / no, reason, container, video, audio, bytes, …}`（能力 `playable`）
+    pub async fn playable(&self, id: i64) -> Result<Value> {
+        self.get(&format!("/v1/library/{id}/playable")).await
+    }
+
+    /// 按画面内容搜（能力 `frames_search`，电脑端的地址在搜索那一块里）：`{status, total, groups: [{asset, hits: [{at, score}], more}]}`
+    pub async fn frames_search(&self, q: &str, kind: Option<&str>) -> Result<Value> {
+        self.get_query("/v1/frames/search", json!({"q": q, "kind": kind})).await
+    }
+
+    /// 准备换好封装的那一份：`{state: ready / running, pct, bytes}`
+    pub async fn prepare(&self, id: i64) -> Result<Value> {
+        self.post(&format!("/v1/library/{id}/prepare"), &json!({})).await
+    }
+
+    /// 同 [`Client::file_range`]，取的是换好封装的那一份
+    pub async fn stream_range(&self, id: i64, start: u64, end: u64) -> Result<(Vec<u8>, u64)> {
+        self.range_of(&format!("/v1/library/{id}/stream"), start, end).await
+    }
+
     /// 电脑上的全部任务（字段和桌面端 `Job` 一样，见 apps/desktop/src/lib/types.ts；没有 path，本机封面去掉了）
     pub async fn jobs(&self) -> Result<Vec<Value>> {
         Ok(self.get("/v1/jobs").await?.as_array().cloned().unwrap_or_default())
@@ -439,9 +524,13 @@ impl Client {
 
     /// 取素材文件的一段（含两端），回这段数据和文件总大小
     pub async fn file_range(&self, id: i64, start: u64, end: u64) -> Result<(Vec<u8>, u64)> {
+        self.range_of(&format!("/v1/library/{id}/file"), start, end).await
+    }
+
+    async fn range_of(&self, path: &str, start: u64, end: u64) -> Result<(Vec<u8>, u64)> {
         let r = self
             .dl
-            .get(format!("{}/v1/library/{id}/file", self.base()))
+            .get(format!("{}{path}", self.base()))
             .bearer_auth(self.token())
             .header("range", format!("bytes={start}-{end}"))
             .send()
@@ -623,6 +712,7 @@ pub fn parse_event(s: &str) -> Option<RemoteEvent> {
         "job_removed" => RemoteEvent::JobRemoved(v["id"].as_u64()?),
         "finished" => RemoteEvent::Finished { id: v["id"].as_u64()?, title: v["title"].as_str().unwrap_or_default().to_string(), asset_id: v["asset_id"].as_i64() },
         "library" => RemoteEvent::Library,
+        "export" => RemoteEvent::Export(v["task"].clone()),
         _ => return None,
     })
 }

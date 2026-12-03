@@ -23,6 +23,13 @@ struct SearchView: View {
     }
   }
 
+  /// 搜索框里的提示：电脑会搜什么就写什么（电脑端太旧时只搜得了标题）
+  private var prompt: Text {
+    let cues = model.computers.contains { model.can(.cuesSearch, on: $0.id) }
+    let frames = model.computers.contains { model.can(.framesSearch, on: $0.id) }
+    return frames ? Text("搜标题、台词、画面") : cues ? Text("搜标题、台词") : Text("搜标题、来源、标签")
+  }
+
   var body: some View {
     @Bindable var model = model
     PaneSplit(mode: $mode, showsSecondary: model.searchSelection != nil, onBack: { model.searchSelection = nil }) {
@@ -46,7 +53,7 @@ struct SearchView: View {
     .searchable(
       text: $model.searchQuery,
       placement: edge != nil && hSize == .compact ? .navigationBarDrawer(displayMode: .always) : .automatic,
-      prompt: Text("搜标题、台词、画面"))
+      prompt: prompt)
     .onChange(of: model.searchQuery, initial: true) { _, q in model.searchLibrary(q) }
   }
 }
@@ -66,13 +73,18 @@ private struct SearchResults: View {
   }
 
   /// 素材：先手机上的、再电脑上的；同名的两台都列出来（在哪台设备上不一样）
-  private var assets: [(Asset, LibrarySource)] {
-    let c = model.computer == nil ? [] : model.computerAssets.filter { hit($0.title, $0.src) }.map { ($0, LibrarySource.computer) }
-    // 手机上的在核心里搜（标题、简介、标签、来源，不受素材库分页影响）；演示数据在这里筛
-    let phone = model.isDemo ? model.phoneAssets.filter { hit($0.title, $0.src) } : model.searchHits
-    let p = phone.map { ($0, LibrarySource.phone) }
-    return p + c
+  private var assets: [(Asset, LibrarySource, String?)] {
+    // 手机上的在核心里搜、电脑上的交给电脑搜（标题、简介、标签、来源，不受素材库分页影响）；演示数据在这里筛
+    if model.isDemo {
+      let c = model.computer == nil ? [] : model.computerAssets.filter { hit($0.title, $0.src) }.map { ($0, LibrarySource.computer, String?.none) }
+      return model.phoneAssets.filter { hit($0.title, $0.src) }.map { ($0, LibrarySource.phone, String?.none) } + c
+    }
+    return model.searchHits.map { ($0, LibrarySource.phone, String?.none) } + model.remoteHits.map { ($0.asset, LibrarySource.computer, Optional($0.device)) }
   }
+
+  /// 有没有电脑会搜台词、会搜画面（不会的那一行说明不出现）
+  private var canCues: Bool { model.computers.contains { model.can(.cuesSearch, on: $0.id) } }
+  private var canFrames: Bool { model.computers.contains { model.can(.framesSearch, on: $0.id) } }
 
   private var cueHits: [CueHit] { query.isEmpty ? [] : model.cueHits }
   private var frameHits: [FrameHit] { query.isEmpty ? [] : model.frameHits }
@@ -110,14 +122,17 @@ private struct SearchResults: View {
         .foregroundStyle(Palette.ink2)
       VStack(alignment: .leading, spacing: 8) {
         hintLine("text.alignleft", "标题、来源、标签")
-        hintLine("captions.bubble", "台词：哪一句、第几秒")
-        hintLine("photo", "画面：用一句话描述，比如「有猫的镜头」")
+        if canCues { hintLine("captions.bubble", "台词：哪一句、第几秒") }
+        if canFrames { hintLine("photo", "画面：用一句话描述，比如「有猫的镜头」") }
       }
       if let c = model.computer {
-        Text(verbatim: cjk("台词和画面交给", c.name, String(localized: "去搜，它不在线时只搜标题")))
-          .font(.cpMeta)
-          .foregroundStyle(Palette.ink3)
-          .fixedSize(horizontal: false, vertical: true)
+        // 电脑端太旧（不会搜台词）时这一行不出现：只搜得了标题
+        if canCues {
+          Text(verbatim: named(c.name) { canFrames ? String(localized: "台词和画面交给\($0)去搜，它不在线时只搜标题") : String(localized: "台词交给\($0)去搜，它不在线时只搜标题") })
+            .font(.cpMeta)
+            .foregroundStyle(Palette.ink3)
+            .fixedSize(horizontal: false, vertical: true)
+        }
       } else {
         Text("台词和画面要配对电脑或服务器以后才能搜")
           .font(.cpMeta)
@@ -140,15 +155,16 @@ private struct SearchResults: View {
     }
   }
 
-  private func select(_ asset: Asset, _ source: LibrarySource, at seek: Double? = nil) {
-    let ref = AssetRef(asset: asset, source: source, seek: seek)
+  private func select(_ asset: Asset, _ source: LibrarySource, _ device: String? = nil, at seek: Double? = nil) {
+    let ref = AssetRef(asset: asset, source: source, seek: seek, device: device)
+    if let device { model.computerID = device }
     model.searchSelection = ref
-    // 台词、画面的命中：直接停在那一秒
-    if seek != nil { model.stage.play(ref, url: model.mediaURL(for: ref), paused: true) }
+    // 台词、画面的命中：从那一秒播（设计稿的演示数据停在那一秒，截图稳定）
+    if seek != nil { model.play(ref, paused: model.isDemo) }
   }
 
-  private func selected(_ asset: Asset, _ source: LibrarySource) -> Bool {
-    mode == .sideBySide && AssetRef(asset: asset, source: source).same(model.searchSelection)
+  private func selected(_ asset: Asset, _ source: LibrarySource, _ device: String? = nil) -> Bool {
+    mode == .sideBySide && AssetRef(asset: asset, source: source, device: device).same(model.searchSelection)
   }
 
   // MARK: 下载
@@ -184,13 +200,13 @@ private struct SearchResults: View {
       VStack(spacing: 0) {
         ForEach(Array(assets.enumerated()), id: \.offset) { i, pair in
           Button {
-            select(pair.0, pair.1)
+            select(pair.0, pair.1, pair.2)
           } label: {
             ResultRow(
               thumb: pair.0.thumb, audio: pair.0.kind == .audio, title: pair.0.title,
               icon: pair.1 == .computer ? (model.computer?.icon ?? "laptopcomputer") : model.deviceIcon,
               detail: [device(pair.1 == .computer ? .computer : .phone), pair.0.fmt, pair.0.dur].filter { !$0.isEmpty }.joined(separator: " · "),
-              selected: selected(pair.0, pair.1) && model.searchSelection?.seek == nil)
+              selected: selected(pair.0, pair.1, pair.2) && model.searchSelection?.seek == nil)
           }
           .buttonStyle(.plain)
           if i < assets.count - 1 { RowDivider(leading: 90) }
@@ -209,9 +225,9 @@ private struct SearchResults: View {
       VStack(spacing: 0) {
         ForEach(Array(cueHits.enumerated()), id: \.element.id) { i, h in
           Button {
-            select(h.asset, h.source, at: h.cue.start)
+            select(h.asset, h.source, h.device, at: h.cue.start)
           } label: {
-            CueHitRow(hit: h, query: query, selected: selected(h.asset, h.source) && model.searchSelection?.seek == h.cue.start)
+            CueHitRow(hit: h, query: query, selected: selected(h.asset, h.source, h.device) && model.searchSelection?.seek == h.cue.start)
           }
           .buttonStyle(.plain)
           if i < cueHits.count - 1 { RowDivider(leading: 12) }
@@ -237,13 +253,14 @@ private struct SearchResults: View {
       LazyVGrid(columns: frameColumns, spacing: 10) {
         ForEach(frameHits) { h in
           Button {
-            select(h.asset, h.source, at: h.time)
+            select(h.asset, h.source, h.device, at: h.time)
           } label: {
             VStack(alignment: .leading, spacing: 4) {
-              Thumb(name: h.thumb, duration: Fmt.clock(h.time), radius: Radius.sm)
+              // 那一帧的小图取到之前先垫素材的封面
+              Thumb(name: h.thumb ?? h.asset.thumb, duration: Fmt.clock(h.time), radius: Radius.sm)
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .overlay {
-                  if selected(h.asset, h.source) && model.searchSelection?.seek == h.time {
+                  if selected(h.asset, h.source, h.device) && model.searchSelection?.seek == h.time {
                     RoundedRectangle(cornerRadius: Radius.sm, style: .continuous).strokeBorder(Palette.accent, lineWidth: 2)
                   }
                 }
@@ -265,7 +282,7 @@ private struct SearchResults: View {
   @ViewBuilder
   private var remoteNote: some View {
     if let c = model.computer, !(cueHits.isEmpty && frameHits.isEmpty) {
-      Text(verbatim: cjk("台词和画面是", c.name, String(localized: "搜的")))
+      Text(verbatim: named(c.name) { frameHits.isEmpty ? String(localized: "台词是\($0)搜的") : String(localized: "台词和画面是\($0)搜的") })
         .font(.cpSmall)
         .foregroundStyle(Palette.ink4)
         .padding(.horizontal, 4)

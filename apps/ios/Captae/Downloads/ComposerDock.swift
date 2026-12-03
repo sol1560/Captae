@@ -136,9 +136,10 @@ struct ComposerDock: View {
     model.composer?.reading = true
     let target = session.target ?? fallback
     let format = session.format
+    let section = session.section
     Task {
       do {
-        _ = try await model.submit(url: url, target: target, format: format, token: token) { probe in
+        _ = try await model.submit(url: url, target: target, format: format, section: section, token: token) { probe in
           guard let thumb = probe.thumbnail else { return }
           Task {
             if let c = await ImageStore.shared.averageColor(thumb) { cover = c }

@@ -192,3 +192,72 @@ final class KeychainStore: SecureStore {           // UniFFI 生成的协议
 | 电脑素材的封面 | `<缓存目录>/captae-remote-thumbs/<指纹>/<素材 id>.jpg`（系统清掉了下次再拿） |
 | 存到手机的记录 | `<数据目录>/remote/saves.json`（下完的留 7 天） |
 | 存到手机的文件 | App 给的路径（和旁边的 `.etag`，下完删掉） |
+
+## 13. 1.0 加的：电脑会什么、边下边播、逐句字幕、剪辑方案、导出（`src/remote/edit.rs`、`src/edit.rs`）
+
+都是加出来的：原来的方法、`RemoteListener` 一个没改，已有的类型只多了带默认值的字段（Kotlin / Swift 里不传就是原来的行为）：
+`SendOptions.section`、`PendingTask.section`（类型 `ClipRange { start, end?, precise }`）、`LibraryQuery.category`、`MobileAsset.categoryId`、`ImportInfo.parentId` / `clip`。
+
+### 13.1 电脑会什么（先看再调）
+
+0.5.0 的电脑端对不认识的地址回 403、对不认识的参数整个回 400，所以 1.0 的每一条都先看这台电脑会不会：
+
+- 连上一台电脑时 Rust 自己读一次 `GET /v1/info` 的 `caps`，记进 `computers.json`（和 `version` 一起），离线时也答得出；这次打开还没读到过就在第一次调新方法之前先读。
+- `hasCapability(device, capability)`（不联网）：`Capability` 有 `categories`、`cues`、`cuesSearch`、`section`、`edl`、`timeline`、`export`、`playable`、`framesSearch`。
+  **界面按它决定出不出入口**（「剪辑」按钮、分类菜单、「只下一段」、搜索页的台词那一组），不是点了再报错。
+- `computerVersion(device)`：电脑端的版本号（给「这台电脑的 Captae 要更新」这类说明用）。
+- 电脑不会的方法调了也不发请求，直接回错误码 `too_old`（`action` 是 `none`）。带 `section` 发任务、带 `category` 查素材库同理：电脑不会时回 `too_old`，不会把请求发出去换一个 400。
+- 新回调接口 `RemoteEditListener`（`setEditListener`）：`onCapabilities(device)`（这台电脑会的事变了：升级了、第一次读到）、`onExport(export)`（导出的进度）。
+
+### 13.2 分类、逐句字幕、搜索
+
+- `remoteCategories(device)` → `RemoteCategories { items: [RemoteCategory { id, name, description, count }], uncategorized }`；按分类查用 `LibraryQuery.category`（分类编号，`0` = 未分类）。
+- `remoteCues(device, id, lang?)` → `CueSheet { lang, langs, cues: [MobileCue { start, end, text }] }`。没有逐句字幕时 `cues` 是空的。
+  这台设备上的素材是 `MobileCore.cues(id, lang?)`，结构一样。
+- `remoteCuesSearch(device, query, kind?, per)` → `CueSearch { total, assets, groups: [CueGroup { asset, lines, more }] }`（`per` 给 0 用默认的 3）。
+- `remoteFramesSearch(device, query, kind?)` → `FrameSearch { status, total, groups: [FrameGroup { asset, hits: [FrameHit { at, score }], more }] }`。
+  电脑上搜得了画面时（模型下好了、开关开着、自检没说用不了）才报 `frames_search`；地址是 `GET /v1/frames/search?q&kind`，两头在 2026-12-03 合并时对过（`crates/captae-remote/src/server/tests.rs` 的 `frames_search_for_the_phone`）。
+
+### 13.3 电脑上的素材边下边播
+
+手机用的是系统播放器，认的封装和编码比桌面端少。顺序：
+
+1. `remotePlayable(device, id)` → `Playability { mode: direct / remux / no, reason?, container, video?, audio?, bytes }`。电脑不会（`playable` 没报，回 `too_old`）时 App 自己按扩展名猜：
+   iOS 把 MP4 / MOV / M4V / M4A / MP3 / AAC / WAV 当成直接能放（`AppModel.playsByName`），别的说放不了。
+2. `remux`：轮询 `remotePrepare(device, id)` → `PrepareProgress { ready, percent, bytes? }`（电脑照搬成一份 MP4，不重新编码，一般几秒），`ready` 以后再放。
+3. `remoteMediaRange(device, id, remuxed, start, length)` → `MediaChunk { data, total }`：一段段取。令牌和钉证书都在 Rust 这头，所以**不能把地址直接交给系统播放器**：
+   iOS 用 `AVAssetResourceLoader`（`apps/ios/Captae/Engine/RemoteMedia.swift`，自定义地址 `captae-media://`）；Android 的 Media3 写一个 `DataSource` 调同一个方法。
+4. `no`：说清楚哪一样不认（`reason` 是 `video` / `audio` / `container`），给「存到手机」。`Playability` 里封装和编码原样带着，Android 认得更多可以自己判断。
+
+### 13.4 剪辑方案（结构和规则见 `docs/DESIGN.md` 6.2）
+
+- 类型：`MobileEdl { segments: [MobileSegment { id, start, end }], cut: [f64], pad }`，`MobileLine { start, end }`。
+- 换算只有核心库那一份，包成了不联网的函数：`edlDefault()`、`edlTotal(duration, edl)`、`edlCutLines(duration, edl, linesToCut, all)`、`edlKeepLines(…)`、`edlRestoreLine(duration, edl, line)`、
+  `edlSnapStart(keys, t)`（无损时起点吸到前一个关键帧）、`framePlan(from, to, count, duration)`（时间轴这一截要哪一级的第几张小图）。两个 App 都不要自己再写一遍。
+- 电脑上的素材：`remoteEdlGet(device, id)`、`remoteEdlSet(device, id, edl)`（整份换掉，回来的是电脑整理过的一份）。桌面端打开同一条素材看到的是同一份；两边同时改，后写的算数。
+- 这台设备上的素材：`MobileCore.edlGet(id)`、`edlSet(id, edl)`，存在手机自己的素材库里。
+
+### 13.5 时间轴的数据（电脑上的素材）
+
+- `remoteKeyframes(device, id, from?, to?)` → `MobileKeyframes { keys, total, from, to }`。
+- `remoteFrame(device, id, version, tierMs, index, cancel?)` → 小图的本地路径（缓存在 `<缓存目录>/captae-remote-frames/`，系统清掉了下次再取；`version` 传素材的字节数，电脑上的文件换了缓存作废）。
+  时间轴滚走了就 `cancel`，请求马上断开、返回 nil；片尾以后没有画面的也是 nil。
+- `remoteWaveform(device, id, count, from?, to?)` → `count` 个 0–1 的峰值（0 = 默认 150）。
+
+### 13.6 按方案在电脑上导出
+
+- `remoteExport(device, id, lossless, join, only?)`：先 `remoteEdlSet` 存好，电脑按存着的那一份导出。马上返回 `RemoteExport { id, device, assetId?, title, percent, state: running / done / failed / cancelled, step?, steps?, note?, error?, files?, seconds?, assetIds }`，
+  之后的进度看 `RemoteEditListener.onExport`；做完结果留在电脑的素材库里（`assetIds`），挂在原素材下面、标成「不是整个视频」。
+- `remoteExports(device)`（不联网，最近收到的）、`remoteExportCancel(device, task)`（电脑上写到一半的文件会删）。手机只看得到、取消得了手机发起的导出。
+- 这台设备上的素材不经过这里：iOS 用 AVFoundation 直通导出（`apps/ios/Captae/Edit/LocalExport.swift`），导完用 `importFile(path, ImportInfo { parentId, clip: true, … })` 放进手机的素材库。
+
+### 13.7 错误代码（接第 10 节）
+
+| code | 什么时候 | action |
+|---|---|---|
+| `too_old` | 这台电脑的 Captae 不会这件事（没报这项能力）。请求没有发出去 | `none` |
+
+### 13.8 存在哪里（接第 12 节）
+
+`computers.json` 里每台电脑多 `version`、`caps`；时间轴的小图在 `<缓存目录>/captae-remote-frames/` 下面。手机发起的导出不落盘（重开 App 以后从电脑重新要：连上时的快照里没有，只有还在做的会接着推进度）。
+

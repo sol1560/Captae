@@ -102,6 +102,13 @@ enum ThisDevice {
   }
 }
 
+/// 整句里嵌一个名字（电脑的名字这类）：`named(c.name) { String(localized: "台词交给\($0)去搜") }`。
+/// 整句是一个词条（键里是 %@），别的语言的译文把名字放在自己的位置上；名字是字母开头、结尾又紧挨着汉字时两边各空一格
+func named(_ name: String, _ make: (String) -> String) -> String {
+  let mark = "\u{2060}"
+  return ThisDevice.spaced(make(mark + name + mark))
+}
+
 func cjk(_ a: String, _ name: String, _ b: String = "") -> String {
   func ascii(_ c: Character?) -> Bool { c.map { $0.isASCII && ($0.isLetter || $0.isNumber) } ?? false }
   let left = !a.isEmpty && ascii(name.first) ? " " : ""

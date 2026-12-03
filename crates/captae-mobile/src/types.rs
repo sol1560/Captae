@@ -465,6 +465,9 @@ pub struct MobileAsset {
     pub live: bool,
     /// 文件还在不在
     pub exists: bool,
+    /// 电脑素材库里的分类编号（`RemoteHub.remote_categories` 里的 `id`）；没分类的、手机本地的没有
+    #[uniffi(default = None)]
+    pub category_id: Option<i64>,
 }
 
 impl From<&captae_core::library::Asset> for MobileAsset {
@@ -490,6 +493,7 @@ impl From<&captae_core::library::Asset> for MobileAsset {
             parent_id: a.parent_id,
             live: a.live,
             exists: a.exists,
+            category_id: a.category_id,
         }
     }
 }
@@ -504,6 +508,9 @@ pub struct LibraryQuery {
     /// 一页几条（0 = 默认 200，最多 1000）
     pub limit: u32,
     pub offset: u32,
+    /// 只看这个分类（电脑素材库的分类编号，0 = 未分类）。电脑端不会分类时不带过去（`Capability::Categories`）
+    #[uniffi(default = None)]
+    pub category: Option<i64>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]

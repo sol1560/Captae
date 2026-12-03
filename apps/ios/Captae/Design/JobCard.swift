@@ -125,7 +125,15 @@ struct JobCard: View {
         .truncationMode(j.untitled ? .middle : .tail)
         .fixedSize(horizontal: false, vertical: true)
       HStack(alignment: .firstTextBaseline, spacing: 5) {
-        SiteIcon(plat: j.plat, url: j.url)
+        if item.export != nil {
+          // 在电脑上按剪辑方案导出的那一行：没有来源网站，画一把剪刀
+          Image(systemName: "scissors")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(Palette.ink3)
+            .accessibilityHidden(true)
+        } else {
+          SiteIcon(plat: j.plat, url: j.url)
+        }
         Text(verbatim: meta)
           .font(.cpMeta)
           .foregroundStyle(Palette.ink3)
@@ -139,7 +147,8 @@ struct JobCard: View {
 
   /// 「哔哩哔哩 · MP4 · 1080p」：还没读到标题时只有网站名
   private var meta: String {
-    j.untitled || j.fmt.isEmpty ? j.siteName : "\(j.siteName) · \(j.fmt)"
+    if item.export != nil { return j.fmt }
+    return j.untitled || j.fmt.isEmpty ? j.siteName : "\(j.siteName) · \(j.fmt)"
   }
 
   /// 大字号时进度下面那一行：「45% · 143 MB / 312 MB · 6.4 MB/s · 剩余 26 秒」
@@ -150,7 +159,8 @@ struct JobCard: View {
   }
 
   private var canPause: Bool {
-    item.hold == nil && (j.state == .run || j.state == .queue || j.state == .pause)
+    // 在电脑上导出的那一行不能暂停，只能取消
+    item.hold == nil && item.export == nil && (j.state == .run || j.state == .queue || j.state == .pause)
   }
 
   private var actions: some View {
@@ -181,7 +191,9 @@ struct JobCard: View {
         if j.recording {
           Button("停止并保存", systemImage: "stop.fill") { onAction(.stop) }
         }
-        Button("复制链接", systemImage: "link") { onAction(.copyLink) }
+        if item.export == nil {
+          Button("复制链接", systemImage: "link") { onAction(.copyLink) }
+        }
         if j.state.isActive || item.hold != nil {
           Button(j.cancelLabel, systemImage: "xmark", role: .destructive) { onAction(.cancel) }
         } else {
@@ -297,7 +309,10 @@ struct JobCard: View {
         Label("已完成", systemImage: "checkmark.circle.fill")
           .labelStyle(.titleAndIcon)
           .foregroundStyle(Palette.ok)
-        Text(Fmt.mb(j.size)).foregroundStyle(Palette.ink3)
+        // 导出的结果在电脑上，多大手机这头不知道
+        if item.export == nil {
+          Text(Fmt.mb(j.size)).foregroundStyle(Palette.ink3)
+        }
         if let savedNote {
           Text(verbatim: savedNote).foregroundStyle(Palette.ink3)
         }

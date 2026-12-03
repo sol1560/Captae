@@ -18,12 +18,14 @@ uniffi::setup_scaffolding!();
 
 #[cfg(target_os = "android")]
 mod android;
+mod edit;
 mod engine;
 mod import;
 mod page;
 mod remote;
 mod types;
 
+pub use edit::*;
 pub use engine::*;
 pub use import::*;
 pub use remote::*;
@@ -354,6 +356,7 @@ impl MobileCore {
             q: q.search.filter(|s| !s.trim().is_empty()),
             limit: (q.limit > 0).then_some(q.limit),
             offset: (q.offset > 0).then_some(q.offset),
+            cat: q.category,
             ..Default::default()
         };
         let (items, total) = self.core.lib.query(&query)?;

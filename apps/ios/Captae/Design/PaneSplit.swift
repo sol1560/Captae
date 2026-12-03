@@ -91,6 +91,15 @@ struct PaneSplit<Primary: View, Secondary: View>: View {
     let travel = fold.size.width + (direction == .rightToLeft ? place.leading : place.trailing)
     // 从右往左写的语言里整个反过来：从右边缘往左滑，往左出去
     let flip: CGFloat = direction == .rightToLeft ? -1 : 1
+    // 量的是一块不画东西的底（它只照系统给的地方那么大），两格盖在它上面。
+    // 不能量装着两格的那一层：两格的宽是照量到的宽定死的，那一层就不会比它们窄；开合途中系统给过一次偏大的宽，
+    // 量到以后两格被定成那么宽、那一层跟着撑大、再量还是那么宽，就锁在那了（开合一次以后左格被切掉一截、右格压到侧边那一列下面）
+    Color.clear
+    .readFold { fold = $0 }
+    .onGeometryChange(for: PanePlace.self) { geo in
+      PanePlace(frame: geo.frame(in: .global), leading: geo.safeAreaInsets.leading, trailing: geo.safeAreaInsets.trailing)
+    } action: { place = $0 }
+    .overlay(alignment: .topLeading) {
     ZStack(alignment: .topLeading) {
       // 两格各包成一个整体再加位移、底色这些：格里的根要是个条件分支（没选素材 / 选了素材），
       // 不包的话这些修饰会分到每个分支上，换分支时新旧两份各带着一个底在交叉淡化（实测进场时整格是半透明的）
@@ -119,10 +128,7 @@ struct PaneSplit<Primary: View, Secondary: View>: View {
             moved: { track($0, travel: travel) },
             ended: { release(velocity: $0, travel: travel) }))
     }
-    .readFold { fold = $0 }
-    .onGeometryChange(for: PanePlace.self) { geo in
-      PanePlace(frame: geo.frame(in: .global), leading: geo.safeAreaInsets.leading, trailing: geo.safeAreaInsets.trailing)
-    } action: { place = $0 }
+    }
     .onChange(of: plan.mode, initial: true) { _, new in
       mode = new
       // 换成并排了（展开、转向）：拖到一半的不算了

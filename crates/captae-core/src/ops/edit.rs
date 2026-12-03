@@ -36,6 +36,11 @@ pub fn edl_set(core: &Core, id: i64, e: Edl) -> Result<Edl> {
 /// 回 `{assetId, assetIds, path, paths, files, secs, ranges}`：拼成一条时一个文件，各自导出时一段一个；
 /// `ranges` 是每段实际剪的 [起, 止]（无损时起点是关键帧）
 pub async fn export_edl(core: &Core, id: i64, opts: ExportOpts) -> Result<Value> {
+    export_edl_as(core, core.new_task_id(), id, opts).await
+}
+
+/// 同 [`export_edl`]，任务编号由调用方先拿好（`Core::new_task_id`）：给手机的接口要先把编号回过去，导出在后台接着做（1.0 第 4 阶段加的）
+pub async fn export_edl_as(core: &Core, task: u64, id: i64, opts: ExportOpts) -> Result<Value> {
     let (a, p) = asset_path(core, id)?;
     // 存的时候校验过；文件后来换成短的了（修改过、重新下载）这里再过一遍
     let plan = edl::get(core, id)?.checked(edl::duration_of(&a)?)?;
@@ -52,7 +57,7 @@ pub async fn export_edl(core: &Core, id: i64, opts: ExportOpts) -> Result<Value>
     let title = if n > 1 { tr!("导出「{title}」的 {n} 段", title = a.title, n = n) } else { tr!("{title} 片段", title = a.title) };
     let c2 = core.clone();
     let out = core
-        .run_task("export", title, Some(id), |rep| async move {
+        .run_task_as(task, "export", title, Some(id), |rep| async move {
             let mut at = 0;
             let r = edl_export::export(&c2, &p, &segs, &opts, &keys, |s| {
                 if s.seg != at {

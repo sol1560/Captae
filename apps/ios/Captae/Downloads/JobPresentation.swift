@@ -131,6 +131,8 @@ enum JobText {
     case .queue:
       return [String(localized: "排队中 · 前面还有 \(item.ahead) 个")]
     case .merge:
+      // 在电脑上按剪辑方案导出的那一行
+      if item.export != nil { return [String(localized: "正在电脑上导出"), "\(Int(j.merge.rounded()))%"] }
       return [j.isHLS ? String(localized: "快好了，正在生成视频文件") : String(localized: "下载好了，正在整理成视频文件"), "\(Int(j.merge.rounded()))%"]
     default:
       return []
@@ -151,7 +153,12 @@ enum JobText {
     let names: [String]
     var subs: [String?]
     let at: Int
-    if j.isHLS {
+    if item.export != nil {
+      // 在电脑上按剪辑方案导出：两步
+      names = [String(localized: "按剪辑方案导出"), String(localized: "放进电脑的素材库")]
+      subs = [nil, nil]
+      at = 0
+    } else if j.isHLS {
       names = [String(localized: "读取视频信息"), String(localized: "选择清晰度"), String(localized: "下载"), String(localized: "生成视频文件"), String(localized: "放进素材库")]
       subs = [Site.host(j.url), j.variantName.isEmpty ? nil : j.variantName, nil, String(localized: "存成一个 MP4"), saveTo]
       at = phaseIndex(j.phase, [.probe: 0, .pick: 1, .dl: 2, .merge: 3, .post: 3])
