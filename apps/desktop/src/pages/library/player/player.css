@@ -277,6 +277,8 @@
   height: 24px;
   margin: -12px 0 0;
   padding: 0 0 0 4px;
+  /* 压在时间上面：时间让开时透明度不是 1，自成一层，不抬高的话它（排在后面）会盖住滑块、把鼠标截走 */
+  z-index: 1;
   box-sizing: content-box;
   background: none;
   -webkit-appearance: none;
