@@ -53,6 +53,8 @@ struct DownloadItem: Identifiable, Hashable, Sendable {
   var ahead: Int = 0
   /// 电脑上的任务、等它上线的任务：那台电脑的设备 id
   var device: String?
+  /// 这一行是在电脑上按剪辑方案导出：电脑上那个任务的编号（取消时用）。不能暂停，只能取消
+  var export: UInt64? = nil
 
   /// 列表里的 id：电脑上的任务号和手机上的会重复，带上在哪台设备、是不是待发的
   var id: String {

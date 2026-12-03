@@ -50,6 +50,8 @@ struct ComposerCard: View {
   @State private var redirectedSite: String?
 
   private var canSend: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+  /// 只下一段是交给电脑下的才有，而且电脑端要会（太旧的不会）：不会时这一项不出现
+  private var sectionAllowed: Bool { target == .computer && model.can(.section) }
   private var siteIcon: String? { canSend ? Site.iconAsset(plat: nil, url: text) : nil }
 
   var body: some View {
@@ -74,7 +76,7 @@ struct ComposerCard: View {
       .padding(.horizontal, 4)
       .padding(.top, 2)
 
-      if let section, section.wrappedValue != nil {
+      if let section, section.wrappedValue != nil, sectionAllowed {
         SectionRow(section: Binding(get: { section.wrappedValue ?? ClipSection() }, set: { section.wrappedValue = $0 }))
       }
 
@@ -201,7 +203,7 @@ struct ComposerCard: View {
         }
       }
       // 只下一段（1.0）：打开以后输入框下面多一行起止时间；关掉就是整条
-      if let section {
+      if let section, sectionAllowed {
         Section {
           Toggle(
             "只下一段", systemImage: "scissors",
@@ -402,7 +404,7 @@ struct ComposerSheet: View {
     phase = .reading
     Task {
       do {
-        _ = try await model.submit(url: url, target: target, format: format, token: token) { probe in
+        _ = try await model.submit(url: url, target: target, format: format, section: model.composer?.section, token: token) { probe in
           guard let thumb = probe.thumbnail else { return }
           Task {
             if let c = await ImageStore.shared.averageColor(thumb) {

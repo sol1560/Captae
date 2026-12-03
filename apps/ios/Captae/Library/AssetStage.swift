@@ -54,8 +54,11 @@ private struct StageContent: View {
   @Environment(\.paneMode) private var mode
   @Environment(\.sideBarEdge) private var edge
   @Environment(\.openURL) private var openURL
+  @Environment(\.accessibilityReduceMotion) private var reduce
   @State private var fold = FoldMetrics()
   @State private var confirmDelete = false
+  /// 手指上一次滚这一格是什么时候
+  @State private var touchedAt = Date.distantPast
 
   private var asset: Asset { ref.asset }
   private var source: LibrarySource { ref.source }
@@ -64,7 +67,15 @@ private struct StageContent: View {
   /// 标题已经写在导航栏里了（只显示一格、又有竖栏时，标题那一行空着，正好放）
   private var titleInBar: Bool { mode == .single && edge != nil }
   private var playing: Bool { ref.same(model.stage.current) }
-  private var cues: [Cue] { model.cues[asset.id] ?? [] }
+  private var cues: [Cue] { model.cues(for: ref) }
+  /// 电脑上的这一条点了播放、还没放起来（正在问能不能放、正在换封装、放不了）
+  private var prep: StagePrep? { ref.same(model.stage.prepFor) ? model.stage.prep : nil }
+  /// 正在说的是哪一句（跟着它滚）
+  private var speaking: Int? {
+    guard playing else { return nil }
+    let t = model.stage.position
+    return cues.first { t >= $0.start && t < $0.end }?.id
+  }
   private var saving: SavingState? { model.saving[asset.id] }
   private var hasFile: Bool { source == .phone && FileManager.default.fileExists(atPath: asset.path) }
 
@@ -72,9 +83,11 @@ private struct StageContent: View {
     ZStack {
       // 量这一格有多大、折痕压在哪（Color 待在安全区里，量到的就是内容区）
       Color.clear.readFold { fold = $0 }
+      ScrollViewReader { proxy in
       ScrollView {
         VStack(alignment: .leading, spacing: 18) {
           metaLine
+          prepNote
           if playing && !cues.isEmpty { cueSection }
           if !titleInBar || !asset.desc.isEmpty { titleBlock }
           if source == .phone { phoneActions } else { remoteActions }
@@ -91,7 +104,19 @@ private struct StageContent: View {
       // 滚动边缘：柔和的渐隐模糊，不要硬分界线（BRIEF 2.7）
       .scrollEdgeEffectStyle(.soft, for: .all)
       .pinnedTop { previewBar }
+      // 手指正在滚、刚滚过：不抢着滚回正在说的那一句
+      .onScrollPhaseChange { _, phase in
+        if phase.isScrolling { touchedAt = .now }
+      }
+      // 正在说的一句跟着走：换了一句就把它带到看得见的地方（手指刚动过列表的这几秒不带）。减少动态效果时直接到位
+      .onChange(of: speaking) { _, id in
+        guard let id, Date.now.timeIntervalSince(touchedAt) > 4 else { return }
+        withAnimation(reduce ? nil : Motion.swap) { proxy.scrollTo("cue-\(id)", anchor: .center) }
+      }
+      }
     }
+    // 这条素材的逐句字幕：电脑上的向电脑要，这台设备上的读自己的素材库
+    .task(id: model.key(ref)) { await model.loadCues(ref) }
     .confirmationDialog(cjk("从这台", model.deviceNoun, "上删掉？"), isPresented: $confirmDelete, titleVisibility: .visible) {
       Button("删除", role: .destructive) {
         model.deleteAsset(asset)
@@ -141,7 +166,11 @@ private struct StageContent: View {
     } else {
       Thumb(name: asset.thumb, duration: asset.dur, radius: 0, audio: asset.kind == .audio)
         .overlay {
-          if asset.kind != .image {
+          if let prep, case .checking = prep {
+            PrepBadge(text: "正在准备播放…")
+          } else if let prep, case let .preparing(p) = prep {
+            PrepBadge(text: "电脑正在换成能放的封装…", percent: p)
+          } else if asset.kind != .image {
             Button(action: play) {
               Image(systemName: "play.fill")
                 .font(.system(size: 20, weight: .semibold))
@@ -159,7 +188,24 @@ private struct StageContent: View {
 
   private func play() {
     guard model.isDemo || hasFile || source == .computer else { return }
-    model.stage.play(ref, url: model.mediaURL(for: ref))
+    model.play(ref)
+  }
+
+  /// 电脑上的这一条放不了、没放成：预览下面一行说清楚（「存到手机」就在下面）
+  @ViewBuilder
+  private var prepNote: some View {
+    if let prep, case let .unplayable(what) = prep {
+      StatusRow(
+        tone: .plain, icon: "play.slash", title: ThisDevice.line { String(localized: "这条在\($0)上放不了") },
+        hint: String(localized: "\(what)系统播放器不认。可以存下来用别的 App 看，或者在电脑上转成 MP4 再放")
+      ) {}
+    } else if let prep, case let .failed(why) = prep {
+      StatusRow(tone: .err, icon: "exclamationmark.circle.fill", title: String(localized: "没能播放"), hint: why) {
+        Button("重试", action: play)
+          .buttonStyle(.secondary)
+          .fixedSize()
+      }
+    }
   }
 
   // MARK: 时长和「剪辑」
@@ -173,8 +219,9 @@ private struct StageContent: View {
         .foregroundStyle(Palette.ink3)
         .lineLimit(1)
       Spacer(minLength: 8)
-      if asset.kind != .image {
-        // 剪辑：标出几段、按字幕删几句（Edit/EditView.swift）。导出交给电脑或服务器，本机素材在本机导出
+      if model.canEdit(ref) {
+        // 剪辑：标出几段、按字幕删几句（Edit/EditView.swift）。导出交给电脑或服务器，本机素材在本机导出。
+        // 电脑端太旧、不会存剪辑方案时这颗按钮不出现
         NavigationLink(value: Route.edit(ref)) {
           Label("剪辑", systemImage: "scissors")
         }
@@ -214,7 +261,7 @@ private struct StageContent: View {
         } else {
           var at = ref
           at.seek = cue.start
-          model.stage.play(at, url: model.mediaURL(for: ref))
+          model.play(at)
         }
       }
     }
@@ -259,13 +306,13 @@ private struct StageContent: View {
           if model.isDemo {
             model.saving[asset.id] = SavingState(fraction: 0, speed: 0)
           } else {
-            model.saveToPhone(asset)
+            model.saveToPhone(asset, from: model.deviceID(of: ref))
           }
         } label: {
           Label(cjk("存到", model.deviceNoun), systemImage: "arrow.down.to.line")
         }
         .buttonStyle(.primaryWide)
-        .disabled(model.computer?.online == false)
+        .disabled(!model.online(ref) && !model.isDemo)
       }
       if let link = URL(string: asset.page.isEmpty ? asset.url : asset.page), !link.absoluteString.isEmpty {
         ShareLink(item: link) {
@@ -383,6 +430,7 @@ struct CueList: View {
     }
     .padding(.horizontal, 12)
     .padding(.vertical, 10)
+    .id("cue-\(cue.id)")
     // 每一句在哪（剪辑页的笔画要知道）
     .anchorPreference(key: CueRowKey.self, value: .bounds) { [cue.id: $0] }
     .background(alignment: .leading) {
@@ -400,6 +448,29 @@ nonisolated struct CueRowKey: PreferenceKey {
   static var defaultValue: [Int: Anchor<CGRect>] { [:] }
   static func reduce(value: inout [Int: Anchor<CGRect>], nextValue: () -> [Int: Anchor<CGRect>]) {
     value.merge(nextValue()) { $1 }
+  }
+}
+
+/// 预览上的一句状态（正在准备播放、电脑正在换封装）：有状态文字的等待不放转圈，让文字扫光（MOTION m）
+private struct PrepBadge: View {
+  var text: LocalizedStringKey
+  /// 0…1；没有就不写百分比
+  var percent: Double?
+
+  var body: some View {
+    HStack(spacing: 8) {
+      ShimmerText(text: text, font: .cpMetaMedium)
+      if let percent {
+        Text(Fmt.percent(percent))
+          .font(.cpMeta)
+          .monospacedDigit()
+          .foregroundStyle(Palette.ink2)
+      }
+    }
+    .padding(.horizontal, 14)
+    .padding(.vertical, 9)
+    .background(Palette.card.opacity(0.94), in: .capsule)
+    .accessibilityElement(children: .combine)
   }
 }
 

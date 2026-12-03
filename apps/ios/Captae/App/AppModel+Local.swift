@@ -68,6 +68,7 @@ extension AppModel {
     active = true
     guard core != nil else { return }
     background.enteredForeground()
+    live.enteredForeground()
     setRemoteActive(true)
     takeOutbox()
     resumeInterrupted()
@@ -124,6 +125,34 @@ extension AppModel {
     } else {
       items = list
     }
+    updateLive()
+  }
+
+  /// 下载进度的 Live Activity：有在下的就开着（这台设备上的、电脑上的都算），没有了就结束
+  func updateLive() {
+    guard !isDemo else { return }
+    guard let lead = leadItem else {
+      live.update(nil)
+      return
+    }
+    let j = lead.job
+    let left = totalSpeed > 0 ? runningItems.reduce(0) { $0 + max(0, $1.job.size - $1.job.got) } / totalSpeed : 0
+    live.update(
+      LiveDownload(
+        title: j.untitled ? j.src : j.title, thumb: liveThumb(j), progress: totalProgress,
+        speed: totalSpeed > 0 ? Fmt.speed(totalSpeed) : "", remaining: left > 0 ? String(localized: "剩余 \(Fmt.dur(left))") : "",
+        count: runningItems.count, device: lead.placement == .computer ? (computers.first { $0.id == lead.device }?.name ?? computerName ?? "") : phoneLabel))
+  }
+
+  /// 第一个任务的封面：读到过的缩小一份放进 App Group 的目录给 Widget 扩展看；还没读到这一次先不带
+  private func liveThumb(_ j: Job) -> String? {
+    guard let key = j.thumb, Thumb.isStored(key) else { return nil }
+    let tag = "\(j.id)|\(key)"
+    if liveThumbFor == tag { return liveThumbPath }
+    guard let image = ImageStore.shared.cached(key) else { return nil }
+    liveThumbFor = tag
+    liveThumbPath = LiveActivityController.stashThumb(image, id: tag)
+    return liveThumbPath
   }
 
   /// 待发列表的一条 → 下载页的一行。配对过电脑时放进电脑那一组（等电脑上线），没配对时放在手机这一组，提示「在电脑上下」
@@ -213,13 +242,15 @@ extension AppModel {
   // MARK: 加任务（输入卡）
 
   /// 读取信息（可以用 `token` 取消），读到了就加进核心。上架版遇到 YouTube 这类网站存进待发列表
-  func submit(url raw: String, target: Placement, format: FormatChoice, token: CancelToken, onProbe: (MobileProbe) -> Void)
+  /// `section`：只下一段（交给电脑下的才有；电脑端要会，不会的时候输入卡里没有这一项）
+  func submit(url raw: String, target: Placement, format: FormatChoice, section: ClipSection? = nil, token: CancelToken, onProbe: (MobileProbe) -> Void)
     async throws -> SubmitOutcome
   {
     let url = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     if target == .computer {
+      let range = can(.section) ? try section?.range() : nil
       // 配对过：交给 RemoteHub（在线就发，离线进「等电脑上线」）；没配对：存进待发列表，配对以后发过去
-      if try await sendToComputer(url: url, quality: format.quality, format: format.format, audioOnly: format.audioOnly) {
+      if try await sendToComputer(url: url, quality: format.quality, format: format.format, audioOnly: format.audioOnly, section: range) {
         return .waitingComputer
       }
       hold(PendingDownload(url: url, target: .computer, quality: format.quality, audioOnly: format.audioOnly))
@@ -406,10 +437,11 @@ extension AppModel {
 
   // MARK: 素材库
 
-  /// 重新查第一页（素材库变了、换了类型）。已经往下翻过的条数照旧留着
+  /// 重新查第一页（素材库变了、换了类型）。已经往下翻过的条数照旧留着。
+  /// 按名字、按大小排要整个素材库都在手上才排得对：这时一次读完（最多 1000 条）
   func reloadLibrary() {
     guard let core else { return }
-    let limit = max(Self.libraryPage, UInt32(phoneAssets.count))
+    let limit = librarySort == .recent ? max(Self.libraryPage, UInt32(phoneAssets.count)) : 1000
     let q = LibraryQuery(kind: libraryKind.coreKind, search: nil, limit: limit, offset: 0)
     guard let page = try? core.library(q: q) else { return }
     phoneAssets = page.items.map(Asset.init)
@@ -436,6 +468,8 @@ extension AppModel {
 
   /// 搜索标签：在核心里搜手机上的素材（标题、简介、标签、来源）
   func searchLibrary(_ text: String) {
+    // 电脑那一半（标题、台词、画面）另外去搜，结果回来得晚一点
+    searchRemote(text)
     guard let core else { return }
     let s = text.trimmingCharacters(in: .whitespaces)
     guard !s.isEmpty, let page = try? core.library(q: LibraryQuery(kind: nil, search: s, limit: 50, offset: 0)) else {

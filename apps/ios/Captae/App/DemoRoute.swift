@@ -183,7 +183,11 @@ struct DemoRoute: Equatable {
   /// 1.0 的状态
   private func applyV1(to m: AppModel) {
     // 逐句字幕、分类、搜索的台词和画面：电脑给的
-    m.cues = Demo.cues
+    // 手机上的和电脑上的是同一批演示字幕（按「设备/素材编号」存）
+    for (id, cues) in Demo.cues {
+      m.cueSheets["phone/\(id)"] = cues
+      m.cueSheets["\(Demo.computer.id)/\(id)"] = cues
+    }
     m.categories = Demo.categories
     m.computerAssets = Demo.computerAssetsCategorized
     let sintel = AssetRef(asset: Demo.sintelFull, source: .phone)

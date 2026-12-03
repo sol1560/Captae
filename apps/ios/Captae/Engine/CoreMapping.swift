@@ -61,6 +61,7 @@ extension Asset {
       width: a.width.map(Int.init), height: a.height.map(Int.init), duration: a.duration, bytes: Int64(a.bytes), thumb: thumb,
       tags: a.tags, createdAt: a.createdAt, res: res, dur: Fmt.clock(a.duration), size: Fmt.mb(Double(a.bytes) / 1_000_000),
       when: Fmt.when(created))
+    categoryId = a.categoryId
   }
 }
 

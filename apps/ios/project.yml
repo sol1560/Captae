@@ -2,8 +2,9 @@
 #   scripts/mobile/build-rust-ios.sh   # 先编 Rust 核心（target/mobile/ 下的 xcframework 和 Swift 绑定，生成物不入库）
 #   cd apps/ios && xcodegen generate
 # 计划见 work/mobile/PLAN.md 第 5.6 节；设计稿说明见 work/mobile/design/BRIEF.md；这一轮的记录在 work/mobile/M3-ios.md。
-# 三个目标：
+# 四个目标：
 #   Captae       App 本体（上架版，平台 iosStore）
+#   CaptaeLive   Widget 扩展：下载进度的 Live Activity（锁屏、灵动岛），画面和 App 里是同一份源码
 #   CaptaeKit    动态框架：UniFFI 生成的 Swift 绑定 + 链接 Rust 静态库，App 和分享扩展共用（只打进 App 一份）
 #   CaptaeShare  分享扩展：在别的 App 里分享链接给 Captae，弹分享卡片（BRIEF 08），待发的任务经 App Group 交给 App
 # 演示数据只在 Debug 编进去，启动参数 `-captaeDemo <编号>-<状态>`（如 `-captaeDemo 01-list`）打开某一页的某个状态截设计稿；
@@ -94,6 +95,8 @@ targets:
         embed: true
       - target: CaptaeShare
         embed: true
+      - target: CaptaeLive
+        embed: true
     entitlements:
       path: Captae/Captae.entitlements
       properties:
@@ -112,6 +115,8 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         ITSAppUsesNonExemptEncryption: false
+        # 下载进度的 Live Activity（CaptaeLive 扩展画，App 更新）
+        NSSupportsLiveActivities: true
         # 字体：Geist / Geist Mono（OFL 1.1，Vercel 官方 release v1.9.2 的静态字重）；中文交给系统苹方
         UIAppFonts:
           - Geist-Regular.ttf
@@ -207,3 +212,65 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../../Frameworks"
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+
+  CaptaeLive:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: CaptaeLive
+        excludes:
+          - "*.entitlements"
+      # Live Activity 的画面和数据：和 App 里是同一份源码
+      - path: Captae/Live/DownloadActivityViews.swift
+      - path: Captae/Live/DownloadAttributes.swift
+      # 画面用到的部件（和分享扩展共用的是同一批）
+      - path: Captae/Design/Typography.swift
+      - path: Captae/Design/Palette.swift
+      - path: Captae/Design/Surfaces.swift
+      - path: Captae/Design/Buttons.swift
+      - path: Captae/Design/Media.swift
+      - path: Captae/Design/StatusRow.swift
+      - path: Captae/Design/Progress.swift
+      - path: Captae/Design/Motion.swift
+      - path: Captae/Design/RemoteImage.swift
+      - path: Captae/Model/Site.swift
+      - path: Captae/Model/Format.swift
+      - path: Captae/Resources/Fonts
+        buildPhase: resources
+        excludes:
+          - "OFL.txt"
+      - path: Captae/Resources/Assets.xcassets
+      - path: Captae/Resources/Localizable.xcstrings
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    entitlements:
+      path: CaptaeLive/CaptaeLive.entitlements
+      properties:
+        # 封面小图放在 App Group 的目录里，扩展从那里读
+        com.apple.security.application-groups: [group.app.captae.mobile]
+    info:
+      path: CaptaeLive/Info.plist
+      properties:
+        CFBundleDisplayName: Captae
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UIAppFonts:
+          - Geist-Regular.ttf
+          - Geist-Medium.ttf
+          - Geist-SemiBold.ttf
+          - Geist-Bold.ttf
+          - GeistMono-Regular.ttf
+          - GeistMono-Medium.ttf
+          - GeistMono-SemiBold.ttf
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.captae.mobile.live
+        PRODUCT_NAME: CaptaeLive
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../../Frameworks"
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SWIFT_EMIT_LOC_STRINGS: NO

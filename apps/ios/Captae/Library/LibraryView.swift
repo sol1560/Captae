@@ -118,6 +118,13 @@ private struct LibraryGrid: View {
     .scrollEdgeEffectStyle(.soft, for: .all)
     // 手机上的素材按类型在核心里查（分页）；演示数据在这里筛
     .onChange(of: kind) { _, k in model.setLibraryKind(k) }
+    // 换了分类、换了排序：重新查（分类交给电脑筛；按名字、按大小排要把剩下的几页读完）
+    .onChange(of: model.libraryCategory) { _, _ in if !model.isDemo { model.reloadComputerLibrary() } }
+    .onChange(of: model.librarySort) { _, _ in
+      guard !model.isDemo else { return }
+      model.reloadLibrary()
+      model.reloadComputerLibrary()
+    }
     // 电脑的素材库：每次看这一页时向电脑要一次（不联网的部分在 RemoteHub 里缓存着封面）
     .task(id: model.effectiveScope) { if !model.isDemo { model.reloadComputerLibrary() } }
     .confirmationDialog(
@@ -141,8 +148,9 @@ private struct LibraryGrid: View {
         label: String(localized: "类型")
       )
       HStack(spacing: 6) {
-        // 分类是电脑 / 服务器上的（手机上的素材没有分类）：没有分类时不出这一颗
-        if !model.categories.isEmpty && scope != .phone {
+        // 分类是电脑 / 服务器上的（手机上的素材没有分类）：没有分类、电脑端太旧不会分类时不出这一颗。
+        // 「全部设备」又配了不止一台时也不出：各台的分类不是同一套，选了哪台再按它的分类筛
+        if !model.categories.isEmpty && (scope == .computer || (scope == .all && model.computers.count == 1)) {
           Menu {
             Picker("分类", selection: Binding(get: { model.libraryCategory }, set: { model.libraryCategory = $0 })) {
               Text("全部分类").tag(String?.none)
@@ -243,7 +251,7 @@ private struct LibraryGrid: View {
   private func grid(_ assets: [Asset], source: LibrarySource, computerID: String? = nil) -> some View {
     LazyVGrid(columns: columns, spacing: Spacing.cards) {
       ForEach(assets) { asset in
-        let ref = AssetRef(asset: asset, source: source)
+        let ref = AssetRef(asset: asset, source: source, device: computerID)
         let on = mode == .sideBySide && ref.same(model.librarySelection)
         Button {
           if let computerID { model.computerID = computerID }
@@ -261,7 +269,7 @@ private struct LibraryGrid: View {
         .buttonStyle(.cardPress)
         .accessibilityAddTraits(on ? .isSelected : [])
         .contextMenu {
-          AssetMenuItems(asset: asset, source: source) { deleting = asset }
+          AssetMenuItems(asset: asset, source: source, device: computerID) { deleting = asset }
         } preview: {
           AssetTile(asset: asset)
             .frame(width: 180)
@@ -299,27 +307,30 @@ private struct FilterChip: View {
 private struct AssetMenuItems: View {
   var asset: Asset
   var source: LibrarySource
+  /// 电脑上的素材：在哪台电脑上
+  var device: String? = nil
   var delete: () -> Void
   @Environment(AppModel.self) private var model
   @Environment(\.openURL) private var openURL
+
+  private var ref: AssetRef { AssetRef(asset: asset, source: source, device: device) }
 
   var body: some View {
     if source == .phone, !asset.path.isEmpty {
       ShareLink(item: URL(filePath: asset.path)) { Label("分享", systemImage: "square.and.arrow.up") }
     }
     if source == .computer {
-      // 存到手机要远程控制接上以后才有（Engine/RemoteLink.swift）
-      Button(cjk("存到", model.deviceNoun), systemImage: "arrow.down.to.line") {}
+      Button(cjk("存到", model.deviceNoun), systemImage: "arrow.down.to.line") { model.saveToPhone(asset, from: device) }
     } else {
       Button("发到电脑", systemImage: "laptopcomputer.and.arrow.down") { model.openPairing() }
       if let url = model.saver.filesURL(asset.id) {
         Button("在「文件」中查看", systemImage: "folder") { openURL(url) }
       }
     }
-    if asset.kind != .image {
+    if model.canEdit(ref) {
       Button("剪辑", systemImage: "scissors") {
         model.tab = .library
-        model.libraryPath = [.edit(AssetRef(asset: asset, source: source))]
+        model.libraryPath = [.edit(ref)]
       }
     }
     if source == .phone {

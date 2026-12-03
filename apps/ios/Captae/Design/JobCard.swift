@@ -150,7 +150,8 @@ struct JobCard: View {
   }
 
   private var canPause: Bool {
-    item.hold == nil && (j.state == .run || j.state == .queue || j.state == .pause)
+    // 在电脑上导出的那一行不能暂停，只能取消
+    item.hold == nil && item.export == nil && (j.state == .run || j.state == .queue || j.state == .pause)
   }
 
   private var actions: some View {

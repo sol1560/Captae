@@ -1,15 +1,18 @@
 // 下载进度的 Live Activity（PLAN 3B）：锁屏上的一块和灵动岛里的几种样子。
 // 这里只有画面（SwiftUI 视图），内容是「第一个正在下的 + 总进度」，和下载条说的是同一件事。
-// 还没有接上 ActivityKit：正式做的时候加一个 Widget 扩展目标，用 `ActivityConfiguration` 把这几个视图挂上去
-// （锁屏 → `LiveLockScreen`，灵动岛的 compact / minimal / expanded → 下面对应的几个），App 里在任务开始、进度变化、结束时更新。
-// iPhone Duo 合上时灵动岛沿侧边竖着放，摄像头在上，内容往下排：`LiveIslandSide` 是照这个摆的示意，系统到底给多大地方还没在真机上量过。
-// 设计稿里这些视图由 Demo/LiveDemo.swift 摆在一页上截图（标明是示意）。
+// Widget 扩展目标 CaptaeLive（apps/ios/CaptaeLive/）用 `ActivityConfiguration` 把这几个视图挂上去
+// （锁屏 → `LiveLockScreen`，灵动岛的 compact / minimal / expanded → 下面对应的几个）；App 里在任务开始、进度变化、结束时更新
+// （Live/LiveActivityController.swift）。这个文件 App 和扩展各编一份。
+// iPhone Duo 合上时灵动岛沿侧边竖着放，摄像头在上，内容往下排（`LiveIslandSide`）；模拟器上量到的地方大小记在 work/1.0/p4/a/RESULT.md。
+// 设计稿里这些视图由 Demo/LiveDemo.swift 摆在一页上截图。
 import SwiftUI
+import UIKit
 
-/// Live Activity 上显示的内容
-struct LiveDownload: Hashable {
+/// Live Activity 上显示的内容（就是 ActivityKit 的 ContentState，要能编解码）
+nonisolated struct LiveDownload: Hashable, Codable, Sendable {
   /// 第一个正在下的
   var title: String
+  /// 封面：App Group 目录里的一张小图的路径（扩展读不到 App 自己的目录、也不能联网取图）；演示数据里是资源名
   var thumb: String?
   /// 0…1
   var progress: Double
@@ -30,7 +33,7 @@ struct LiveLockScreen: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack(spacing: 10) {
-        Thumb(name: d.thumb, radius: 7)
+        LiveThumb(name: d.thumb)
           .frame(width: 52, height: 30)
         VStack(alignment: .leading, spacing: 1) {
           Text(verbatim: d.title)
@@ -61,6 +64,22 @@ struct LiveLockScreen: View {
       .foregroundStyle(Palette.ink3)
     }
     .padding(14)
+  }
+}
+
+/// 封面小图。Live Activity 的画面是一次画出来的、不能等异步读图，所以这里直接读文件（没有就是占位的那一块）
+struct LiveThumb: View {
+  var name: String?
+
+  var body: some View {
+    if let name, let image = name.hasPrefix("/") ? UIImage(contentsOfFile: name) : UIImage(named: name) {
+      Color.clear
+        .overlay { Image(uiImage: image).resizable().scaledToFill() }
+        .clipShape(.rect(cornerRadius: 7, style: .continuous))
+        .accessibilityHidden(true)
+    } else {
+      Thumb(name: nil, radius: 7)
+    }
   }
 }
 
@@ -104,7 +123,7 @@ struct LiveIslandExpanded: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack(spacing: 10) {
-        Thumb(name: d.thumb, radius: 7)
+        LiveThumb(name: d.thumb)
           .frame(width: 52, height: 30)
         VStack(alignment: .leading, spacing: 1) {
           Text(verbatim: d.title)
