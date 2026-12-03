@@ -1,9 +1,10 @@
 //! 后台队列：一条条看素材里的画面（抽帧、算向量、存进素材库）。
 //!
 //! - **排队**：不另存一份队列，每次问素材库「还有哪些视频、图片没用现在的型号看过」，新入库的在前。
-//!   所以新下载的自动排上，已有的一条条补；退出重开接着做（看完一条存一条，看到一半的那条重来）；换了型号（[`super::MODEL_TAG`]）就都重新看。
+//!   所以新下载的自动排上，已有的一条条补；退出重开接着做（看完一条存一条，看到一半的那条重来）；换了型号、精度（[`super::model_tag`]）就都重新看。
 //! - **只在空闲时做**：有下载在跑、有转换 / 剪辑 / 字幕这些后台任务在跑时让路，等它们完了再接着；一条长视频看到一半时也是每帧看一眼。
 //! - **暂停、继续、关掉、重新来过**：都是素材库里的记号（[`super::store`] 的 `vision_meta`），这个循环每一帧都看一眼。
+//! - **模型自检**：模型在、还没核对过时先自检（[`super::ensure_checked`]）；没过就不看（这台电脑上这种精度算不对，建出来的索引搜不出东西）。
 //! - **状态**：看完一条、开始 / 停下时发 `frame_index` 事件（[`super::tell`]）。
 //!
 //! 常驻的进程启动时调一次 [`spawn`]（`ops::background` 里）；命令行、MCP 临时起的 `Core` 不调（它们只查，不建）。
@@ -11,7 +12,7 @@
 #[cfg(feature = "vision")]
 use super::frames::{self, Shot};
 use super::store::{self, NewFrame, Pending};
-use super::MODEL_TAG;
+use super::model_tag;
 use crate::{Core, Event};
 #[cfg(feature = "vision")]
 use anyhow::anyhow;
@@ -65,9 +66,9 @@ pub trait Backend: Send + Sync {
     fn frames<'a>(&'a self, core: &'a Core, a: &'a Pending, ctl: &'a Ctl<'a>) -> BoxFuture<'a, Result<Option<Vec<NewFrame>>>>;
 }
 
-/// 现在能不能做：开着、没暂停、模型在、这个程序算得了
+/// 现在能不能做：开着、没暂停、模型在、这个程序算得了、模型自检过了
 pub fn runnable(core: &Core) -> bool {
-    super::enabled(core) && !super::paused(core) && super::have_model(core) && super::available(core)
+    super::enabled(core) && !super::paused(core) && super::have_model(core) && super::available(core) && super::usable(core)
 }
 
 /// 要不要让路：有下载在跑，或者有转换、剪辑、字幕、预设这些后台任务在跑
@@ -155,7 +156,7 @@ async fn one(core: &Core, b: &dyn Backend, a: &Pending, t: Timing) -> bool {
     match r {
         Ok(Some(frames)) => {
             let n = frames.len();
-            match store::save(&core.lib, a.id, MODEL_TAG, &frames) {
+            match store::save(&core.lib, a.id, model_tag(), &frames) {
                 Ok(true) => tracing::info!("搜画面：素材 {} 看完了，{n} 帧，{:.1} 秒", a.id, started.elapsed().as_secs_f64()),
                 // 看的时候素材被删了：小图也删掉
                 Ok(false) => {
@@ -163,7 +164,7 @@ async fn one(core: &Core, b: &dyn Backend, a: &Pending, t: Timing) -> bool {
                 }
                 Err(e) => {
                     tracing::warn!("搜画面：素材 {} 的画面没存进去：{e:#}", a.id);
-                    let _ = store::fail(&core.lib, a.id, MODEL_TAG, &e.to_string());
+                    let _ = store::fail(&core.lib, a.id, model_tag(), &e.to_string());
                 }
             }
             true
@@ -175,7 +176,7 @@ async fn one(core: &Core, b: &dyn Backend, a: &Pending, t: Timing) -> bool {
                 return false;
             }
             tracing::info!("搜画面：素材 {} 没看成：{e:#}", a.id);
-            let _ = store::fail(&core.lib, a.id, MODEL_TAG, &e.to_string());
+            let _ = store::fail(&core.lib, a.id, model_tag(), &e.to_string());
             true
         }
     }
@@ -227,6 +228,10 @@ pub fn spawn_with(core: Core, t: Timing) -> JoinHandle<()> {
         let mut swept = 0u32;
         loop {
             super::release_idle(&core);
+            // 模型在、开着：没核对过就先自检（有记录时只是读一个小文件）。暂停着也做：结论要显示在状态里
+            if super::enabled(&core) && super::have_model(&core) && super::available(&core) {
+                super::ensure_checked(&core).await;
+            }
             if !runnable(&core) {
                 super::tell(&core);
                 wait(&core, &mut rx, t.idle).await;
@@ -236,7 +241,7 @@ pub fn spawn_with(core: Core, t: Timing) -> JoinHandle<()> {
                 tokio::time::sleep(t.busy).await;
                 continue;
             }
-            let next = store::pending(&core.lib, MODEL_TAG, 1).ok().and_then(|mut v| v.pop());
+            let next = store::pending(&core.lib, model_tag(), 1).ok().and_then(|mut v| v.pop());
             let (Some(a), Some(b)) = (next, backend(&core)) else {
                 // 都看完了：顺带清一次删掉的素材留下的小图
                 if swept == 0 {
@@ -454,20 +459,22 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let c = core(dir.path()).await;
         let ids: Vec<i64> = (0..3).map(|i| add(&c, "video", &format!("v{i}.mp4"))).collect();
-        // 素材库里留着别的型号算的向量
+        // 素材库里留着另一种精度算的向量（素材库从 Mac 搬到 Windows 就是这样：int8 → fp16）
+        let other = crate::vision::Precision::ALL.into_iter().find(|p| *p != crate::vision::Precision::current()).unwrap().tag();
+        assert_ne!(other, model_tag());
         let mut r = Rng(1);
         for id in &ids {
-            store::save(&c.lib, *id, "siglip2-base-patch16-224/fp32/q8-1", &[NewFrame { at_ms: 0, kind: "shot", vec: r.unit() }]).unwrap();
+            store::save(&c.lib, *id, other, &[NewFrame { at_ms: 0, kind: "shot", vec: r.unit() }]).unwrap();
         }
         let fake = Fake::new(2, 1);
         use_fake(&c, fake.clone());
         let st = crate::vision::status(&c);
-        assert_eq!((st.indexed, st.frames), (0, 0), "别的型号算的不算看过");
+        assert_eq!((st.indexed, st.frames), (0, 0), "别的精度算的不算看过");
         assert!(crate::vision::loaded(&c).unwrap().is_empty(), "也不拿来比");
         let h = spawn_with(c.clone(), FAST);
         until("用现在的型号都重看一遍", || crate::vision::status(&c).indexed == 3).await;
         assert_eq!(crate::vision::loaded(&c).unwrap().len(), 6);
-        assert_eq!(store::load(&c.lib, "siglip2-base-patch16-224/fp32/q8-1").unwrap().len(), 0, "旧的被换掉了");
+        assert_eq!(store::load(&c.lib, other).unwrap().len(), 0, "旧的被换掉了");
         h.abort();
     }
 
@@ -500,6 +507,57 @@ pub(crate) mod tests {
         until("任务完了再看", || crate::vision::status(&c).indexed == 1).await;
         assert_eq!(done.load(Ordering::SeqCst), 1);
         h.abort();
+    }
+
+    /// 量建索引多久（平时不执行）：真的流程（ffmpeg 扫镜头、一帧一帧截图、图片塔算向量、存库），用这个平台的精度。
+    /// `CAPTAE_VISION_INDEX_VIDEOS=<视频文件，逗号分开>`，ffmpeg 从 PATH 里找，模型用 S2 改存好的那一份（链接进一个临时的数据目录）。
+    /// 顺带把整条路走了一遍：模型在 → 自检（要过）→ 建索引 → 按一句话查。
+    /// `cargo test --release -p captae-core --lib vision::index::tests::index_timing -- --ignored --nocapture`
+    #[cfg(all(feature = "vision", unix))]
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "量建索引多久，要真模型、ffmpeg 和 CAPTAE_VISION_INDEX_VIDEOS"]
+    async fn index_timing() {
+        use crate::vision::model::testkit::{of, s2_models};
+        use crate::vision::model::Files;
+        use crate::vision::{manifest, Precision};
+        let m = s2_models("index_timing").expect("要真模型");
+        let videos: Vec<std::path::PathBuf> = std::env::var("CAPTAE_VISION_INDEX_VIDEOS").expect("设 CAPTAE_VISION_INDEX_VIDEOS").split(',').map(|v| v.trim().into()).collect();
+        let dir = tempfile::tempdir().unwrap();
+        let c = core(dir.path()).await;
+        let (p, md) = (Precision::current(), crate::vision::model_dir(&c));
+        std::fs::create_dir_all(&md).unwrap();
+        let (src, dst) = (of(&m, p), Files::in_dir(&md, p));
+        let data = |f: &std::path::Path| f.with_file_name(format!("{}_data", f.file_name().unwrap().to_str().unwrap()));
+        for (a, b) in [(&src.image, &dst.image), (&src.text, &dst.text), (&src.tokenizer, &dst.tokenizer), (&data(&src.image), &data(&dst.image)), (&data(&src.text), &data(&dst.text))] {
+            std::os::unix::fs::symlink(a, b).unwrap();
+        }
+        manifest::mark_ready(&md, &manifest::Manifest::builtin());
+        assert!(crate::vision::have_model(&c) && crate::vision::available(&c));
+        let t = std::time::Instant::now();
+        assert!(crate::vision::ensure_checked(&c).await, "模型自检要过：{:?}", crate::vision::status(&c).model);
+        let rec = crate::vision::selfcheck::load(&md).unwrap();
+        eprintln!("INDEX {}：模型自检 {:.1} 秒（图片 {:.4}，文字 {:.4}；{}）", p.name(), t.elapsed().as_secs_f64(), rec.image, rec.text, rec.runtime);
+        let (mut all_secs, mut all_frames) = (0.0, 0u64);
+        for v in &videos {
+            let id = c.lib.add(&NewAsset { kind: "video".into(), title: v.file_name().unwrap().to_string_lossy().into(), path: v.clone(), ..Default::default() }).unwrap();
+            let a = store::pending(&c.lib, model_tag(), 1).unwrap().pop().unwrap();
+            assert_eq!(a.id, id);
+            let before = crate::vision::status(&c).frames;
+            let t = std::time::Instant::now();
+            assert!(one(&c, &Real, &a, FAST).await);
+            let (secs, frames) = (t.elapsed().as_secs_f64(), crate::vision::status(&c).frames - before);
+            assert!(frames > 0, "{} 一帧都没看成", v.display());
+            eprintln!("INDEX {}：{} 帧，{secs:.1} 秒，每帧 {:.2} 秒", v.display(), frames, secs / frames as f64);
+            all_secs += secs;
+            all_frames += frames;
+        }
+        eprintln!("INDEX 合计：{} 条视频，{all_frames} 帧，{all_secs:.1} 秒，每帧 {:.2} 秒", videos.len(), all_secs / all_frames.max(1) as f64);
+        // 建好的索引查得出东西（两道门照常）：只看有没有结果和多久，对不对由 eval_tests 管
+        for q in ["a robot", "有人在讲课"] {
+            let t = std::time::Instant::now();
+            let f = crate::vision::find(&c, q, None, 6).await.unwrap();
+            eprintln!("INDEX 查「{q}」：{} 帧、{} 条素材，{:.0} 毫秒；最高分 {:?}", f.total, f.groups.len(), t.elapsed().as_secs_f64() * 1000.0, f.groups.first().and_then(|g| g.hits.iter().map(|h| h.score).reduce(f32::max)));
+        }
     }
 
     /// 查询的后半段（拿着查询向量去比、过门、分组、带上小图的位置）不用模型也测得了

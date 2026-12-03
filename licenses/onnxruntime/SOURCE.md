@@ -9,6 +9,13 @@
 | Linux | 官方 1.32.0 的动态库 `libonnxruntime.so.1.32.0`（1.31 以上都行），原样不改。Captae 运行时按完整路径加载，找的顺序见 `vision/runtime.rs` | `scripts/fetch-sidecars-linux.sh` 取，deb 和 AppImage 里都在 `/usr/lib/Captae/libonnxruntime.so.1.32.0`（和别的附带程序平铺在一起） |
 | Windows | 官方 1.32.0 的 `onnxruntime.dll`（带微软的签名），原样不改 | `scripts/fetch-sidecars-windows.ps1` 取，在安装目录的 `lib\onnxruntime.dll` |
 
+## 各平台算哪种精度的模型（2026-12-03）
+
+同一份 int8 量化的模型，上表里 macOS 的那一份（静态 1.31.0，和官方 1.32.0 的 Python 包）算得对，Linux（arm64、x86_64）和 Windows 的官方 1.32.0 算不对
+（图片向量对 fp32 的余弦只有 0.64–0.91；Linux arm64 上 1.31.1 也一样），不报错。原因没有查到底，出在运行库算量化算子的那一步。
+所以 Captae 在 macOS 上用 int8 的模型，在 Linux、Windows 上用 fp16 的；模型下好以后先自检（`vision/selfcheck.rs`），记录里带着运行库自己报的版本和编译信息，
+**换了这里的库（升版本、换来源）以后自检会重做**。量到的数和表在 `docs/DESIGN.md` 6.3。升级 ONNX Runtime 时值得重新量一次 int8：哪天它在别的平台上也对了，下载量能小一半。
+
 ## Linux、Windows 的动态库从哪取、怎么核对（2026-12-03）
 
 取自微软发在 PyPI 上的 `onnxruntime` 1.32.0（发布者 Microsoft Corporation，2026-11-13 上传）。wheel 就是一个 zip，只留 `onnxruntime/capi/` 里那一个库文件。

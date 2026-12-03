@@ -3,10 +3,11 @@
 //!
 //! 数值都出自 `work/1.0/spikes/s2/RESULT.md`，和型号（siglip2-base-patch16-224）、精度（图、文都是 int8）、α 绑定，
 //! 换任何一个都要重新定。S2 自己也说了：测试集小（498 帧、20 对有答案的查询、8 对没答案的），标注没人复核，要用更大的测试集重定。
+//! Linux、Windows 用的 fp16（[`super::Precision`]）有自己的平均向量；两道门先用同一组数，在同一个测试集上重算过（`eval_tests.rs`，结果见 `docs/DESIGN.md` 6.3）。
 
 use super::quant;
 use super::store::Loaded;
-use super::DIM;
+use super::{Precision, DIM};
 
 /// 减多少平均向量。S2 第 6 节：中文查询的向量里九成是「这是一段中文」这个共同成分，正好和「画面里有汉字」对得上，
 /// 不减的话搜「有猫的镜头」排第一的是正在打中文字的编辑器。减一半：中文前 1 从 60% 到 80%，英文不受影响；
@@ -58,24 +59,30 @@ impl Lang {
     }
 }
 
-/// 随应用带的两个平均文字向量（768 个 f32，小端）：`data/bank.txt` 里 60 对和测试查询无关的中英短语（先 60 条中文、再 60 条英文，S2 的
-/// `scripts/make_bank.py`），用 int8 的文字塔算出向量、归一化、各取平均（`scripts/center.py`）。没有再归一化：长度本身就是要减的量（中文 0.92 左右）。
-/// 换型号或精度要重算（`model.rs` 的测试 `mean_vectors_match_the_bank` 在有模型时会重算一遍对照）
-static MEAN_ZH: &[u8] = include_bytes!("data/mean_zh.f32");
-static MEAN_EN: &[u8] = include_bytes!("data/mean_en.f32");
+/// 随应用带的平均文字向量（768 个 f32，小端），每种精度各两个：`data/bank.txt` 里 60 对和测试查询无关的中英短语（先 60 条中文、再 60 条英文，S2 的
+/// `scripts/make_bank.py`），用**这种精度的**文字塔算出向量、归一化、各取平均。没有再归一化：长度本身就是要减的量（中文 0.92 左右）。
+/// int8 的那两个是 S2 算的（`scripts/center.py`）；fp16 的是 `model.rs` 的 `write_mean_vectors` 在 macOS 上拿 fp16 的文字塔算的。
+/// 两套各用各的，不能混（int8 的文字塔和 fp32 的余弦是 0.994–0.999，平均向量跟着偏）。
+/// 换型号或精度要重算（`model.rs` 的测试 `mean_vectors_match_the_bank_*` 在有模型时会重算一遍对照）
+static MEAN_ZH_INT8: &[u8] = include_bytes!("data/mean_zh_int8.f32");
+static MEAN_EN_INT8: &[u8] = include_bytes!("data/mean_en_int8.f32");
+static MEAN_ZH_FP16: &[u8] = include_bytes!("data/mean_zh_fp16.f32");
+static MEAN_EN_FP16: &[u8] = include_bytes!("data/mean_en_fp16.f32");
 
-/// 这种语言的平均文字向量
-pub fn mean(lang: Lang) -> Vec<f32> {
-    let b = match lang {
-        Lang::Zh => MEAN_ZH,
-        Lang::En => MEAN_EN,
+/// 这种语言、这种精度的平均文字向量
+pub fn mean(lang: Lang, p: Precision) -> Vec<f32> {
+    let b = match (lang, p) {
+        (Lang::Zh, Precision::Int8) => MEAN_ZH_INT8,
+        (Lang::En, Precision::Int8) => MEAN_EN_INT8,
+        (Lang::Zh, Precision::Fp16) => MEAN_ZH_FP16,
+        (Lang::En, Precision::Fp16) => MEAN_EN_FP16,
     };
     b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
 }
 
-/// 查询向量（已经归一化）减去同语言平均向量的 [`ALPHA`] 倍，再归一化
-pub fn debias(v: &mut [f32], lang: Lang) {
-    debias_with(v, &mean(lang), ALPHA);
+/// 查询向量（已经归一化，`p` 这种精度的文字塔算的）减去同语言平均向量的 [`ALPHA`] 倍，再归一化
+pub fn debias(v: &mut [f32], lang: Lang, p: Precision) {
+    debias_with(v, &mean(lang, p), ALPHA);
 }
 
 /// 同上，平均向量和倍数自己给
@@ -180,24 +187,33 @@ mod tests {
     }
 
     #[test]
-    fn mean_vectors_are_the_ones_from_s2() {
-        let (zh, en) = (mean(Lang::Zh), mean(Lang::En));
-        assert_eq!((zh.len(), en.len()), (768, 768));
+    fn each_precision_has_its_own_mean_vectors() {
         let norm = |v: &[f32]| v.iter().map(|x| x * x).sum::<f32>().sqrt();
-        // S2 第 6 节：60 句不相干的中文取平均，长度 0.92（每句的向量里九成是共同成分）
-        assert!((norm(&zh) - 0.92).abs() < 0.03, "{}", norm(&zh));
-        assert!(norm(&en) > 0.8 && norm(&en) < 1.0, "{}", norm(&en));
+        for p in Precision::ALL {
+            let (zh, en) = (mean(Lang::Zh, p), mean(Lang::En, p));
+            assert_eq!((zh.len(), en.len()), (768, 768));
+            // S2 第 6 节：60 句不相干的中文取平均，长度 0.92（每句的向量里九成是共同成分）
+            assert!((norm(&zh) - 0.92).abs() < 0.03, "{p:?} {}", norm(&zh));
+            assert!(norm(&en) > 0.8 && norm(&en) < 1.0, "{p:?} {}", norm(&en));
+        }
+        // 两套是两份不同的数（各用各的文字塔算的），但指的是同一个方向：余弦 0.99 以上
+        for lang in [Lang::Zh, Lang::En] {
+            let (a, b) = (mean(lang, Precision::Int8), mean(lang, Precision::Fp16));
+            assert_ne!(a, b, "{lang:?}：fp16 不能照搬 int8 的平均向量");
+            let cos = quant::dot_f32(&a, &b) / (norm(&a) * norm(&b));
+            assert!(cos > 0.99 && cos < 0.99999, "{lang:?} {cos}");
+        }
     }
 
     #[test]
     fn debias_keeps_unit_length_and_moves_away_from_the_mean() {
-        let m = mean(Lang::Zh);
+        let m = mean(Lang::Zh, Precision::Int8);
         let mut r = Rng(3);
         // 造一个「九成是平均向量」的查询
         let mut q: Vec<f32> = m.iter().zip(r.unit()).map(|(a, b)| a + 0.4 * b).collect();
         quant::l2(&mut q);
         let before = quant::dot_f32(&q, &m);
-        debias(&mut q, Lang::Zh);
+        debias(&mut q, Lang::Zh, Precision::Int8);
         let n = q.iter().map(|x| x * x).sum::<f32>().sqrt();
         assert!((n - 1.0).abs() < 1e-4);
         assert!(quant::dot_f32(&q, &m) < before);

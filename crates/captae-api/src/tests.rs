@@ -530,7 +530,12 @@ async fn every_command_is_called() {
     // ---------------- 搜画面：这个测试里没有模型（captae-api 依赖核心库时不开 vision 特性），三条命令都不报错，状态说得清
     let st = t.call("frame_index_status", json!({})).await.ok();
     assert_eq!((st["model"]["have"].as_bool(), st["indexed"].as_u64(), st["paused"].as_bool()), (Some(false), Some(0), Some(false)), "{st}");
-    assert_eq!(st["model"]["bytes"].as_u64(), Some(412_354_647));
+    // 要下多少跟着清单里这个平台用的那一组走（macOS 是 int8 的 412 MB，Linux、Windows 是 fp16 的 785 MB），不写死
+    let manifest = captae_core::vision::manifest::Manifest::builtin();
+    assert_eq!(st["model"]["bytes"].as_u64(), Some(manifest.bytes()));
+    assert_eq!(manifest.model, captae_core::vision::Precision::current().model());
+    assert!(matches!(manifest.bytes(), 412_354_647 | 785_264_785), "{}", manifest.bytes());
+    assert!(st["model"].get("unusable").is_none(), "没有模型时不说「用不了」：{st}");
     let found = t.call("library_frames_search", json!({"q": "有猫的镜头", "kind": "video"})).await.ok();
     assert_eq!((found["total"].as_u64(), found["groups"].as_array().map(Vec::len), found["status"]["model"]["have"].as_bool()), (Some(0), Some(0), Some(false)), "{found}");
     t.call("library_frames_search", json!({})).await.bad_request();

@@ -5,6 +5,7 @@
 // S2 实测：英文的画面结果基本可信；中文的大约一半是对的，库里没有的东西偶尔也会出几张沾边的。
 // 所以这一组的名字叫「画面相近的」，标题旁边一直写着「不一定都对」，不加粗、不标「命中」，分数也不显示。
 // 模型没下、正在下、素材还在一条条看的时候，这一组的位置上是一行状态（.cp-note：浅灰凹面 + 小图标 + 右边一个按钮），标题和台词照常有结果。
+// 模型下好了、但自检没过（这台电脑上算出来的不对，后端 vision/selfcheck.rs）时也是这一行状态，说明用不了和原因，没有按钮。
 // 版式参考了 affectUI Folders / Overview（付费，只看版式：小标题 + 数量，下面一排卡片）。
 // 动效（docs/MOTION.md j）：搜索结果不动画；小图读到时淡入 300ms（只动透明度，和网格缩略图一样）。
 import { useCallback, useEffect, useState } from "react";
@@ -67,7 +68,9 @@ export function FrameHits({ q, kind, onPlay, onOpen, onCount }: { q: string; kin
     const id = window.setTimeout(() => setTick((n) => n + 1), 1500);
     return () => window.clearTimeout(id);
   }, [stamp, seen]);
-  const busy = !!st && st.enabled && st.available && (!st.model.have || st.indexed < st.total);
+  // 模型在这台电脑上用不了（自检没过）：不会再有结果，不算「还在准备」
+  const broken = !!st && st.model.have && !!st.model.unusable;
+  const busy = !!st && st.enabled && st.available && !broken && (!st.model.have || st.indexed < st.total);
   useEffect(() => onCount?.(res?.total ?? 0, busy), [res, busy, onCount]);
   const act = useCallback((action: string, on?: boolean) => {
     invoke<FrameIndex>("frame_index_set", { action, on })
@@ -104,6 +107,14 @@ export function FrameHits({ q, kind, onPlay, onOpen, onCount }: { q: string; kin
         </Button>
       </div>
     )
+  ) : st.model.unusable ? (
+    <div className="cp-note lib-fr-note">
+      <Eye />
+      <div className="grow">
+        {t("搜画面在这台电脑上用不了：{why}", { why: st.model.unusable })}
+        <small>{t("标题和字幕不用它，照常能搜")}</small>
+      </div>
+    </div>
   ) : st.indexed < st.total ? (
     <div className="cp-note lib-fr-note">
       <Eye />

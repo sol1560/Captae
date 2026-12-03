@@ -7,7 +7,7 @@
 //   &mpv=cant       这台电脑上原生播放器不可用（Linux 上的退路）
 //   &edl=3          124 号（Sintel · 完整版短片）已经标了 3 段；&edl=cut3 是按字幕删掉了 3 句
 //   &exp=run        导出停在 47%；&exp=done 一点导出马上做完
-//   &vis=nomodel    搜画面的模型还没下；downloading 下载到 38%；indexing 看到第 37 条；off 关着（不带就是都看完了）
+//   &vis=nomodel    搜画面的模型还没下；downloading 下载到 38%；indexing 看到第 37 条；off 关着；unusable 模型自检没过（不带就是都看完了）
 //   &eng=update     yt-dlp 有新版；updating 正在更新；rolledback 新版自检没过、已经退回
 // 命令挂到素材库那张表上（mock-library.ts 的 libraryHandlers），同名的以这里为准（逐句字幕换成更全的一份）。
 import type { Asset } from "@/pages/library/model";
@@ -251,10 +251,19 @@ function indexStatus(ctx: MockCtx) {
     enabled: index.enabled,
     // 真后端：这个程序算不算得了（Linux、Windows 上找不到 ONNX Runtime 的库时是 false，界面上不出现搜画面）
     available: true,
-    model: { name: "SigLIP 2 base", bytes: 412354647, have: index.have, downloading: index.downloading, error: null as string | null },
-    indexed: index.have ? Math.min(index.indexed, all) : 0,
+    // bytes 是 macOS 的数（int8 的 412 MB）；真后端在 Linux、Windows 上是 fp16 的 785 MB。
+    // unusable：模型在、但自检没过（这台电脑上算出来的不对）时的原因；演示用 ?vis=unusable 看那一行说明
+    model: {
+      name: "SigLIP 2 base",
+      bytes: 412354647,
+      have: index.have,
+      downloading: index.downloading,
+      error: null as string | null,
+      unusable: index.have && VIS === "unusable" ? "模型自检没过（图片 0.846，文字 0.930）" : (null as string | null),
+    },
+    indexed: index.have && VIS !== "unusable" ? Math.min(index.indexed, all) : 0,
     total: all,
-    frames: index.have ? (index.indexed >= all ? 4312 : 1260) : 0,
+    frames: index.have && VIS !== "unusable" ? (index.indexed >= all ? 4312 : 1260) : 0,
     paused: index.paused,
   };
 }
@@ -263,7 +272,7 @@ async function searchFrames(ctx: MockCtx, q: string, kind?: string | null) {
   const st = indexStatus(ctx);
   const text = q.trim();
   const empty = { status: st, total: 0, groups: [] as { asset: Asset; hits: FrameHit[]; more: number }[] };
-  if (!text || !st.enabled || !st.model.have || (kind && kind !== "video" && kind !== "image")) return empty;
+  if (!text || !st.enabled || !st.model.have || st.model.unusable || (kind && kind !== "video" && kind !== "image")) return empty;
   const found = FRAME_HITS.find((x) => x.test.test(text));
   if (!found) return empty;
   const groups: { asset: Asset; hits: FrameHit[]; more: number }[] = [];

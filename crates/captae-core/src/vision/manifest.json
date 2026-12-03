@@ -1,10 +1,22 @@
 {
-  "model": "siglip2-base-patch16-224/int8",
   "title": "SigLIP 2 base",
   "base": "https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/resolve/ba1f3b0843f24bc5417d38e19c37b287d719b2f4/",
-  "files": [
-    { "name": "tokenizer.json", "path": "tokenizer.json", "bytes": 34363039, "sha256": "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322" },
-    { "name": "vision_model_int8.onnx", "path": "onnx/vision_model_int8.onnx", "bytes": 94553333, "sha256": "0dd31785a2713f1113ef2272472165c69d580473dae38d7b47568ac587795e70", "external": true },
-    { "name": "text_model_int8.onnx", "path": "onnx/text_model_int8.onnx", "bytes": 283438275, "sha256": "3a0603d3a00c05a80a6ded4743c16aaac7b1e62cdcc7e362e7ce418659b96400", "external": true }
+  "sets": [
+    {
+      "model": "siglip2-base-patch16-224/int8",
+      "files": [
+        { "name": "tokenizer.json", "path": "tokenizer.json", "bytes": 34363039, "sha256": "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322" },
+        { "name": "vision_model_int8.onnx", "path": "onnx/vision_model_int8.onnx", "bytes": 94553333, "sha256": "0dd31785a2713f1113ef2272472165c69d580473dae38d7b47568ac587795e70", "external": true },
+        { "name": "text_model_int8.onnx", "path": "onnx/text_model_int8.onnx", "bytes": 283438275, "sha256": "3a0603d3a00c05a80a6ded4743c16aaac7b1e62cdcc7e362e7ce418659b96400", "external": true }
+      ]
+    },
+    {
+      "model": "siglip2-base-patch16-224/fp16",
+      "files": [
+        { "name": "tokenizer.json", "path": "tokenizer.json", "bytes": 34363039, "sha256": "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322" },
+        { "name": "vision_model_fp16.onnx", "path": "onnx/vision_model_fp16.onnx", "bytes": 186039516, "sha256": "a1959f7bd3993a607e48839f6d01e25b876fe76afda301b028b78eef68aabd95", "external": true },
+        { "name": "text_model_fp16.onnx", "path": "onnx/text_model_fp16.onnx", "bytes": 564862230, "sha256": "711da56ada0a4aa11c7dd3320df741081a3cae4f0ae1b5e5c6d5b294738d0eb0", "external": true }
+      ]
+    }
   ]
 }

@@ -151,6 +151,8 @@
   "正在下载 · {done} / {total}": "Downloading · {done} / {total}",
   "还没下载 · 约 {size}，第一次搜画面时也会问": "Not downloaded · about {size}. You'll also be asked the first time you search",
   "上次没下成：{why}": "The last download didn't finish: {why}",
+  "搜画面在这台电脑上用不了：{why}": "Visual search can't be used on this computer: {why}",
+  "标题和字幕不用它，照常能搜": "Titles and subtitles don't need it and can still be searched",
   "删掉模型": "Delete model",
   "看过的素材": "Footage looked at",
   "{n}条素材都看过了 · 新下载的会自动看": {

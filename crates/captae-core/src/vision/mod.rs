@@ -13,6 +13,10 @@
 //! | [`store`] | 素材库里的表：向量、每条素材看过没有、开关 | 不要 |
 //! | [`index`] | 后台队列：一条条看素材，空闲时做，能暂停、关掉、重新来过，退出重开接着做 | 不要（算向量的那一步要） |
 //! | [`search`] | 查询：减语言平均向量、打分、两道门、按素材分组 | 不要 |
+//! | [`selfcheck`] | 模型自检：下好以后拿固定输入算一遍和参考向量比，算不对就不用它 | 不要（算的那一步要） |
+//!
+//! **精度按平台选**（[`Precision`]）：macOS 用 int8，Linux、Windows 用 fp16。2026-12-03 在四台机器上量过：int8 的模型只在 macOS 上算得对，
+//! 别的平台上图片向量和 fp32 的余弦只有 0.65–0.91，建出来的索引搜不出东西；fp16 在各平台上都对（`docs/DESIGN.md` 6.3 有表）。
 //!
 //! 不开 `vision` 特性（手机端、`default-features = false` 的 `captae-api`）时照样编：状态里 `available` 是假的，搜不出画面，别的不受影响。
 //! 给各个入口的操作在 [`crate::ops::vision`]。
@@ -27,6 +31,7 @@ pub mod quant;
 #[cfg(feature = "vision")]
 pub mod runtime;
 pub mod search;
+pub mod selfcheck;
 pub mod store;
 // 用 S2 的测试集在正式实现上重算命中率（要真模型，没有就跳过）
 #[cfg(all(test, feature = "vision"))]
@@ -45,9 +50,77 @@ use tokio_util::sync::CancellationToken;
 /// 向量有多少维
 pub const DIM: usize = 768;
 
-/// 素材库里记的「这些向量是用什么算的」：型号 / 精度 / 量化办法。三样里换了哪一样，这个名字都要跟着换，
-/// 换了以后旧的向量不再参与查询，素材一条条重新看（S2 第 13 节：int8 和 fp32 的图片塔算出来的向量余弦只有 0.98，不能混在一个库里比）
-pub const MODEL_TAG: &str = "siglip2-base-patch16-224/int8/q8-1";
+/// 强制选精度的环境变量：`int8` 或 `fp16`（测试和排查用；不认识的值当没设）
+pub const PRECISION_ENV: &str = "CAPTAE_VISION_PRECISION";
+
+/// 模型用哪种精度。两种各有自己的一组模型文件（`manifest.json`）、平均向量（`data/mean_*_<精度>.f32`）和素材库里记的名字，互不通用
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Precision {
+    /// 量化成 8 位整数的：小（共 412 MB）、快。只在 macOS 上算得对
+    Int8,
+    /// 半精度浮点的：共 785 MB，在各平台上算出来和 fp32 一样（余弦 0.9996 以上）
+    Fp16,
+}
+
+impl Precision {
+    pub const ALL: [Precision; 2] = [Precision::Int8, Precision::Fp16];
+
+    /// 这个平台正式用哪种：macOS 用 int8（S2 和第 2 阶段 C 的命中率都是在它上面量的），别的用 fp16。
+    /// 为什么不都用 fp16：大一倍，在 CPU 上还慢两成、内存多；为什么 Linux、Windows 不用 fp32：下载 1.5 GB，只快一成
+    pub const fn platform() -> Precision {
+        if cfg!(target_os = "macos") {
+            Precision::Int8
+        } else {
+            Precision::Fp16
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Precision::Int8 => "int8",
+            Precision::Fp16 => "fp16",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Precision> {
+        Precision::ALL.into_iter().find(|p| p.name().eq_ignore_ascii_case(s.trim()))
+    }
+
+    /// 现在用哪种：设了 [`PRECISION_ENV`] 用它说的，没设用这个平台的。整个进程里只定一次（中途换会让模型文件、平均向量、素材库里的名字对不上）
+    pub fn current() -> Precision {
+        static NOW: std::sync::OnceLock<Precision> = std::sync::OnceLock::new();
+        *NOW.get_or_init(|| match std::env::var(PRECISION_ENV) {
+            Ok(v) if !v.trim().is_empty() => Precision::parse(&v).unwrap_or_else(|| {
+                tracing::warn!("{PRECISION_ENV}={v} 不认识（只认 int8、fp16），照这个平台的用 {}", Precision::platform().name());
+                Precision::platform()
+            }),
+            _ => Precision::platform(),
+        })
+    }
+
+    /// 清单里的型号名字：型号 / 精度
+    pub const fn model(self) -> &'static str {
+        match self {
+            Precision::Int8 => "siglip2-base-patch16-224/int8",
+            Precision::Fp16 => "siglip2-base-patch16-224/fp16",
+        }
+    }
+
+    /// 素材库里记的「这些向量是用什么算的」：型号 / 精度 / 量化办法。三样里换了哪一样，这个名字都要跟着换，
+    /// 换了以后旧的向量不再参与查询，素材一条条重新看（S2 第 13 节：int8 和 fp32 的图片塔算出来的向量余弦只有 0.98，不能混在一个库里比）。
+    /// 所以把素材库从 Mac 搬到 Windows（int8 → fp16）以后画面会重新看一遍
+    pub const fn tag(self) -> &'static str {
+        match self {
+            Precision::Int8 => "siglip2-base-patch16-224/int8/q8-1",
+            Precision::Fp16 => "siglip2-base-patch16-224/fp16/q8-1",
+        }
+    }
+}
+
+/// 现在这种精度在素材库里记的名字（[`Precision::tag`]）
+pub fn model_tag() -> &'static str {
+    Precision::current().tag()
+}
 
 /// 查询的话最多看多少个字符（再长也会被分词截到 64 个词）
 #[cfg(feature = "vision")]
@@ -85,6 +158,10 @@ pub struct ModelStatus {
     /// 上一次没下成的原因（再点下载、下成了就清掉）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// 模型在、但在这台电脑上用不了的原因：自检没过（算出来的和参考差得太多），或者自检没做成（模型加载不了）。
+    /// 有它的时候不建索引、不出画面结果，别的搜索照常
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unusable: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq)]
@@ -144,6 +221,20 @@ pub struct State {
     pub(crate) backend: Mutex<Option<Arc<dyn index::Backend>>>,
     /// 上次发出去的状态（一样的不重发）
     last: Mutex<Option<Status>>,
+    /// 模型自检在这个进程里的结论（[`ensure_checked`] 写）
+    check: Mutex<Checked>,
+    /// 同一时间只做一遍自检
+    #[cfg(feature = "vision")]
+    check_run: tokio::sync::Mutex<()>,
+}
+
+/// 自检在这个进程里的结论。两个都空：还没核对过（素材库旁边可能有上次记下的，[`status`] 先照它显示）
+#[derive(Default)]
+struct Checked {
+    /// 核对过的记录：运行库、精度、模型都和现在的一样
+    record: Option<selfcheck::Record>,
+    /// 没做成的原因（模型加载不了）。不记到文件里，下次启动再试
+    error: Option<String>,
 }
 
 impl std::fmt::Debug for State {
@@ -173,7 +264,7 @@ fn manifest_now(core: &Core) -> Manifest {
         return m;
     }
     if let Some(p) = std::env::var_os(manifest::MANIFEST_ENV).map(PathBuf::from).filter(|p| p.is_file()) {
-        if let Some(m) = std::fs::read(&p).ok().and_then(|b| serde_json::from_slice::<Manifest>(&b).ok()).filter(|m| m.check().is_ok()) {
+        if let Some(m) = std::fs::read_to_string(&p).ok().and_then(|t| Manifest::parse(&t, Precision::current()).ok()) {
             return m;
         }
     }
@@ -226,11 +317,11 @@ pub fn status(core: &Core) -> Status {
     let m = manifest_now(core);
     let have = have_model(core);
     let downloading = core.vision.dl.lock().unwrap().as_ref().map(|d| Downloading { done: d.progress.done.load(Ordering::Relaxed).min(d.total), total: d.total });
-    let (indexed, total, frames) = store::counts(&core.lib, MODEL_TAG).unwrap_or((0, 0, 0));
+    let (indexed, total, frames) = store::counts(&core.lib, model_tag()).unwrap_or((0, 0, 0));
     Status {
         enabled: enabled(core),
         available: available(core),
-        model: ModelStatus { name: m.title.clone(), bytes: m.bytes(), have, downloading, error: core.vision.dl_error.lock().unwrap().clone() },
+        model: ModelStatus { name: m.title.clone(), bytes: m.bytes(), have, downloading, error: core.vision.dl_error.lock().unwrap().clone(), unusable: if have { unusable(core) } else { None } },
         // 模型不在时什么都没看过（别的型号留下的不算）
         indexed: if have { indexed } else { 0 },
         total,
@@ -294,7 +385,13 @@ pub fn download(core: &Core) -> Result<()> {
         ticker.abort();
         *c.vision.dl.lock().unwrap() = None;
         match r {
-            Ok(()) => tracing::info!("搜画面的模型下好了"),
+            Ok(()) => {
+                tracing::info!("搜画面的模型下好了");
+                // 第一次用之前先自检：这台电脑上算不对的话，状态里马上说明，不等后台队列轮到
+                *c.vision.check.lock().unwrap() = Checked::default();
+                tell(&c);
+                ensure_checked(&c).await;
+            }
             Err(e) if e.is::<manifest::Cancelled>() => tracing::info!("搜画面的模型：下载取消了"),
             Err(e) => {
                 tracing::warn!("搜画面的模型没下成：{e:#}");
@@ -323,6 +420,104 @@ pub fn delete_model(core: &Core) {
         *core.vision.embedder.lock().unwrap() = None;
     }
     manifest::remove(&model_dir(core), &manifest_now(core));
+    selfcheck::forget(&model_dir(core));
+    *core.vision.check.lock().unwrap() = Checked::default();
+}
+
+/// 模型在、但在这台电脑上用不了时的那句原因（给状态）。只看记下的结论，不在这里算：
+/// 这个进程里核对过的 → 没做成的原因 → 模型目录里上次记下的（运行库换没换要加载了才知道，先照它显示，真用之前 [`ensure_checked`] 会核对）
+fn unusable(core: &Core) -> Option<String> {
+    if core.vision.backend.lock().unwrap().is_some() {
+        return None;
+    }
+    let rec = {
+        let g = core.vision.check.lock().unwrap();
+        if let Some(e) = &g.error {
+            return Some(tr!("模型自检没做成：{why}", why = e));
+        }
+        g.record.clone()
+    };
+    let dir = model_dir(core);
+    let rec = rec.or_else(|| selfcheck::load(&dir).filter(|r| r.matches_model(Precision::current().model(), manifest::ready_at(&dir))))?;
+    (!rec.ok).then(|| tr!("模型自检没过（图片 {image}，文字 {text}）", image = crate::i18n::decimal(rec.image as f64, 3), text = crate::i18n::decimal(rec.text as f64, 3)))
+}
+
+/// 自检在这个进程里有结论了没有：`Some(true)` 过了，`Some(false)` 没过或者没做成，`None` 还没核对
+fn checked(core: &Core) -> Option<bool> {
+    if core.vision.backend.lock().unwrap().is_some() {
+        return Some(true);
+    }
+    let g = core.vision.check.lock().unwrap();
+    if g.error.is_some() {
+        return Some(false);
+    }
+    g.record.as_ref().map(|r| r.ok)
+}
+
+/// 模型能不能用：自检核对过、而且过了（后台队列每一帧都问一次，只看内存里的结论）
+pub fn usable(core: &Core) -> bool {
+    checked(core) == Some(true)
+}
+
+/// 模型自检：模型下好以后、第一次用之前，拿程序里自带的固定输入各算一遍，和随程序带的参考向量比（[`selfcheck`]）。
+/// 结论记在模型目录里（连同运行库、精度），对得上就不重算，所以平时只是读一个小文件；要算的时候两个塔都要加载，一两秒。
+/// 回能不能用。没过、没做成时状态里有一句原因（[`ModelStatus::unusable`]），不建索引、不出画面结果
+pub async fn ensure_checked(core: &Core) -> bool {
+    if let Some(ok) = checked(core) {
+        return ok;
+    }
+    #[cfg(not(feature = "vision"))]
+    {
+        false
+    }
+    #[cfg(feature = "vision")]
+    {
+        let _one = core.vision.check_run.lock().await;
+        if let Some(ok) = checked(core) {
+            return ok;
+        }
+        if !have_model(core) || !available(core) {
+            return false;
+        }
+        let dir = model_dir(core);
+        let run = match embedder(core) {
+            Ok(e) => tokio::task::spawn_blocking(move || -> Result<selfcheck::Record> {
+                let key = selfcheck::Key { model: Precision::current().model().to_string(), runtime: e.runtime()?, ready_at: manifest::ready_at(&dir) };
+                let r = selfcheck::ensure(&dir, &key, || selfcheck::measure(&e))?;
+                if r.ok {
+                    // 图片塔先放掉：命令行、MCP 这些只查不建索引的进程用不着它（没有人替它们放闲着的塔）；文字塔留着，多半马上要查
+                    e.release_image();
+                } else {
+                    // 用不了的模型不占着内存
+                    e.release_idle(std::time::Duration::ZERO);
+                }
+                Ok(r)
+            })
+            .await
+            .map_err(anyhow::Error::from)
+            .and_then(|r| r),
+            Err(e) => Err(e),
+        };
+        let ok = match run {
+            Ok(r) => {
+                if r.ok {
+                    tracing::info!("搜画面：模型自检过了（{}；图片 {:.4}，文字 {:.4}）", r.model, r.image, r.text);
+                } else {
+                    tracing::warn!("搜画面：模型自检没过，这台电脑上 {} 算不对（图片 {:.4}，要 {} 以上；文字 {:.4}，要 {} 以上；{}）。不建画面索引", r.model, r.image, selfcheck::MIN_IMAGE, r.text, selfcheck::MIN_TEXT, r.runtime);
+                }
+                let ok = r.ok;
+                core.vision.check.lock().unwrap().record = Some(r);
+                ok
+            }
+            Err(e) => {
+                tracing::warn!("搜画面：模型自检没做成：{e:#}");
+                core.vision.check.lock().unwrap().error = Some(e.to_string());
+                false
+            }
+        };
+        tell(core);
+        ok
+    }
 }
 
 /// 重新来过：清掉记下的全部画面和小图，从头再看
@@ -351,7 +546,7 @@ pub fn set(core: &Core, action: &str, on: Option<bool>) -> Result<Status> {
 /// 算向量的东西（两个塔用到时才加载）
 #[cfg(feature = "vision")]
 pub fn embedder(core: &Core) -> Result<Arc<model::Embedder>> {
-    let files = model::Files::in_dir(&model_dir(core));
+    let files = model::Files::in_dir(&model_dir(core), Precision::current());
     let mut g = core.vision.embedder.lock().unwrap();
     if let Some(e) = g.as_ref().filter(|e| *e.files() == files) {
         return Ok(e.clone());
@@ -377,10 +572,10 @@ pub(crate) fn release_idle(core: &Core) {
 /// 读进内存的向量：素材库里的版本号没变就用上次读的
 pub fn loaded(core: &Core) -> Result<Arc<store::Loaded>> {
     let gen = store::gen(&core.lib)?;
-    if let Some(l) = core.vision.cache.lock().unwrap().as_ref().filter(|l| l.gen == gen && l.model == MODEL_TAG) {
+    if let Some(l) = core.vision.cache.lock().unwrap().as_ref().filter(|l| l.gen == gen && l.model == model_tag()) {
         return Ok(l.clone());
     }
-    let l = Arc::new(store::load(&core.lib, MODEL_TAG)?);
+    let l = Arc::new(store::load(&core.lib, model_tag())?);
     *core.vision.cache.lock().unwrap() = Some(l.clone());
     Ok(l)
 }
@@ -392,12 +587,12 @@ async fn query_vector(core: &Core, text: &str) -> Result<Vec<f32>> {
     let q: String = text.chars().take(MAX_QUERY_CHARS).collect();
     let lang = search::lang_of(&q);
     let mut v = tokio::task::spawn_blocking(move || e.text(&q)).await??;
-    search::debias(&mut v, lang);
+    search::debias(&mut v, lang, Precision::current());
     Ok(v)
 }
 
 /// 按一句话查画面。`kind`：素材库顶上的类型筛选（video / image；别的类型没有画面可搜）。`per`：每条素材给几帧。
-/// 模型没下、开关关着、这个程序算不了时不报错：`groups` 是空的，`status` 说明原因
+/// 模型没下、开关关着、这个程序算不了、模型自检没过时不报错：`groups` 是空的，`status` 说明原因
 pub async fn find(core: &Core, q: &str, kind: Option<&str>, per: usize) -> Result<Found> {
     let st = status(core);
     let text = q.trim();
@@ -412,6 +607,10 @@ pub async fn find(core: &Core, q: &str, kind: Option<&str>, per: usize) -> Resul
     }
     #[cfg(feature = "vision")]
     {
+        // 还没自检过就先自检（桌面端后台队列一般已经做过；命令行、MCP 的进程在这里读一下记录）。没过：不出画面结果
+        if !ensure_checked(core).await {
+            return Ok(empty(status(core)));
+        }
         let v = query_vector(core, text).await?;
         Ok(find_by_vector(core, st, &v, search::lang_of(text), kind, per))
     }
