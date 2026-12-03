@@ -513,6 +513,8 @@ pub enum Event {
     Settings { settings: crate::config::Settings },
     /// 只提示一次的事（比如第一次用 YouTube 账号下载），界面弹一条提示
     Notice { key: String, title: String, text: String },
+    /// 搜画面的状态变了（模型下载的进度、看到第几条素材、暂停 / 继续），见 vision/
+    FrameIndex { status: crate::vision::Status },
 }
 
 #[cfg(test)]

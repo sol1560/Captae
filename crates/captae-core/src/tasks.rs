@@ -289,6 +289,11 @@ impl Core {
         self.tasks.recent.lock().unwrap().iter().find(|t| t.id == id).cloned()
     }
 
+    /// 还在跑的后台任务有几个（搜画面的后台队列据此让路，vision/index.rs）
+    pub fn tasks_running(&self) -> usize {
+        self.tasks.cancels.lock().unwrap().len()
+    }
+
     /// 取消一个还在跑的任务。已经结束的返回 false。
     pub fn cancel_task(&self, id: u64) -> bool {
         match self.tasks.cancels.lock().unwrap().get(&id) {

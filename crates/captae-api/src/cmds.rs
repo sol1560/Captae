@@ -203,6 +203,11 @@ pub(crate) async fn run(api: &Api, cmd: &str, a: &Args) -> Result<Value, Fail> {
         "login_sites" => j(ops::login::sites(c, api.0.jar.as_deref()).await),
         "login_logout" => j(ops::login::logout(c, api.0.jar.as_deref(), &a.req::<String>("site")?).await?),
 
+        // ---------------- 搜画面
+        "library_frames_search" => j(ops::vision::frames_search(c, &a.req::<String>("q")?, a.opt("kind")?, a.opt("per")?).await?),
+        "frame_index_status" => j(ops::vision::status(c)),
+        "frame_index_set" => j(ops::vision::set(c, &a.req::<String>("action")?, a.opt("on")?)?),
+
         // 表里登记了、这里没接上：是写漏了（tests.rs 的 every_command_is_wired 会查出来）
         other => Err(Fail::not_allowed(other)),
     }

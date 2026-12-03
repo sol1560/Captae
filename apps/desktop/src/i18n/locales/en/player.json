@@ -150,11 +150,12 @@
   "{name} · 占 {size}": "{name} · {size} on disk",
   "正在下载 · {done} / {total}": "Downloading · {done} / {total}",
   "还没下载 · 约 {size}，第一次搜画面时也会问": "Not downloaded · about {size}. You'll also be asked the first time you search",
+  "上次没下成：{why}": "The last download didn't finish: {why}",
   "删掉模型": "Delete model",
   "看过的素材": "Footage looked at",
-  "{n}条视频都看过了 · 新下载的会自动看": {
-    "one": "{n} video looked at · new downloads are added automatically",
-    "other": "All {n} videos looked at · new downloads are added automatically"
+  "{n}条素材都看过了 · 新下载的会自动看": {
+    "one": "{n} item looked at · new downloads are added automatically",
+    "other": "All {n} items looked at · new downloads are added automatically"
   },
   "看到第 {k} 条，共 {n} 条 · 电脑空闲时在后台接着看": "{k} of {n} · continues in the background when the computer is idle",
   "重新来过": "Start over",

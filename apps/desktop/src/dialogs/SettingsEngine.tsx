@@ -13,10 +13,9 @@ import { N_, t, type Key } from "@/i18n";
 import { errText, invoke, openUrl } from "@/lib/bridge";
 import { mb, whenLabel } from "@/lib/format";
 import { notify } from "@/lib/notify";
-import { loadDeps, setSettings } from "@/lib/store";
-import type { Settings } from "@/lib/types";
+import { loadDeps, onEvent, setSettings } from "@/lib/store";
+import type { FrameIndex, Settings } from "@/lib/types";
 import { Collapse, ProgressBar } from "@/parts";
-import type { FrameIndex } from "@/pages/library/FrameHits";
 import { WEB } from "@/web/env";
 import "./settings-engine.css";
 
@@ -218,7 +217,10 @@ export function SearchSettings({ open }: { open: boolean }) {
         .then(setSt)
         .catch(() => setSt(null));
   }, [open]);
-  if (!st) return null;
+  // 下载的进度、看到第几条：后端推过来
+  useEffect(() => (open ? onEvent("frame_index", (ev) => setSt(ev.status)) : undefined), [open]);
+  // 这个程序算不了（没带 ONNX Runtime 的库）时不出这一组
+  if (!st || !st.available) return null;
   const act = (action: string, on?: boolean) =>
     invoke<FrameIndex>("frame_index_set", { action, on })
       .then(setSt)
@@ -243,7 +245,15 @@ export function SearchSettings({ open }: { open: boolean }) {
           <div className="cp-set-row cp-set-in">
             <div>
               <b>{t("模型")}</b>
-              <small>{st.model.have ? t("{name} · 占 {size}", { name: st.model.name, size }) : dl ? t("正在下载 · {done} / {total}", { done: mb(dl.done / 1e6), total: mb(dl.total / 1e6) }) : t("还没下载 · 约 {size}，第一次搜画面时也会问", { size })}</small>
+              <small>
+                {st.model.have
+                  ? t("{name} · 占 {size}", { name: st.model.name, size })
+                  : dl
+                    ? t("正在下载 · {done} / {total}", { done: mb(dl.done / 1e6), total: mb(dl.total / 1e6) })
+                    : st.model.error
+                      ? t("上次没下成：{why}", { why: st.model.error })
+                      : t("还没下载 · 约 {size}，第一次搜画面时也会问", { size })}
+              </small>
               {dl && (
                 <div className="cp-tprog">
                   <ProgressBar p={dl.done / dl.total} tick={500} label={t("下载模型")} />
@@ -272,7 +282,7 @@ export function SearchSettings({ open }: { open: boolean }) {
                   <b>{t("看过的素材")}</b>
                   <small>
                     {done
-                      ? t("{n}条视频都看过了 · 新下载的会自动看", { n: st.total })
+                      ? t("{n}条素材都看过了 · 新下载的会自动看", { n: st.total })
                       : st.paused
                         ? t("先不看了 · 看到第 {k} 条，共 {n} 条", { k: st.indexed, n: st.total })
                         : t("看到第 {k} 条，共 {n} 条 · 电脑空闲时在后台接着看", { k: st.indexed, n: st.total })}

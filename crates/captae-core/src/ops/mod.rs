@@ -16,6 +16,7 @@
 //! - [`login`]：设置里「已登录的网站」
 //! - [`lan`]：给局域网里的手机看的样子（去掉电脑上的路径）和手机能带的字段
 //! - [`background`]：启动后在后台做的三件事（订阅定时检查、补归类、补逐句字幕）
+//! - [`vision`]：搜画面（按一句话查画面、读状态、开关和下载模型）
 
 pub mod app;
 pub mod background;
@@ -26,6 +27,8 @@ pub mod library;
 pub mod login;
 pub mod subs;
 pub mod tasks;
+// 搜画面（1.0 第 2 阶段 C 块）
+pub mod vision;
 #[cfg(test)]
 mod tests;
 

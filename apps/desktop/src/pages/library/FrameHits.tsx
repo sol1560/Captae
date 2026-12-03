@@ -10,23 +10,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
-import { invoke } from "@/lib/bridge";
+import { errText, fileSrc, invoke } from "@/lib/bridge";
 import { mb } from "@/lib/format";
+import { notify } from "@/lib/notify";
 import { onEvent } from "@/lib/store";
+import type { FrameIndex } from "@/lib/types";
 import { ProgressBar, SiteIcon } from "@/parts";
 import { isImage, siteKey, siteName, type Asset } from "./model";
 import { mmss } from "./player/model";
 
+export type { FrameIndex };
+/** 一帧：第几秒、小图（电脑上的文件路径，显示时过 fileSrc）、相似度（不显示） */
 export type FrameHit = { at: number; thumb: string; score: number };
-export type FrameIndex = {
-  enabled: boolean;
-  model: { name: string; bytes: number; have: boolean; downloading: { done: number; total: number } | null };
-  /** 已经看了多少条素材，一共多少条 */
-  indexed: number;
-  total: number;
-  frames: number;
-  paused: boolean;
-};
 type Group = { asset: Asset; hits: FrameHit[]; more: number };
 type Result = { status: FrameIndex; total: number; groups: Group[] };
 
@@ -44,27 +39,42 @@ export function FrameHits({ q, kind, onPlay, onOpen, onCount }: { q: string; kin
   const [tick, setTick] = useState(0);
   // 视频和图片有画面可搜：类型筛选是别的（音频、网页）时不搜
   const off = !!kind && kind !== "video" && kind !== "image";
+  // 状态是后端推过来的（模型下载的进度、看到第几条）：这一行状态跟着动，不用再问一遍
+  const [live, setLive] = useState<FrameIndex | null>(null);
   useEffect(() => onEvent("library", () => setTick((n) => n + 1)), []);
+  useEffect(() => onEvent("frame_index", (ev) => setLive(ev.status)), []);
   useEffect(() => setAll(false), [q, kind]);
   useEffect(() => {
     if (!q.trim() || off) return setRes(null);
-    let live = true;
+    let on = true;
     invoke<Result>("library_frames_search", { q, kind: kind || null })
-      .then((r) => live && setRes(r))
-      .catch(() => live && setRes(null));
+      .then((r) => {
+        if (!on) return;
+        setRes(r);
+        setLive(null);
+      })
+      .catch(() => on && setRes(null));
     return () => {
-      live = false;
+      on = false;
     };
   }, [q, kind, off, tick]);
-  const st = res?.status;
-  const busy = !!st && st.enabled && (!st.model.have || st.indexed < st.total);
+  const st = live ?? res?.status;
+  // 模型刚下好、又看完了几条素材：结果可能多了，隔一会儿再搜一次（不是每看完一条就搜）
+  const stamp = st ? `${st.enabled}/${st.model.have}/${st.indexed}` : "";
+  const seen = res ? `${res.status.enabled}/${res.status.model.have}/${res.status.indexed}` : "";
+  useEffect(() => {
+    if (!stamp || !seen || stamp === seen) return;
+    const id = window.setTimeout(() => setTick((n) => n + 1), 1500);
+    return () => window.clearTimeout(id);
+  }, [stamp, seen]);
+  const busy = !!st && st.enabled && st.available && (!st.model.have || st.indexed < st.total);
   useEffect(() => onCount?.(res?.total ?? 0, busy), [res, busy, onCount]);
   const act = useCallback((action: string, on?: boolean) => {
-    invoke("frame_index_set", { action, on })
-      .then(() => setTick((n) => n + 1))
-      .catch(() => undefined);
+    invoke<FrameIndex>("frame_index_set", { action, on })
+      .then(setLive)
+      .catch((e) => notify(t("没有改成"), errText(e)));
   }, []);
-  if (!res || !st || !st.enabled) return null;
+  if (!res || !st || !st.enabled || !st.available) return null;
 
   const dl = st.model.downloading;
   const note = !st.model.have ? (
@@ -87,7 +97,7 @@ export function FrameHits({ q, kind, onPlay, onOpen, onCount }: { q: string; kin
         <Eye />
         <div className="grow">
           {t("搜画面要先下载一个模型，约 {size}", { size: mb(st.model.bytes / 1e6) })}
-          <small>{t("只在这台电脑上算，画面不会发给任何人。标题和字幕不用它，照常能搜")}</small>
+          <small>{st.model.error ? t("上次没下成：{why}", { why: st.model.error }) : t("只在这台电脑上算，画面不会发给任何人。标题和字幕不用它，照常能搜")}</small>
         </div>
         <Button variant="secondary" size="sm" className="cp-pill" onClick={() => act("download")}>
           {t("下载")}
@@ -141,7 +151,7 @@ export function FrameHits({ q, kind, onPlay, onOpen, onCount }: { q: string; kin
               {g.hits.map((h) => (
                 <li key={h.at}>
                   <button className="lib-fr" onClick={() => onPlay(g.asset, h.at)} title={t("从这里开始播")} aria-label={t("{time} 的画面，从这里开始播", { time: mmss(h.at) })}>
-                    <img src={h.thumb} alt="" draggable={false} loading="lazy" decoding="async" />
+                    <img src={fileSrc(h.thumb)} alt="" draggable={false} loading="lazy" decoding="async" />
                     <span className="dur">{mmss(h.at)}</span>
                   </button>
                 </li>
@@ -171,7 +181,7 @@ export function FrameHits({ q, kind, onPlay, onOpen, onCount }: { q: string; kin
               {images.map((g) => (
                 <li key={g.asset.id}>
                   <button className="lib-fr" onClick={() => onOpen(g.asset)} title={g.asset.title} aria-label={t("图片「{title}」，看这张图", { title: g.asset.title })}>
-                    <img src={g.hits[0]?.thumb} alt="" draggable={false} loading="lazy" decoding="async" />
+                    <img src={fileSrc(g.hits[0]?.thumb)} alt="" draggable={false} loading="lazy" decoding="async" />
                   </button>
                 </li>
               ))}

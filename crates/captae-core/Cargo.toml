@@ -6,12 +6,16 @@ license.workspace = true
 description = "Captae core: download queue, sniffed media, ffmpeg processing, media library and AI assistant tools"
 
 [features]
-default = ["desktop"]
+default = ["desktop", "vision"]
 # 只在桌面端（Tauri、命令行）用的部分：本机控制接口（axum，api.rs）、浏览器插件宿主（native_host.rs）、
 # MCP 服务器（mcp.rs）、剪贴板（clipboard-rs，Android 上编不过）。手机端（crates/captae-mobile）不开它。
 # 直链用 aria2c 还是 engine/direct.rs 不看这个开关，看 tools::Runner 有没有 aria2c（运行时选），见 work/mobile/M1.md
 desktop = ["clipboard", "dep:axum"]
 clipboard = ["dep:clipboard-rs"]
+# 搜画面（vision/）：本机的图文向量模型（SigLIP 2，用 ONNX Runtime 算）。桌面端、命令行（MCP 的 search_frames）开；
+# 手机端、`default-features = false` 的 captae-api / captae-remote 不开。不开时 vision 模块照样在（表、队列、查询的算术都不依赖它），
+# 只是算不了向量：状态里 `available` 是假的，搜画面那一组不出现
+vision = ["dep:ort", "dep:tokenizers", "dep:image"]
 
 [dependencies]
 anyhow.workspace = true
@@ -44,12 +48,31 @@ sys-locale = "0.3"
 time = { version = "0.3", features = ["formatting", "parsing", "local-offset", "macros"] }
 clipboard-rs = { version = "0.3", optional = true }
 
+# ---- 搜画面（vision 特性）。版本照 work/1.0/spikes/s2 验证过的那一组
+# ONNX Runtime 的 Rust 封装，MIT OR Apache-2.0。钉死版本：2.0 还在候选版，各版之间接口有改动。
+# 不开默认的 tracing（会把运行库的日志级别调到最详细再转发，每个算子每次运行都拼一条日志）、不开 ndarray（张量直接从 Vec 建）。
+# 怎么链接按系统分，写在下面两段 target 里
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "api-31"], optional = true }
+# Hugging Face 的分词器，Apache-2.0。只要「加载 tokenizer.json、分词」，不开默认的 progressbar、http；正则用 oniguruma（onig，MIT，C 源码随包编译）
+tokenizers = { version = "0.23", default-features = false, features = ["onig"], optional = true }
+# 解码抽出来的帧（JPEG）和缩放，MIT OR Apache-2.0。只开 jpeg、png 两种格式（别的图片格式先让 ffmpeg 转成 JPEG）
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"], optional = true }
+
 # 解压 yt-dlp 官方目录版（Windows、Linux 的自动更新；macOS 照旧用 ditto）。只开 deflate（纯 Rust 的 miniz_oxide），MIT
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
-# macos-system-configuration：读不到 scutil 时退回 reqwest 自己读系统代理。只在 macOS 上开（iOS、Android 用不上）
+
+# 搜画面的 ONNX Runtime 怎么链接（S2 第 12 节第 4 条）：
+# macOS 用 ort 预编译的静态库（编译时从它的 CDN 下，约 30 MB，校验和写在 ort-sys 里；下载走 rustls，不引入 native-tls）
 [target.'cfg(target_os = "macos")'.dependencies]
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["download-binaries", "tls-rustls"], optional = true }
+# macos-system-configuration：读不到 scutil 时退回 reqwest 自己读系统代理。只在 macOS 上开（iOS、Android 用不上）
 reqwest = { version = "0.12", default-features = false, features = ["macos-system-configuration"] }
+
+# 别的系统运行时加载微软官方的动态库（vision/runtime.rs 找它在哪）：ort 预编译的静态库要 glibc 2.38，Ubuntu 22.04（2.35）链接不上；
+# Windows 的 System32 里有一个系统自带的旧 onnxruntime.dll，按名字链接会加载到它，按完整路径加载才稳
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic"], optional = true }
 
 # 手机上用系统的证书校验（认用户装的证书、企业代理的根证书），MIT OR Apache-2.0。桌面端不编进去，行为不变。
 # rustls 和 reqwest 0.12 用的是同一个 0.23（ring），只为了自己建 ClientConfig 交给 reqwest（use_preconfigured_tls）

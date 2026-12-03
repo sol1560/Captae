@@ -31,6 +31,8 @@ GPL 程序的源码获取方式和书面承诺见 `licenses/README.md`。
 | Geist、Geist Mono 字体 | SIL Open Font License 1.1 | 2024 The Geist Project Authors | 桌面端、插件 | `licenses/geist/OFL.txt` |
 | 开放电影剧照：*Big Buck Bunny*、*Sintel*、*Tears of Steel*、*Elephants Dream* | CC BY 3.0（*Elephants Dream* 是 CC BY 2.5） | Blender Foundation（*Elephants Dream* 另有 Netherlands Media Art Institute） | 上手引导插图、安装包窗口的背景图（原样，按卡片裁切显示） | `licenses/blender-stills/README.md` |
 | 站点图标（YouTube、哔哩哔哩、抖音 / TikTok、X、Instagram） | CC0 1.0（Simple Icons）；标识归各自的所有者 | — | 指代来源网站 | `apps/desktop/src/assets/img/CREDITS.md` |
+| ONNX Runtime（macOS 1.31.0 静态链接；Windows、Linux 用官方 1.32.0 的动态库，放在程序旁边） | MIT；它自己带的第三方组件见详情 | Microsoft Corporation | 搜画面：在本机算图、文向量（经 Rust 的 `ort` 2.0.0-rc.15 调用） | `licenses/onnxruntime/` |
+| Oniguruma（经 `onig_sys` 69.9.3 把源码一起编进来） | BSD-2-Clause | K. Kosako | 搜画面的分词器（`tokenizers`）用的正则库 | `licenses/oniguruma/` |
 | Tauri 2.11 和其余 Rust 依赖（三个平台合在一张表里，注明只在哪个平台编进去：Windows 的 windows-sys、webview2-com，Linux 的 gtk、webkit2gtk 绑定等） | 大多是 MIT / Apache-2.0；另有 BSD-3-Clause、ISC、Zlib、MPL-2.0（cssparser、selectors、dtoa-short、option-ext，未改动）、Unicode-3.0、CDLA-Permissive-2.0 等 | 见清单 | 桌面端和命令行 `captae` | `licenses/rust-crates.md` |
 
 `licenses/npm-packages.md`、`licenses/rust-crates.md` 由 `scripts/gen-licenses.py` 离线生成。
@@ -47,6 +49,7 @@ AppImage 要在不同的发行版上直接运行，打包时会把 GTK 3、WebKi
 |---|---|---|
 | faster-whisper、CTranslate2 和它们的 Python 依赖 | MIT 等 | 用户在设置或上手引导里点「安装语音识别」时，从 PyPI 装进数据目录里单独的 Python 环境 |
 | Whisper 模型（faster-whisper 转换版） | MIT | 同上，从 Hugging Face 下载 |
+| 搜画面的模型：SigLIP 2 base（patch16，224），int8 的 ONNX 转换版，约 412 MB | Apache-2.0（作者的说明另写着「其他材料 CC BY 4.0」，没明说权重算哪一类，两种都按署名处理）；作者 Google；论文 arXiv:2502.14786。详见 `licenses/siglip2/README.md` | 用户在设置 › 搜索里（或者第一次搜画面时）点「下载」时，从 Hugging Face 的 `onnx-community/siglip2-base-patch16-224-ONNX` 下载（钉在一个提交上、核对 SHA-256），只在本机用 |
 | 新版 yt-dlp | 同第 1 节 | 自动更新：从 GitHub 官方发布页下载，先用随包附带的 yt-dlp 官方公钥验签、核对 SHA256 |
 
 ## 5. 只在开发和演示时用（不进安装包）

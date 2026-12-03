@@ -229,6 +229,20 @@ pub const TOOLS: &[ToolDef] = &[
         },
     },
     ToolDef {
+        name: "search_frames",
+        label: crate::tr_key!("按画面内容找镜头"),
+        description: "Search what is SHOWN in the user's library: describe a picture in a few words (English or Chinese, e.g. \"a cat on a sofa\", \"白板上写字\") and get the video frames and images that look like it. Returns items, best match first, and for each one up to `per` frames with the time in seconds (`at`), a similarity `score` and a still image file (`image`). It runs on a local model on the user's computer, so it is approximate: English queries are usually right, Chinese ones are right about half the time, and something that isn't in the library can still return a few look-alikes. Check the stills, or say the results are similar-looking frames, before presenting them as exact. Only items Captae has already looked at are searched; `note` says when the model isn't downloaded yet (the user does that in Captae's Settings › Search) or when the library is still being indexed. For spoken words use search_cues instead.",
+        read_only: true,
+        schema: || {
+            json!({"type": "object", "properties": {
+                "q": {"type": "string", "description": "What the picture shows, in a few words"},
+                "type": {"type": "string", "enum": ["video", "image"], "description": "Only videos, or only images"},
+                "per": {"type": "integer", "default": 3, "maximum": 12, "description": "Frames to return per item"},
+                "limit": {"type": "integer", "default": 10, "maximum": 50, "description": "Items to return"}
+            }, "required": ["q"]})
+        },
+    },
+    ToolDef {
         name: "get_cues",
         label: crate::tr_key!("读一条素材的逐句字幕"),
         description: "Get the timed subtitles of one library item: one entry per line with start and end in seconds. Without `lang`, returns the original language (not a translation). `langs` lists the languages Captae has for it. Empty when the item has no subtitles yet (generate them with the subtitle tool).",
@@ -824,6 +838,39 @@ async fn dispatch(core: &Core, client: &str, name: &str, a: &Value, adv: bool) -
                 "items": r.assets,
                 "results": r.groups.iter().map(|g| json!({"item": asset_json(&g.asset, &cats), "lines": g.lines, "more_lines": g.more})).collect::<Vec<_>>()
             }))
+        }
+        "search_frames" => {
+            let q = s(a, "q").filter(|q| !q.trim().is_empty()).ok_or_else(|| anyhow!("BAD_ARGS: {}", tr!("需要 {name}", name = "q")))?;
+            let per = a.get("per").and_then(Value::as_u64).unwrap_or(3).clamp(1, 12) as usize;
+            let limit = a.get("limit").and_then(Value::as_u64).unwrap_or(10).clamp(1, 50) as usize;
+            let r = crate::ops::vision::frames_search(core, &q, s(a, "type"), Some(per)).await?;
+            let (cats, _) = core.lib.categories()?;
+            let st = &r.status;
+            // 模型没下、开关关着、还没看完：不报错，用一句话说清楚（给 AI 看的，英文）
+            let note = if !st.available {
+                Some("Frame search isn't available in this build of Captae.".to_string())
+            } else if !st.enabled {
+                Some("Frame search is turned off. The user can turn it on in Captae: Settings › Search.".to_string())
+            } else if !st.model.have {
+                Some(format!("Frame search needs a model that isn't downloaded yet (about {} MB). The user can download it in Captae: Settings › Search. Titles and subtitles can still be searched with library_query and search_cues.", st.model.bytes / 1_000_000))
+            } else if st.indexed < st.total {
+                Some(format!("Captae has looked at {} of {} items so far{}; only those are searched.", st.indexed, st.total, if st.paused { " (paused by the user)" } else { "" }))
+            } else {
+                None
+            };
+            let mut out = json!({
+                "frames": r.total,
+                "items": r.groups.len(),
+                "results": r.groups.iter().take(limit).map(|g| json!({
+                    "item": asset_json(&g.asset, &cats),
+                    "frames": g.hits.iter().map(|h| if g.asset.kind == "image" { json!({"score": h.score, "image": h.thumb}) } else { json!({"at": h.at, "score": h.score, "image": h.thumb}) }).collect::<Vec<_>>(),
+                    "more_frames": g.more
+                })).collect::<Vec<_>>()
+            });
+            if let Some(n) = note {
+                out["note"] = json!(n);
+            }
+            Ok(out)
         }
         "get_cues" => {
             let id = a.get("asset_id").and_then(Value::as_i64).ok_or_else(|| anyhow!("BAD_ARGS: {}", tr!("需要 {name}", name = "asset_id")))?;

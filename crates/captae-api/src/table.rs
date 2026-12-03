@@ -46,7 +46,7 @@ const fn anyone(name: &'static str) -> Cmd {
     Cmd { name, entries: ANYONE }
 }
 
-/// 进接口的 65 条命令（S3 验证时归的类：原型里实现过的 26 条，加上「搬过去就能用」的 33 条；1.0 新加的 `engine_parts` 1 条、简单剪辑 5 条）。
+/// 进接口的 68 条命令（S3 验证时归的类：原型里实现过的 26 条，加上「搬过去就能用」的 33 条；1.0 新加的 `engine_parts` 1 条、简单剪辑 5 条、搜画面 3 条）。
 /// 加一条命令：在这里登记它和能调它的入口，在 `cmds.rs` 的 `run` 里接上；不登记的调不到
 pub const COMMANDS: &[Cmd] = &[
     // ---- 启动、设置、状态
@@ -123,6 +123,10 @@ pub const COMMANDS: &[Cmd] = &[
     // ---- 登录状态
     owner("login_sites"),
     owner("login_logout"),
+    // ---- 搜画面（1.0 第 2 阶段 C 块）：查是只读的，手机也能调（回去的东西里没有电脑上的路径）；开关、暂停、下载模型只有主人能调
+    anyone("library_frames_search"),
+    owner("frame_index_status"),
+    owner("frame_index_set"),
 ];
 
 /// 这个入口能不能调这条命令。表里没有的命令谁都不能调
@@ -191,13 +195,13 @@ mod tests {
 
     #[test]
     fn table_is_sane() {
-        assert_eq!(COMMANDS.len(), 65, "S3 归的类 26 + 33，加 1.0 新加的 engine_parts 和简单剪辑的 5 条");
+        assert_eq!(COMMANDS.len(), 68, "S3 归的类 26 + 33，加 1.0 新加的 engine_parts、简单剪辑的 5 条、搜画面的 3 条");
         assert_eq!(ELSEWHERE.len(), 44, "S3 归的类：服务器上没有意义的 43 条，加 1.0 新加的 open_licenses");
         let mut names: Vec<&str> = COMMANDS.iter().map(|c| c.name).chain(ELSEWHERE.iter().map(|c| c.0)).collect();
         names.sort_unstable();
         let n = names.len();
         names.dedup();
-        assert_eq!((n, names.len()), (109, 109), "109 条 Tauri 命令每条只归一类");
+        assert_eq!((n, names.len()), (112, 112), "112 条 Tauri 命令每条只归一类");
         // 桌面端什么都能调；手机能调的网页版都能调
         for c in COMMANDS {
             assert!(c.entries.contains(&Desktop), "{}", c.name);
@@ -215,8 +219,8 @@ mod tests {
     #[test]
     fn lan_is_the_remote_allow_list_plus_read_only_extras() {
         let lan: Vec<&str> = COMMANDS.iter().filter(|c| c.entries.contains(&Lan)).map(|c| c.name).collect();
-        assert_eq!(lan, ["add_job", "job_action", "set_variant", "choose_entries", "library_query", "library_get", "library_cues", "library_cues_search", "library_categories"]);
-        for cmd in ["set_settings", "library_remove", "boot", "task_convert", "category_delete", "sub_add", "login_logout", "library_import", "set_presets"] {
+        assert_eq!(lan, ["add_job", "job_action", "set_variant", "choose_entries", "library_query", "library_get", "library_cues", "library_cues_search", "library_categories", "library_frames_search"]);
+        for cmd in ["set_settings", "library_remove", "boot", "task_convert", "category_delete", "sub_add", "login_logout", "library_import", "set_presets", "frame_index_set", "frame_index_status"] {
             assert!(allowed(Web, cmd) && allowed(Desktop, cmd) && !allowed(Lan, cmd), "{cmd}");
         }
         assert!(!allowed(Web, "no_such_command") && !allowed(Desktop, ""));

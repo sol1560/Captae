@@ -249,7 +249,22 @@ export type CaptaeEvent =
   /** 「设置 › 手机」有变化：配对了、撤销了、手机连上 / 断开、开关变了（src-tauri/src/remote_cmds.rs）。页面收到后再调 remote_status */
   | { type: "remote" }
   /** Captae 自己的更新状态变了（src-tauri/src/app_update.rs） */
-  | { type: "app_update"; status: AppUpdateStatus };
+  | { type: "app_update"; status: AppUpdateStatus }
+  /** 搜画面的状态变了：模型下载的进度、看到第几条素材、暂停 / 继续（core vision/） */
+  | { type: "frame_index"; status: FrameIndex };
+
+/** 搜画面的状态（core vision/mod.rs 的 Status；frame_index_status、frame_index_set 回的，library_frames_search 的结果里也带一份） */
+export type FrameIndex = {
+  enabled: boolean;
+  /** 这个程序算不算得了（Linux、Windows 上找不到 ONNX Runtime 的库时是 false）。false 时界面上不出现搜画面 */
+  available: boolean;
+  model: { name: string; bytes: number; have: boolean; downloading: { done: number; total: number } | null; /** 上一次没下成的原因 */ error?: string | null };
+  /** 已经看了多少条素材，一共多少条（视频和图片） */
+  indexed: number;
+  total: number;
+  frames: number;
+  paused: boolean;
+};
 
 /** Captae 自己的更新（app_update_status / app_update_check / app_update_download，src-tauri/src/app_update.rs 的 Status） */
 export type AppUpdateStatus = {
