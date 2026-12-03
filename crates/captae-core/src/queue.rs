@@ -1370,7 +1370,7 @@ impl Core {
                     std::fs::metadata(p).and_then(|m| m.modified()).map(|t| t.elapsed().map(|e| e.as_secs() < 1800).unwrap_or(false)).unwrap_or(false)
                 });
                 // 抖音：信息太旧（排队、暂停久了）时 yt-dlp 自己重新解析会失败，从看不见的网页重新读一次（douyin.rs）
-                if ij.is_none() && crate::douyin::handles(&job.url) {
+                if ij.is_none() && crate::douyin::handles(&ctx.tools, &job.url) {
                     h.update(|j| j.log(tr!("正在读取视频信息")));
                     let nh = h.clone();
                     let note = move |s: String| {

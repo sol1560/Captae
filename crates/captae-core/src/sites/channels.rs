@@ -288,6 +288,41 @@ pub async fn resolve(http: &reqwest::Client, share_url: &str, jar: &crate::login
     Ok(video)
 }
 
+/// 微信视频号的站点模块
+pub struct Channels;
+
+impl crate::sites::Site for Channels {
+    fn key(&self) -> &'static str {
+        "channels"
+    }
+
+    /// 分享链接，和拿不到视频的网页版地址（后者在这里说清楚「只认分享出来的链接」）
+    fn matches(&self, url: &str) -> bool {
+        crate::errors::is_wechat_channels(url)
+    }
+
+    fn login(&self) -> crate::sites::Login {
+        crate::sites::Login::Required("腾讯元宝")
+    }
+
+    /// 分享链接原样交给元宝
+    fn raw(&self) -> bool {
+        true
+    }
+
+    fn probe<'a>(&'a self, cx: &'a crate::sites::Cx<'a>, url: &'a str) -> futures_util::future::BoxFuture<'a, Option<Result<crate::engine::ytdlp::Probed, Failure>>> {
+        Box::pin(async move {
+            // 网页版地址拿不到视频
+            if !is_share(url) {
+                return Some(Err(crate::errors::wechat_channels(url)));
+            }
+            // 借 Captae 里登录的腾讯元宝解析（任务带的就是元宝的登录状态，login::site_of）
+            let jar = cx.req.auth.map(|a| a.jar()).unwrap_or_else(|| crate::login::Auth::default().jar());
+            Some(resolve(cx.http, url, &jar, cx.req.note).await.map(crate::engine::ytdlp::Probed::Channels))
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

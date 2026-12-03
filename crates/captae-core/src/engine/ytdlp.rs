@@ -284,55 +284,9 @@ pub fn youtube_list_of(url: &str) -> Option<PlaylistRef> {
     Some(PlaylistRef { url: format!("https://www.youtube.com/playlist?list={id}"), id, count: None, index: None })
 }
 
-fn is_bilibili_url(url: &str) -> bool {
-    let Ok(u) = url::Url::parse(url.trim()) else { return false };
-    let host = u.host_str().unwrap_or("").to_ascii_lowercase();
-    host == "bilibili.com" || host.ends_with(".bilibili.com") || host == "b23.tv"
-}
-
-/// B 站多 P 视频：链接里没写 `?p=` 时把各 P 都列出来让用户选（FIXES 第 18 项）；写了就只读那一 P
-pub fn bilibili_parts(url: &str) -> bool {
-    let Ok(u) = url::Url::parse(url.trim()) else { return false };
-    let host = u.host_str().unwrap_or("").to_ascii_lowercase();
-    (host == "bilibili.com" || host.ends_with(".bilibili.com")) && u.path().starts_with("/video/") && !u.query_pairs().any(|(k, _)| k == "p")
-}
-
-/// B 站 `…/video/BV…?p=2`：这一 P 属于哪个分 P 视频（整套的地址就是去掉 p 参数）
-pub fn bilibili_set_of(url: &str) -> Option<PlaylistRef> {
-    let mut u = url::Url::parse(url.trim()).ok()?;
-    let host = u.host_str()?.to_ascii_lowercase();
-    if !(host == "bilibili.com" || host.ends_with(".bilibili.com")) || !u.path().starts_with("/video/") {
-        return None;
-    }
-    let p = u.query_pairs().find(|(k, _)| k == "p").map(|(_, v)| v.to_string())?;
-    let index = p.parse::<u32>().ok()?;
-    let id = u.path().trim_start_matches("/video/").trim_end_matches('/').to_string();
-    let rest: Vec<(String, String)> = u.query_pairs().filter(|(k, _)| k != "p").map(|(k, v)| (k.to_string(), v.to_string())).collect();
-    u.set_query(None);
-    if !rest.is_empty() {
-        u.query_pairs_mut().extend_pairs(rest);
-    }
-    Some(PlaylistRef { id, url: u.to_string(), count: None, index: Some(index) })
-}
-
-/// B 站写了 `?p=` 的链接：再读一次分 P 列表，知道一共几 P（界面上写「第 2 P，共 5 P」，可以去选别的）。
-/// 只有 1 P 的（分享链接常带 `?p=1`）不算分 P 视频；列表读不到时照旧，只是不写共几 P
-pub async fn bilibili_set(http: &reqwest::Client, url: &str) -> Option<PlaylistRef> {
-    let mut set = bilibili_set_of(url)?;
-    let api = format!("https://api.bilibili.com/x/player/pagelist?bvid={}", set.id);
-    let v: Option<Value> = async { http.get(&api).timeout(Duration::from_secs(10)).send().await.ok()?.json::<Value>().await.ok() }.await;
-    set.count = v.as_ref().and_then(pagelist_count);
-    (set.count != Some(1)).then_some(set)
-}
-
-/// B 站分 P 列表接口（`x/player/pagelist`）回来的 JSON → 一共几 P
-pub fn pagelist_count(v: &Value) -> Option<u32> {
-    if v.get("code").and_then(Value::as_i64).unwrap_or(0) != 0 {
-        return None;
-    }
-    let n = v.get("data")?.as_array()?.len() as u32;
-    (n > 0).then_some(n)
-}
+// B 站分 P 的几个函数在 sites/bilibili.rs，这里留着原来的名字
+pub use crate::sites::bilibili::{pagelist_count, parts as bilibili_parts, set as bilibili_set, set_of as bilibili_set_of};
+use crate::sites::bilibili::is_link as is_bilibili_url;
 
 /// YouTube oEmbed：Some(true) 公开视频，Some(false) 不公开或不存在，None 没问到（网络问题）。
 pub async fn youtube_public(http: &reqwest::Client, url: &str) -> Option<bool> {
@@ -364,8 +318,8 @@ async fn run_probe(tools: &Toolbox, url: &str, headers: &BTreeMap<String, String
     };
     let mut c = tools.command(Tool::YtDlp).map_err(|e| errors::from_anyhow(&e, url))?;
     c.arg("-J");
-    // B 站多 P：yt-dlp 把分 P 当播放列表，加了 --no-playlist 就只给第 1 P
-    if !bilibili_parts(url) {
+    // B 站多 P：yt-dlp 把分 P 当播放列表，加了 --no-playlist 就只给第 1 P（哪些链接要当列表读由站点模块说，sites/bilibili.rs）
+    if !crate::sites::keeps_playlist(url) {
         c.arg("--no-playlist");
     }
     match item {
@@ -450,7 +404,6 @@ fn filter_cookie_field(s: &str, auth: &Auth) -> String {
         .join("; ")
 }
 
-/// 读取视频信息：超时、YouTube 换客户端重试、网络问题重试一次、播放列表列条目、直播判断，都在这里。
 // ------------------------------------------------------------------ 读取结果的缓存（手机端：读取不做两遍）
 //
 // 手机上输入卡先「读取信息」（probe.rs，界面上有流光），用户点下载以后队列的读取阶段又调一次 yt-dlp，YouTube 一次要 20 多秒。
@@ -487,51 +440,26 @@ fn probe_remember(key: String, v: &Probed) {
     c.insert(key, (std::time::Instant::now(), v.clone()));
 }
 
-/// 用 yt-dlp 读一个链接的信息（`-J`）。手机上 10 分钟内读过同一条链接（同样的条目、请求头，没带登录状态）直接用上次的结果，见上面
+/// 读一个链接的信息：按站点解析的登记表依次问（`sites::probe`），最后一个是 yt-dlp（`-J`，[`probe_generic`]）。
+/// 手机上 10 分钟内读过同一条链接（同样的条目、请求头，没带登录状态）直接用上次的结果，见上面
 pub async fn probe_url(tools: &Toolbox, http: &reqwest::Client, r: &ProbeReq<'_>) -> std::result::Result<Probed, Failure> {
     let key = probe_cache_key(tools, r);
     if let Some(v) = key.as_deref().and_then(probe_cached) {
         tracing::info!("10 分钟内读过 {}，直接用上次读到的信息", r.url);
         return Ok(v);
     }
-    let v = match probe_url_uncached(tools, http, r).await {
-        // 小红书的图文笔记：没有 Captae 里的小红书登录状态时交给了 yt-dlp，它只会说是图片帖；登录了 Captae 就能下（xiaohongshu.rs）
-        Err(f) if f.reason.as_deref() == Some("image_post") && (crate::xiaohongshu::note_id(r.url).is_some() || crate::xiaohongshu::is_short(r.url)) => {
-            return Err(errors::by_code(errors::ErrorCode::NeedLogin, r.url, format!("xiaohongshu image note needs sign-in in Captae: {}", f.raw)));
-        }
-        x => x?,
-    };
+    let v = crate::sites::probe(tools, http, r).await?;
     if let Some(k) = key {
         probe_remember(k, &v);
     }
     Ok(v)
 }
 
-async fn probe_url_uncached(tools: &Toolbox, http: &reqwest::Client, r: &ProbeReq<'_>) -> std::result::Result<Probed, Failure> {
-    if errors::is_wechat_channels(r.url) {
-        // 分享链接：借 Captae 里登录的腾讯元宝解析（任务带的就是元宝的登录状态，login::site_of）；网页版地址拿不到视频
-        if crate::channels::is_share(r.url) {
-            let jar = r.auth.map(|a| a.jar()).unwrap_or_else(|| crate::login::Auth::default().jar());
-            return crate::channels::resolve(http, r.url, &jar, r.note).await.map(Probed::Channels);
-        }
-        return Err(errors::wechat_channels(r.url));
-    }
-    // 跳转包装先拆开：YouTube 的 /redirect?q=、lnkd.in 的提示页……（FIXES 第 11 项）
-    let start = match crate::detect::unwrap_remote(http, r.url).await {
-        Some(t) => {
-            (r.note)(tr!("这是跳转链接，目标是 {target}", target = t));
-            t
-        }
-        None => crate::detect::canonical(r.url),
-    };
-    // 小红书的图文笔记：读网页里的笔记数据，读成图集（xiaohongshu.rs）；视频笔记照旧交给 yt-dlp
-    if let Some(res) = crate::xiaohongshu::probe(http, &start, r.auth.map(|a| a.jar()).as_ref()).await {
-        return res.map(Probed::Gallery);
-    }
-    // 抖音的视频、图集：yt-dlp 读不了，从看不见的网页里读（只有桌面端有，见 douyin.rs）
-    if let Some(res) = crate::douyin::probe(http, &start, r.note).await {
-        return res;
-    }
+/// 登记表的最后一个：交给 yt-dlp 读。`start` 是理顺过的链接。
+/// 超时、YouTube 换客户端重试、网络问题重试一次、播放列表列条目、直播判断，都在这里
+pub async fn probe_generic(cx: &crate::sites::Cx<'_>, start: &str) -> std::result::Result<Probed, Failure> {
+    let (tools, http, r) = (cx.tools, cx.http, cx.req);
+    let start = start.to_string();
     let mut url = start.clone();
     let mut extra: Vec<String> = r.extra.clone();
     let mut tried_clients = extra.iter().any(|a| a.contains("player_client"));
@@ -561,15 +489,13 @@ async fn probe_url_uncached(tools: &Toolbox, http: &reqwest::Client, r: &ProbeRe
                     }
                     let playlist = match youtube_list_of(&start) {
                         Some(p) => Some(p),
-                        None => bilibili_set(http, &start).await,
+                        None => crate::sites::playlist_of(http, &start).await,
                     };
                     return Ok(Probed::Video { info, raw, playlist, extra });
                 }
                 Interp::Done(g @ (Probed::Gallery(_) | Probed::Channels(_))) => return Ok(g),
                 Interp::Done(Probed::List { title, mut entries, id }) => {
-                    if bilibili_parts(&url) {
-                        name_bilibili_parts(http, &url, &mut entries).await;
-                    }
+                    crate::sites::name_entries(http, &url, &mut entries).await;
                     let title = match &channel {
                         Some(c) => Some(tr!("{channel} · 频道里最新的视频", channel = c)),
                         None => title,
@@ -972,29 +898,8 @@ fn dailymotion_said(code: &str, title: &str, detail: &str, url: &str) -> Option<
 }
 
 /// B 站多 P 的条目（`--flat-playlist` 只有 `?p=N` 的地址）：读一次分 P 列表补上每一 P 的名字和时长
-async fn name_bilibili_parts(http: &reqwest::Client, url: &str, entries: &mut [Entry]) {
-    let Some(bv) = url::Url::parse(url).ok().and_then(|u| u.path_segments().and_then(|mut s| s.nth(1).map(str::to_string))) else { return };
-    let api = format!("https://api.bilibili.com/x/player/pagelist?bvid={bv}");
-    let pages: Option<Vec<Value>> = async { http.get(&api).timeout(Duration::from_secs(10)).send().await.ok()?.json::<Value>().await.ok()?.get("data")?.as_array().cloned() }.await;
-    for e in entries.iter_mut() {
-        let p = pages.as_ref().and_then(|ps| ps.iter().find(|x| x.get("page").and_then(Value::as_u64) == Some(e.n as u64)));
-        let part = p.and_then(|x| x.get("part")).and_then(Value::as_str).filter(|s| !s.is_empty());
-        e.title = match part {
-            Some(t) => format!("P{} {t}", e.n),
-            None if e.title == default_entry_title(e.n) => format!("P{}", e.n),
-            None => e.title.clone(),
-        };
-        if e.dur.is_none() {
-            e.dur = p.and_then(|x| x.get("duration")).and_then(Value::as_f64);
-        }
-        if e.thumb.is_none() {
-            e.thumb = p.and_then(|x| x.get("first_frame")).and_then(Value::as_str).map(str::to_string);
-        }
-    }
-}
-
-/// 没有标题的条目叫什么（「第 3 个」）。`name_bilibili_parts` 拿它认出「这一条没有标题」
-fn default_entry_title(n: u32) -> String {
+/// 没有标题的条目叫什么（「第 3 个」）。`sites::bilibili::name_parts` 拿它认出「这一条没有标题」
+pub(crate) fn default_entry_title(n: u32) -> String {
     tr!("第 {n} 个", n = n)
 }
 

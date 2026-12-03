@@ -250,6 +250,38 @@ pub async fn probe(http: &reqwest::Client, url: &str, jar: Option<&crate::login:
     to_gallery(&note, &start).map(Ok)
 }
 
+/// 小红书的站点模块：图文笔记读成图集；视频笔记、没有登录状态时不归它读，交回 yt-dlp
+pub struct Xiaohongshu;
+
+impl crate::sites::Site for Xiaohongshu {
+    fn key(&self) -> &'static str {
+        "xiaohongshu"
+    }
+
+    fn matches(&self, url: &str) -> bool {
+        note_id(url).is_some() || is_short(url)
+    }
+
+    fn login(&self) -> crate::sites::Login {
+        crate::sites::Login::Required("小红书")
+    }
+
+    fn probe<'a>(&'a self, cx: &'a crate::sites::Cx<'a>, url: &'a str) -> futures_util::future::BoxFuture<'a, Option<Result<crate::engine::ytdlp::Probed, Failure>>> {
+        Box::pin(async move {
+            let jar = cx.req.auth.map(|a| a.jar());
+            probe(cx.http, url, jar.as_ref()).await.map(|r| r.map(crate::engine::ytdlp::Probed::Gallery))
+        })
+    }
+
+    /// 没有 Captae 里的小红书登录状态时交给了 yt-dlp，它只会说是图片帖；登录了 Captae 就能下
+    fn retell(&self, url: &str, f: Failure) -> Failure {
+        if f.reason.as_deref() == Some("image_post") {
+            return errors::by_code(ErrorCode::NeedLogin, url, format!("xiaohongshu image note needs sign-in in Captae: {}", f.raw));
+        }
+        f
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
