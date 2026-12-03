@@ -186,6 +186,13 @@ pub fn have(dir: &Path, m: &Manifest) -> bool {
     r.model == m.model && m.final_files(dir).iter().all(|p| p.is_file())
 }
 
+/// 测试用：只写记号（模型文件由测试自己放好）
+#[cfg(test)]
+pub(crate) fn mark_ready(dir: &Path, m: &Manifest) {
+    let ready = Ready { model: m.model.clone(), files: vec![], at: 1_700_000_000_000 };
+    std::fs::write(dir.join(READY), serde_json::to_vec(&ready).unwrap()).unwrap();
+}
+
 /// 测试用：不下载，直接在 `dir` 里放上清单里该有的文件（空的）和记号，让它「模型在」
 #[cfg(test)]
 pub(crate) fn fake_ready(dir: &Path, m: &Manifest) {
@@ -193,8 +200,7 @@ pub(crate) fn fake_ready(dir: &Path, m: &Manifest) {
     for p in m.final_files(dir) {
         std::fs::write(p, b"").unwrap();
     }
-    let ready = Ready { model: m.model.clone(), files: vec![], at: 1_700_000_000_000 };
-    std::fs::write(dir.join(READY), serde_json::to_vec(&ready).unwrap()).unwrap();
+    mark_ready(dir, m);
 }
 
 /// 删掉模型（设置里的「删掉模型」）：模型目录里我们放的东西都删，下到一半的也删。

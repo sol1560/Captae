@@ -509,6 +509,57 @@ pub(crate) mod tests {
         h.abort();
     }
 
+    /// 量建索引多久（平时不执行）：真的流程（ffmpeg 扫镜头、一帧一帧截图、图片塔算向量、存库），用这个平台的精度。
+    /// `CAPTAE_VISION_INDEX_VIDEOS=<视频文件，逗号分开>`，ffmpeg 从 PATH 里找，模型用 S2 改存好的那一份（链接进一个临时的数据目录）。
+    /// 顺带把整条路走了一遍：模型在 → 自检（要过）→ 建索引 → 按一句话查。
+    /// `cargo test --release -p captae-core --lib vision::index::tests::index_timing -- --ignored --nocapture`
+    #[cfg(all(feature = "vision", unix))]
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "量建索引多久，要真模型、ffmpeg 和 CAPTAE_VISION_INDEX_VIDEOS"]
+    async fn index_timing() {
+        use crate::vision::model::testkit::{of, s2_models};
+        use crate::vision::model::Files;
+        use crate::vision::{manifest, Precision};
+        let m = s2_models("index_timing").expect("要真模型");
+        let videos: Vec<std::path::PathBuf> = std::env::var("CAPTAE_VISION_INDEX_VIDEOS").expect("设 CAPTAE_VISION_INDEX_VIDEOS").split(',').map(|v| v.trim().into()).collect();
+        let dir = tempfile::tempdir().unwrap();
+        let c = core(dir.path()).await;
+        let (p, md) = (Precision::current(), crate::vision::model_dir(&c));
+        std::fs::create_dir_all(&md).unwrap();
+        let (src, dst) = (of(&m, p), Files::in_dir(&md, p));
+        let data = |f: &std::path::Path| f.with_file_name(format!("{}_data", f.file_name().unwrap().to_str().unwrap()));
+        for (a, b) in [(&src.image, &dst.image), (&src.text, &dst.text), (&src.tokenizer, &dst.tokenizer), (&data(&src.image), &data(&dst.image)), (&data(&src.text), &data(&dst.text))] {
+            std::os::unix::fs::symlink(a, b).unwrap();
+        }
+        manifest::mark_ready(&md, &manifest::Manifest::builtin());
+        assert!(crate::vision::have_model(&c) && crate::vision::available(&c));
+        let t = std::time::Instant::now();
+        assert!(crate::vision::ensure_checked(&c).await, "模型自检要过：{:?}", crate::vision::status(&c).model);
+        let rec = crate::vision::selfcheck::load(&md).unwrap();
+        eprintln!("INDEX {}：模型自检 {:.1} 秒（图片 {:.4}，文字 {:.4}；{}）", p.name(), t.elapsed().as_secs_f64(), rec.image, rec.text, rec.runtime);
+        let (mut all_secs, mut all_frames) = (0.0, 0u64);
+        for v in &videos {
+            let id = c.lib.add(&NewAsset { kind: "video".into(), title: v.file_name().unwrap().to_string_lossy().into(), path: v.clone(), ..Default::default() }).unwrap();
+            let a = store::pending(&c.lib, model_tag(), 1).unwrap().pop().unwrap();
+            assert_eq!(a.id, id);
+            let before = crate::vision::status(&c).frames;
+            let t = std::time::Instant::now();
+            assert!(one(&c, &Real, &a, FAST).await);
+            let (secs, frames) = (t.elapsed().as_secs_f64(), crate::vision::status(&c).frames - before);
+            assert!(frames > 0, "{} 一帧都没看成", v.display());
+            eprintln!("INDEX {}：{} 帧，{secs:.1} 秒，每帧 {:.2} 秒", v.display(), frames, secs / frames as f64);
+            all_secs += secs;
+            all_frames += frames;
+        }
+        eprintln!("INDEX 合计：{} 条视频，{all_frames} 帧，{all_secs:.1} 秒，每帧 {:.2} 秒", videos.len(), all_secs / all_frames.max(1) as f64);
+        // 建好的索引查得出东西（两道门照常）：只看有没有结果和多久，对不对由 eval_tests 管
+        for q in ["a robot", "有人在讲课"] {
+            let t = std::time::Instant::now();
+            let f = crate::vision::find(&c, q, None, 6).await.unwrap();
+            eprintln!("INDEX 查「{q}」：{} 帧、{} 条素材，{:.0} 毫秒；最高分 {:?}", f.total, f.groups.len(), t.elapsed().as_secs_f64() * 1000.0, f.groups.first().and_then(|g| g.hits.iter().map(|h| h.score).reduce(f32::max)));
+        }
+    }
+
     /// 查询的后半段（拿着查询向量去比、过门、分组、带上小图的位置）不用模型也测得了
     #[tokio::test]
     async fn finds_frames_by_vector_and_respects_the_kind_filter() {

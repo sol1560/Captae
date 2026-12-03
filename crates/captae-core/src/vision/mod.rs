@@ -224,6 +224,7 @@ pub struct State {
     /// 模型自检在这个进程里的结论（[`ensure_checked`] 写）
     check: Mutex<Checked>,
     /// 同一时间只做一遍自检
+    #[cfg(feature = "vision")]
     check_run: tokio::sync::Mutex<()>,
 }
 
@@ -483,7 +484,10 @@ pub async fn ensure_checked(core: &Core) -> bool {
             Ok(e) => tokio::task::spawn_blocking(move || -> Result<selfcheck::Record> {
                 let key = selfcheck::Key { model: Precision::current().model().to_string(), runtime: e.runtime()?, ready_at: manifest::ready_at(&dir) };
                 let r = selfcheck::ensure(&dir, &key, || selfcheck::measure(&e))?;
-                if !r.ok {
+                if r.ok {
+                    // 图片塔先放掉：命令行、MCP 这些只查不建索引的进程用不着它（没有人替它们放闲着的塔）；文字塔留着，多半马上要查
+                    e.release_image();
+                } else {
                     // 用不了的模型不占着内存
                     e.release_idle(std::time::Duration::ZERO);
                 }

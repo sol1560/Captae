@@ -249,6 +249,11 @@ impl Embedder {
         }
     }
 
+    /// 放掉图片塔（模型自检算完以后：只查不建索引的进程用不着它，要建索引时再加载只要零点几秒）
+    pub fn release_image(&self) {
+        self.image.lock().unwrap().0 = None;
+    }
+
     /// 两个塔现在加载着没有（图片塔，文字塔）
     pub fn loaded(&self) -> (bool, bool) {
         (self.image.lock().unwrap().0.is_some(), self.text.lock().unwrap().0.is_some())
@@ -401,9 +406,13 @@ mod tests {
         for (t, w) in lines(&data.join("check/txts.txt")).iter().zip(&read_f32(&data.join("check/ref224.txt.f32"), 768)) {
             worst_t = worst_t.min(cos(&e.text_with(t, false).unwrap(), w));
         }
+        let mut each = vec![];
         for (p, w) in lines(&data.join("check/imgs.txt")).iter().zip(&read_f32(&data.join("check/ref224.img.f32"), 768)) {
-            worst_i = worst_i.min(cos(&e.image(Path::new(p)).unwrap(), w));
+            let c = cos(&e.image(Path::new(p)).unwrap(), w);
+            each.push(format!("{} {c:.4}", Path::new(p).file_name().unwrap().to_string_lossy()));
+            worst_i = worst_i.min(c);
         }
+        eprintln!("  各张图和 Python fp32 的余弦：{}", each.join("，"));
         (worst_t, worst_i)
     }
 
@@ -418,8 +427,13 @@ mod tests {
         assert!(i > 0.99, "{i}");
     }
 
-    /// Linux、Windows 正式用的 fp16：和 fp32 是同一个口径（S2 第 3 节：fp16 和 fp32 都在 0.99 以上；2026-12-03 四台机器上 fp16 对 fp32 的余弦都在 0.9996 以上）。
-    /// 所有平台都执行：fp16 在哪都该算得对
+    /// Linux、Windows 正式用的 fp16：和 fp32 是同一个口径（S2 第 3 节：fp16 和 fp32 都在 0.99 以上；2026-12-03 用六张照片量，fp16 对 fp32 的余弦在
+    /// macOS 和 x86_64 的 Linux 上是 1.000，Linux arm64 上 0.9996 以上）。所有平台都执行。
+    ///
+    /// **已知：这条在 Linux arm64 上不过**（2026-12-03，Docker 的 Ubuntu 22.04，官方 ONNX Runtime 1.32.0）：四张图里 `sintel_100.jpg` 只有 0.9766
+    /// （另外三张 0.9959–0.9993；同一台机器上 fp32 是 0.9986），文字 0.9999。macOS 上四张都和 fp32 一样（最小 0.9986）。
+    /// 也就是 fp16 在 Linux arm64 上并不是每张图都和 fp32 一样；S2 测试集的命中率、两道门、模型自检在那上面都正常（`docs/DESIGN.md` 6.3）。
+    /// Captae 不发 Linux arm64 的包；**x86_64（Linux、Windows 真正要发的）上这条过不过要在真机上看**。线没有为了让它过而放低
     #[test]
     fn fp16_embeddings_match_python() {
         let Some(m) = s2_models("fp16_embeddings_match_python") else { return };
@@ -427,7 +441,7 @@ mod tests {
         let (t, i) = worst_against_python(&e, &m);
         eprintln!("fp16 和 Python fp32 的最小余弦：文字 {t:.4}，图片 {i:.4}");
         assert!(t > 0.999, "{t}");
-        assert!(i > 0.99, "{i}");
+        assert!(i > 0.99, "fp16 的图片向量和 Python fp32 的最小余弦只有 {i}（要 0.99 以上；Linux arm64 上已知是 0.9766，见这条测试的说明）");
         assert_eq!(e.loaded(), (true, true));
         e.release_idle(Duration::ZERO);
         assert_eq!(e.loaded(), (false, false));
@@ -543,7 +557,7 @@ mod tests {
 
     /// 量内存和速度（平时不执行，一次量一种配置：内存的最高值要一个干净的进程）。
     /// `CAPTAE_VISION_BENCH=<精度>,<存法>,<哪个塔>`：精度 int8 / fp16 / fp32；存法 single（Hugging Face 下来的单文件）、ours（用 [`super::super::external`] 改存到
-    /// `CAPTAE_VISION_BENCH_DIR`，没有就现改）；塔 image / text / both。图片塔算 S2 测试集的前 40 帧（含解码、缩放），文字塔算 40 条查询，各取中位数。
+    /// `CAPTAE_VISION_BENCH_DIR`，没有就现改）、s2（S2 用 Python 改存的那一份）；塔 image / text / both。图片塔算 S2 测试集的前 40 帧（含解码、缩放），文字塔算 40 条查询，各取中位数。
     /// `cargo test --release -p captae-core --lib vision::model::tests::bench -- --ignored --nocapture`
     #[test]
     #[ignore = "量内存和速度，要真模型和 CAPTAE_VISION_BENCH"]
@@ -558,6 +572,9 @@ mod tests {
         };
         let files = match form {
             "single" => one,
+            // S2 用 Python 的 onnx 包改存的那一份（对照用：两种改法占的内存该差不多）
+            "s2" if prec == "fp32" => fp32(&m),
+            "s2" => of(&m, Precision::parse(prec).unwrap()),
             "ours" => {
                 let dir = PathBuf::from(std::env::var_os("CAPTAE_VISION_BENCH_DIR").expect("存法是 ours 时设 CAPTAE_VISION_BENCH_DIR")).join(prec);
                 std::fs::create_dir_all(&dir).unwrap();
@@ -570,7 +587,7 @@ mod tests {
                 }
                 to
             }
-            other => panic!("存法 {other}：single / ours"),
+            other => panic!("存法 {other}：single / ours / s2"),
         };
         let e = Embedder::new(files, vec![]);
         let (rss0, _) = rss_mb();
