@@ -283,6 +283,26 @@ impl Settings {
         std::fs::rename(tmp, p)?;
         Ok(())
     }
+
+    /// 服务器模式下设置和密钥存在素材库里（`state.rs`），两条的内容就是 `settings.json`、`secrets.json` 的内容。
+    /// 旧版把密钥写在设置里、没有单独那一份时照样认
+    pub(crate) fn from_parts(settings: Option<&str>, secrets: Option<&str>) -> Settings {
+        let raw: Option<serde_json::Value> = settings.and_then(|t| serde_json::from_str(t).ok());
+        let mut s: Settings = raw.clone().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+        if let Some(v) = secrets.and_then(|t| serde_json::from_str::<serde_json::Value>(t).ok()) {
+            s.llm_api_key = v["llmApiKey"].as_str().unwrap_or("").to_string();
+        }
+        s.with_hint()
+    }
+
+    /// 存进库的两条：设置（没有密钥和提示）、密钥
+    pub(crate) fn to_parts(&self) -> Result<(String, String)> {
+        let mut v = serde_json::to_value(self)?;
+        if let Some(o) = v.as_object_mut() {
+            o.remove("llmKeyHint");
+        }
+        Ok((serde_json::to_string(&v)?, serde_json::json!({"llmApiKey": self.llm_api_key.trim()}).to_string()))
+    }
 }
 
 /// 只有自己能读写的文件（unix 600；Windows 上数据目录在 %LOCALAPPDATA%，本来只有这个用户能读）。先写临时文件再换过去

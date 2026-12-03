@@ -336,9 +336,19 @@ impl Core {
             last: std::sync::Arc::new(std::sync::Mutex::new(std::time::Instant::now())),
             cancel: cancel.clone(),
         };
+        // 对象存储：这个任务要读的素材先取回临时盘，任务结束才放手（storage/）。「传到对象存储」这种任务自己不用取
+        let hold_for = asset_id.filter(|_| self.storage.is_remote() && kind != "store");
+        let (rep2, core) = (rep.clone(), self.clone());
+        let work = async move {
+            let _held = match hold_for {
+                Some(a) => Some(core.hold_asset(a).await?),
+                None => None,
+            };
+            f(rep2).await
+        };
         // 取消时直接丢掉正在跑的 future：子进程都是 kill_on_drop，需要额外收尾的步骤自己挂 drop guard（写文件的用 Partial）
         let r = tokio::select! {
-            r = CURRENT.scope(rep.clone(), f(rep.clone())) => r,
+            r = CURRENT.scope(rep.clone(), work) => r,
             _ = cancel.cancelled() => Err(anyhow!(CANCELLED)),
         };
         self.tasks.cancels.lock().unwrap().remove(&id);

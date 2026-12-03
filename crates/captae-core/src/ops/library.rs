@@ -130,6 +130,8 @@ pub async fn frames(core: &Core, id: i64, n: Option<usize>) -> Result<Vec<PathBu
     let (a, p) = asset_path(core, id)?;
     let d = a.duration.filter(|d| *d > 0.0).ok_or_else(|| anyhow!(tr!("不知道这个视频有多长")))?;
     let n = n.unwrap_or(10).clamp(1, 30);
+    // 对象存储：先把文件取回临时盘（本地卷什么都不做）
+    let _held = core.hold(&p).await?;
     let dir = core.paths.thumbs.join("strip").join(format!("{id}-{}-{n}", stamp(&p)));
     crate::ffmpeg::strip_frames(&core.toolbox(), &p, d, &dir, n).await
 }
@@ -138,6 +140,8 @@ pub async fn frames(core: &Core, id: i64, n: Option<usize>) -> Result<Vec<PathBu
 pub async fn waveform(core: &Core, id: i64, n: Option<usize>) -> Result<Vec<f32>> {
     let (_, p) = asset_path(core, id)?;
     let n = n.unwrap_or(48).clamp(8, 400);
+    // 对象存储：先把文件取回临时盘（本地卷什么都不做）
+    let _held = core.hold(&p).await?;
     let cache = core.paths.thumbs.join("wave").join(format!("{id}-{}-{n}.json", stamp(&p)));
     if let Some(v) = std::fs::read(&cache).ok().and_then(|b| serde_json::from_slice::<Vec<f32>>(&b).ok()) {
         return Ok(v);

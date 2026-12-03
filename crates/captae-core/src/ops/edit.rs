@@ -167,6 +167,8 @@ pub async fn keyframes(core: &Core, id: i64, from: Option<f64>, to: Option<f64>)
     if a.kind != "video" {
         return Ok(Keyframes { keys: vec![], total: 0, from: 0.0, to: dur });
     }
+    // 对象存储：先把文件取回临时盘（本地卷什么都不做）
+    let _held = core.hold(&p).await?;
     let all = all_keyframes(core, id, &p).await?;
     Ok(keys_window(&all, from, to, dur, KEYS_AT_ONCE))
 }
@@ -236,6 +238,8 @@ pub async fn frames_at(core: &Core, id: i64, from: Option<f64>, to: Option<f64>,
         bail!(tr!("只有视频有画面"));
     }
     let dur = a.duration.filter(|d| *d > 0.0).ok_or_else(|| anyhow!(tr!("不知道这个视频有多长")))?;
+    // 对象存储：先把文件取回临时盘（本地卷什么都不做）
+    let _held = core.hold(&p).await?;
     sweep_once(core);
     let n = n.unwrap_or(12).clamp(1, timeline::MAX_FRAMES_AT);
     let from = from.unwrap_or(0.0).clamp(0.0, dur);
@@ -336,6 +340,8 @@ pub async fn waveform(core: &Core, id: i64, n: Option<usize>, from: Option<f64>,
 pub async fn waveform_at(core: &Core, id: i64, n: Option<usize>, from: Option<f64>, to: Option<f64>) -> Result<Vec<f32>> {
     let (a, p) = asset_path(core, id)?;
     let n = n.unwrap_or(150).clamp(8, 1000);
+    // 对象存储：先把文件取回临时盘（本地卷什么都不做）
+    let _held = core.hold(&p).await?;
     let hi = wave_hi(core, id, &p).await?;
     let dur = a.duration.filter(|d| *d > 0.0).unwrap_or(hi.len() as f64 / timeline::PEAK_RATE as f64);
     let from = from.unwrap_or(0.0).clamp(0.0, dur);
