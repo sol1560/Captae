@@ -315,7 +315,14 @@ export function ExportBar({ a, edl, lossless, onLossless }: { a: Asset; edl: Edl
                     { value: "precise", label: t("精确") },
                   ]}
                 />
-                <small>{lossless ? t("从最近的关键帧开始，不重新编码，很快") : t("从你标的那一帧开始，要重新编码，慢一些")}</small>
+                <small>
+                  {/* 无损拼几段时每个接缝会顿 0.1 秒左右（照搬的包结尾多带两三帧，2026-12-03 实测），说在前面；要一帧不差用精确 */}
+                  {!lossless
+                    ? t("从你标的那一帧开始，要重新编码，慢一些")
+                    : join && n > 1
+                      ? t("从最近的关键帧开始，不重新编码，很快；接起来的地方会顿一下")
+                      : t("从最近的关键帧开始，不重新编码，很快")}
+                </small>
               </div>
             )}
             <div className="ws-opt">

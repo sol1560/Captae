@@ -170,5 +170,6 @@
   "标题、标签、字幕里都没有这个词，画面里也没找到相近的。换个词试试": "Nothing in titles, tags or subtitles, and no similar-looking frames either. Try another word",
   "撤销、重做": "Undo, redo",
   "剪辑方案没有存上": "Your cuts weren't saved",
-  "剪辑方案没有读出来": "Couldn't load your cuts"
+  "剪辑方案没有读出来": "Couldn't load your cuts",
+  "从最近的关键帧开始，不重新编码，很快；接起来的地方会顿一下": "Starts at the nearest keyframe, no re-encoding, very fast; there may be a brief pause where the segments meet"
 }
