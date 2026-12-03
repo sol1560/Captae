@@ -376,7 +376,8 @@ if [[ $FFMPEG_KIND == shared ]]; then
     [[ -L "$f" ]] && continue
     for lib in $(LC_ALL=C readelf -d "$f" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p'); do
       case "$lib" in
-        libc.so.* | libm.so.* | libpthread.so.* | libdl.so.* | librt.so.* | ld-linux* | libgcc_s.so.1) ;;
+        # libmvec 是 glibc 自己的向量数学库（x86_64 上 libc6 包里就有）
+        libc.so.* | libm.so.* | libmvec.so.* | libpthread.so.* | libdl.so.* | librt.so.* | ld-linux* | libgcc_s.so.1) ;;
         libavcodec.so.* | libavdevice.so.* | libavfilter.so.* | libavformat.so.* | libavutil.so.* | libswresample.so.* | libswscale.so.*)
           [[ -e "$OUT/ffmpeg-shared/lib/$lib" ]] || { echo "  $(basename "$f") 要的 $lib 不在 ffmpeg-shared/lib/ 里" >&2; exit 1; } ;;
         *) echo "  $(basename "$f") 动态依赖了系统不一定有的库：$lib" >&2; exit 1 ;;
