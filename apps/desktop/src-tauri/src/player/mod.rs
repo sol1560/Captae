@@ -48,6 +48,7 @@ impl Info {
 }
 
 /// 推给页面的状态（事件 `captae://player`）
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct Snapshot {
     /// 哪条素材
@@ -74,6 +75,7 @@ pub struct Snapshot {
 }
 
 /// `player_cmd` 的一条操作
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum Cmd {
