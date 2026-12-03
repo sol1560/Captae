@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::library::NewAsset;
+#[cfg(unix)]
 use crate::model::Event;
 use crate::{Options, Paths};
 use serde_json::{json, Value};
@@ -22,7 +23,8 @@ fn add(core: &Core, kind: &str, title: &str, file: &str) -> i64 {
     core.lib.add(&NewAsset { kind: kind.into(), title: title.into(), path: p, format: "MP4".into(), size: 1, ..Default::default() }).unwrap()
 }
 
-/// 等一条满足条件的事件（最多 20 秒）
+/// 等一条满足条件的事件（最多 20 秒）。只有后台工作那一项用，那一项的假 yt-dlp 是 sh 脚本，只在 unix 跑
+#[cfg(unix)]
 async fn wait_event(rx: &mut tokio::sync::broadcast::Receiver<Event>, what: &str, f: impl Fn(&Event) -> bool) -> Event {
     tokio::time::timeout(Duration::from_secs(20), async {
         loop {

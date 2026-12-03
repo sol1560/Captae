@@ -4,6 +4,10 @@
 //!
 //! 要外部工具的命令：本机有 ffmpeg / ffprobe 时真的跑（和核心库的端到端测试一样）；yt-dlp、Python 用假程序（sh 脚本），
 //! 不联网、不装东西。没有 ffmpeg 时那几条命令照样调一次，只核对它确实进到了命令里（回的是命令自己的失败，不是 403 / 参数不对）。
+//! 假程序是 sh 脚本，所以「59 条命令每条调一次」那一项只在 unix 跑（和核心库里写成大段 sh 的测试一样）；别的几项各平台都跑。
+
+// Windows 上那一项不编译，只给它用的几个帮手（假的登录存储、生成测试视频……）就没人用了，不为这个报警告
+#![cfg_attr(not(unix), allow(dead_code, unused_mut, unused_imports))]
 
 use crate::{Api, Caller, Entry, COMMANDS, ELSEWHERE};
 use captae_core::library::NewAsset;
