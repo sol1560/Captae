@@ -10,6 +10,8 @@
 //   宽大于高（iPhone Duo 展开横放、iPad 横放）：左画面，右字幕；时间轴在画面下面。分界对齐折痕。
 //   高大于宽（合上、展开竖放）：上画面，下字幕；时间轴挪到字幕那一块的最上面。
 //   半折平放在桌上：系统让两块各占折痕的一边，正好是上半屏画面、下半屏字幕、时间轴和控制。
+//   上下分、又没有折痕（合上竖放）：上面那块只占画面和控制要的高度（最多一半），宽银幕的片子下面不留一截空的。
+//   又宽又矮（外屏横放、普通 iPhone 横放）：实测系统的 split 这时只剩画面一块，字幕和导出栏都没了，改用普通的左右分栏。
 //   iOS 26 / 27.0 上没有 ArrangementView，用同样规则的普通左右 / 上下分栏。
 // 撤销、重做、时间轴放大缩小放在工具栏里：iPhone Duo 上工具栏在右侧那一列，和别的控件在同一边。
 // 时间轴（胶片条 + 波形）是这个产品特有的，系统控件里没有，自己画；别的都是系统控件和现成的部件。
@@ -40,7 +42,7 @@ struct EditView: View {
         let all = InkTool.allCases
         model.edit.tool = all[((all.firstIndex(of: model.edit.tool) ?? 0) + 1) % all.count]
       }
-      EditSplit {
+      EditSplit(aspect: editAspect(model, ref)) {
         EditCanvas(ref: ref, showsTimeline: wide)
       } secondary: {
         EditScript(ref: ref, showsTimeline: !wide)
@@ -164,19 +166,47 @@ extension AppModel {
 
 /// 画面一块、字幕一块。iOS 27.1 以上是系统的 ArrangementView，分界按折痕现算（S4b 5.2 的写法）；以下是同样规则的普通分栏
 private struct EditSplit<Primary: View, Secondary: View>: View {
+  /// 画面的宽高比（上下分时算上面那块要多高）
+  var aspect: CGFloat
   @ViewBuilder var primary: Primary
   @ViewBuilder var secondary: Secondary
 
   var body: some View {
     if #available(iOS 27.1, *) {
-      CreaseAligned { primary } secondary: { secondary }
+      CreaseAligned(aspect: aspect) { primary } secondary: { secondary }
     } else {
       GeometryReader { geo in
-        let layout = geo.size.width > geo.size.height ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-        layout {
-          primary.frame(maxWidth: .infinity, maxHeight: .infinity)
-          secondary.frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
+        PlainSplit(size: geo.size, aspect: aspect) { primary } secondary: { secondary }
+      }
+    }
+  }
+}
+
+/// 上下分、没有折痕时，上面那块（画面 + 播放那一行）占整页高度的几成：够放就行，最多一半。
+/// 76 = 上边距 8 + 画面和控制之间 10 + 控制那一行 46 + 下边距 12；算少了也不要紧，画面会让（`layoutPriority(-1)`）
+@MainActor
+private func stackedShare(_ size: CGSize, aspect: CGFloat) -> CGFloat {
+  guard size.height > 0, aspect > 0 else { return 0.5 }
+  return min(0.5, ((size.width - Spacing.page * 2) / aspect + 76) / size.height)
+}
+
+/// 不用系统 split 时的分栏：宽大于高左右平分，不然上下分
+private struct PlainSplit<Primary: View, Secondary: View>: View {
+  var size: CGSize
+  var aspect: CGFloat
+  @ViewBuilder var primary: Primary
+  @ViewBuilder var secondary: Secondary
+
+  var body: some View {
+    if size.width > size.height {
+      HStack(spacing: 0) {
+        primary.frame(maxWidth: .infinity, maxHeight: .infinity)
+        secondary.frame(maxWidth: .infinity, maxHeight: .infinity)
+      }
+    } else {
+      VStack(spacing: 0) {
+        primary.frame(maxWidth: .infinity).frame(height: size.height * stackedShare(size, aspect: aspect))
+        secondary.frame(maxWidth: .infinity, maxHeight: .infinity)
       }
     }
   }
@@ -186,11 +216,23 @@ private struct EditSplit<Primary: View, Secondary: View>: View {
 /// 没有折痕（iPad、合上）时比例是空的，系统照默认平分
 @available(iOS 27.1, *)
 private struct CreaseAligned<Primary: View, Secondary: View>: View {
+  var aspect: CGFloat
   @ViewBuilder var primary: Primary
   @ViewBuilder var secondary: Secondary
 
   var body: some View {
     GeometryReader { geo in
+      if geo.size.width > geo.size.height, geo.size.height < 500 {
+        // 又宽又矮（iPhone Duo 外屏横放）：系统的 split 只留下第一块，自己左右分
+        PlainSplit(size: geo.size, aspect: aspect) { primary } secondary: { secondary }
+      } else {
+        arranged(geo)
+      }
+    }
+  }
+
+  private func arranged(_ geo: GeometryProxy) -> some View {
+    Group {
       // frame 是相对这个 GeometryReader 的坐标
       let crease = geo.reservedRegions(kind: .division, options: [.includeInactive]).first?.frame
       // 折痕要整个在容器里面才算数（分屏时窗口边上只有一小条折痕区域）
@@ -200,14 +242,32 @@ private struct CreaseAligned<Primary: View, Secondary: View>: View {
       let v: CGFloat? = crease.flatMap { c in
         c.width > c.height && c.minY > 0 && c.maxY < geo.size.height ? c.minY / geo.size.height : nil
       }
+      // 上下分又没有折痕：上面那块只要画面和控制那么高
+      let fit: CGFloat? = h == nil && v == nil && geo.size.height > geo.size.width ? stackedShare(geo.size, aspect: aspect) : nil
       ArrangementView {
-        primary.splitArrangementLayoutRatio(idealHorizontal: h, idealVertical: v)
+        primary.splitArrangementLayoutRatio(idealHorizontal: h, idealVertical: v ?? fit)
       } secondary: {
         secondary
       }
       .arrangementViewStyle(.split)
     }
   }
+}
+
+/// 画面的宽高比：片子自己的（读到了用读到的，没读到先用素材记着的宽高，都没有按 16:9）。
+/// 和桌面端放大后的预览同一个规矩：按片子的比例摆在页面的底色上，不垫黑底，宽银幕上下没有黑边、竖屏两边也没有；
+/// 比例夹在 0.4 到 3 之间，特别扁、特别瘦的片子不至于缩成一条线。声音没有画面，是一条扁的波形（3.2）
+@MainActor
+private func editAspect(_ model: AppModel, _ ref: AssetRef) -> CGFloat {
+  let a = ref.asset
+  if a.kind == .audio { return 3.2 }
+  var r: CGFloat = 16 / 9
+  if ref.same(model.stage.current), let s = model.stage.videoSize {
+    r = s.width / s.height
+  } else if let w = a.width, let h = a.height, w > 0, h > 0 {
+    r = CGFloat(w) / CGFloat(h)
+  }
+  return min(max(r, 0.4), 3)
 }
 
 // MARK: - 画面这一块
@@ -217,19 +277,7 @@ private struct EditCanvas: View {
   var showsTimeline: Bool
   @Environment(AppModel.self) private var model
 
-  /// 画面的宽高比：片子自己的（读到了用读到的，没读到先用素材记着的宽高，都没有按 16:9）。
-  /// 和桌面端放大后的预览同一个规矩：按片子的比例摆在页面的底色上，不垫黑底，宽银幕上下没有黑边、竖屏两边也没有；
-  /// 比例夹在 0.4 到 3 之间，特别扁、特别瘦的片子不至于缩成一条线
-  private var ratio: CGFloat {
-    let a = ref.asset
-    var r: CGFloat = 16 / 9
-    if ref.same(model.stage.current), let s = model.stage.videoSize {
-      r = s.width / s.height
-    } else if let w = a.width, let h = a.height, w > 0, h > 0 {
-      r = CGFloat(w) / CGFloat(h)
-    }
-    return min(max(r, 0.4), 3)
-  }
+  private var ratio: CGFloat { editAspect(model, ref) }
 
   @ViewBuilder
   private var screen: some View {
@@ -302,6 +350,14 @@ private struct Transport: View {
   private var playing: Bool { model.stage.playing && ref.same(model.stage.current) }
 
   var body: some View {
+    // 放不下带字的两颗按钮时（外屏横放的半边）只剩图标，名字还在旁白里
+    ViewThatFits(in: .horizontal) {
+      row.labelStyle(.titleAndIcon)
+      row.labelStyle(.iconOnly)
+    }
+  }
+
+  private var row: some View {
     HStack(spacing: 10) {
       Button {
         let p = model.stage.player
@@ -336,7 +392,6 @@ private struct Transport: View {
       // 方案读到之前不让标（免得拿空的把存着的盖掉）
       .disabled(!model.edit.loaded && !model.isDemo)
     }
-    .labelStyle(.titleAndIcon)
   }
 
   private func mark(start: Bool) {

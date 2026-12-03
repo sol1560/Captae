@@ -86,7 +86,7 @@ private struct StageContent: View {
       ScrollViewReader { proxy in
       ScrollView {
         VStack(alignment: .leading, spacing: 18) {
-          metaLine
+          if !pinsMeta { metaLine }
           prepNote
           if playing && !cues.isEmpty { cueSection }
           if !titleInBar || !asset.desc.isEmpty { titleBlock }
@@ -154,8 +154,20 @@ private struct StageContent: View {
       if let crease = fold.horizontal, model.posture == .halfOpen {
         Color.clear.frame(height: crease.height)
       }
+      if pinsMeta {
+        // 位置和它在滚动内容里时一样（上 14；下 4 加内容自己的上 14 等于原来两块之间的 18），换过来不跳
+        metaLine
+          .padding(.horizontal, Spacing.page)
+          .padding(.top, 14)
+          .padding(.bottom, 4)
+          // 垫上页面的底色：系统给顶栏的渐隐只是把后面的内容变淡，字幕还是会从这一行字后面透出来、叠在一起
+          .background(Palette.main)
+      }
     }
   }
+
+  /// 边放边跟着字幕滚的时候，「剪辑」那一行跟画面一起钉在上面：不然滚几句它就出了屏幕，要剪得先把列表拖回顶上
+  private var pinsMeta: Bool { playing && !cues.isEmpty }
 
   @ViewBuilder
   private var preview: some View {
