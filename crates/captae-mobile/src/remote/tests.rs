@@ -3,7 +3,7 @@
 //! 合并视图、电脑素材库和存到手机。
 
 use super::*;
-use crate::{InitOptions, Platform};
+use crate::{edl_cut_lines, edl_default, edl_keep_lines, edl_snap_start, frame_plan, InitOptions, MobileEdl, MobileLine, MobileSegment, Platform};
 use captae_core::tools::InProcessRunner;
 use captae_core::{Core, Options, Paths};
 use captae_remote::server::{Opts, Remote};
@@ -578,4 +578,241 @@ fn finished_saves_expire_after_seven_days() {
     // 删掉这台电脑：它的记录全清
     hub.remove(dev.id.clone()).unwrap();
     assert!(hub.saves().is_empty() && st.saves().0.is_empty());
+}
+
+// ------------------------------------------------------------------ 1.0 第 4 阶段：能力、分类、逐句字幕、剪辑、时间轴、导出、边下边播
+
+/// 导出的回调记成一行行文字
+#[derive(Default)]
+struct EditLog(Mutex<Vec<RemoteExport>>, Mutex<u32>);
+
+impl RemoteEditListener for EditLog {
+    fn on_export(&self, e: RemoteExport) {
+        self.0.lock().unwrap().push(e);
+    }
+    fn on_capabilities(&self, _device: String) {
+        *self.1.lock().unwrap() += 1;
+    }
+}
+
+fn have_ffmpeg() -> bool {
+    let ok = |bin: &str| std::process::Command::new(bin).arg("-version").output().is_ok_and(|o| o.status.success());
+    let both = ok("ffmpeg") && ok("ffprobe");
+    if !both {
+        eprintln!("没有 ffmpeg / ffprobe，跳过");
+    }
+    both
+}
+
+impl Desk {
+    /// 带着这台电脑上的 ffmpeg 的电脑端（时间轴、导出要用），别的和 `Desk::new` 一样
+    fn with_tools() -> Desk {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let paths = Paths::portable(dir.path());
+        paths.ensure().unwrap();
+        std::fs::write(paths.settings(), r#"{"autoUpdate": false}"#).unwrap();
+        let core = {
+            let _g = crate::tests::lang_lock();
+            rt.block_on(Core::open(Options { paths, sidecar_dir: None, restore: false })).unwrap()
+        };
+        let remote = Remote::new(core.clone(), Opts { name: "测试电脑".into(), on_change: None, bind: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)), bonjour: false });
+        assert!(rt.block_on(remote.set_enabled(true)).unwrap().running);
+        Desk { _dir: dir, rt, core, remote }
+    }
+
+    /// 20 秒的测试片（两秒一个关键帧，带声音）放进电脑的素材库，带三句字幕
+    fn clip(&self, name: &str) -> i64 {
+        let to = self.core.paths.movies.join(name);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        let st = std::process::Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25:duration=20", "-f", "lavfi", "-i", "sine=frequency=440:duration=20"])
+            .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "50", "-keyint_min", "50", "-sc_threshold", "0", "-c:a", "aac", "-shortest"])
+            .arg(&to)
+            .status()
+            .unwrap();
+        assert!(st.success());
+        let id = self.rt.block_on(self.core.import_file(&to, None, None)).unwrap();
+        let cue = |s: f64, e: f64, text: &str| captae_core::subtitle::Cue { start: s, end: e, text: text.into() };
+        self.core.lib.set_cues(id, "zh", "file", &[cue(2.0, 4.0, "大家好，欢迎来到这一期"), cue(6.0, 9.0, "今天讲怎么下载视频"), cue(12.0, 15.0, "下载视频其实很简单")]).unwrap();
+        id
+    }
+}
+
+/// 1.0 的电脑端：能力问得到；分类、逐句字幕、搜台词、剪辑方案、时间轴、导出、能不能放、取一段数据都走得通；
+/// 手机存的方案电脑上读到的是同一份；从电脑存到手机时逐句字幕跟着带过来
+#[test]
+fn edit_against_a_current_computer() {
+    if !have_ffmpeg() {
+        return;
+    }
+    let (d, p) = (Desk::with_tools(), phone_with(Platform::IosStore));
+    let edits = Arc::new(EditLog::default());
+    p.hub.set_edit_listener(edits.clone());
+    let id = d.clip("片子.mp4");
+    let cat = d.core.lib.add_category("教程", "讲怎么做的", "user").unwrap();
+    d.core.lib.set_category(&[id], Some(cat), "user").unwrap();
+    let dev = pair(&p, &d).id;
+    // 还没连上、没问过：都答不会（界面先不出入口）
+    assert!(!p.hub.has_capability(dev.clone(), Capability::Edl));
+    p.hub.set_active(true);
+    online(&p, &dev);
+    wait("问到电脑会什么", 10, || p.hub.has_capability(dev.clone(), Capability::Edl));
+    for c in [Capability::Categories, Capability::Cues, Capability::CuesSearch, Capability::Section, Capability::Timeline, Capability::Export, Capability::Playable] {
+        assert!(p.hub.has_capability(dev.clone(), c), "{c:?}");
+    }
+    assert!(!p.hub.has_capability(dev.clone(), Capability::FramesSearch), "画面搜索的地址还没有，电脑不报");
+    assert!(*edits.1.lock().unwrap() >= 1, "能力变了要回调");
+    assert_eq!(p.hub.computer_version(dev.clone()), env!("CARGO_PKG_VERSION"));
+    assert_eq!(convert::code_of(&block(p.hub.remote_frames_search(dev.clone(), "猫".into(), None)).unwrap_err()), code::TOO_OLD);
+    // 记在 computers.json 里：重开、电脑离线时也答得出
+    let file = std::fs::read_to_string(p.core.data_dir().join("remote/computers.json")).unwrap();
+    assert!(file.contains("\"caps\"") && file.contains("timeline"), "{file}");
+
+    // ---- 分类、按分类查
+    let cats = block(p.hub.remote_categories(dev.clone())).unwrap();
+    assert_eq!((cats.items.len(), cats.items[0].name.as_str(), cats.items[0].count, cats.uncategorized), (1, "教程", 1, 0));
+    let q = |category| LibraryQuery { category, ..Default::default() };
+    let page = block(p.hub.remote_library(dev.clone(), q(Some(cat)))).unwrap();
+    assert_eq!((page.total, page.items[0].id, page.items[0].category_id), (1, id, Some(cat)));
+    assert_eq!(block(p.hub.remote_library(dev.clone(), q(Some(0)))).unwrap().total, 0, "0 = 未分类");
+    assert_eq!(block(p.hub.remote_library(dev.clone(), q(None))).unwrap().total, 1);
+
+    // ---- 逐句字幕、搜台词
+    let sheet = block(p.hub.remote_cues(dev.clone(), id, None)).unwrap();
+    assert_eq!((sheet.lang.as_str(), sheet.cues.len(), sheet.cues[1].text.as_str(), sheet.cues[1].start), ("zh", 3, "今天讲怎么下载视频", 6.0));
+    let found = block(p.hub.remote_cues_search(dev.clone(), "下载视频".into(), None, 0)).unwrap();
+    assert_eq!((found.total, found.assets, found.groups[0].asset.id, found.groups[0].lines.len()), (2, 1, id, 2));
+    assert!(found.groups[0].asset.path.is_empty(), "电脑上的路径不给手机");
+
+    // ---- 剪辑方案：手机上按字幕删一句，存回电脑；电脑这头读到的是同一份
+    let blank = block(p.hub.remote_edl_get(dev.clone(), id)).unwrap();
+    assert_eq!(blank, edl_default());
+    let lines: Vec<MobileLine> = sheet.cues.iter().map(|c| MobileLine { start: c.start, end: c.end }).collect();
+    let cut = edl_cut_lines(20.0, blank, vec![6.0], lines);
+    assert_eq!((cut.segments.len(), cut.cut.clone()), (2, vec![6.0]));
+    let saved = block(p.hub.remote_edl_set(dev.clone(), id, cut.clone())).unwrap();
+    assert_eq!(saved, cut);
+    assert_eq!(MobileEdl::from(&captae_core::edl::get(&d.core, id).unwrap()), cut, "桌面端读到的是同一份");
+    let bad = MobileEdl { segments: vec![MobileSegment { id: 1, start: 0.0, end: 99.0 }], cut: vec![], pad: 0.3 };
+    assert_eq!(convert::code_of(&block(p.hub.remote_edl_set(dev.clone(), id, bad)).unwrap_err()), code::FAILED);
+
+    // ---- 时间轴：关键帧、小图（有缓存、能取消）、波形
+    let keys = block(p.hub.remote_keyframes(dev.clone(), id, None, None)).unwrap();
+    assert_eq!((keys.total, keys.keys[1]), (10, 2.0));
+    assert_eq!(edl_snap_start(keys.keys.clone(), 5.5), 4.0);
+    let plan = frame_plan(0.0, 20.0, 10, 20.0);
+    let gone = CancelToken::new();
+    gone.cancel();
+    assert_eq!(block(p.hub.remote_frame(dev.clone(), id, 1, plan.tier_ms, plan.slots[2].index, Some(gone))).unwrap(), None, "已经不要了的不取");
+    let f = block(p.hub.remote_frame(dev.clone(), id, 1, plan.tier_ms, plan.slots[2].index, None)).unwrap().unwrap();
+    let jpg = std::fs::read(&f).unwrap();
+    assert!(f.contains("captae-remote-frames") && jpg[..2] == [0xFF, 0xD8]);
+    assert_eq!(block(p.hub.remote_frame(dev.clone(), id, 1, plan.tier_ms, 99, None)).unwrap(), None, "片尾以后没有");
+    let wave = block(p.hub.remote_waveform(dev.clone(), id, 24, Some(3.0), Some(9.0))).unwrap();
+    assert_eq!(wave.len(), 24);
+
+    // ---- 能不能放、取一段数据（边下边播走的就是它）
+    let play = block(p.hub.remote_playable(dev.clone(), id)).unwrap();
+    assert_eq!((play.mode, play.video.as_deref(), play.audio.as_deref()), (PlayMode::Direct, Some("h264"), Some("aac")));
+    let whole = std::fs::read(d.core.paths.movies.join("片子.mp4")).unwrap();
+    let chunk = block(p.hub.remote_media_range(dev.clone(), id, false, 100, 4096)).unwrap();
+    assert_eq!((chunk.total, chunk.data.as_slice()), (whole.len() as u64, &whole[100..4196]));
+    let tail = block(p.hub.remote_media_range(dev.clone(), id, false, whole.len() as u64 - 10, 4096)).unwrap();
+    assert_eq!(tail.data.as_slice(), &whole[whole.len() - 10..]);
+    assert_eq!(play.bytes, whole.len() as u64);
+
+    // ---- 导出：电脑上做，进度和结果经回调来，电脑的素材库里多一条
+    let before = d.core.lib.count().unwrap();
+    let job = block(p.hub.remote_export(dev.clone(), id, true, true, None)).unwrap();
+    assert_eq!((job.asset_id, job.device.as_str()), (Some(id), dev.as_str()));
+    wait("导出做完", 30, || edits.0.lock().unwrap().iter().any(|e| e.id == job.id && e.state == ExportState::Done && !e.asset_ids.is_empty()));
+    let done = p.hub.remote_exports(dev.clone()).into_iter().find(|e| e.id == job.id).unwrap();
+    assert_eq!((done.state, done.files, done.asset_ids.len()), (ExportState::Done, Some(1), 1));
+    assert_eq!(d.core.lib.count().unwrap(), before + 1);
+    let made = block(p.hub.remote_asset(dev.clone(), done.asset_ids[0])).unwrap().unwrap();
+    // 删了 6–9 秒那一句（前后各留 0.3）：留 0–6.3 和 8.7–20，无损从关键帧（0、8）开始，6.3 + 12 = 18.3 秒左右
+    assert!(made.duration.is_some_and(|x| x > 17.9 && x < 19.4) && made.parent_id == Some(id), "{made:?}");
+    assert!(!block(p.hub.remote_export_cancel(dev.clone(), job.id)).unwrap(), "做完了的取消不了");
+    // 没有这一段：直接报错，不留任务
+    assert_eq!(convert::code_of(&block(p.hub.remote_export(dev.clone(), id, true, true, Some(99))).unwrap_err()), code::FAILED);
+
+    // ---- 只下一段：电脑上的任务带着这一段
+    let sent = block(p.hub.send(dev.clone(), SendOptions { url: "http://127.0.0.1:9/movie.mp4".into(), section: Some(ClipRange { start: 90.0, end: Some(185.0) }), ..Default::default() })).unwrap();
+    let SendResult::Sent { job: j } = sent else { panic!("电脑在线，应该直接发出去") };
+    assert_eq!(d.core.job(j.id).unwrap().section.map(|s| (s.start, s.end)), Some((90.0, Some(185.0))));
+    let e = block(p.hub.send(dev.clone(), SendOptions { url: "http://127.0.0.1:9/b.mp4".into(), section: Some(ClipRange { start: 90.0, end: Some(30.0) }), ..Default::default() })).unwrap_err();
+    assert_eq!(convert::code_of(&e), code::BAD_REQUEST);
+
+    // ---- 存到手机：逐句字幕跟着带过来，手机本地也能按句子剪、存自己的方案
+    let out = p._dir.path().join("saved/片子.mp4");
+    let s = p.hub.save_to_phone(dev.clone(), id, out.display().to_string()).unwrap();
+    wait("存到手机", 20, || p.hub.saves().iter().any(|x| x.id == s.id && x.state == SaveState::Done && x.local_asset_id.is_some()));
+    let local = p.hub.saves().into_iter().find(|x| x.id == s.id).unwrap().local_asset_id.unwrap();
+    let mine = p.core.cues(local, None).unwrap();
+    assert_eq!((mine.lang.as_str(), mine.cues.len()), ("zh", 3));
+    assert_eq!(p.core.edl_get(local).unwrap(), edl_default());
+    let kept = edl_keep_lines(20.0, edl_default(), vec![6.0], mine.cues.iter().map(|c| MobileLine { start: c.start, end: c.end }).collect());
+    assert_eq!(p.core.edl_set(local, kept.clone()).unwrap(), kept);
+    assert_eq!(p.core.edl_get(local).unwrap(), kept, "手机本地素材的方案存在手机自己的库里");
+    assert_eq!(MobileEdl::from(&captae_core::edl::get(&d.core, id).unwrap()), cut, "不动电脑上的那一份");
+}
+
+/// 连的是 0.5.0 的电脑端（`/v1/info` 里没有 `caps`）：1.0 的每一条都不发请求、回 `too_old`；
+/// 查素材库不带分类参数；带「只下一段」的任务不发。原来就有的（素材库、发任务、取文件）照常
+#[test]
+fn nothing_new_is_sent_to_an_old_computer() {
+    let (d, p) = (Desk::new(), phone_with(Platform::IosStore));
+    let (id, data) = {
+        let dev = pair(&p, &d).id;
+        p.hub.set_active(true);
+        online(&p, &dev);
+        desk_asset(&p, &d, &dev, 50_000)
+    };
+    let dev = p.hub.devices()[1].id.clone();
+    wait("问过电脑会什么", 10, || p.hub.has_capability(dev.clone(), Capability::Edl));
+    // 当成 0.5.0 回的：只有这四项，没有 caps
+    p.hub.store_info(&dev, &serde_json::json!({"app": "captae", "v": 1, "version": "0.5.0", "name": "测试电脑"}));
+    assert_eq!(p.hub.computer_version(dev.clone()), "0.5.0");
+    for c in [Capability::Categories, Capability::Cues, Capability::CuesSearch, Capability::Section, Capability::Edl, Capability::Timeline, Capability::Export, Capability::Playable, Capability::FramesSearch] {
+        assert!(!p.hub.has_capability(dev.clone(), c), "{c:?}");
+    }
+    // 这台测试电脑其实是 1.0 的，新地址它都会答：回 too_old 说明请求根本没发出去
+    let old = |e: MobileError| assert_eq!(convert::code_of(&e), code::TOO_OLD, "{}", e.detail().message);
+    old(block(p.hub.remote_categories(dev.clone())).unwrap_err());
+    old(block(p.hub.remote_cues(dev.clone(), id, None)).unwrap_err());
+    old(block(p.hub.remote_cues_search(dev.clone(), "下载".into(), None, 0)).unwrap_err());
+    old(block(p.hub.remote_edl_get(dev.clone(), id)).unwrap_err());
+    old(block(p.hub.remote_edl_set(dev.clone(), id, edl_default())).unwrap_err());
+    old(block(p.hub.remote_keyframes(dev.clone(), id, None, None)).unwrap_err());
+    old(block(p.hub.remote_frame(dev.clone(), id, 1, 2000, 0, None)).unwrap_err());
+    old(block(p.hub.remote_waveform(dev.clone(), id, 0, None, None)).unwrap_err());
+    old(block(p.hub.remote_export(dev.clone(), id, true, true, None)).unwrap_err());
+    old(block(p.hub.remote_export_cancel(dev.clone(), 1)).unwrap_err());
+    old(block(p.hub.remote_playable(dev.clone(), id)).unwrap_err());
+    old(block(p.hub.remote_prepare(dev.clone(), id)).unwrap_err());
+    old(block(p.hub.remote_media_range(dev.clone(), id, true, 0, 10)).unwrap_err());
+    // 查素材库带了分类：这个参数不发过去（发了的话这台电脑会按分类筛、一条都没有）
+    let cat = d.core.lib.add_category("空的分类", "", "user").unwrap();
+    let page = block(p.hub.remote_library(dev.clone(), LibraryQuery { category: Some(cat), ..Default::default() })).unwrap();
+    assert_eq!(page.total, 1, "分类参数没有发给不会分类的电脑");
+    let all = block(p.hub.merged_library(LibraryQuery { category: Some(cat), ..Default::default() }, Some(dev.clone())));
+    assert_eq!((all[0].total, all[0].error.is_none()), (1, true));
+    // 只下一段：不发，电脑上一个任务都没多
+    let jobs = d.core.jobs().len();
+    old(block(p.hub.send(dev.clone(), SendOptions { url: "http://127.0.0.1:9/a.mp4".into(), section: Some(ClipRange { start: 5.0, end: None }), ..Default::default() })).unwrap_err());
+    assert_eq!((d.core.jobs().len(), p.hub.pending().len()), (jobs, 0));
+    // 原来就有的照常：发任务（不带新字段）、看素材、取原文件的一段
+    let SendResult::Sent { .. } = block(p.hub.send(dev.clone(), SendOptions { url: "http://127.0.0.1:9/a.mp4".into(), ..Default::default() })).unwrap() else { panic!("应该直接发出去") };
+    assert_eq!(block(p.hub.remote_asset(dev.clone(), id)).unwrap().unwrap().id, id);
+    let chunk = block(p.hub.remote_media_range(dev.clone(), id, false, 10, 100)).unwrap();
+    assert_eq!((chunk.total, chunk.data.as_slice()), (data.len() as u64, &data[10..110]));
+    // 电脑离线时排着的「只下一段」：连上、发现电脑不认，记下原因、不发、也不挪到手机上下
+    d.enable(false);
+    wait("电脑离线", 20, || p.hub.devices()[1].status == DeviceStatus::Offline);
+    p.hub.store_info(&dev, &serde_json::json!({"app": "captae", "v": 1, "version": "", "name": "测试电脑"}));
+    let SendResult::Queued { task } = block(p.hub.send(dev.clone(), SendOptions { url: "http://127.0.0.1:9/c.mp4".into(), section: Some(ClipRange { start: 5.0, end: Some(9.0) }), ..Default::default() })).unwrap() else { panic!("离线应该排着") };
+    assert_eq!((task.section, task.can_run_here), (Some(ClipRange { start: 5.0, end: Some(9.0) }), false));
+    assert!(p.hub.move_to_phone(vec![]).moved.is_empty(), "只下一段的不挪到手机上");
+    assert_eq!(p.hub.pending().len(), 1);
 }

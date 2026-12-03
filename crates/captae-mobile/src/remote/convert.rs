@@ -151,6 +151,7 @@ pub fn asset(v: &Value, thumb: Option<String>) -> Option<MobileAsset> {
         parent_id: v["parent_id"].as_i64(),
         live: b(v, "live"),
         exists: v["exists"].as_bool().unwrap_or(true),
+        category_id: v["category_id"].as_i64(),
     })
 }
 
@@ -171,6 +172,8 @@ pub fn import_info(v: &Value, thumb: Option<String>) -> crate::ImportInfo {
         tags: v["tags"].as_array().map(|a| a.iter().filter_map(|t| t.as_str().map(str::to_string)).collect()).unwrap_or_default(),
         thumb_path: thumb,
         live: b(v, "live"),
+        parent_id: None,
+        clip: b(v, "clip"),
     }
 }
 
@@ -230,6 +233,8 @@ pub mod code {
     pub const NEEDS_PAIRING: &str = "needs_pairing";
     /// 没有这个「存到手机」/ 队列里没有这条
     pub const NO_TASK: &str = "no_task";
+    /// 电脑上的 Captae 太旧，不会这件事（1.0 加的那些：分类、逐句字幕、剪辑、只下一段……）
+    pub const TOO_OLD: &str = "too_old";
     /// 和电脑通信出错（别的原因，`raw` 里有原文）
     pub const FAILED: &str = "remote_failed";
 }

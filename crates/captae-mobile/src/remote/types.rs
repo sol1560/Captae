@@ -111,6 +111,17 @@ pub struct SendOptions {
     pub preset: Option<String>,
     /// 手机这边已经知道的标题（读取过信息时），只在「等电脑上线」里显示，不发给电脑
     pub title: Option<String>,
+    /// 只下一段（1.0）。电脑端要会这件事（`Capability::Section`）：不会的在线时直接报 `too_old`，不发请求
+    #[uniffi(default = None)]
+    pub section: Option<ClipRange>,
+}
+
+/// 只下一段：从第几秒到第几秒
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct ClipRange {
+    pub start: f64,
+    /// 不给就下到最后
+    pub end: Option<f64>,
 }
 
 /// 「等电脑上线」队列里的一条：电脑不在线时加的任务，存在手机的数据目录里，连上后自动发过去
@@ -125,6 +136,9 @@ pub struct PendingTask {
     pub format: Option<String>,
     pub audio_only: bool,
     pub preset: Option<String>,
+    /// 只下一段
+    #[uniffi(default = None)]
+    pub section: Option<ClipRange>,
     pub created_at: i64,
     /// 电脑收到以后拒绝了（链接不对这类）：不再自动发，等用户重试、改到手机或删掉
     pub error: Option<MobileFailure>,

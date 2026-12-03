@@ -31,6 +31,12 @@ pub struct ImportInfo {
     /// 封面图片文件（比如电脑素材的封面缓存）：复制一份到素材库自己的缩略图目录，原文件删了也不影响
     pub thumb_path: Option<String>,
     pub live: bool,
+    /// 从哪条素材剪出来的（手机上按剪辑方案导出的结果挂在原素材下面）
+    #[uniffi(default = None)]
+    pub parent_id: Option<i64>,
+    /// 不是整个视频（只下的一段、剪出来的）
+    #[uniffi(default = false)]
+    pub clip: bool,
 }
 
 fn err(msg: String) -> MobileError {
@@ -77,10 +83,9 @@ impl MobileCore {
             size: meta.len(),
             thumb,
             tags: info.tags,
-            parent_id: None,
+            parent_id: info.parent_id,
             live: info.live,
-            // 手机上没有「只下一段」；从电脑传来的片段要标出来得给 ImportInfo 加字段（连带改 iOS、Android），还没做
-            clip: false,
+            clip: info.clip,
         };
         let id = self.core.lib.add(&a)?;
         self.core.emit_library();
