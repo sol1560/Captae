@@ -85,6 +85,21 @@ pub struct State {
     pub last_health: Option<i64>,
     /// 最近的更新记录（时间、内容），最多 30 条
     pub log: Vec<(i64, String)>,
+    /// 最近一次「新版没过、还用旧的」：装的时候自检没通过，或者用着出错、体检后退回了。下一次更新成功时清掉。
+    /// 设置里 Captae Engine 卡上那条提醒用（[`parts`]）
+    pub rolled_back: Option<RolledBack>,
+}
+
+/// 见 [`State::rolled_back`]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct RolledBack {
+    /// 没过的那一版
+    pub from: String,
+    /// 换回的版本；None 是安装包自带的那一份
+    pub to: Option<String>,
+    /// 什么时候（毫秒）
+    pub at: i64,
 }
 
 impl State {
@@ -292,13 +307,20 @@ async fn download_to(http: &reqwest::Client, url: &str, dst: &Path) -> Result<St
     if !r.status().is_success() {
         return Err(crate::errors::http_status(r.status().as_u16(), url).into());
     }
+    let total = r.content_length().filter(|n| *n > 0);
     let mut f = tokio::fs::File::create(dst).await?;
     let mut h = Sha256::new();
     let mut s = r.bytes_stream();
+    let mut got = 0u64;
     while let Some(c) = tokio::time::timeout(Duration::from_secs(60), s.next()).await.map_err(|_| anyhow!(tr!("下载新版引擎时 60 秒没有收到数据")))? {
         let c = c?;
         h.update(&c);
         f.write_all(&c).await?;
+        got += c.len() as u64;
+        // 设置里的进度条（parts）
+        if let Some(i) = INSTALLING.lock().unwrap().as_mut() {
+            (i.1, i.2) = (got, total);
+        }
     }
     f.flush().await?;
     Ok(hex::encode(h.finalize()))
@@ -578,6 +600,8 @@ pub struct Report {
 }
 
 static CHECKING: AtomicBool = AtomicBool::new(false);
+/// 正在装的新版：(版本, 已经下了多少字节, 一共多少字节)。只在这个进程里；别的进程（命令行）在装时这里看不到
+static INSTALLING: std::sync::Mutex<Option<(String, u64, Option<u64>)>> = std::sync::Mutex::new(None);
 static HEALTH: AtomicBool = AtomicBool::new(false);
 
 pub fn checking() -> bool {
@@ -654,7 +678,10 @@ async fn check_inner(tools: &Toolbox, http: &reqwest::Client, data: &Path, how: 
     if how == How::Daily && state.bad.iter().any(|b| b == &latest) {
         return rep("skipped", tr!("{latest} 之前自检没通过，不再自动安装", latest = latest), current, Some(latest), steps);
     }
-    match install(tools, http, data, fl, &latest, current_exe.as_deref(), &mut steps).await {
+    *INSTALLING.lock().unwrap() = Some((latest.clone(), 0, None));
+    let installed = install(tools, http, data, fl, &latest, current_exe.as_deref(), &mut steps).await;
+    *INSTALLING.lock().unwrap() = None;
+    match installed {
         Ok(Verdict::Pass(why)) => {
             steps.push(tr!("自检通过：{why}", why = why));
             update_state(data, |s| {
@@ -664,6 +691,7 @@ async fn check_inner(tools: &Toolbox, http: &reqwest::Client, data: &Path, how: 
                 s.active = Some(latest.clone());
                 s.faults = 0;
                 s.bad.retain(|b| b != &latest);
+                s.rolled_back = None;
             });
             prune(data);
             let msg = match &current {
@@ -678,6 +706,7 @@ async fn check_inner(tools: &Toolbox, http: &reqwest::Client, data: &Path, how: 
                 if !s.bad.contains(&latest) {
                     s.bad.push(latest.clone());
                 }
+                s.rolled_back = Some(RolledBack { from: latest.clone(), to: s.active.clone(), at: crate::util::now_ms() });
             });
             rep("rejected", tr!("新版 {latest} 自检没通过，继续用 {current}：{why}", latest = latest, current = current.clone().unwrap_or_else(|| tr!("原来的版本")), why = why), current, Some(latest), steps)
         }
@@ -837,6 +866,7 @@ pub fn rollback(data: &Path, why: &str) {
         // 上一个版本还在才退回到它（macOS 是 yt-dlp_macos，Android 是 zipapp）
         s.active = s.previous.take().filter(|p| [Flavor::MACOS, Flavor::ANDROID].iter().any(|f| exe_as(&root.join(p), *f).is_file()));
         s.faults = 0;
+        s.rolled_back = Some(RolledBack { from: bad.clone(), to: s.active.clone(), at: crate::util::now_ms() });
         // 「已退回到 2026.08.19」：版本号前面的空格由 tr! 自动加（docs/I18N.md 2.2）
         let to = s.active.clone().unwrap_or_else(|| tr!("安装包自带的版本"));
         let why: String = why.chars().take(300).collect();
@@ -895,9 +925,219 @@ pub async fn status(tools: &Toolbox, data: &Path, auto_update: bool) -> Value {
     })
 }
 
+// ------------------------------------------------------------------ 设置里的 Captae Engine 卡
+
+/// Captae Engine 的一个组成部分（卡片上的一行）
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Part {
+    /// sites（Captae 自己做的站点解析）/ ytdlp / ffmpeg / aria2 / deno
+    pub key: &'static str,
+    /// 版本号；找不到这个程序、读不出版本时是空的（`ok` 是 false）
+    pub version: String,
+    /// 查到的新版（只有 yt-dlp 会有；没有新版时不带）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub latest: Option<String>,
+    /// 许可证名，照 `licenses/README.md`
+    pub license: &'static str,
+    /// 版权归谁（许可证那一栏「©」后面的名字）
+    pub holder: &'static str,
+    /// 从哪来：builtin（编在 Captae 里，只有站点解析）/ custom（设置里指定的）/ managed（自动更新装的）/ bundled（安装包自带的）/ system（PATH 里的）；找不到时不带
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<&'static str>,
+    /// 找到了、版本读得出来
+    pub ok: bool,
+    /// deno 那一行实际用的是哪种 JS 运行时（deno / node / bun / quickjs）；别的行不带
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<&'static str>,
+}
+
+/// 正在把哪一个换成新版
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Updating {
+    pub key: &'static str,
+    pub to: String,
+    /// 下载了多少（0–1）；还不知道一共多大、或者已经下完在自检时是 null
+    pub progress: Option<f64>,
+}
+
+/// 新版自检没过、已经换回上一版（卡片上的提醒）
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reverted {
+    pub key: &'static str,
+    pub from: String,
+    pub to: String,
+    pub at: i64,
+}
+
+/// 设置里 Captae Engine 卡要的数据。字段照 `apps/desktop/src/dialogs/SettingsEngine.tsx` 的 `Engine` 类型（多出来的字段界面可以不用）
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineParts {
+    /// Captae Engine 的版本：跟着 Captae（站点解析编在 Captae 里，不单独更新）
+    pub version: &'static str,
+    pub auto_update: bool,
+    /// 上次检查 yt-dlp 新版的时间（毫秒）
+    pub last_check: Option<i64>,
+    pub checking: bool,
+    pub updating: Option<Updating>,
+    pub rolled_back: Option<Reverted>,
+    pub parts: Vec<Part>,
+    /// 有没有哪个组成部分找不到（「Captae Engine 缺了组件，重新安装 Captae 可以修好」）
+    pub missing: bool,
+    /// 许可证全文装在哪个文件夹（「看许可证全文」打开它）；找不到时不带
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub licenses_dir: Option<PathBuf>,
+}
+
+/// 程序 `--version` 第一行里的版本号：「ffmpeg version 9.0.2 Copyright…」「aria2 version 1.37.0」「deno 2.9.8 (stable, …)」「2026.10.26」「v22.11.0」
+pub fn version_in(line: &str) -> Option<String> {
+    let toks: Vec<&str> = line.split_whitespace().collect();
+    let t = toks.iter().position(|t| t.eq_ignore_ascii_case("version")).and_then(|i| toks.get(i + 1)).or_else(|| toks.iter().find(|t| t.trim_start_matches('v').starts_with(|c: char| c.is_ascii_digit())))?;
+    let t = t.trim_matches(|c: char| !c.is_ascii_alphanumeric()).trim_start_matches('v');
+    (!t.is_empty() && t.len() <= 40).then(|| t.to_string())
+}
+
+/// 许可证名和版权人，照 `licenses/README.md`。aria2 和 OpenSSL 3 链接的 macOS、Linux 构建按 GPL-3.0-or-later，Windows 的官方构建是 GPL-2.0-or-later
+fn license_of(key: &str) -> (&'static str, &'static str) {
+    match key {
+        "sites" => ("AGPL-3.0-or-later", "Captae"),
+        "ytdlp" => ("Unlicense", "yt-dlp contributors"),
+        "ffmpeg" => ("GPL-3.0-or-later", "the FFmpeg developers"),
+        "aria2" => (if cfg!(windows) { "GPL-2.0-or-later" } else { "GPL-3.0-or-later" }, "Tatsuhiro Tsujikawa"),
+        _ => ("MIT", "the Deno authors"),
+    }
+}
+
+/// 运行一次 `<程序> --version`，读出版本号（最多等 10 秒）
+async fn tool_version(tools: &Toolbox, t: crate::tools::Tool) -> Option<String> {
+    use crate::tools::Tool;
+    let mut c = tools.command(t).ok()?;
+    c.arg(if t == Tool::Ffmpeg { "-version" } else { "--version" });
+    let o = tokio::time::timeout(Duration::from_secs(10), crate::tools::output(&mut c)).await.ok()?.ok()?;
+    if !o.status.success() {
+        return None;
+    }
+    version_in(String::from_utf8_lossy(&o.stdout).lines().next()?)
+}
+
+/// 设置里 Captae Engine 卡要的数据：各组成部分的版本、来源、许可证，yt-dlp 的更新情况。
+/// 四个程序的版本同时去读；yt-dlp 是自动更新装的或者安装包自带的时不用运行它（版本记在状态文件、`version.txt` 里）
+pub async fn parts(tools: &Toolbox, data: &Path, auto_update: bool) -> EngineParts {
+    use crate::tools::Tool;
+    let s = load(data);
+    let yt_source = tools.source_of(Tool::YtDlp);
+    let yt_known = match yt_source {
+        Some("managed") => tools.managed_ytdlp().map(|(v, _)| v),
+        Some("bundled") => tools.bundled_ytdlp().as_deref().and_then(crate::tools::bundled_ytdlp_version),
+        _ => None,
+    };
+    let yt = async {
+        match yt_known {
+            Some(v) => Some(v),
+            None => tool_version(tools, Tool::YtDlp).await,
+        }
+    };
+    let (yt, ff, ar, js) = tokio::join!(yt, tool_version(tools, Tool::Ffmpeg), tool_version(tools, Tool::Aria2), tool_version(tools, Tool::Deno));
+    let part = |key: &'static str, version: Option<String>, source: Option<&'static str>| {
+        let (license, holder) = license_of(key);
+        Part { key, ok: version.is_some(), version: version.unwrap_or_default(), latest: None, license, holder, source, runtime: None }
+    };
+    let mut ytdlp = part("ytdlp", yt, yt_source);
+    // 有新版：上次查到的比现在用的新（设置里指定了路径的不归 Captae 更新，不提）
+    ytdlp.latest = s.latest.clone().filter(|l| ytdlp.ok && yt_source != Some("custom") && valid_version(l) && newer(l, &ytdlp.version));
+    let mut deno = part("deno", js, tools.source_of(Tool::Deno));
+    deno.runtime = tools.js_runtime().map(|r| r.kind);
+    let list = vec![part("sites", Some(crate::sites::VERSION.to_string()), Some("builtin")), ytdlp, part("ffmpeg", ff, tools.source_of(Tool::Ffmpeg)), part("aria2", ar, tools.source_of(Tool::Aria2)), deno];
+    let updating = INSTALLING.lock().unwrap().clone().map(|(to, got, total)| Updating { key: "ytdlp", to, progress: total.filter(|_| got > 0).map(|t| (got as f64 / t as f64).min(1.0)).filter(|p| *p < 1.0) });
+    // 换回去的提醒：没过的那一版还是最新版时才提（出了更新的一版，卡片上写「有新版」就够了）
+    let rolled_back = s.rolled_back.as_ref().filter(|r| s.latest.as_deref().is_none_or(|l| !newer(l, &r.from)) && s.active.as_deref() != Some(r.from.as_str())).map(|r| Reverted {
+        key: "ytdlp",
+        from: r.from.clone(),
+        to: r.to.clone().unwrap_or_else(|| list[1].version.clone()),
+        at: r.at,
+    });
+    EngineParts {
+        version: crate::sites::VERSION,
+        auto_update,
+        last_check: s.last_check,
+        checking: checking(),
+        updating,
+        rolled_back,
+        missing: list.iter().any(|p| !p.ok),
+        parts: list,
+        licenses_dir: tools.licenses_dir(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn version_lines() {
+        for (line, want) in [
+            ("ffmpeg version 9.0.2 Copyright (c) 2000-2026 the FFmpeg developers", "9.0.2"),
+            ("ffmpeg version N-118193-g5f38c82536-20261130 Copyright (c) 2000-2026", "N-118193-g5f38c82536-20261130"),
+            ("aria2 version 1.37.0", "1.37.0"),
+            ("deno 2.9.8 (stable, release, aarch64-apple-darwin)", "2.9.8"),
+            ("2026.10.26", "2026.10.26"),
+            ("v22.11.0", "22.11.0"),
+            ("QuickJS version 2026-06-04", "2026-06-04"),
+        ] {
+            assert_eq!(version_in(line).as_deref(), Some(want), "{line}");
+        }
+        assert_eq!(version_in(""), None);
+        assert_eq!(version_in("usage: something"), None);
+    }
+
+    /// 设置卡的数据：假的四个程序各报一个版本；状态文件里查到过新版、有一次没过的记录
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn engine_parts() {
+        use crate::tools::testkit::fake;
+        let dir = tempfile::tempdir().unwrap();
+        let (bin, data) = (dir.path().join("bin"), dir.path().join("data"));
+        std::fs::create_dir_all(&bin).unwrap();
+        fake(&bin, "yt-dlp", "echo 2026.10.26", "");
+        fake(&bin, "ffmpeg", "echo 'ffmpeg version 9.0.2 Copyright (c) 2000-2026 the FFmpeg developers'", "");
+        fake(&bin, "ffprobe", "echo x", "");
+        fake(&bin, "deno", "echo 'deno 2.9.8 (stable, release, aarch64-apple-darwin)'", "");
+        // aria2c 不放：缺一个组件
+        let tools = Toolbox { sidecar_dir: Some(bin.clone()), overrides: vec![("aria2c".into(), bin.join("no-such-aria2c"))], data_dir: Some(data.clone()), proxy_mode: "none".into(), ..Default::default() };
+        save(&data, &State { latest: Some("2026.11.20".into()), last_check: Some(1796262712000), rolled_back: Some(RolledBack { from: "2026.11.20".into(), to: None, at: 1796262700000 }), bad: vec!["2026.11.20".into()], ..Default::default() }).unwrap();
+        let e = parts(&tools, &data, true).await;
+        assert_eq!(e.version, crate::sites::VERSION);
+        assert_eq!((e.auto_update, e.last_check, e.checking, e.updating.clone(), e.missing), (true, Some(1796262712000), false, None, true));
+        let by = |k: &str| e.parts.iter().find(|p| p.key == k).unwrap().clone();
+        assert_eq!(e.parts.iter().map(|p| p.key).collect::<Vec<_>>(), ["sites", "ytdlp", "ffmpeg", "aria2", "deno"]);
+        assert_eq!((by("sites").version.as_str(), by("sites").license, by("sites").source, by("sites").ok), (crate::sites::VERSION, "AGPL-3.0-or-later", Some("builtin"), true));
+        assert_eq!((by("ytdlp").version.as_str(), by("ytdlp").latest.as_deref(), by("ytdlp").license, by("ytdlp").source), ("2026.10.26", Some("2026.11.20"), "Unlicense", Some("bundled")));
+        assert_eq!((by("ffmpeg").version.as_str(), by("ffmpeg").license, by("ffmpeg").source), ("9.0.2", "GPL-3.0-or-later", Some("bundled")));
+        assert_eq!((by("aria2").version.as_str(), by("aria2").ok, by("aria2").source), ("", false, Some("custom")));
+        assert_eq!((by("deno").version.as_str(), by("deno").license, by("deno").runtime, by("deno").source), ("2.9.8", "MIT", Some("deno"), Some("bundled")));
+        // 没过的那一版还是最新版：提醒「2026.11.20 没过，换回了现在用的这一版」
+        assert_eq!(e.rolled_back, Some(Reverted { key: "ytdlp", from: "2026.11.20".into(), to: "2026.10.26".into(), at: 1796262700000 }));
+        // 界面要的字段名
+        let v = serde_json::to_value(&e).unwrap();
+        for k in ["version", "autoUpdate", "lastCheck", "checking", "updating", "rolledBack", "parts"] {
+            assert!(v.get(k).is_some(), "{k}");
+        }
+        assert_eq!(v["rolledBack"]["key"], "ytdlp");
+        assert!(v["parts"][0].get("latest").is_none() && v["parts"][1]["latest"] == "2026.11.20" && v["parts"][1]["holder"] == "yt-dlp contributors");
+        // 出了更新的一版：不再提那次没过的，卡片上写「有新版」
+        update_state(&data, |s| s.latest = Some("2026.11.23".into()));
+        let e = parts(&tools, &data, false).await;
+        assert_eq!((e.rolled_back, e.parts[1].latest.as_deref(), e.auto_update), (None, Some("2026.11.23"), false));
+        // 正在装：下到一半有进度，下完（在自检）没有
+        *INSTALLING.lock().unwrap() = Some(("2026.11.23".into(), 21, Some(50)));
+        assert_eq!(parts(&tools, &data, true).await.updating, Some(Updating { key: "ytdlp", to: "2026.11.23".into(), progress: Some(0.42) }));
+        *INSTALLING.lock().unwrap() = Some(("2026.11.23".into(), 50, Some(50)));
+        assert_eq!(parts(&tools, &data, true).await.updating.unwrap().progress, None);
+        *INSTALLING.lock().unwrap() = None;
+    }
 
     const SUMS: &[u8] = include_bytes!("../testdata/yt-dlp-2026.10.26/SHA2-256SUMS");
     const SIG: &[u8] = include_bytes!("../testdata/yt-dlp-2026.10.26/SHA2-256SUMS.sig");
