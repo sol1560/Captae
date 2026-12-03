@@ -9,7 +9,7 @@ Captae 是 macOS 上的本地媒体获取和管理工具。它分成四块：桌
 ## 1. 目录
 
 ```
-crates/captae-core        核心库：下载引擎、队列、素材库、转换、字幕、预设、登录状态、发给 AI、MCP、本地控制接口、插件宿主
+crates/captae-core        核心库：Captae Engine（站点解析 sites/、各下载引擎 engine/）、队列、素材库、转换、字幕、预设、登录状态、发给 AI、MCP、本地控制接口、插件宿主
 crates/captae-cli         命令行 captae：MCP stdio、Native Messaging 宿主、probe / download / update / engine / status 等
 apps/desktop/src-tauri    桌面端的 Rust 外壳（Tauri 2）：窗口、登录窗口、各页面用的命令、Captae 自己的更新（第 15 节）
 apps/desktop/src          桌面端界面（React 19 + Vite），也是插件工具栏面板的源码（extension-popup/）
@@ -73,6 +73,35 @@ Opera 另外写 Chrome 的目录，Chrome for Testing 另外写 Chromium 的目�
 
 ## 4. 下载
 
+### 4.0 Captae Engine 和站点解析（`sites/`，1.0）
+
+下载和处理靠的那一整套叫 **Captae Engine**：Captae 自己做的站点解析，加上 yt-dlp、FFmpeg、aria2、deno 这几个独立的程序（1.0 以前界面上叫「下载引擎」）。
+说法上：说整体时叫 Captae Engine；说到具体是谁读不了时直接说 Captae 或那个网站；说某个程序自己的事时写它的名字（`docs/I18N.md` 8.1）。
+
+- **一个链接交给谁读**：`ytdlp::probe_url`（读取任务、插件的清晰度菜单 `/v1/probe`、AI 助手、订阅、命令行都走它）只管缓存，读交给 `sites::probe`。
+  每个站点一个模块，实现 `sites::Site`：`matches`（认不认这个链接，只看链接、不联网）、`probe`（读出信息；返回 None 表示「这条不归我」，接着问后面的）、
+  `login`（不用 / 带上更好 / 一定要 Captae 里登录哪个网站）、`env`（只发普通请求 / 要能执行网页脚本）、`ready`（这台机器上现在读不读得了）。
+  `sites::registry()` 是登记表，按先后问，第一个认这个链接又读得出来（或者明确读失败）的说了算：
+
+  | 顺序 | 模块 | 认什么 | 登录 | 网页环境 | 怎么读 |
+  |---|---|---|---|---|---|
+  | 1 | `sites/channels.rs` | 微信视频号的链接 | 要腾讯元宝 | 不用 | 4.11。分享链接原样交给元宝，所以排在「理顺链接」之前（`Site::raw`） |
+  | 2 | `sites/xiaohongshu.rs` | 小红书、rednote 的笔记和短链 | 要小红书 | 不用 | 4.10。图文读成图集；视频笔记、没有登录状态时说「不归我」 |
+  | 3 | `sites/douyin/` | 抖音的视频、图集、分享短链 | 不用 | 要 | 4.8。取详情（三条路）再换算 |
+  | 4 | `sites/bilibili.rs` | 哔哩哔哩 | 带上更好 | 不用 | 自己不读，只在 yt-dlp 前后管分 P（4.1） |
+  | 5 | `sites::YtDlp` | 其余所有 | 带上更好 | 不用 | `ytdlp::probe_generic`：yt-dlp `-J`，重试、换客户端、列条目、认直播都在里面 |
+
+  视频号之后先拆跳转包装、理顺链接（`detect::unwrap_remote` / `canonical`），再问后面几个。交回 yt-dlp 以后读失败的，认这个链接的模块可以换个说法
+  （`Site::retell`：小红书图文 yt-dlp 只会说「图片帖」，翻成「要登录」）。交给 yt-dlp 读的站点还能在它前后管三样：这个链接要不要当列表读、
+  读到的单个视频属于哪个列表、给列表里各条起名字（B 站分 P 用，`keeps_playlist` / `playlist_of` / `name_entries`）。
+- **加一个站点**：在 `sites/` 下加一个模块实现 `Site`，登记到 `registry()` 里 yt-dlp 的前面。站点解析编在 Captae 里，版本跟着 Captae（`sites::VERSION`），不单独更新。
+  原来的路径 `captae_core::douyin`、`xiaohongshu`、`channels` 还在（从 `sites` 转出）。
+- **设置里的 Captae Engine 卡**（`updater::parts(tools, 数据目录, 自动更新开没开)`）：五个组成部分（站点解析、yt-dlp、FFmpeg、aria2、deno）各自的版本、
+  来源（`builtin` / `custom` / `managed` / `bundled` / `system`，`Toolbox::source_of`）、许可证名和版权人（照 `licenses/README.md`；aria2 在 macOS、Linux 上按 GPL-3.0-or-later）、找没找到；
+  yt-dlp 另有上次查到的新版、正在装哪一版和下载进度（只看得到本进程在装的）、「新版没过、换回了哪一版」（`state.json` 的 `rolledBack`：装的时候自检没过或者用着出错退回时记，
+  下次更新成功清掉；出了更新的一版以后不再提）。四个程序的版本同时读；yt-dlp 是自动更新装的或安装包自带的时不用运行它。
+  `Toolbox::licenses_dir()` 是许可证全文装在哪个文件夹（各平台的位置见 `licenses/README.md`），「看许可证全文」打开它。
+
 ### 4.1 流程
 
 每个任务的流程固定是：读取信息 → 选清晰度（只有 M3U8）→ 下载 → 格式后处理 → 入库前核对 → 放进素材库 → 预设里的后续步骤。
@@ -116,9 +145,9 @@ yt-dlp、aria2、ffmpeg、HTTP 状态码、io、网络库的报错都先归类�
 | `need_verify` | 机器人检测、Cloudflare 一类的验证、抖音的网页一直不给视频信息（4.8） | `verify` 在网页里确认 |
 | `drm` | DRM 保护（含 YouTube 付费电影、Widevine 加密的 M3U8） | 无 |
 | `geo` | 地区限制 | `retry` |
-| `blocked` | 证书不对、被网络拦截、网站拒绝这个网络（418） | `retry` |
+| `blocked` | 证书不对、被网络拦截、网站拒绝这个网络（418）；没有桌面端的机器上抖音怎么都不给视频信息（4.8） | `retry` |
 | `unavailable` | 已删除、不存在、分享链接失效、直播没留录像 | 无 |
-| `unsupported` | 下载引擎没有这个网站、或者跟不上网站改版；图片帖 | `use_extension` 用浏览器插件在网页里下 |
+| `unsupported` | Captae 读不了这个网站（yt-dlp 没有它、或者跟不上网站改版）；图片帖 | `use_extension` 用浏览器插件在网页里下 |
 | `no_media` | 网页里没有视频或音频 | 无 |
 | `live_upcoming` / `live` | 直播还没开始 / 正在直播（含电台流） | `wait_live` / `record_live` 从现在开始录 |
 | `rate_limited` | 429、请求太频繁 | `auto_retry`：15 分钟后、45 分钟后各自动重试一次 |
@@ -135,7 +164,7 @@ yt-dlp、aria2、ffmpeg、HTTP 状态码、io、网络库的报错都先归类�
   原因：从访达打开时 PATH 里只有系统目录，yt-dlp 找不到 JS 运行时，解不了 YouTube 的验证。找运行时的顺序：设置里指定的 → 安装包自带的 → PATH / Homebrew 的 deno、node、bun。
 - **yt-dlp 用官方目录版**（`Contents/Resources/yt-dlp/`）：单文件版每次启动都把自己解压成新文件，macOS 每次都要重新做安全检查；目录版只在第一次。
   桌面端启动时在后台把各个外部工具先跑一次（预热），用户第一次下载不用等安全检查。yt-dlp 的查找顺序：设置里指定的 → 自动更新装的 → 安装包自带的 → PATH。
-- **自动更新**（`updater.rs`，设置里可以关；这是 yt-dlp 的，Captae 自己的更新见第 15 节）：每天查一次 GitHub 官方 release（走 Captae 的代理设置）。有新版时：用编译进程序的 yt-dlp 官方公钥（钉死指纹）验证 `SHA2-256SUMS.sig` →
+- **自动更新**（`updater.rs`，设置里可以关；这是 Captae Engine 里 yt-dlp 的，站点解析跟着 Captae 的版本走，Captae 自己的更新见第 15 节）：每天查一次 GitHub 官方 release（走 Captae 的代理设置）。有新版时：用编译进程序的 yt-dlp 官方公钥（钉死指纹）验证 `SHA2-256SUMS.sig` →
   核对 `yt-dlp_macos.zip` 的 SHA256 和签过名的清单一致 → 版本号只许数字和点 → 解压到 `<数据目录>/engines/yt-dlp/<版本>/` → 检查代码签名（没有就加本地签名）→
   自检（`--version` 对得上，再读一个固定的公开视频）→ 通过了才切换，保留上一个版本。新版在使用中出「组件 / 未知」错误时当场体检，确认是新版的问题就退回并记下坏版本（每日检查不再装它）。
   任何一步失败都只记进 `engines/yt-dlp/state.json`，继续用原来的版本。设置 › 关于里能看版本、上次检查时间，能手动「检查更新」。命令行 `captae update` / `captae engine` 也行。
@@ -199,16 +228,52 @@ Captae 自己的 HTTP 请求、aria2c（`--all-proxy`）、ffmpeg 和 yt-dlp（`
 - 取消下载任务时删掉下到一半的文件和中间目录；已经进了素材库的文件（任务后面还在跑预设步骤时）不删。下载的断点续传文件、录直播的原始数据在退出时不删，下次接着用。
   移除没下完的任务（失败的）也删；列表里还有同一个链接的任务时不删（中间目录按链接算，可能是它的，比如失败卡片上点「从现在开始录」刚加的那个）。下完的只是从列表里拿掉。
 
-### 4.8 抖音：在看不见的网页里读（`douyin.rs`、`webpage.rs`、桌面端 `page_reader.rs`）
+### 4.8 抖音：取详情（三条路）再换算（`sites/douyin/`、`webpage.rs`、`webpage/cdp.rs`、桌面端 `page_reader.rs`）
 
-yt-dlp（2026.11.23）的抖音提取器只带视频编号去请求 `/aweme/v1/web/aweme/detail/`，抖音要网页自己算的签名参数（a_bogus 等），不带就回 403、模拟 Safari 时 504，
-cookies 多新、登没登录都一样（源码里写着 TODO）。网页自己请求到的详情里有各档清晰度的 mp4 直链（h264 / h265 + aac，不带 Referer 也能下），所以桌面端改成从网页里拿：
+yt-dlp（2026.11.23）的抖音提取器只带视频编号去请求 `/aweme/v1/web/aweme/detail/`，抖音要网页自己算的签名参数，不带就回 403、模拟 Safari 时 504，
+cookies 多新、登没登录都一样（源码里写着 TODO）。这个接口的回复里有各档清晰度的 mp4 直链（h264 / h265 + aac，不带 Referer 也能下），所以抖音由 Captae 自己读，分两层：
+**取详情**（`detail.rs`，拿到这个接口的回复原文）和**换算**（`convert.rs`，回复换成 yt-dlp 的信息 JSON 或图集）。三条路拿到的是同一个接口的回复，换算只有一份。
 
-- **什么时候走这条路**：`ytdlp::probe_url` 开头先问 `douyin::probe`：桌面端（登记了看不见的网页）、链接是抖音的视频（`douyin.com/video/<id>`、`iesdouyin.com/share/video/<id>`、`?modal_id=<id>`）
-  或分享短链（`v.douyin.com`，先跟一次跳转）。图集、直播、命令行、桌面端没开时 MCP 和插件宿主自己读、手机端，照旧交给 yt-dlp。读取任务、插件的清晰度菜单（`/v1/probe`）、AI 助手都走 `probe_url`，不用分别改。
-- **看不见的网页**（`page_reader.rs`）：单独一个从不显示的窗口，一块 webview，和登录窗口的网站那块同一份存储（登录过、验证过的状态都在）、同样的 User-Agent 和拦截规则，什么命令都不能调。
+- **什么时候归这里读**：链接是抖音的视频（`douyin.com/video/<id>`、`iesdouyin.com/share/video/<id>`、`?modal_id=<id>`）、图集（`/note/<id>`、`share/note/`、`share/slides/`）
+  或分享短链（`v.douyin.com`，先跟一次跳转），而且这台机器上有任何一种取详情的办法（`detail::ways`，`douyin::handles` 也是看它）。
+  一种都没有（手机端；没有 deno 也没配浏览器的命令行）和直播，照旧交给 yt-dlp。
+- **取详情按这台机器上有什么依次试**（1.0，验证见 `work/1.0/spikes/s5/RESULT.md`）：
+
+  | | 什么时候用 | 做法 | 量到的 |
+  |---|---|---|---|
+  | 隐藏网页 `Via::Page` | 桌面端（登记了 `webpage::reader()`）。有它就只用它 | 在看不见的 webview 里打开视频页，接住网页自己请求到的详情（下面几条） | 一般 2–4 秒 |
+  | deno 签名 `Via::Signed` | 没有桌面端、有 deno（命令行、MCP 自己起的进程、服务器） | `sign.rs`，见下 | 热的时候 1–2 秒，第一次约 4–6 秒 |
+  | 无界面浏览器 `Via::Browser` | 上一条连着失败（两次），而且设了环境变量 `CAPTAE_BROWSER` | `webpage/cdp.rs`，见下 | 热 2 秒左右，空缓存 5–16 秒；浏览器读取时占 600–900 MB 内存 |
+
+  后两条都不行：报 `blocked`「抖音没给出视频信息。这台机器上读抖音要 Captae 桌面端，或者带浏览器的服务器镜像」（配了浏览器也不行时说「过一会儿再试」），
+  并用搜索引擎爬虫的 User-Agent 请求一次视频页，从 `ld+json` 里读出标题、作者、封面、时长放进 `Failure.known`（`crawler.rs`；这份网页里没有视频地址，只能让失败的任务有标题和封面，
+  队列读取那一步把它写到任务上）。
+- **deno 签名**（`sign.rs`、`sign_env.js`）：
+  1. 请求 `https://www.douyin.com/light/<编号>`（嵌入用的网页，不用过脚本验证），回复头里发 `ttwid`、`UIFID_TEMP` 等访客 cookie。这是没登录的访客标识，不是账号。
+     按出口（代理设置算出的 12 位）存 1 小时，在内存和 `<数据目录>/cache/douyin/visitor-<出口>.json` 里；用着失败就重取。
+  2. 抖音网页里的 `security-secsdk/runtime_bundler_<项目号>.js` 会给每个请求加 `timestamp` 和 `x-secsdk-web-signature`。**它是抖音的代码，运行时现取、不进仓库**：
+     地址从 light 页的 HTML 里找（`find_script`，找不到用写死的默认地址；只认 https 的普通主机名），存 2 小时（它的 `Cache-Control` 就是 2 小时），在内存和 `cache/douyin/secsdk-runtime.json` 里。
+     另起一个 deno 进程执行它：`deno run --no-prompt --no-config --no-lock --no-npm --no-remote --ext=js -`，**不给任何权限**（不能联网、读写文件、读环境变量、起进程、取远程模块），
+     脚本和假的浏览器环境（`sign_env.js`，Captae 自己写的：window / document / navigator / 只记账不联网的 XMLHttpRequest）从标准输入喂进去，最多 15 秒。
+     不读脚本里的算法，只看它往详情请求的地址后面加了什么；交回来的地址只认「原来那个接口、原来的参数一个没变、另外多了签名」的（`same_request_signed`）。
+     假环境里脚本要了而没有的项记在结果的 `missing` 里，签不出来时写进日志，抖音改了脚本以后照它来改 `sign_env.js`。
+     `Deno` 这个全局对象留着（拿掉以后 deno 2.9.8 自己的内部代码会出错）；脚本里没人接的 Promise 出错、定时器里抛的错照浏览器的来，不让进程退出。
+     只认 deno：node、bun、QuickJS 没法不给权限。
+  3. 带着签好的地址、访客 cookie、脚本写的 `x-web-secsdk-uid`、请求头 `uifid`，请求详情接口。参数表（`sign::params`）是 2026-12-03 从真网页的请求里抄的，和 User-Agent、假环境里的 navigator 是同一套（Linux 上的 Chrome）。
+  - 一次不行就把访客 cookie 和脚本都重取、再来一次；两次都不行才算这一路失败。
+  - 靠的是抖音今天的校验方式：详情接口现在不要 `a_bogus`（带了假环境里算的反而回空），要 `uifid` 和 `x-secsdk-web-signature`。哪天变了这一路就不行，所以后面留着浏览器那一路。
+  - 没测到的：访客 cookie 和签名能用多久、同一个出口一天读几百上千次会不会被限、机房 IP 和大陆出口（只在印尼的出口上测过）。
+- **无界面浏览器**（`webpage/cdp.rs`，`webpage::Reader` 的另一种实现）：浏览器程序由环境变量 `CAPTAE_BROWSER` 指（`chromium-headless-shell` / `chrome-headless-shell`，或者完整的 Chromium / Chrome，
+  后者加 `--headless=new`），没设就没有这一路；带浏览器的服务器镜像是第 3 阶段的事。读一次起一个、读完就关，数据目录是 `<数据目录>/cache/headless`（Captae 自己的，不是用户的浏览器），同一时间只读一个网页。
+  回复正文直接从调试接口（CDP）的 Network 域拿，不往页面里挂脚本。两处必须改的：User-Agent 里的 `HeadlessChrome` 换成 `Chrome`、加 `--disable-blink-features=AutomationControlled`，不改时详情请求全是 403。
+  不让网页加载 `*bdms*`（`Network.setBlockedURLs`）：网页的详情请求就不带 a_bogus，S5 实测照常开网页有两段时间几乎全被拦，挡掉以后同一时段 29/29。
+  调试接口走本机回环上的 WebSocket，只用到连上、发文本、收文本，自己写了最小的一份，没加依赖。被拦 3 次重开、最多开 3 次、每次最多等 20 秒，和桌面端一样；都不行报 `blocked`（没处验证）。
+- **看不见的网页**（桌面端 `page_reader.rs`）：单独一个从不显示的窗口，一块 webview，和登录窗口的网站那块同一份存储（登录过、验证过的状态都在）、同样的 User-Agent 和拦截规则，什么命令都不能调。
   打开 `https://www.douyin.com/video/<id>`，页面一开始挂的脚本（`webpage::init_script`）包住 fetch 和 XHR，接住详情接口的回应，跳到 `https://captae-page.invalid/r?u=<接口地址>#<回应 base64url>`，
   桌面端在导航检查里认出这个地址、拦下（网页不动），取出回应。页面不能调 Tauri 命令，所以用跳转把内容交出来；`.invalid` 永远不会真的打开。
+- **图集也打开 `/video/<编号>`**（1.0 改的）：`/note/<编号>` 的数据是服务器直接写在网页里的，网页根本不请求详情接口；用视频页的地址打开时网页先请求详情（回复里带 `images`），然后自己跳去 `/note/`。
+  2026-12-03 两边都实测过：Chromium 里（S5），和藏着窗口的开发版桌面端里（WKWebView）。后者用两条公开图集，打开 `/note/` 各开 3 次、等满 20 秒，一次详情请求都没有，报 `need_verify`；
+  改成 `/video/` 以后两条都是第一次开网页就读到。也就是 0.5.0 的抖音图集在桌面端其实读不到（当时只用本机的假数据测过）。
 - **出不了声**：Tauri 不让关自动播放（wry 默认开着），这块 webview 两层静音：脚本把 `HTMLMediaElement` 的 `muted` 锁成 true、`AudioContext` 一建好就挂起；
   macOS 12 起再用 WKWebView 的 `setAllMediaPlaybackSuspended:` 把媒体播放整个停住，Windows 用 WebView2 的 `IsMuted`，Linux 用 WebKitGTK 的 `is-muted`，每次开始载入都再来一次。
   实测（本机测试页每秒都试着取消静音、重新播放）：媒体一直是静音、停住的，WebAudio 一直是 suspended。后台不限流（`background_throttling` Disabled，macOS 14 起生效），窗口从不显示网页也照常跑。
@@ -216,12 +281,16 @@ cookies 多新、登没登录都一样（源码里写着 TODO）。网页自己�
   窗口建好以后留到退出 Captae（macOS 上 wry 销毁 webview 会泄漏一块，见 5.1「关窗先卸掉网页」）。
 - **被抖音拦下**：网页自己的详情请求有时回 `Blocked by ArgusSecurityPlugin Sign Invalid`（网页改播推荐流）。同一个网页里被拦 3 次就不等了，重新打开，最多开 3 次，每次最多等 20 秒；
   都不行报 `need_verify`（在登录窗口里打开一次抖音网页，读取用的是同一份存储）。实测读一次一般 2–4 秒；离屏连开 8 次被拦 3 次，重开一次都拿到了。
-- **换成 yt-dlp 的信息 JSON**（`douyin::to_info`）：格式表照 yt-dlp `_parse_aweme_video_app`：每档 `bit_rate` 一个格式，h265 照标，字节自家的 bytevc2（h266）不要，
+  桌面端的隐藏网页要不要也挡掉 `bdms`（同一个回复，挡掉以后在 Chromium 里不再被拦）没试：WKWebView 这边要改拦截规则，留到后面。
+- **换成 yt-dlp 的信息 JSON**（`convert::to_info`）：格式表照 yt-dlp `_parse_aweme_video_app`：每档 `bit_rate` 一个格式，h265 照标，字节自家的 bytevc2（h266）不要，
   带水印的 `download_addr`（720×720 方块）不要；镜像地址先用 CDN 的。码率比最好的 h264 还低的 h265 也不要：抖音的 2160p、1440p 多半是低码率 h265（4K 只有 2.4 Mbps，1080p 的 h264 有 5.8 Mbps），
   存成 MP4 时又优先 h264，留着的话清晰度菜单最前面是「2160p」、选了下到的却是 1080p。格式只带 `Referer`，User-Agent 交给 yt-dlp（带登录状态时它按 `--impersonate` / `--user-agent` 定）。
-  标题取简介里第一个话题（#）、@人 之前的部分，完整的放进简介。之后选清晰度、下载、转格式、入库都照旧走 `--load-info-json`。详情说视频没了（`aweme_detail` 是 null）报 `unavailable`，是图集报图片帖。
-- **信息过期**：直链几小时后失效，下载前信息超过 30 分钟（排队、暂停久了）时 yt-dlp 自己重新解析会失败，所以抖音的任务这时从网页重新读一次（`queue.rs` 下载那一步）。
-- Windows、Linux 编译通过，没在真系统上跑过：网页那块用登录存储的目录（`<数据目录>/login-store`），设置和登录窗口那块一样（WebView2 同一个用户数据目录的几块 webview 设置必须一致）。
+  标题取简介里第一个话题（#）、@人 之前的部分，完整的放进简介。之后选清晰度、下载、转格式、入库都照旧走 `--load-info-json`。详情说视频没了（`aweme_detail` 是 null）报 `unavailable`；图集走 `to_gallery`（4.10）。
+- **信息过期**：直链几小时后失效，下载前信息超过 30 分钟（排队、暂停久了）时 yt-dlp 自己重新解析会失败，所以抖音的任务这时重新读一次（`queue.rs` 下载那一步，走同一个入口，哪条路都行）。
+- **测试**：签名那一路用本机的假抖音和假签名脚本测整条流程（`sign.rs`、`detail.rs` 的测试：访客 cookie 和脚本各取几次、失败重取、默认地址、假脚本试着读文件 / 读环境变量 / 联网都被拒绝），
+  这台机器上没有 deno 时这几个测试跳过。调试版的开关 `CAPTAE_TEST_DOUYIN_ORIGIN=http://127.0.0.1:端口` 把抖音网页改到本机的测试服务上（只认 127.0.0.1）。
+  真链接（2026-12-03，印尼的出口，不登录）：命令行在 macOS 和 Ubuntu 22.04 容器里读 8 条公开视频、2 条图集并各下 10 秒，结果在 `work/1.0/p1/b/RESULT.md`。
+- Windows、Linux 的隐藏网页编译通过，没在真系统上跑过：网页那块用登录存储的目录（`<数据目录>/login-store`），设置和登录窗口那块一样（WebView2 同一个用户数据目录的几块 webview 设置必须一致）。
 
 ### 4.9 只下一段（GitHub issue #4，2026-11-29）
 
@@ -244,19 +313,20 @@ AI 助手 `download` 的 `start` / `end` / `precise`（秒或「1:23」，错的
 - **界面**：任务的 `fmt` 后面写「只下 1:23–4:56」（下载列表、详情、插件面板都直接显示 `fmt`），任务上另有 `section` 字段。测试：`model::section_tests`、`ytdlp::tests::args_section`、`agent::tests::section_args`、
   `library::tests::clips_are_not_downloaded`、端到端 `tests/e2e.rs` 的 `section_download`（网页、直链、M3U8、AI 工具、开始超过时长各一次）。
 
-### 4.10 图集：小红书图文、抖音图集（`engine/gallery.rs`、`xiaohongshu.rs`、`douyin.rs` 的 `to_gallery`、`live_photo.rs`，2026-11-30，参考 sdown）
+### 4.10 图集：小红书图文、抖音图集（`engine/gallery.rs`、`sites/xiaohongshu.rs`、`sites/douyin/convert.rs` 的 `to_gallery`、`live_photo.rs`，2026-11-30，参考 sdown）
 
-桌面端粘小红书图文笔记、抖音图集的链接也能下（原来报「这是图片帖，用插件下」）。命令行、AI 助手交来的也一样（抖音要看不见的网页，只有桌面端开着时才读得了）。
-- **读取**（`ytdlp::probe_url` 里、yt-dlp 之前）：结果是 `Probed::Gallery`（标题、作者、帖子地址、网站、来源头、每张的原图 / 备用地址 / 实况视频）。
+粘小红书图文笔记、抖音图集的链接也能下（原来报「这是图片帖，用插件下」）。桌面端、命令行、AI 助手、服务器都一样（1.0 起：抖音不靠桌面端也能读，见 4.8；小红书只看有没有登录状态）。
+- **读取**（站点解析的登记表里、yt-dlp 之前，4.0）：结果是 `Probed::Gallery`（标题、作者、帖子地址、网站、来源头、每张的原图 / 备用地址 / 实况视频）。
   - 小红书：短链先跟一次；带这个网站的登录状态请求笔记网页，读 `window.__INITIAL_STATE__`（JS 字面量，字符串外的 `undefined` 换成 null），`note.noteDetailMap[笔记编号].note`。
     `type` 是 `video` 的交回 yt-dlp；图文的每张从显示地址换成原图 `sns-img-qc.xhscdn.com/<fileId>`（和插件 `sites/xhs.js` 同一条规则），备用一个同尺寸的 JPEG（`?imageView2/2/format/jpg/q/95`，原图是 HEIC 时用它）；
     实况（`livePhoto`）的视频取 `stream.h264[0].masterUrl`。**要登录**：2026-11-30 实测不登录时网页跳到 404（「当前笔记暂时无法浏览」，error_code 300031）或登录页。
-    所以没有 Captae 里的小红书登录状态（没登录，或者设置成从浏览器读，jar 里没有）时不读，交回 yt-dlp：视频笔记它不登录也能下，图文它报「图片帖」，`ytdlp::probe_url` 再翻成「要登录」。
+    所以没有 Captae 里的小红书登录状态（没登录，或者设置成从浏览器读，jar 里没有）时不读，交回 yt-dlp：视频笔记它不登录也能下，图文它报「图片帖」，小红书的模块再翻成「要登录」（`Site::retell`）。
     落到登录页报「要登录」；落到 404 / 300031 报「笔记暂时看不了：可能删了，或者链接不完整」（带着登录状态也会这样）。大陆以外 xiaohongshu.com 会跳到 rednote.com，
     reqwest 换域名跳转时去掉了 Cookie，用 rednote.com 的登录状态再请求一次落到的地址（落到登录页时取 redirectPath）。只认 noteId 对得上的那条笔记；地址只要 http(s)。
-    只在桌面端读（手机上下好的图集现在只会把第一张存进相册，先不做）。
+    只用到普通的请求和登录状态，不用网页环境：1.0 去掉了原来「只在桌面端读」的那一句，命令行和服务器上有小红书的登录状态就能读
+    （那里怎么登录是网页版的事）。手机端不读（`Site::ready` 按 Runner 判断；手机上下好的图集现在只会把第一张存进相册，先不做）。
     测试开关 `CAPTAE_TEST_XHS_ORIGIN=http://127.0.0.1:端口` 把笔记网页改到本机的测试服务上读（只认 127.0.0.1）。
-  - 抖音：`/note/<id>`、`share/note/`、`share/slides/` 和跳到它们的短链，从看不见的网页里读详情（同视频）；`images` 不空就是图集，每张在 `url_list` 里挑 JPEG 那一档（`download_url_list` 带水印不要），
+  - 抖音：`/note/<id>`、`share/note/`、`share/slides/` 和跳到它们的短链，取详情的办法和视频一样（4.8，在网页里读时打开的也是 `/video/<id>`）；`images` 不空就是图集，每张在 `url_list` 里挑 JPEG 那一档（`download_url_list` 带水印不要），
     实况的视频在 `images[i].video.play_addr`。
 - **下载**（`queue.rs` 的 `run_gallery`）：存进「图片 › Captae › 帖子标题」，`01.jpg`、`02.png`……（扩展名按文件头认，服务器常给 octet-stream；超过 99 张时三位数）。
   一次 3 张，每张试 3 次（原图不行试备用地址；原图是 HEIC 时先用 JPEG 备用，备用怎么都下不了就留着 HEIC）；先写 `.part` 再改名；按文件头认不出的（CDN 给了 200 的错误页）算没下成，
@@ -273,9 +343,9 @@ AI 助手 `download` 的 `start` / `end` / `precise`（秒或「1:23」，错的
 - **没做的**：计划里的「在抖音验证窗口里过了验证时，把网页那次请求到的详情留 10 分钟、接着下不用再开看不见的网页」没做：要往验证窗口里注入接回复的脚本，
   而这个脚本交出回复时会让页面跳走，打断正在做的验证。验证过以后看不见的网页和验证窗口用同一份存储，重新读一般一次就过。
 - 实测（隐藏的测试版，`test/b7_real.py`，本机假的小红书笔记）：认成图集、2 张 + 1 张实况、1 张没下成、文件名、素材库一张一条和子素材、系统认实况、「重试这 1 张」只下缺的，都过。
-  真的小红书（要登录）、抖音图集另外实测。
+  真的小红书（要登录）另外实测。真的抖音图集 2026-12-03 实测过两条（6 张、5 张，没有实况）：桌面端的隐藏网页、命令行的 deno 签名都读到，命令行下到的都是 JPEG；实况图的视频还没碰到真的样本。
 
-### 4.11 微信视频号的分享链接（`channels.rs`、`isaac64.rs`、`queue.rs` 的 `run_channels`，2026-11-30，参考 sdown）
+### 4.11 微信视频号的分享链接（`sites/channels.rs`、`isaac64.rs`、`queue.rs` 的 `run_channels`，2026-11-30，参考 sdown）
 
 用户 11-30 定的：视频号要加，配一个醒目的提醒。只认分享链接 `weixin.qq.com/sph/<编号>`；`channels.weixin.qq.com` 的网页版地址拿不到视频，报「只认分享出来的链接」。
 - **借元宝解析**：`login.rs` 的 SITES 加了腾讯元宝（`yuanbao.tencent.com`，登录状态是 `hy_token`，设置里默认列出来、那一行写「元宝账号有被封的先例」）；`login::site_of` 把视频号分享链接对到元宝，
@@ -336,7 +406,7 @@ AI 助手 `download` 的 `start` / `end` / `precise`（秒或「1:23」，错的
 
 ## 5. 登录和人机验证
 
-原则：用户自己登录、自己点验证，Captae 只是把登录状态交给下载引擎。不自动破解验证码，不绕过 DRM。登录状态有三个来源，按这个顺序用：
+原则：用户自己登录、自己点验证，Captae 只是把登录状态交给 Captae Engine（yt-dlp 和各站点的解析）。不自动破解验证码，不绕过 DRM。登录状态有三个来源，按这个顺序用：
 
 1. **浏览器插件带来的**：插件发下载、读取信息、发给 AI 时带上这个网站（标签页的主域名 + 媒体地址的主机名）的 cookies 和浏览器的 User-Agent。
    工具栏面板有「带上这个网站的登录状态」开关，按网站分别记，默认开。只给这一次用，不写进 `queue.json`、不进任务记录和错误原文、不给 AI 助手。
@@ -860,6 +930,7 @@ assets/               字体（Geist）、上手引导的剧照、站点图标
   - `<数据目录>/eval.js`：写进去的 JS 会在主窗口里执行一次（自动化走查界面用；结果用 `invoke('js_log', …)` 写进日志再读）。
   - `<数据目录>/login-test.json`：登录窗口的测试钩子（在网站那块或工具条里执行 JS、让网站那块跳到某个网址、往存储里放假的登录 cookie、列出 cookie 名字、改窗口大小、关窗……）。
     `{"pageRead": "网址", "secs": 8}` 让看不见的读取网页（4.8）打开一个网址、等满几秒，测它出不出声、读完停没停。
+  - `CAPTAE_TEST_DOUYIN_ORIGIN=http://127.0.0.1:端口`：抖音的 light 页、签名脚本、详情接口、爬虫页都改到本机的测试服务上（4.8，只认 127.0.0.1），不等那 1.5 秒。
     `{"paint": true}` 只让 WebKit 不管窗口被不被挡住都照常画；**不要写 `{"top": true}`**，它会先藏再显示主窗口、浮在最上面。
 - **在别人正用着的电脑上实测**（测试版的窗口要是浮到屏幕上，会被当成自己的 Captae 来用）：
   - 测试版放进自己的 .app 外壳（标识和编译时的一样），Info.plist 写 `LSUIElement`（不进程序坞，用户看不到也点不到）；入口脚本里设 `CAPTAE_HOME`、`CAPTAE_TEST_NO_SHOW`、`CAPTAE_TEST_NO_CLIPBOARD`，不设 `CAPTAE_TEST_ONTOP`。
@@ -1065,7 +1136,7 @@ Linux 的附带程序不放 `/usr/bin`：会和系统的 ffmpeg、aria2c 冲突�
 
 ## 15. Captae 自己的更新（`apps/desktop/src-tauri/src/app_update.rs`）
 
-2026-11-28 加，0.3.0 起有（0.2.0 没有这个功能，0.2.0 的用户要手动下载一次新版）。下载引擎 yt-dlp 的每日更新是另一回事，见 4.3。
+2026-11-28 加，0.3.0 起有（0.2.0 没有这个功能，0.2.0 的用户要手动下载一次新版）。Captae Engine 里 yt-dlp 的每日更新是另一回事，见 4.3。
 手机端不在这里：iOS 走 App Store，Android 的 APK 版发布时另做。
 
 ### 15.1 做法
