@@ -28,6 +28,9 @@ pub mod quant;
 pub mod runtime;
 pub mod search;
 pub mod store;
+// 用 S2 的测试集在正式实现上重算命中率（要真模型，没有就跳过）
+#[cfg(all(test, feature = "vision"))]
+mod eval_tests;
 
 use crate::library::Asset;
 use crate::{tr, Core, Event};

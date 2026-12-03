@@ -250,16 +250,19 @@ const FRAME_HITS: { test: RegExp; hits: [number, number[], number][] }[] = [
 const index = {
   enabled: VIS !== "off",
   have: VIS !== "nomodel" && VIS !== "downloading",
-  downloading: VIS === "downloading" ? { done: 157e6, total: 412e6 } : null,
+  downloading: VIS === "downloading" ? { done: 157e6, total: 412354647 } : null,
   indexed: VIS === "indexing" ? 37 : 128,
   paused: false,
 };
 function indexStatus(ctx: MockCtx) {
-  const total = [...libOf(ctx).values()].filter((a) => a.type === "video" && a.exists).length || 128;
+  // 要看画面的素材：视频和图片（真后端 vision/store.rs 的 ELIGIBLE）
+  const total = [...libOf(ctx).values()].filter((a) => (a.type === "video" || a.type === "image") && a.exists).length || 128;
   const all = Math.max(128, total);
   return {
     enabled: index.enabled,
-    model: { name: "SigLIP 2 base", bytes: 412e6, have: index.have, downloading: index.downloading },
+    // 真后端：这个程序算不算得了（Linux、Windows 上找不到 ONNX Runtime 的库时是 false，界面上不出现搜画面）
+    available: true,
+    model: { name: "SigLIP 2 base", bytes: 412354647, have: index.have, downloading: index.downloading, error: null as string | null },
     indexed: index.have ? Math.min(index.indexed, all) : 0,
     total: all,
     frames: index.have ? (index.indexed >= all ? 4312 : 1260) : 0,
@@ -452,7 +455,7 @@ const d1Handlers: Record<string, MockHandler> = {
   frame_index_set: ({ action, on }, ctx) => {
     if (action === "enable") index.enabled = !!on;
     if (action === "pause") index.paused = !!on;
-    if (action === "download") index.downloading = { done: 0, total: 412e6 };
+    if (action === "download") index.downloading = { done: 0, total: 412354647 };
     if (action === "cancel") index.downloading = null;
     if (action === "delete") Object.assign(index, { have: false, downloading: null, indexed: 0 });
     if (action === "rebuild") index.indexed = 0;
