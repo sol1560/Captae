@@ -156,6 +156,23 @@ extension AppModel {
     }
   }
 
+  /// 正在放的（或者正在准备放的）那一条，素材库和搜索两边都不看它了（换选了别的、窄屏上退回了网格）：停下来。
+  /// 不然声音还在响，却没有哪里能让它停。开合、转向不换选中的那一条，不受影响
+  func settleStage() {
+    // 演示数据（设计稿截图）自己摆场面，不管
+    guard !isDemo else { return }
+    let shown = { (r: AssetRef?) in r != nil && (r!.same(self.librarySelection) || r!.same(self.searchSelection)) }
+    if stage.prepFor != nil, !shown(stage.prepFor) {
+      playTask?.cancel()
+      stage.prep = nil
+      stage.prepFor = nil
+    }
+    if stage.current != nil, !shown(stage.current) {
+      playTask?.cancel()
+      stage.stop()
+    }
+  }
+
   /// 系统播放器按扩展名多半能放的那几种（电脑端太旧、问不了编码时用）
   static func playsByName(_ fmt: String) -> Bool {
     ["MP4", "MOV", "M4V", "M4A", "MP3", "AAC", "WAV"].contains(fmt.uppercased())
@@ -330,10 +347,14 @@ extension AppModel {
         }
       let fail = e.state == .failed ? Failure(code: .unknown, message: e.error ?? String(localized: "这次导出没有成功"), action: FailAction(rawValue: "none")) : nil
       // 编号挪到高位：和电脑上下载任务的编号不撞
-      let job = Job(
+      // 封面用原素材的（素材库这一页里有就有，没有就是空的底）
+      let from = e.assetId.flatMap { id in shelves[device]?.assets.first { $0.id == id } }
+      var job = Job(
         id: (JobID(1) << 61) + e.id, title: e.title, src: String(localized: "按剪辑方案导出"), url: "", eng: .ytDlp,
         fmt: String(localized: "按剪辑方案导出"), state: state, phase: e.state == .done ? .done : .merge, fail: fail,
         merge: e.percent, assetId: e.assetIds.first)
+      job.thumb = from?.thumb
+      job.audio = from?.kind == .audio
       return DownloadItem(job: job, placement: .computer, device: device, export: e.id)
     }.filter { $0.job.state != .failed || $0.job.fail != nil }
   }

@@ -251,9 +251,9 @@ final class AppModel {
   var posture: Posture = .none
   @ObservationIgnored var hingeTask: Task<Void, Never>?
   /// 素材库第二格里看的那一条（窄的时候它盖在网格上面，够宽时在右格）。开合前后是同一条
-  var librarySelection: AssetRef?
+  var librarySelection: AssetRef? { didSet { settleStage() } }
   /// 搜索页第二格里看的那一条
-  var searchSelection: AssetRef?
+  var searchSelection: AssetRef? { didSet { settleStage() } }
   /// 预览和播放：整个 App 一份
   let stage = StageSession()
   /// 正在做的剪辑
