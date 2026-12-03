@@ -51,6 +51,8 @@ pub mod tasks;
 pub mod tools;
 pub mod updater;
 pub mod util;
+// 搜画面（1.0 第 2 阶段 C 块）：本机的图文向量模型、抽帧和建索引的后台队列、按文字查画面。算向量的那部分在 vision 特性后面
+pub mod vision;
 // 插件交来的存网页、复刻整站入库（经插件宿主和本机控制接口），只有桌面端用
 #[cfg(feature = "desktop")]
 pub mod web;

@@ -72,6 +72,8 @@ pub struct Inner {
     logins: Mutex<login::Logins>,
     /// 素材库 AI 分类：等用户确认的整理结果、自动归类排队（categorize.rs）
     pub(crate) categorize: crate::categorize::State,
+    /// 搜画面：模型下载的进度、读进内存的向量、后台队列的把手（vision/）
+    pub(crate) vision: crate::vision::State,
 }
 
 #[derive(Clone)]
@@ -262,6 +264,7 @@ impl Core {
             login_store: RwLock::new(None),
             logins: Mutex::new(logins),
             categorize: Default::default(),
+            vision: Default::default(),
         }));
         if o.restore {
             core.restore_queue();

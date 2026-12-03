@@ -347,6 +347,8 @@ impl Library {
         add("assets", "category_by", "category_by TEXT NOT NULL DEFAULT ''")?;
         add("tags", "by", "by TEXT NOT NULL DEFAULT 'user'")?;
         db.execute_batch("CREATE INDEX IF NOT EXISTS assets_category ON assets(category_id)")?;
+        // 搜画面的三张表（帧的向量、每条素材看过没有、开关），见 vision/store.rs
+        db.execute_batch(crate::vision::store::SCHEMA)?;
         Ok(())
     }
 
