@@ -7,6 +7,7 @@
 // 原文都用 N_ 标出来，显示时 t()（模块顶层不能直接调 t()，词表那时还没加载）
 import { N_, type Key } from "@/i18n";
 import { platform } from "./bridge";
+import { WEB } from "@/web/env";
 
 export const isMac = platform === "mac";
 
@@ -22,7 +23,8 @@ export function modKey(e: { metaKey: boolean; ctrlKey: boolean }): boolean {
 }
 
 /** 「在访达中显示」这一类（菜单项、按钮） */
-export const REVEAL: Key = platform === "mac" ? N_("在访达中显示") : platform === "win" ? N_("在文件资源管理器中显示") : N_("在文件管理器中显示");
+// D2 网页版：没有文件管理器，这个位置上是「下载到这台设备」
+export const REVEAL: Key = WEB ? N_("下载到这台设备") : platform === "mac" ? N_("在访达中显示") : platform === "win" ? N_("在文件资源管理器中显示") : N_("在文件管理器中显示");
 /** 「复制文件」的说明和复制好以后的提示：能粘贴到哪里（不点具体剪辑软件的名字：各家收不收粘贴来的文件没逐个试过） */
 export const COPY_FILES_TIP: Key = platform === "mac" ? N_("粘贴到剪辑软件或访达里") : platform === "win" ? N_("粘贴到剪辑软件或文件资源管理器里") : N_("粘贴到剪辑软件或文件管理器里");
 export const COPIED_FILES_TIP: Key =

@@ -1,0 +1,147 @@
+/* 合并后的搜索（1.0 设计稿 D1）：一个框搜三样，结果分三组，从最确定的排到最不确定的：
+ * 标题和标签（网格，先只列两行）→ 字幕里说到的（CueHits.tsx，样式在 library.css）→ 画面相近的（FrameHits.tsx）。
+ * 三组的小标题是同一种（.lib-cues-head）。画面那一组的小标题右边一直写着「不一定都对」。 */
+
+/* 标题和标签那一组的小标题、「显示全部」 */
+.lib-sec-head {
+  margin: 6px 2px 0;
+  min-height: 26px;
+}
+.lib-sec-all {
+  display: inline-block;
+  margin: 10px 2px 0;
+}
+/* 网格后面跟着别的组时，组和组之间空开一点 */
+.lib-grid + .lib-cues,
+.lib-sec-all + .lib-cues {
+  margin-top: 22px;
+}
+.lib-cues + .lib-cues {
+  margin-top: 4px;
+}
+.lib-col > .cp-topbar + .lib-cues {
+  margin-top: 6px;
+}
+
+/* 画面相近的 */
+.lib-fr-hint {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.lib-fr-note {
+  align-items: flex-start;
+  margin-bottom: 8px;
+  padding: 10px 8px 10px 12px;
+}
+.lib-fr-note > svg {
+  margin-top: 1px;
+  color: var(--ink-3);
+}
+.lib-fr-note > .ui-button {
+  align-self: center;
+}
+.lib-fr-note .cp-tprog {
+  width: 100%;
+  max-width: 420px;
+  margin-top: 8px;
+}
+.lib-fr-note .grow small {
+  margin-top: 1px;
+}
+/* 一条素材下面的一排小图：只排一行，放不下的收在「这条里还有 N 张」里 */
+.lib-fr-group {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 10px 12px 10px;
+}
+.lib-fr-title {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: default;
+}
+.lib-fr-title:focus-visible {
+  outline: 2px solid var(--aui-focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.lib-fr-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  grid-auto-rows: 0;
+  grid-template-rows: auto;
+  column-gap: 6px;
+  overflow: hidden;
+  margin: 8px 0 2px !important;
+  padding: 0;
+  list-style: none;
+}
+.lib-fr {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--well);
+  cursor: default;
+  transition: transform var(--t-press) var(--ease-out-quad);
+}
+.lib-fr img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.lib-fr .dur {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  padding: 3px 5px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.55);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  color: #fff;
+  font: 500 10.5px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+/* 悬停只出描边（和网格卡片一样，不抬起不放大）；按下缩一点 */
+.lib-fr::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.9), inset 0 0 0 2.5px rgba(0, 0, 0, 0.25);
+  opacity: 0;
+  transition: opacity var(--t-hover) ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .lib-fr:hover::after {
+    opacity: 1;
+  }
+}
+.lib-fr:active {
+  transform: scale(0.97);
+}
+.lib-fr:focus-visible {
+  outline: 2px solid var(--aui-focus);
+  outline-offset: 2px;
+}
+.lib-fr-more {
+  margin: 6px 0 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lib-fr:active {
+    transform: none;
+  }
+}
+
+/* 右栏小预览：播放按钮旁边的「放大」 */
+.lib-bigbtn {
+  left: 50px;
+}

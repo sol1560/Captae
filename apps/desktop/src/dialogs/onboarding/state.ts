@@ -10,17 +10,27 @@ import { notify } from "@/lib/notify";
 import { getPref, setPref } from "@/lib/prefs";
 import { onEvent, useApp } from "@/lib/store";
 import { getDialog, openDialog } from "@/shell/actions";
+import { WEB } from "@/web/env";
 
-export type ItemKey = "dl" | "convert" | "ext" | "agent";
+// D2 网页版：清单多一项「给手机配对」（phone），见下面的 ITEMS
+export type ItemKey = "dl" | "convert" | "ext" | "agent" | "phone";
 export type Ob = { items: Partial<Record<ItemKey, boolean>>; hidden: boolean };
 
 /** 清单的四项，顺序和旧界面一样。label 是原文，显示时 t(label) */
-export const ITEMS: { k: ItemKey; label: Key }[] = [
-  { k: "dl", label: N_("下载第一个视频") },
-  { k: "convert", label: N_("转换一次格式") },
-  { k: "ext", label: N_("装好浏览器插件") },
-  { k: "agent", label: N_("连接 AI 助手") },
-];
+export const ITEMS: { k: ItemKey; label: Key }[] = WEB
+  ? // D2 网页版的清单：没有「连接 AI 助手」，换成部署好以后接着该做的两件事（插件连到这台服务器、手机扫码配对）
+    [
+      { k: "dl", label: N_("下载第一个视频") },
+      { k: "ext", label: N_("把浏览器插件连上来") },
+      { k: "phone", label: N_("给手机配对") },
+      { k: "convert", label: N_("转换一次格式") },
+    ]
+  : [
+      { k: "dl", label: N_("下载第一个视频") },
+      { k: "convert", label: N_("转换一次格式") },
+      { k: "ext", label: N_("装好浏览器插件") },
+      { k: "agent", label: N_("连接 AI 助手") },
+    ];
 
 /** 浏览器插件的连接状态（ext_cmds.rs 的 extension_status：tasks.rs 的 ExtStatus + host） */
 export type ExtStatus = { connected: boolean; lastSeen?: number | null; version?: string | null; browser?: string | null; host?: unknown };
@@ -166,6 +176,16 @@ export function useAutoTick() {
   useEffect(() => {
     if (clients?.some((c) => c.connected || c.lastSeen)) markDone("agent");
   }, [clients]);
+  // D2 网页版：手机配上了（设置 › 手机里出的二维码被扫了）就打勾
+  useEffect(() => {
+    if (!WEB) return;
+    const look = () =>
+      invoke<{ devices: unknown[] }>("remote_status")
+        .then((r) => r.devices.length > 0 && markDone("phone"))
+        .catch(() => undefined);
+    look();
+    return onEvent("remote", look);
+  }, []);
   // 插件：没打勾之前 15 秒看一次（窗口在后台时不看）
   useEffect(() => {
     if (extDone) return;

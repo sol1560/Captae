@@ -1,7 +1,14 @@
-// 素材库：标题是当前看的设备（标题菜单切换，BRIEF 2.1），第一版顶上的「这台手机 / 电脑」分段控件去掉了。
-// 「全部设备」时分两段（电脑、这台 iPhone），选了某台就只看它。类型分段「全部 / 视频 / 音频 / 图片」，两列卡片。
-// 搜索挪到了搜索标签（搜所有设备）。电脑不在线时显示上次看到的内容（变灰）。
-// 长按素材卡是系统的上下文菜单（2.5）。对照桌面端 `pages/Library.tsx`、`screenshots/library.jpg`。
+// 素材库：标题是当前看的设备（标题菜单切换，BRIEF 2.1）。「全部设备」时分两段（电脑、这台 iPhone），选了某台就只看它。
+// 上面是类型分段「全部 / 视频 / 音频 / 图片」，下面一行是分类（电脑 / 服务器上的分类，1.0）和排序；卡片网格。
+// 搜索在搜索标签（搜所有设备）。电脑不在线时显示上次看到的内容（变灰）。长按素材卡是系统的上下文菜单（2.5）。
+// 对照桌面端 `pages/Library.tsx`、`screenshots/library.jpg`。
+//
+// 1.0（PLAN 3B）：这一页是「左网格、右预览」的主从页（Design/PaneSplit.swift）。
+//   够宽（iPhone Duo 展开横放、iPad）：左格是网格，右格是选中那条的预览和详情，分界对齐折痕。
+//     筛选、排序属于网格，留在左格上方，不扫进侧边的工具栏（HIG：控件跟着它管的内容）。
+//   窄（普通 iPhone、iPhone Duo 合上）：只显示网格；点一条，预览盖在上面，返回键在工具栏最前面。
+//   外屏上正在看的素材、播放到哪，展开后原样在右格里：两格是同一棵视图，只换排布。
+//   网格的列数是偶数（折痕不会压在某一列正中），按这一格的宽度算，不看机型。
 import SwiftUI
 
 enum KindFilter: String, CaseIterable, Identifiable {
@@ -23,7 +30,35 @@ enum KindFilter: String, CaseIterable, Identifiable {
 
 struct LibraryView: View {
   @Environment(AppModel.self) private var model
+  @State private var mode: PaneMode = .single
+
+  /// 只显示一格、又选了一条：标题栏换成这条素材，给一个返回键
+  private var detail: DetailTitle? {
+    guard mode == .single, let ref = model.librarySelection else { return nil }
+    let a = ref.asset
+    return DetailTitle(title: a.title, subtitle: [a.src, a.fmt, a.dur].filter { !$0.isEmpty }.joined(separator: " · ")) {
+      model.librarySelection = nil
+    }
+  }
+
+  var body: some View {
+    PaneSplit(mode: $mode, showsSecondary: model.librarySelection != nil) {
+      LibraryGrid()
+    } secondary: {
+      AssetStage(ref: model.librarySelection)
+    }
+    .pageBackground()
+    .deviceTitle(detail: detail)
+    .countCreation("素材库页")
+  }
+}
+
+/// 素材库的网格这一格
+private struct LibraryGrid: View {
+  @Environment(AppModel.self) private var model
+  @Environment(\.paneMode) private var mode
   @State private var kind: KindFilter = .all
+  @State private var width: CGFloat = 370
   /// 长按菜单里点了删除：先问一次（删掉文件，不能撤销）
   @State private var deleting: Asset?
 
@@ -41,17 +76,32 @@ struct LibraryView: View {
   private func offline(_ c: Computer) -> Bool { !c.online || model.shelves[c.id]?.error != nil }
   private var empty: Bool { scope == .phone && model.phoneAssets.isEmpty }
 
+  /// 一行放几张卡：每张至少 150 宽，取偶数（折痕落在两列之间，不压在某一列正中），至少 2 列
+  private var columns: [GridItem] {
+    let fit = Int((width + Spacing.cards) / (150 + Spacing.cards))
+    let n = max(2, fit - fit % 2)
+    return Array(repeating: GridItem(.flexible(), spacing: Spacing.cards), count: n)
+  }
+
+  private func shown(_ a: Asset) -> Bool {
+    kind.matches(a) && (model.libraryCategory == nil || a.category == model.libraryCategory)
+  }
+
+  private func sorted(_ list: [Asset]) -> [Asset] {
+    switch model.librarySort {
+    case .recent: list
+    case .name: list.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    case .size: list.sorted { $0.bytes > $1.bytes }
+    }
+  }
+
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 14) {
         if empty {
           EmptyLibrary { model.tab = .downloads }
         } else {
-          WellSegments(
-            items: KindFilter.allCases.map { .init(value: $0, title: String(localized: String.LocalizationValue($0.rawValue))) },
-            selection: $kind,
-            label: String(localized: "类型")
-          )
+          filters
           ForEach(shownComputers) { computerSection($0) }
           if showPhone {
             phoneSection
@@ -61,22 +111,57 @@ struct LibraryView: View {
       .padding(.horizontal, Spacing.page)
       .padding(.top, 6)
       .padding(.bottom, 20)
+      .onGeometryChange(for: CGFloat.self) { $0.size.width - Spacing.page * 2 } action: { width = $0 }
     }
     // 滚动边缘：柔和的渐隐模糊，不要硬分界线（BRIEF 2.7）
     .scrollEdgeEffectStyle(.soft, for: .all)
-    .pageBackground()
-    .deviceTitle()
     // 手机上的素材按类型在核心里查（分页）；演示数据在这里筛
     .onChange(of: kind) { _, k in model.setLibraryKind(k) }
     // 电脑的素材库：每次看这一页时向电脑要一次（不联网的部分在 RemoteHub 里缓存着封面）
     .task(id: model.effectiveScope) { if !model.isDemo { model.reloadComputerLibrary() } }
     .confirmationDialog(
-      "从这台手机上删掉？", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible,
+      cjk("从这台", model.deviceNoun, "上删掉？"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible,
       presenting: deleting
     ) { a in
       Button("删除", role: .destructive) { model.deleteAsset(a) }
     } message: { _ in
       Text("文件会从 Captae 里删掉。已经存进相册的不受影响")
+    }
+    .countCreation("网格格")
+  }
+
+  // MARK: 筛选和排序（属于网格，跟着网格）
+
+  private var filters: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      WellSegments(
+        items: KindFilter.allCases.map { .init(value: $0, title: String(localized: String.LocalizationValue($0.rawValue))) },
+        selection: $kind,
+        label: String(localized: "类型")
+      )
+      HStack(spacing: 6) {
+        // 分类是电脑 / 服务器上的（手机上的素材没有分类）：没有分类时不出这一颗
+        if !model.categories.isEmpty && scope != .phone {
+          Menu {
+            Picker("分类", selection: Binding(get: { model.libraryCategory }, set: { model.libraryCategory = $0 })) {
+              Text("全部分类").tag(String?.none)
+              ForEach(model.categories, id: \.self) { Text(verbatim: $0).tag(String?.some($0)) }
+            }
+          } label: {
+            FilterChip(icon: "folder", text: model.libraryCategory ?? String(localized: "全部分类"), on: model.libraryCategory != nil)
+          }
+          .accessibilityLabel(Text("分类"))
+        }
+        Spacer(minLength: 0)
+        Menu {
+          Picker("排序", selection: Binding(get: { model.librarySort }, set: { model.librarySort = $0 })) {
+            ForEach(LibrarySort.allCases) { Text($0.title).tag($0) }
+          }
+        } label: {
+          FilterChip(icon: "arrow.up.arrow.down", text: String(localized: String.LocalizationValue(model.librarySort.rawValue)), on: false)
+        }
+        .accessibilityLabel(Text("排序"))
+      }
     }
   }
 
@@ -92,15 +177,15 @@ struct LibraryView: View {
       if off {
         StatusRow(tone: .plain, icon: "wifi.slash", title: cjk("", c.name, String(localized: "现在连不上")), hint: String(localized: "回到同一个 Wi-Fi，打开电脑上的 Captae"))
       }
-      // 全部设备时电脑这段只放最新的 4 个，下面一行「查看全部」切到电脑
-      let all = shelf.assets.filter(kind.matches)
-      grid(scope == .all ? Array(all.prefix(4)) : all, source: .computer, computerID: c.id)
+      // 全部设备时电脑这段只放最新的几个（一行或两行），下面一行「查看全部」切到电脑
+      let all = sorted(shelf.assets.filter(shown))
+      grid(scope == .all ? Array(all.prefix(max(4, columns.count))) : all, source: .computer, computerID: c.id)
         .opacity(off ? 0.45 : 1)
         .saturation(off ? 0 : 1)
         .allowsHitTesting(!off)
         .accessibilityHint(off ? "上次看到的内容，电脑连上以后刷新" : "")
       // 选了这台电脑、翻到底：再读一页
-      if scope == .computer && !off && shelf.assets.count < shelf.total {
+      if scope == .computer && !off && shelf.assets.count < shelf.total && !model.isDemo {
         ProgressView()
           .frame(maxWidth: .infinity)
           .padding(.vertical, 12)
@@ -136,12 +221,12 @@ struct LibraryView: View {
           .padding(.top, 10)
       }
       if model.phoneAssets.isEmpty {
-        Text("这台手机上还没有下载完成的")
+        Text(verbatim: cjk("这台", model.deviceNoun, String(localized: "上还没有下载完成的")))
           .font(.cpMeta)
           .foregroundStyle(Palette.ink3)
           .padding(.horizontal, 4)
       } else {
-        grid(model.phoneAssets.filter(kind.matches), source: .phone)
+        grid(sorted(model.phoneAssets.filter(kind.matches)), source: .phone)
         // 翻到底：再读一页
         if model.phoneAssets.count < model.phoneAssetTotal {
           ProgressView()
@@ -153,16 +238,27 @@ struct LibraryView: View {
     }
   }
 
-  /// `computerID`：电脑那一段的素材属于哪台（点进去以后「存到手机」从它那里下）
+  /// `computerID`：电脑那一段的素材属于哪台（选中以后「存到手机」从它那里下）
   private func grid(_ assets: [Asset], source: LibrarySource, computerID: String? = nil) -> some View {
-    LazyVGrid(columns: [GridItem(.flexible(), spacing: Spacing.cards), GridItem(.flexible(), spacing: Spacing.cards)], spacing: Spacing.cards) {
+    LazyVGrid(columns: columns, spacing: Spacing.cards) {
       ForEach(assets) { asset in
-        NavigationLink(value: Route.asset(asset, source)) {
+        let ref = AssetRef(asset: asset, source: source)
+        let on = mode == .sideBySide && ref.same(model.librarySelection)
+        Button {
+          if let computerID { model.computerID = computerID }
+          model.librarySelection = ref
+        } label: {
           AssetTile(asset: asset)
+            // 并排时右格里正看着的那一张：描一圈强调色（强调色只用在选中上）
+            .overlay {
+              if on {
+                RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(Palette.accent, lineWidth: 2)
+              }
+            }
         }
         // 素材卡按下缩到 .98（MOTION j，审查第 15 条）
         .buttonStyle(.cardPress)
-        .simultaneousGesture(TapGesture().onEnded { if let computerID { model.computerID = computerID } })
+        .accessibilityAddTraits(on ? .isSelected : [])
         .contextMenu {
           AssetMenuItems(asset: asset, source: source) { deleting = asset }
         } preview: {
@@ -172,6 +268,29 @@ struct LibraryView: View {
         }
       }
     }
+  }
+}
+
+/// 网格上方的筛选胶囊：浅灰凹面里的图标 + 文字 + 小箭头（内容层的面，不是玻璃）。选了东西时字和图标加重
+private struct FilterChip: View {
+  var icon: String
+  var text: String
+  var on: Bool
+
+  var body: some View {
+    HStack(spacing: 5) {
+      Image(systemName: icon).font(.system(size: 11, weight: .medium))
+      Text(verbatim: text)
+        .font(on ? .cpMetaMedium : .cpMeta)
+        .lineLimit(1)
+      Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+    }
+    .foregroundStyle(on ? Palette.ink : Palette.ink2)
+    .padding(.horizontal, 10)
+    .padding(.vertical, 7)
+    .background(Palette.well, in: .capsule)
+    .overlay { if on { Capsule().strokeBorder(Palette.line2, lineWidth: 0.5) } }
+    .contentShape(.capsule)
   }
 }
 
@@ -189,11 +308,17 @@ private struct AssetMenuItems: View {
     }
     if source == .computer {
       // 存到手机要远程控制接上以后才有（Engine/RemoteLink.swift）
-      Button("存到手机", systemImage: "arrow.down.to.line") {}
+      Button(cjk("存到", model.deviceNoun), systemImage: "arrow.down.to.line") {}
     } else {
       Button("发到电脑", systemImage: "laptopcomputer.and.arrow.down") { model.openPairing() }
       if let url = model.saver.filesURL(asset.id) {
         Button("在「文件」中查看", systemImage: "folder") { openURL(url) }
+      }
+    }
+    if asset.kind != .image {
+      Button("剪辑", systemImage: "scissors") {
+        model.tab = .library
+        model.libraryPath = [.edit(AssetRef(asset: asset, source: source))]
       }
     }
     if source == .phone {

@@ -10,6 +10,10 @@ import type onboarding from "./locales/en/onboarding.json";
 import type popup from "./locales/en/popup.json";
 import type settings from "./locales/en/settings.json";
 import type subs from "./locales/en/subs.json";
+// 1.0：桌面端的播放器、剪辑、搜画面、Captae Engine 在分册 player
+import type player from "./locales/en/player.json";
+// 1.0：网页版（登录前的几页、主界面里网页版才有的几块）在分册 web
+import type web from "./locales/en/web.json";
 
 export type Key =
   | keyof typeof agent
@@ -20,4 +24,6 @@ export type Key =
   | keyof typeof onboarding
   | keyof typeof popup
   | keyof typeof settings
-  | keyof typeof subs;
+  | keyof typeof subs
+  | keyof typeof player
+  | keyof typeof web;

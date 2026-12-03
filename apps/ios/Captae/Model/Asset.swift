@@ -37,6 +37,8 @@ struct Asset: Identifiable, Codable, Hashable, Sendable {
   var size: String
   /// 「今天 06:55」
   var when: String
+  /// 分类（1.0：电脑 / 服务器上的分类；手机上的素材没有）。远程协议接上以后进 CodingKeys
+  var category: String? = nil
 
   enum CodingKeys: String, CodingKey {
     case id, title, desc, url, page, src, uploader, path, fmt, width, height, bytes, thumb, tags, res, dur, size, when

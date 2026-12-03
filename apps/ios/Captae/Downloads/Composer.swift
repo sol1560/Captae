@@ -40,6 +40,10 @@ struct ComposerCard: View {
   @Binding var format: FormatChoice
   var focus: FocusState<Bool>.Binding
   var onSend: () -> Void
+  /// 点了「粘贴」、链接填进来以后
+  var onPaste: (() -> Void)? = nil
+  /// 只下一段：起止时间；nil = 整条（1.0，交给电脑或服务器下的才有）
+  var section: Binding<ClipSection?>? = nil
 
   @Environment(AppModel.self) private var model
   /// 上架版自动把去向改到了电脑（下面一行橙色小字）
@@ -69,6 +73,10 @@ struct ComposerCard: View {
       }
       .padding(.horizontal, 4)
       .padding(.top, 2)
+
+      if let section, section.wrappedValue != nil {
+        SectionRow(section: Binding(get: { section.wrappedValue ?? ClipSection() }, set: { section.wrappedValue = $0 }))
+      }
 
       toolRow
 
@@ -105,7 +113,10 @@ struct ComposerCard: View {
   private var toolRow: some View {
     HStack(spacing: 4) {
       PasteButton(payloadType: String.self) { strings in
-        if let s = strings.first { text = s }
+        if let s = strings.first {
+          text = s
+          onPaste?()
+        }
       }
       .labelStyle(.iconOnly)
       .buttonBorderShape(.circle)
@@ -189,6 +200,14 @@ struct ComposerCard: View {
           }
         }
       }
+      // 只下一段（1.0）：打开以后输入框下面多一行起止时间；关掉就是整条
+      if let section {
+        Section {
+          Toggle(
+            "只下一段", systemImage: "scissors",
+            isOn: Binding(get: { section.wrappedValue != nil }, set: { section.wrappedValue = $0 ? ClipSection() : nil }))
+        }
+      }
     } label: {
       Chip(icon: nil, text: format.rawValue)
         .fixedSize()
@@ -209,6 +228,37 @@ struct ComposerCard: View {
     .buttonStyle(.circle)
     .disabled(!canSend)
     .accessibilityLabel(target == .computer ? "发到电脑" : "开始下载")
+  }
+}
+
+/// 只下一段：「只下  1:30  到  3:00」，两个时间是等宽数字的小输入框（凹面）。空着的那一头就是开头或结尾
+private struct SectionRow: View {
+  @Binding var section: ClipSection
+
+  var body: some View {
+    HStack(spacing: 8) {
+      Text("只下这一段")
+        .font(.cpMeta)
+        .foregroundStyle(Palette.ink2)
+      field("从头", text: $section.from, label: "从")
+      Text("到")
+        .font(.cpMeta)
+        .foregroundStyle(Palette.ink3)
+      field("结尾", text: $section.to, label: "到")
+      Spacer(minLength: 0)
+    }
+    .padding(.horizontal, 4)
+  }
+
+  private func field(_ prompt: LocalizedStringKey, text: Binding<String>, label: LocalizedStringKey) -> some View {
+    TextField(label, text: text, prompt: Text(prompt).foregroundStyle(Palette.ink4))
+      .font(.cpMono(13, relativeTo: .footnote))
+      .foregroundStyle(Palette.ink)
+      .keyboardType(.numbersAndPunctuation)
+      .multilineTextAlignment(.center)
+      .frame(width: 64)
+      .padding(.vertical, 6)
+      .background(Palette.well, in: .rect(cornerRadius: Radius.sm, style: .continuous))
   }
 }
 
@@ -298,8 +348,14 @@ struct ComposerSheet: View {
           ReadingCard(text: text, target: target, tint: cover ?? Site.tint(url: text), still: model.isDemo, onStop: stop)
             .frame(minHeight: editHeight, alignment: .top)
         } else {
-          ComposerCard(style: .sheet, text: $text, target: $target, format: $format, focus: $focused, onSend: send)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { editHeight = $0 }
+          ComposerCard(
+            style: .sheet, text: $text, target: $target, format: $format, focus: $focused, onSend: send,
+            section: Binding(get: { model.composer?.section }, set: { model.composer?.section = $0 })
+          )
+          .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { editHeight = $0 }
+          // 字和去向写回会话：转成有竖栏的姿态时换成玻璃卡片（ComposerDock），接着用
+          .onChange(of: text) { _, new in model.composer?.text = new }
+          .onChange(of: target) { _, new in model.composer?.target = new }
         }
       }
       .id(phase == .reading)
@@ -376,7 +432,7 @@ struct ComposerSheet: View {
 /// 读取中（BRIEF 2.8 第 7 条）：第一行网站图标 + 链接（一行，截掉中间）；第二行左边扫光的「正在读取视频信息…」
 /// 和已经用了几秒，右边去向；底下一条不确定进度；最右边一个停止按钮（取消这次读取，和发送按钮同一个位置）。
 /// 后面一层流光（2.6）：先是网站的颜色，读到封面后换成封面的颜色，读完就收起；减少动态效果时是一层静止的淡色
-private struct ReadingCard: View {
+struct ReadingCard: View {
   var text: String
   var target: Placement
   var tint: Color

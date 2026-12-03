@@ -72,7 +72,7 @@ targets:
         # 检查脚本要看仓库里 target/ 下的东西在不在
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         SWIFT_EMIT_LOC_STRINGS: NO
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
 
   Captae:
     type: application
@@ -108,7 +108,9 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UIApplicationSupportsIndirectInputEvents: true
-        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # 1.0：放开横屏，加 iPad（四个方向都支持，才能进多窗口和台前调度）。iPhone Duo 的内屏不理会这里声明的方向
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         ITSAppUsesNonExemptEncryption: false
         # 字体：Geist / Geist Mono（OFL 1.1，Vercel 官方 release v1.9.2 的静态字重）；中文交给系统苹方
         UIAppFonts:
@@ -133,8 +135,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.captae.mobile
         PRODUCT_NAME: Captae
-        # 这一轮只做 iPhone；iPad 分栏（计划 4.3）做的时候改成 "1,2"
-        TARGETED_DEVICE_FAMILY: "1"
+        # 1.0：iPhone（含 iPhone Duo）和 iPad。大屏布局只看 size class 和系统给的竖栏位置、折痕区域，不看机型
+        TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         GENERATE_INFOPLIST_FILE: NO
@@ -142,8 +144,8 @@ targets:
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"
       configs:
         Release:
-          # 演示用的开放电影剧照只在 Debug 里（演示路由也只在 Debug 编进去）
-          EXCLUDED_SOURCE_FILE_NAMES: Demo.xcassets
+          # 演示用的开放电影剧照、用剧照做的那段演示片子只在 Debug 里（演示路由也只在 Debug 编进去）
+          EXCLUDED_SOURCE_FILE_NAMES: "Demo.xcassets demo-clip.mp4"
 
   CaptaeShare:
     type: app-extension
@@ -201,7 +203,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.captae.mobile.share
         PRODUCT_NAME: CaptaeShare
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: NO
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../../Frameworks"
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor

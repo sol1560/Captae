@@ -16,6 +16,8 @@ import { go } from "@/lib/route";
 import { Collapse } from "@/parts";
 import { doneCount, hideChecklist, ITEMS, useAutoTick, useOb, type ItemKey } from "./state";
 import "./onboarding.css";
+import { openDialog } from "@/shell/actions";
+import { setWebSettingsAt } from "@/web/server";
 
 /** 每一项点了去哪：下载页、素材库、插件页、AI 助手页 */
 function goTo(k: ItemKey) {
@@ -26,6 +28,11 @@ function goTo(k: ItemKey) {
   }
   if (k === "ext") go("extension");
   if (k === "agent") go("agent");
+  // D2 网页版：给手机配对在「设置 › 手机」
+  if (k === "phone") {
+    setWebSettingsAt("phone");
+    openDialog("settings");
+  }
 }
 
 export function Checklist() {

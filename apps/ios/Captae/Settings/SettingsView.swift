@@ -1,14 +1,43 @@
 // 设置：系统分组列表（Form），从下载页右上角「更多」进。对照桌面端 `dialogs/Settings.tsx`、`screenshots/settings.png`：
 // 白卡里一行一项。底色换成和其他页一样的 #f7f7f7（系统列表的默认底色是偏蓝的灰）。
 // 分组：下载、电脑、网络、关于（BRIEF 第 4 节 07）。代理只有「不用」和「手动填写」（手机上没有「跟随系统」，计划 1）。
+// 1.0（PLAN 3B）：这一页不分栏。有竖着的折痕时（iPhone Duo 展开横放、像书一样半开）分成左右两列，中缝就是系统给的折痕区域：
+// 左边「下载」，右边「电脑和服务器」「网络」「关于」，折痕里不放可点的东西和要读的字。没有折痕时还是一列。
 import SwiftUI
 
 struct SettingsView: View {
   @Environment(AppModel.self) private var model
+  @State private var twoColumns = false
 
   var body: some View {
+    CreaseColumns(twoColumns: $twoColumns) {
+      Form {
+        downloadSection
+        // 没有折痕：接成一列
+        if !twoColumns { otherSections }
+      }
+      .formLook()
+    } trailing: {
+      Form {
+        otherSections
+      }
+      .formLook()
+    }
+    .pageBackground()
+    .navigationTitle("设置")
+    // 改了就存（核心的 settings.json + mobile.json，「存到」在 UserDefaults）。代理地址打字时不每个字存一次，离开这页时存
+    .onChange(of: model.settings) { old, new in
+      var a = old, b = new
+      a.proxyURL = ""
+      b.proxyURL = ""
+      if a != b { model.saveSettings() }
+    }
+    .onDisappear { model.saveSettings() }
+  }
+
+  @ViewBuilder
+  private var downloadSection: some View {
     @Bindable var model = model
-    Form {
       Section {
         Picker("存到", selection: $model.settings.saveTo) {
           ForEach(PhoneSettings.SaveTo.allCases) { Text($0.rawValue).tag($0) }
@@ -32,14 +61,18 @@ struct SettingsView: View {
         Text(model.settings.saveTo == .photosAndFiles ? "视频和图片存进相册，声音存到「文件」› Captae" : "全部存到「文件」› Captae")
           .font(.cpMeta)
       }
+  }
 
+  @ViewBuilder
+  private var otherSections: some View {
+    @Bindable var model = model
       Section {
         // 打开「管理电脑」sheet（和标题菜单里的「管理电脑…」是同一张）
         Button {
           model.managePath = []
           model.manageComputers = true
         } label: {
-          LabeledContent("已配对的电脑") {
+          LabeledContent("已配对的电脑和服务器") {
             HStack(spacing: 6) {
               Text(model.computers.isEmpty ? "还没有" : "\(model.computers.count) 台")
               Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink4)
@@ -48,7 +81,7 @@ struct SettingsView: View {
         }
         .foregroundStyle(Palette.ink)
       } header: {
-        Text("电脑").font(.cpMeta)
+        Text("电脑和服务器").font(.cpMeta)
       }
 
       Section {
@@ -80,24 +113,18 @@ struct SettingsView: View {
       } header: {
         Text("关于").font(.cpMeta)
       }
-    }
-    // 滚动边缘：柔和的渐隐模糊，不要硬分界线（BRIEF 2.7）
-    .scrollEdgeEffectStyle(.soft, for: .all)
-    .headerProminence(.standard)
-    .scrollContentBackground(.hidden)
-    .pageBackground()
-    .navigationTitle("设置")
-    // 改了就存（核心的 settings.json + mobile.json，「存到」在 UserDefaults）。代理地址打字时不每个字存一次，离开这页时存
-    .onChange(of: model.settings) { old, new in
-      var a = old, b = new
-      a.proxyURL = ""
-      b.proxyURL = ""
-      if a != b { model.saveSettings() }
-    }
-    .onDisappear { model.saveSettings() }
   }
 
   private var appVersion: String {
     Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+  }
+}
+
+extension View {
+  /// 设置页里系统分组列表的样子：底色换成和其他页一样的 #f7f7f7，滚动边缘用柔和的渐隐（BRIEF 2.7）
+  fileprivate func formLook() -> some View {
+    scrollEdgeEffectStyle(.soft, for: .all)
+      .headerProminence(.standard)
+      .scrollContentBackground(.hidden)
   }
 }

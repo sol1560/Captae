@@ -408,3 +408,167 @@ body {
     animation: none;
   }
 }
+
+/* ---------------- D2：我的 Captae 服务器（1.0 设计稿，Server.tsx） 开始 ---------------- */
+/* 还没连：开关那组下面的一行入口（白卡，整行可点） */
+.xp-entry {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: calc(100% - 20px);
+  margin: 8px 10px 0;
+  padding: 10px 10px 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--sh-card);
+  text-align: left;
+  color: var(--ink-3);
+  transition: background-color var(--t-hover) ease;
+}
+.xp-entry > span {
+  flex: 1;
+  min-width: 0;
+}
+.xp-entry b {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 520;
+  color: var(--ink);
+}
+.xp-entry small {
+  display: block;
+  margin-top: 1px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+@media (hover: hover) and (pointer: fine) {
+  .xp-entry:hover {
+    background: #fafafa;
+  }
+}
+.xp-entry:focus-visible {
+  outline: 2px solid var(--aui-focus);
+  outline-offset: 2px;
+}
+
+/* 连着（或者连过）：服务器的名字、状态，下面是下载去向 */
+.xp-srv {
+  margin: 8px 10px 0;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--sh-card);
+}
+.xp-srv-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 50px;
+  padding: 8px 0;
+}
+.xp-srv-h .cp-live {
+  margin: 0 2px 0 1px;
+}
+.xp-srv-h .who {
+  flex: 1;
+  min-width: 0;
+}
+.xp-srv-h b {
+  display: block;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 560;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.xp-srv-h small {
+  display: block;
+  margin-top: 1px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ink-3);
+}
+.xp-dest {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0 10px;
+  border-top: 0.5px solid var(--line-2);
+  font-size: 13.5px;
+  font-weight: 520;
+}
+.xp-dest-only {
+  margin: 0;
+  padding: 9px 0 11px;
+  border-top: 0.5px solid var(--line-2);
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+/* 开关那组里「把登录状态交给服务器」那一行 */
+.xp-ck {
+  gap: 10px;
+}
+.xp-ck b {
+  font-size: 13px;
+}
+
+/* 填地址、交登录状态：顶上一行「返回 + 名字」，下面是内容 */
+.xp-sub-h {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 10px 0 6px;
+  font-size: 13.5px;
+  color: var(--ink-3);
+}
+.xp-sub-h b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.xp-form {
+  display: grid;
+  gap: 12px;
+  margin: 2px 10px 14px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--sh-card);
+}
+.xp-p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-3);
+}
+.xp-ask {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.xp-points {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.xp-points b {
+  display: block;
+  font-weight: 600;
+  color: var(--ink);
+}
+.xp-acts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 2px;
+}
+/* ---------------- D2：我的 Captae 服务器 结束 ---------------- */

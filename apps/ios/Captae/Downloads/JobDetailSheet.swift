@@ -1,4 +1,6 @@
 // 任务详情：系统 sheet（中、大两档，玻璃由系统画），点任务卡打开。
+// 1.0：下载页左右并排时（iPhone Duo 展开横放、iPad）不弹 sheet，同样的内容放在右格里（`JobDetailBody(inPane: true)`）；
+// iPhone Duo 合上时照旧是系统 sheet：它把关闭键放进卡片自己的侧边列，位置和 App 的右侧列一致（S4b 3.2）。
 // 照桌面端右侧详情浮卡 `pages/downloads/Detail.tsx`：封面、标题、来源，操作，分节「进行到哪一步」「清晰度」「会保存为」。
 // 分节内容放白卡（内容层），不给 sheet 加自定义背景。
 // 有封面的任务：顶部一张整宽的封面，`backgroundExtensionEffect()` 把它延伸、模糊成一层光铺到导航栏下面（BRIEF 2.6），
@@ -7,17 +9,44 @@ import CaptaeKit
 import SwiftUI
 
 struct JobDetailSheet: View {
+  var item: DownloadItem
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    NavigationStack {
+      JobDetailBody(item: item) { dismiss() }
+        // 标题「下载详情」；网站和设备写在大标题下面一行（BRIEF 2.8 第 4 条）
+        .navigationTitle("下载详情")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) {
+            Button(role: .close) { dismiss() }
+          }
+        }
+    }
+    .presentationDetents([.medium, .large])
+    .presentationDragIndicator(.visible)
+  }
+}
+
+/// 任务详情的内容：sheet 里和下载页右格里是同一份
+struct JobDetailBody: View {
   /// 打开时的那一条；显示的是它在列表里的最新样子（核心的事件一直在更新，见 `item`）
   var opened: DownloadItem
+  /// 在下载页的右格里（不在 sheet 里）：封面是一张圆角卡片，不往标题栏下面铺
+  var inPane = false
+  /// 取消了这条任务以后：sheet 关掉，右格换成别的任务
+  var onClose: () -> Void
 
   @Environment(AppModel.self) private var model
-  @Environment(\.dismiss) private var dismiss
   @Environment(\.accessibilityReduceMotion) private var reduce
   @State private var choice: Int
   @State private var picked: Set<String> = []
 
-  init(item: DownloadItem) {
+  init(item: DownloadItem, inPane: Bool = false, onClose: @escaping () -> Void = {}) {
     self.opened = item
+    self.inPane = inPane
+    self.onClose = onClose
     _choice = State(initialValue: item.job.vIdx)
   }
 
@@ -42,7 +71,7 @@ struct JobDetailSheet: View {
   }
 
   var body: some View {
-    NavigationStack {
+    Group {
       // 封面固定在顶部，作为滚动视图的顶栏（`safeAreaBar`）：贴着标题栏，`backgroundExtensionEffect()` 把它
       // 延伸、模糊到标题栏下面（2.6）；下面的内容从它下面滚过时是柔和的渐隐边缘，不切出硬线（2.7）
       ScrollView {
@@ -76,26 +105,16 @@ struct JobDetailSheet: View {
           }
         }
         .animation(Motion.swap, value: blockKind)
-        .padding(.horizontal, Spacing.page + 4)
-        .padding(.top, hasCover ? 14 : 4)
+        .padding(.horizontal, inPane ? Spacing.page : Spacing.page + 4)
+        .padding(.top, hasCover ? 14 : inPane ? 12 : 4)
         .padding(.bottom, 24)
       }
       // 滚动边缘：柔和的渐隐模糊，不要硬分界线（BRIEF 2.7）
       .scrollEdgeEffectStyle(.soft, for: .all)
-      .safeAreaBar(edge: .top, spacing: 0) {
+      .pinnedTop {
         if hasCover { hero }
       }
-      // 标题「下载详情」；网站和设备写在大标题下面一行（BRIEF 2.8 第 4 条）
-      .navigationTitle("下载详情")
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) {
-          Button(role: .close) { dismiss() }
-        }
-      }
     }
-    .presentationDetents([.medium, .large])
-    .presentationDragIndicator(.visible)
   }
 
   // MARK: 封面、标题、来源
@@ -104,10 +123,12 @@ struct JobDetailSheet: View {
 
   /// 整宽封面：系统把它延伸、模糊到导航栏下面，成为顶部的一层光
   private var hero: some View {
-    Thumb(name: j.thumb, duration: j.dur, radius: 0)
-      .frame(height: 150)
+    Thumb(name: j.thumb, duration: j.dur, radius: inPane ? Radius.lg : 0)
+      .frame(height: inPane ? 190 : 150)
       .frame(maxWidth: .infinity)
-      .backgroundExtensionEffect()
+      .backgroundExtensionEffect(isEnabled: !inPane)
+      .padding(.horizontal, inPane ? Spacing.page : 0)
+      .padding(.top, inPane ? 8 : 0)
   }
 
   /// 标题：没读到标题时写「还没读到标题」（桌面端 Detail.tsx 的说法，BRIEF 2.8 第 4 条）
@@ -172,7 +193,7 @@ struct JobDetailSheet: View {
         // 「取消下载」，录直播时「取消录制」（2.8 第 3 条）
         Button(j.cancelLabel, systemImage: "xmark") {
           act(.cancel)
-          dismiss()
+          onClose()
         }
         .buttonStyle(.secondaryLarge)
       } else if j.state == .done, let path = j.path {
@@ -292,7 +313,7 @@ struct JobDetailSheet: View {
       .card()
       Button("下载选中的 \(picked.count) 个") {
         model.choose(Array(picked), in: item)
-        dismiss()
+        onClose()
       }
       .buttonStyle(.primaryWide)
       .disabled(picked.isEmpty)

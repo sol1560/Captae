@@ -1,11 +1,32 @@
-// 底部标签：下载、素材库，加系统的搜索标签（BRIEF 2.2）。系统标签栏（iOS 26 起是 Liquid Glass），往下滚时收起。
+// 标签：下载、素材库，加系统的搜索标签（BRIEF 2.2）。系统标签栏（iOS 26 起是 Liquid Glass），往下滚时收起。
 // 标签只画图标（2026-11-24 用户定）：`Tab` 的 label 只给一个 Image，名字写进无障碍标签；选中的用填充图标。
-// 标签栏上方是下载条（`tabViewBottomAccessory`，位置和玻璃都是系统的，不加背景），滚动时系统把它缩进标签栏那一行。
 // 每个标签一个 NavigationStack。不给标签栏、导航栏加任何背景。
+//
+// 1.0（PLAN 3B，实测见 work/1.0/spikes/s4、s4b）：标签栏在哪由系统定，我们不改。
+//   普通 iPhone、iPhone Duo 展开竖放：在底部。上方是下载条（`tabViewBottomAccessory`，位置和玻璃都是系统的）。
+//   iPhone Duo 合上、展开横放、分屏的一半、外屏横放：系统把标签栏、工具栏、返回键放进一侧的竖栏。
+//     下载条在这里放不下（会压住列表最后一行），收成竖栏里的一颗「粘贴并下载」（Downloads/DownloadRing.swift）；
+//     输入卡不用 sheet（系统的 sheet 在外屏上会盖住竖栏），是内容区底部的一张玻璃卡片（Downloads/ComposerDock.swift）。
+//   iPad：`.sidebarAdaptable`，横放时是侧边栏，竖放、窄窗口时是顶部的标签栏；不强制默认成侧边栏（竖放时它会盖住内容）。
+//     iPhone Duo 上不出侧边栏（实测只加 `.sidebarAdaptable` 时标签还在竖栏里），正合适：半折时侧边栏会占掉整个左半屏。
 import SwiftUI
 
 struct RootTabs: View {
   @Environment(AppModel.self) private var model
+  @Environment(\.sideBarEdge) private var edge
+
+  /// 下载条只在底部有标签栏时放（它是标签栏上方的一条）；别的时候开始下载的入口是工具栏里的那颗按钮
+  private var showsDownloadBar: Bool { edge == nil && model.tabBarAtBottom && model.tab != .search && !editing }
+  /// 正在剪辑（推进去的剪辑页）：底部的地方让给时间轴和字幕，下载条收起来
+  private var editing: Bool {
+    let path = model.tab == .library ? model.libraryPath : model.tab == .search ? model.searchPath : model.downloadsPath
+    if case .edit = path.last { return true }
+    return false
+  }
+  /// 有竖栏时输入卡是内容区底部的玻璃卡片；没有竖栏时是系统 sheet（BRIEF 2.4）
+  private var composerInDock: Bool { edge != nil && !model.demoComposerSheet }
+  /// 下载页左右并排时，任务详情在右格里，不弹 sheet
+  private var detailInPane: Bool { model.tab == .downloads && model.downloadsMode == .sideBySide && model.downloadsPath.isEmpty }
 
   var body: some View {
     @Bindable var model = model
@@ -15,38 +36,56 @@ struct RootTabs: View {
           DownloadsView().routes()
         }
       } label: {
-        TabIcon(name: "arrow.down.circle", title: "下载", selected: model.tab == .downloads)
+        TabIcon(name: "arrow.down.circle", title: "下载", selected: model.tab == .downloads, named: !model.tabBarAtBottom)
       }
       Tab(value: AppTab.library) {
         NavigationStack(path: $model.libraryPath) {
           LibraryView().routes()
         }
       } label: {
-        TabIcon(name: "photo.on.rectangle.angled", title: "素材库", selected: model.tab == .library)
+        TabIcon(name: "photo.on.rectangle.angled", title: "素材库", selected: model.tab == .library, named: !model.tabBarAtBottom)
       }
       // 搜索标签（role: .search）。label 同样只给图标：系统默认的 label 会带「搜索」两个字
       Tab(value: AppTab.search, role: .search) {
-        NavigationStack {
-          SearchView()
+        NavigationStack(path: $model.searchPath) {
+          SearchView().routes()
         }
       } label: {
-        TabIcon(name: "magnifyingglass", title: "搜索", selected: false)
+        TabIcon(name: "magnifyingglass", title: "搜索", selected: false, named: !model.tabBarAtBottom)
       }
     }
+    .tabViewStyle(.sidebarAdaptable)
     .tabBarMinimizeBehavior(.onScrollDown)
     // 下载条：下载页、素材库都有；搜索标签打开时系统的搜索框占了这一行，不放
-    .modifier(DownloadBarAccessory(enabled: model.tab != .search))
-    .sheet(item: $model.detail) { item in
-      JobDetailSheet(item: item)
+    .modifier(DownloadBarAccessory(enabled: showsDownloadBar))
+    // 有竖栏时的输入卡：内容区底部的玻璃卡片，只占内容区，竖栏原样留着
+    .overlay { ComposerDock(active: composerInDock) }
+    // 从别的 App 拖一个链接进来（分屏时从 Safari 拖）：松手就开始读取
+    .overlay { DropHint() }
+    .dropDestination(for: URL.self) { urls, _ in
+      guard let url = urls.first else { return false }
+      model.composer = ComposerSession(text: url.absoluteString, reading: true)
+      return true
+    } isTargeted: { model.dropTargeted = $0 }
+    .sheet(
+      item: Binding(
+        get: { detailInPane ? nil : model.detail },
+        set: { if !detailInPane { model.detail = $0 } })
+    ) { item in
+      JobDetailSheet(item: item).sheetOnBarSide()
     }
     .sheet(item: $model.share) { state in
-      shareDemo(state)
+      shareDemo(state).sheetOnBarSide()
     }
-    .sheet(item: $model.composer) { session in
-      ComposerSheet(session: session, fallback: model.computer?.online == true ? .computer : .phone)
+    .sheet(
+      item: Binding(
+        get: { composerInDock ? nil : model.composer },
+        set: { if !composerInDock { model.composer = $0 } })
+    ) { session in
+      ComposerSheet(session: session, fallback: model.computer?.online == true ? .computer : .phone).sheetOnBarSide()
     }
     .sheet(isPresented: $model.manageComputers) {
-      ManageComputersSheet()
+      ManageComputersSheet().sheetOnBarSide()
     }
     .fullScreenCover(item: $model.pairing) { _ in
       PairingFlow { model.enterPairingCode() }
@@ -60,6 +99,9 @@ struct RootTabs: View {
     } message: { n in
       Text(verbatim: n.text)
     }
+    #if DEBUG
+      .overlay(alignment: .bottomLeading) { CreationCounter() }
+    #endif
   }
 
   /// 分享卡片：App 里只有设计稿截图用（真的分享卡片在分享扩展里，CaptaeShare/）
@@ -75,6 +117,39 @@ struct RootTabs: View {
   }
 }
 
+extension View {
+  /// sheet 放在竖栏那一侧（iOS 27）：展开横放时系统默认把 sheet 居中、正好骑在折痕上；
+  /// 改成 trailing 以后放平时靠右、半折时自动在右半边，和右侧那一列在同一边（S4b 3.4）。别的设备上没有变化
+  @ViewBuilder
+  func sheetOnBarSide() -> some View {
+    if #available(iOS 27.0, *) {
+      presentationPlacement(.trailing)
+    } else {
+      self
+    }
+  }
+}
+
+#if DEBUG
+/// 回归用：屏幕左下角一行小字，播放器和几块视图各创建了几次（启动参数 `-captaeCounters 1`）
+private struct CreationCounter: View {
+  @Environment(AppModel.self) private var model
+  private let on = UserDefaults.standard.bool(forKey: "captaeCounters")
+
+  var body: some View {
+    if on {
+      TimelineView(.periodic(from: .now, by: 1)) { _ in
+        Text(verbatim: "\(Creations.summary) · 播到 \(String(format: "%.1f", model.stage.player.currentTime().seconds))s · 搜「\(model.searchQuery)」")
+          .font(.system(size: 10, design: .monospaced))
+          .padding(4)
+          .background(.yellow)
+      }
+      .allowsHitTesting(false)
+    }
+  }
+}
+#endif
+
 /// 下载条放进 `tabViewBottomAccessory`。按标签开关要 iOS 26.1（`isEnabled:`），26.0 上一直显示
 private struct DownloadBarAccessory: ViewModifier {
   var enabled: Bool
@@ -88,15 +163,22 @@ private struct DownloadBarAccessory: ViewModifier {
   }
 }
 
-/// 标签图标：只有图标，选中的用填充版；名字给读屏和长按显示用
+/// 标签图标：底部的标签栏和竖栏里只有图标，选中的用填充版，名字给读屏和长按显示用；
+/// iPad 的侧边栏和顶部标签栏里带名字（那里只有图标认不出来）
 private struct TabIcon: View {
   var name: String
   var title: LocalizedStringKey
   var selected: Bool
+  /// 标签栏不在底部（iPad 的侧边栏、顶部标签栏）：带名字。由外面传进来：标签的样子只在 TabView 重新求值时才会换
+  var named: Bool
 
   var body: some View {
-    Image(systemName: selected ? "\(name).fill" : name)
-      .accessibilityLabel(Text(title))
+    if named {
+      Label(title, systemImage: name)
+    } else {
+      Image(systemName: selected ? "\(name).fill" : name)
+        .accessibilityLabel(Text(title))
+    }
   }
 }
 
@@ -107,29 +189,88 @@ extension View {
       switch route {
       case .settings: SettingsView()
       case .about: AboutView()
-      case let .asset(asset, source): AssetDetailView(asset: asset, source: source)
+      case let .edit(ref): EditView(ref: ref)
       }
     }
   }
 
-  /// 主页面的顶栏：标题是当前看的设备，点开是系统的标题菜单（BRIEF 2.1）；右上角「更多」
-  func deviceTitle() -> some View {
-    modifier(DeviceTitle())
+  /// 主页面的顶栏：标题是当前看的设备，点开是系统的标题菜单（BRIEF 2.1）；右上角「更多」。
+  /// `detail`：只显示一格、又选了一条素材时（Design/PaneSplit.swift），标题换成这条素材、最前面给一个返回键
+  func deviceTitle(detail: DetailTitle? = nil) -> some View {
+    modifier(DeviceTitle(detail: detail))
   }
+}
+
+/// 只显示一格时盖在列表上面的那条素材：标题栏上写什么、返回做什么
+struct DetailTitle {
+  var title: String
+  var subtitle: String
+  var back: () -> Void
 }
 
 /// 标题即设备菜单：`.navigationTitle` + `.navigationSubtitle` + `.toolbarTitleMenu`，inline 显示
 private struct DeviceTitle: ViewModifier {
+  var detail: DetailTitle?
+  @Environment(AppModel.self) private var model
+  @Environment(\.sideBarEdge) private var edge
+
+  /// 有竖栏时标题那一行是空的，把素材的名字写在那里；没有竖栏时头图贴到顶，标题栏上不写字
+  private var title: String {
+    guard let detail else { return model.scopeTitle }
+    return edge != nil ? detail.title : ""
+  }
+
+  private var subtitle: String {
+    guard let detail else { return model.scopeSubtitle }
+    return edge != nil ? detail.subtitle : ""
+  }
+
+  // 注意：页面本身不能包在 if/else 里（那样开合时整页会重建），只换标题和工具栏里的内容。
+  // 标题菜单是个例外：给了空菜单系统照样画小箭头，所以把它挂在旁边一个不占地方的小视图上，要不要菜单只换那个小视图
+  func body(content: Content) -> some View {
+    ZStack {
+      TitleMenuHost(on: detail == nil)
+      content
+        .navigationTitle(title)
+        .navigationSubtitle(subtitle)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          // 竖栏里从上到下：返回、粘贴并下载、更多（HIG：返回 / 关闭在最上，其次主操作）
+          if let detail {
+            ToolbarItem(placement: .cancellationAction) {
+              Button("返回", systemImage: "chevron.backward", action: detail.back)
+            }
+          }
+          DownloadRingItem(visible: edge != nil || !model.tabBarAtBottom)
+          ToolbarItem(placement: .topBarTrailing) { MoreMenu() }
+        }
+        .background { TabBarPlacementReader() }
+    }
+  }
+}
+
+/// 标题上的设备菜单：只在标题是设备名时挂上
+private struct TitleMenuHost: View {
+  var on: Bool
+
+  var body: some View {
+    if on {
+      Color.clear.frame(width: 0, height: 0).toolbarTitleMenu { DeviceMenu() }
+    } else {
+      Color.clear.frame(width: 0, height: 0)
+    }
+  }
+}
+
+/// 标签栏现在在不在底部（iPad 上在顶部或侧边栏里）。要在标签页里面读，记进 App 状态给外面的下载条用
+struct TabBarPlacementReader: View {
+  @Environment(\.tabBarPlacement) private var placement
   @Environment(AppModel.self) private var model
 
-  func body(content: Content) -> some View {
-    content
-      .navigationTitle(model.scopeTitle)
-      .navigationSubtitle(model.scopeSubtitle)
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbarTitleMenu { DeviceMenu() }
-      .toolbar {
-        ToolbarItem(placement: .topBarTrailing) { MoreMenu() }
+  var body: some View {
+    Color.clear
+      .onChange(of: placement, initial: true) { _, new in
+        model.tabBarAtBottom = new == nil || new == .bottomBar
       }
   }
 }
@@ -145,15 +286,16 @@ private struct DeviceMenu: View {
       if model.computer != nil {
         ScopeToggle(scope: .all, title: String(localized: "全部设备"), icon: "square.stack", subtitle: nil)
       }
-      ScopeToggle(scope: .phone, title: model.phoneLabel, icon: "iphone", subtitle: nil)
+      ScopeToggle(scope: .phone, title: model.phoneLabel, icon: model.deviceIcon, subtitle: nil)
+      // 电脑和自己部署的服务器并列（1.0）
       ForEach(model.computers) { computer in
         ScopeToggle(
-          scope: .computer, title: computer.name, icon: "laptopcomputer", subtitle: model.computerStatus(computer),
+          scope: .computer, title: computer.name, icon: computer.icon, subtitle: model.computerStatus(computer),
           computerID: computer.id)
       }
     }
     Section {
-      Button("添加电脑…", systemImage: "plus") { model.pairing = PairingSession(start: .scan) }
+      Button("添加电脑或服务器…", systemImage: "plus") { model.pairing = PairingSession(start: .scan) }
       Button("管理电脑…", systemImage: "laptopcomputer.and.iphone") {
         model.managePath = []
         model.manageComputers = true

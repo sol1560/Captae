@@ -2,6 +2,8 @@
 // 没配对时说明怎么配（插画是桌面端设置窗口的一块截图）+「扫码配对」+ 附近的电脑；
 // 配对过时照 BRIEF 2.8 第 5 条（和 Android 同一个结构）：分组「已配对的电脑」（每台一行，点进去看详情、撤销），
 // 「等电脑上线」（每条一行：标题 + 链接）+ 页脚 +「都改成在这台手机上下」，「添加电脑」，最后一行说这台手机在电脑上叫什么。
+// 1.0：自己部署的服务器和电脑并列（PLAN 3A、3B1）。服务器单独一组，扫服务器网页上「设置 › 手机」里的二维码配对，
+// 在哪都连得上（不用在同一个 Wi-Fi）；配好以后和电脑一样出现在标题的设备菜单里。
 // 输入配对码、电脑详情都在这张 sheet 里推进去（2.8 第 6 条）。关闭按钮在左上角系统的取消位置（`.cancellationAction`）。
 import SwiftUI
 
@@ -156,30 +158,16 @@ struct ComputerView: View {
 
   private var paired: some View {
     VStack(alignment: .leading, spacing: 8) {
-      SectionLabel(title: "已配对的电脑")
-      ForEach(model.computers) { c in
-      NavigationLink(value: ManageRoute.computer(c.id)) {
-        HStack(spacing: 12) {
-          DeviceIcon(size: 46)
-          VStack(alignment: .leading, spacing: 3) {
-            Text(verbatim: c.name).font(.cpBodyMedium).foregroundStyle(Palette.ink)
-            ComputerStatusLine(computer: c)
-            if !c.online && !c.needsPairing {
-              // 离线时那台电脑下面一行：怎么让它回来
-              Text("回到同一个 Wi-Fi，打开电脑上的 Captae")
-                .font(.cpMeta)
-                .foregroundStyle(Palette.ink3)
-                .fixedSize(horizontal: false, vertical: true)
-            }
-          }
-          Spacer(minLength: 0)
-          Chevron()
-        }
-        .padding(14)
-        .contentShape(.rect)
+      let computers = model.computers.filter { $0.kind == .computer }
+      let servers = model.computers.filter { $0.kind == .server }
+      if !computers.isEmpty {
+        SectionLabel(title: "已配对的电脑")
+        ForEach(computers) { deviceRow($0) }
       }
-      .buttonStyle(.plain)
-      .card()
+      if !servers.isEmpty {
+        SectionLabel(title: "服务器")
+          .padding(.top, computers.isEmpty ? 0 : 14)
+        ForEach(servers) { deviceRow($0) }
       }
 
       if !model.waiting.isEmpty {
@@ -214,17 +202,12 @@ struct ComputerView: View {
       nearbySection
         .padding(.top, 6)
 
-      Button {
-        scanning = true
-      } label: {
-        Label("添加电脑", systemImage: "plus")
-          .font(.cpSecondaryMedium)
-          .foregroundStyle(Palette.accentInk)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(14)
-          .contentShape(.rect)
+      // 添加：电脑和服务器都是扫二维码（电脑在「设置 › 手机」里，服务器在它网页上的「设置 › 手机」里）
+      VStack(spacing: 0) {
+        addRow("添加电脑", icon: "laptopcomputer", hint: "扫电脑上 Captae › 设置 › 手机里的二维码")
+        RowDivider(leading: 50)
+        addRow("添加服务器", icon: "server.rack", hint: "扫服务器网页上 设置 › 手机里的二维码，在哪都连得上")
       }
-      .buttonStyle(.plain)
       .card()
       .padding(.top, 14)
 
@@ -235,6 +218,58 @@ struct ComputerView: View {
         .padding(.horizontal, 4)
         .padding(.top, 2)
     }
+  }
+
+  /// 一台配对过的电脑或服务器：点进去看详情、撤销
+  private func deviceRow(_ c: Computer) -> some View {
+    NavigationLink(value: ManageRoute.computer(c.id)) {
+      HStack(spacing: 12) {
+        DeviceIcon(size: 46, icon: c.icon)
+        VStack(alignment: .leading, spacing: 3) {
+          Text(verbatim: c.name).font(.cpBodyMedium).foregroundStyle(Palette.ink)
+          ComputerStatusLine(computer: c)
+          if !c.online && !c.needsPairing {
+            // 离线时下面一行：怎么让它回来
+            Text(c.kind == .server ? "服务器现在连不上，检查一下它是不是开着、网址有没有变" : "回到同一个 Wi-Fi，打开电脑上的 Captae")
+              .font(.cpMeta)
+              .foregroundStyle(Palette.ink3)
+              .fixedSize(horizontal: false, vertical: true)
+          }
+        }
+        Spacer(minLength: 0)
+        Chevron()
+      }
+      .padding(14)
+      .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
+    .card()
+  }
+
+  private func addRow(_ title: LocalizedStringKey, icon: String, hint: LocalizedStringKey) -> some View {
+    Button {
+      scanning = true
+    } label: {
+      HStack(spacing: 12) {
+        Image(systemName: icon)
+          .font(.system(size: 15))
+          .foregroundStyle(Palette.accentInk)
+          .frame(width: 26)
+        VStack(alignment: .leading, spacing: 2) {
+          Text(title)
+            .font(.cpSecondaryMedium)
+            .foregroundStyle(Palette.accentInk)
+          Text(hint)
+            .font(.cpMeta)
+            .foregroundStyle(Palette.ink3)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        Spacer(minLength: 0)
+      }
+      .padding(12)
+      .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
   }
 
   /// 「等电脑上线」下面那句：上架版改不动的那几条另外说一句
@@ -254,6 +289,10 @@ private struct ComputerStatusLine: View {
     if computer.needsPairing { return String(localized: "要重新配对：在电脑上被撤销了，或者这台手机的钥匙串清掉了") }
     if computer.connecting { return String(localized: "正在连接…") }
     if computer.online {
+      // 没有在下的就不写「正在下 0 个」
+      if computer.running == 0 {
+        return computer.version.isEmpty ? String(localized: "在线") : String(localized: "在线 · Captae \(computer.version)")
+      }
       return computer.version.isEmpty
         ? String(localized: "在线 · 正在下 \(computer.running) 个")
         : String(localized: "在线 · Captae \(computer.version) · 正在下 \(computer.running) 个")
@@ -406,12 +445,13 @@ private struct StepLine: View {
   }
 }
 
-/// 电脑图标：凹面方块里的 laptopcomputer
+/// 电脑图标：凹面方块里的 laptopcomputer（服务器是 server.rack）
 struct DeviceIcon: View {
   var size: CGFloat = 38
+  var icon = "laptopcomputer"
 
   var body: some View {
-    Image(systemName: "laptopcomputer")
+    Image(systemName: icon)
       .font(.system(size: size * 0.42))
       .foregroundStyle(Palette.ink)
       .frame(width: size, height: size)

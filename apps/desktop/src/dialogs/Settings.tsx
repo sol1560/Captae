@@ -22,9 +22,13 @@ import { installWhisper, modelInfo, useWhisper, WHISPER_MODELS } from "@/lib/whi
 import { Collapse, Icon, ProgressBar, SiteIcon } from "@/parts";
 import { restartOnboarding } from "@/dialogs/Onboarding";
 import { Phones } from "@/dialogs/SettingsPhones";
+import { EngineCard, SearchSettings } from "@/dialogs/SettingsEngine";
 import { NoteList } from "@/shell/AppUpdate";
 import { openSiteLogin, takeSettingsAt } from "@/shell/actions";
 import "./settings-login.css";
+// D2 网页版：设置里的组换成网页版的（web/Settings.tsx）
+import { WEB } from "@/web/env";
+import { WebSettingsBody } from "@/web/Settings";
 
 /** 换了界面语言以后整个窗口重新挂一次（main.tsx），设置弹窗也是新挂的：焦点放回语言这一栏，不跳到「完成」。
  *  语言那一栏挂好时把它的下拉框放进 langFocus，弹窗打开时按 initialFocus 把焦点给它，用完清掉 */
@@ -51,7 +55,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
         </Button>
       }
     >
-      {s && <Body s={s} open={open} />}
+      {s && (WEB ? <WebSettingsBody s={s} open={open} /> : <Body s={s} open={open} />)}
     </Dialog>
   );
 }
@@ -118,10 +122,8 @@ function Body({ s, open }: { s: Settings; open: boolean }) {
         <Proxy s={s} open={open} />
       </div>
 
-      <h3 className="cp-set-h">{t("下载引擎")}</h3>
-      <div className="cp-group">
-        <Engines s={s} open={open} />
-      </div>
+      {/* 1.0：原来的「下载引擎」换成「Captae Engine」卡（SettingsEngine.tsx） */}
+      <EngineCard s={s} open={open} />
 
       <h3 className="cp-set-h" id="set-ai">
         {t("AI 模型")}
@@ -152,6 +154,8 @@ function Body({ s, open }: { s: Settings; open: boolean }) {
       <div className="cp-group">
         <Whisper />
       </div>
+
+      <SearchSettings open={open} />
 
       <h3 className="cp-set-h">{t("AI 助手")}</h3>
       <div className="cp-group">
@@ -581,7 +585,8 @@ function shortVersion(v?: string | null): string {
   return m ? m[0] : (v ?? "");
 }
 
-function Engines({ s, open }: { s: Settings; open: boolean }) {
+/** 1.0 以前的「下载引擎」那一块。设置里已经换成 SettingsEngine.tsx 的 EngineCard；Captae Engine 的后端命令（engine_parts）接上以后删掉这个 */
+export function Engines({ s, open }: { s: Settings; open: boolean }) {
   const deps = useApp((st) => st.deps);
   // undefined：还没查；null：后端还没有这个命令（第一阶段做完以前）
   const [eng, setEng] = useState<EngineStatus | null | undefined>(undefined);
@@ -888,3 +893,7 @@ function LazyField({
     />
   );
 }
+
+// —— D2 网页版 开始：网页版的设置（web/Settings.tsx）直接用这里的几块（语言、下载引擎、AI 模型、一行的版式），不另抄一份
+export { AiModel as SetAiModel, Engines as SetEngines, Language as SetLanguage, Row as SetRow };
+// —— D2 网页版 结束

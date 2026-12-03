@@ -25,9 +25,22 @@ struct CaptaeApp: App {
     _model = State(initialValue: model)
   }
 
+  @ViewBuilder private var rootView: some View {
+    #if DEBUG
+      // E4：Live Activity 的几种样子摆在一页上（示意，Demo/LiveDemo.swift）
+      if route?.page == "E4" {
+        LiveDemoPage()
+      } else {
+        RootTabs().systemChrome()
+      }
+    #else
+      RootTabs().systemChrome()
+    #endif
+  }
+
   var body: some Scene {
     WindowGroup {
-      RootTabs()
+      rootView
         .environment(model)
         .font(.cpBody)
         .tint(Palette.ink)

@@ -6,13 +6,15 @@
 //   still                    进度停住（截图用）
 //   loginoff                 「带上这个网站的登录状态」关着
 //   rec / rec=saving         多一条正在录的直播（已录 12:34，「停止并保存」「取消录制」）/ 正在保存录到的部分
+//   D2「我的 Captae 服务器」：srv=ok|offline（不带是还没连）、dest=server（下载去向选的是服务器）、
+//   view=add|cookies（一打开就在填地址、交登录状态那一块）、adderr（填的地址上没有 Captae）、given（这个网站的登录状态交过了）
 // 图片是开放电影的剧照（CC BY，来源见 src/dev/img/CREDITS.md）。
 import sintel1 from "@/dev/img/sintel-1.jpg";
 import sintel3 from "@/dev/img/sintel-3.jpg";
 import tos1 from "@/dev/img/tos-01.jpg";
 import tos5 from "@/dev/img/tos-05.jpg";
 import bbb from "@/dev/img/bbb-frank.jpg";
-import type { Check, Dl, Item, JobLite, PopupError, Settings, State } from "./model";
+import type { Check, Dest, Dl, Item, JobLite, PopupError, ServerLink, Settings, State } from "./model";
 import { localizer } from "@/dev/mock-i18n";
 
 type Msg = { t: string; tabId: number | null; [k: string]: unknown };
@@ -32,6 +34,11 @@ export function createMock(q: URLSearchParams) {
   let seq = 20;
   // 「带上这个网站的登录状态」：按网站记；?loginoff 时这个网站关着
   const login = { site: "", on: !q.has("loginoff") };
+  // D2：我的 Captae 服务器
+  const SRV = { url: "https://captae.example.com", host: "captae.example.com", free: "41.6 GB", version: "1.0.0" };
+  let server: ServerLink = q.get("srv") === "ok" ? { st: "ok", ...SRV } : q.get("srv") === "offline" ? { st: "offline", ...SRV } : { st: "none" };
+  let dest: Dest = q.get("dest") === "server" || (server.st === "ok" && conn !== "ok") ? "server" : "local";
+  let given: number | null = q.has("given") ? Date.now() - 2 * 86_400_000 : null;
 
   if (scene === "design" || scene === "many") {
     items = [
@@ -102,7 +109,36 @@ export function createMock(q: URLSearchParams) {
         if (q.has("nomagpie")) throw Object.assign(new Error("magpie not found"), { code: "MAGPIE_MISSING" });
         return { url: "http://127.0.0.1:3425" };
       case "state":
-        return { conn, reason: conn === "broken" ? q.get("reason") || "exited" : undefined, items, dl, qual: {}, settings, login, page } satisfies State;
+        return {
+          conn,
+          reason: conn === "broken" ? q.get("reason") || "exited" : undefined,
+          items,
+          dl,
+          qual: {},
+          settings,
+          login,
+          page,
+          server,
+          dest,
+          cookies: login.site ? { site: login.site, count: 23, given } : undefined,
+        } satisfies State;
+      // D2：连服务器（真的会打开服务器的页面等用户点「允许」）、换去向、交登录状态
+      case "server-connect":
+        await new Promise((r) => setTimeout(r, still ? 0 : 1500));
+        if (q.has("adderr")) throw Object.assign(new Error("这个地址上没有找到 Captae 服务器"), { code: "NO_SERVER" });
+        server = { st: "ok", ...SRV, url: String(m.url), host: String(m.url).replace(/^https?:\/\//, "") };
+        if (conn !== "ok") dest = "server";
+        return server;
+      case "server-retry":
+        await new Promise((r) => setTimeout(r, still ? 0 : 800));
+        return server;
+      case "dest":
+        dest = m.dest as Dest;
+        return dest;
+      case "cookies-send":
+        await new Promise((r) => setTimeout(r, still ? 0 : 700));
+        given = Date.now();
+        return { site: login.site, count: 23, given };
       case "login":
         login.on = m.on !== false;
         return login;
@@ -129,7 +165,7 @@ export function createMock(q: URLSearchParams) {
       case "check":
         return checks[m.itemId as string] ?? { found: false };
       case "download": {
-        if (conn !== "ok") throw err("APP_NOT_RUNNING");
+        if (conn !== "ok" && !(dest === "server" && server.st === "ok")) throw err("APP_NOT_RUNNING");
         const id = ++seq;
         const it = items.find((i) => i.id === m.itemId);
         jobs[id] = { id, title: it?.name || "", state: "run", phase: "probe", got: 0, size: 0, fmt: "MP4" };

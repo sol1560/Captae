@@ -1,12 +1,15 @@
 // 下载页：标题是当前看的设备（标题菜单切换，BRIEF 2.1）。「全部设备」时分「Sol 的 MacBook Pro」「这台 iPhone」两组，
 // 选了某台就只看它。空的时候是居中的 logo、一句话、内嵌的输入卡（白卡）和几个能直接试的链接。
 // 长按任务卡是系统的上下文菜单（2.5）。对照桌面端 `pages/Downloads.tsx`、`screenshots/downloads.png`。
+// 1.0（PLAN 3B）：够宽时（iPhone Duo 展开横放、iPad）左格是任务列表，右格是选中那条的详情（原来 sheet 里的内容），
+// 分界对齐折痕；窄的时候只有列表，点一条照旧弹系统 sheet。容器见 Design/PaneSplit.swift。
 import SwiftUI
 
 struct DownloadsView: View {
   @Environment(AppModel.self) private var model
   @Environment(\.accessibilityReduceMotion) private var reduce
   @State private var cardWidth: CGFloat = 370
+  @State private var mode: PaneMode = .single
 
   /// 要显示的电脑组：全部设备时每台电脑一组（空的组不画），选了某台时只有那一台
   private var computerGroups: [(Computer, [DownloadItem])] {
@@ -21,14 +24,39 @@ struct DownloadsView: View {
     model.effectiveScope == .computer ? [] : model.phoneItems
   }
 
+  /// 右格里看的那一条：点过的；没点过就是第一个正在下的（没有在下的就是第一条）
+  private var paneItem: DownloadItem? {
+    let shown = shownComputer + shownPhone
+    return model.detail.flatMap { d in shown.first { $0.id == d.id } } ?? shown.first { $0.id == model.leadItem?.id } ?? shown.first
+  }
+
   var body: some View {
-    Group {
-      if shownComputer.isEmpty && shownPhone.isEmpty {
-        EmptyDownloads()
+    PaneSplit(mode: $mode, showsSecondary: false) {
+      Group {
+        if shownComputer.isEmpty && shownPhone.isEmpty {
+          EmptyDownloads()
+        } else {
+          list
+        }
+      }
+    } secondary: {
+      if let item = paneItem {
+        JobDetailBody(item: item, inPane: true) { model.detail = nil }
+          // 换了一条任务才重建（清晰度选到哪是这一条自己的）
+          .id(item.id)
       } else {
-        list
+        VStack(spacing: 6) {
+          Text("还没有任务")
+            .font(.cpTitle)
+            .foregroundStyle(Palette.ink2)
+          Text("下载的进度和详情会出现在这里")
+            .font(.cpSecondary)
+            .foregroundStyle(Palette.ink3)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
       }
     }
+    .onChange(of: mode, initial: true) { _, new in model.downloadsMode = new }
     .pageBackground()
     .deviceTitle()
   }
@@ -71,6 +99,13 @@ struct DownloadsView: View {
       item: item, computer: computerName(item), pickSeconds: model.settings.pickSeconds, savedNote: item.placement == .phone ? model.savedNote(for: item.job) : nil,
       still: model.isDemo
     ) { model.perform($0, on: item) }
+    // 并排时右格里正看着的那一条：描一圈强调色（强调色只用在选中上）
+    .overlay {
+      if mode == .sideBySide && item.id == paneItem?.id {
+        RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(Palette.accent, lineWidth: 2)
+          .allowsHitTesting(false)
+      }
+    }
     // 新任务从上方 8pt 淡入、取消的缩到 .95 淡出（MOTION c1、c3；动画由 AppModel.rebuildItems 在增删时给）
     .transition(.listItem(reduce: reduce))
     // 长按菜单：菜单项和预览只看不随进度变的字段（.equatable()），菜单开着时进度刷新不会重建它，点得中（第二轮实测发现的）

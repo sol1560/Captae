@@ -451,7 +451,11 @@ extension AppModel {
     do {
       try core.deleteAsset(id: asset.id, deleteFile: true)
       saver.forget(asset.id)
-      libraryPath.removeAll { if case let .asset(a, _) = $0 { a.id == asset.id } else { false } }
+      // 正看着、正剪着的就是这一条：收起来
+      libraryPath.removeAll { if case let .edit(ref) = $0 { ref.asset.id == asset.id } else { false } }
+      if librarySelection?.asset.id == asset.id, librarySelection?.source == .phone { librarySelection = nil }
+      if searchSelection?.asset.id == asset.id, searchSelection?.source == .phone { searchSelection = nil }
+      if stage.current?.asset.id == asset.id, stage.current?.source == .phone { stage.stop() }
     } catch {
       notice = AppNotice(title: String(localized: "没能删掉"), text: error.localizedDescription)
     }

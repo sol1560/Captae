@@ -1,0 +1,237 @@
+// 网页版：把这台设备上的文件拖进窗口 = 上传到服务器、放进素材库（桌面端是「文件留在原处，素材库只记路径」，服务器上读不到你电脑里的路径）。
+// 拖进来时的蒙层和卡片用桌面端 DropZone 的那一套（theme.css 的 .cp-drop，MOTION.md 第 3 节 n），只换说法；
+// 松手以后右下角浮出一张玻璃小卡：一共几个、每个文件的进度、取消，传不上去的写原因、能重试。
+// 从地址栏、网页上拖来的链接还是开始下载（浏览器的 drop 事件里直接有链接，不用问后端）。
+//
+// 这张上传卡是自己写的：affectUI 的 Dropzone 是付费的（只看了它「进度、剩余时间、出错重试」的排法），
+// affectUI 免费项、HeroUI 开源版、React Bits、BoardUI 的免费部分里都没有带进度的上传列表。写法照 parts 里现成的部件，进度条用 parts 的 ProgressBar。
+// 设计稿阶段没有真的上传：演示里进度是假的（&upload=drag 拖进来的样子、run 正在传、err 有一个没传上、done 传完了）。
+// 正式版用 XMLHttpRequest 发（要进度），服务器那头限制单个文件的大小。
+//
+// 动效（这一步不加，将来照 docs/MOTION.md）：卡片从下边上来 200ms --ease-out-quart、收走 150ms（同插件的进度卡片，配方 l）；
+// 一行传完时进度条换成对勾用 IconSwap（100ms，配方 c7）；进度条本身是 parts 的 ProgressBar（配方 c5，匀速）。
+import { Cancel01Icon, CheckmarkCircle02Icon, Download04Icon, RefreshIcon, Upload04Icon } from "@hugeicons/core-free-icons";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
+import { t } from "@/i18n";
+import { errText } from "@/lib/bridge";
+import { bare, bytes, etaText } from "@/lib/format";
+import { notify } from "@/lib/notify";
+import { go } from "@/lib/route";
+import { addJob } from "@/lib/store";
+import { Icon, ProgressBar } from "@/parts";
+import { webParam } from "./env";
+import type { UploadItem } from "./types";
+import "./web.css";
+
+type Drag = { kind: "files" } | { kind: "link"; url: string } | null;
+
+/* ---------------- 上传的队列（组件外面，换页面不丢） ---------------- */
+
+const DEMO = webParam("upload");
+const MB = 1e6;
+let items: UploadItem[] =
+  DEMO === "run" || DEMO === "err" || DEMO === "done"
+    ? [
+        { id: 1, name: "Sintel · 4K 母版.mkv", size: 1840 * MB, sent: 1840 * MB, st: "done" },
+        DEMO === "err"
+          ? { id: 2, name: "采访原片 2026-11-30 第二机位（未剪）.mov", size: 6200 * MB, sent: 0, st: "err", err: "太大了：单个文件最多 4 GB" }
+          : { id: 2, name: "采访原片 2026-11-30 第二机位（未剪）.mov", size: 2600 * MB, sent: DEMO === "done" ? 2600 * MB : 1170 * MB, st: DEMO === "done" ? "done" : "run", eta: 72 },
+        { id: 3, name: "片头音乐.wav", size: 48 * MB, sent: DEMO === "done" ? 48 * MB : 0, st: DEMO === "done" ? "done" : "wait" },
+      ]
+    : [];
+let seq = 10;
+const subs = new Set<() => void>();
+const set = (next: UploadItem[]) => {
+  items = next;
+  subs.forEach((f) => f());
+};
+const patch = (id: number, p: Partial<UploadItem>) => set(items.map((x) => (x.id === id ? { ...x, ...p } : x)));
+
+/** 演示里的「上传」：每 300ms 走一点。正式版换成真的请求，进度从 xhr.upload.onprogress 来 */
+function run(id: number) {
+  patch(id, { st: "run" });
+  const timer = window.setInterval(() => {
+    const x = items.find((i) => i.id === id);
+    if (!x || x.st !== "run") return window.clearInterval(timer);
+    const sent = Math.min(x.size, x.sent + Math.max(2 * MB, x.size / 20));
+    if (sent >= x.size) {
+      window.clearInterval(timer);
+      patch(id, { sent, st: "done", eta: 0 });
+      next();
+    } else patch(id, { sent, eta: Math.round(((x.size - sent) / Math.max(2 * MB, x.size / 20)) * 0.3) });
+  }, 300);
+}
+/** 一个一个传；都传完了说一声，带「查看」 */
+function next() {
+  if (items.some((x) => x.st === "run")) return;
+  const w = items.find((x) => x.st === "wait");
+  if (w) return run(w.id);
+  const done = items.filter((x) => x.st === "done").length;
+  if (done && !items.some((x) => x.st === "err")) {
+    notify(t("放进素材库{n}个", { n: done }), undefined, { label: t("查看"), run: () => go("library") });
+    set([]);
+  }
+}
+export function startUpload(files: File[]) {
+  set([...items, ...files.map((f) => ({ id: ++seq, name: f.name, size: f.size, sent: 0, st: "wait" as const }))]);
+  next();
+}
+const cancel = (id: number) => {
+  set(items.filter((x) => x.id !== id));
+  next();
+};
+const retry = (id: number) => {
+  patch(id, { st: "wait", err: undefined, sent: 0 });
+  next();
+};
+
+/* ---------------- 拖进窗口 ---------------- */
+
+/** 浏览器的拖放：带着文件进来是上传，带着链接进来是下载。有弹窗开着时不接（蒙层在弹窗下面，看不见） */
+export function useWebDrop(): Drag {
+  const [drag, setDrag] = useState<Drag>(DEMO === "drag" ? { kind: "files" } : DEMO === "link" ? { kind: "link", url: "https://www.youtube.com/watch?v=eRsGyueVLvQ" } : null);
+  useEffect(() => {
+    let depth = 0;
+    const kind = (e: DragEvent): Drag => {
+      const types = e.dataTransfer?.types ?? [];
+      if (document.querySelector("dialog[open]")) return null;
+      if (types.includes("Files")) return { kind: "files" };
+      // 拖动途中读不到链接本身（浏览器只在松手时给），先当成链接，松手再看
+      if (types.includes("text/uri-list")) return { kind: "link", url: "" };
+      return null;
+    };
+    const enter = (e: DragEvent) => {
+      const k = kind(e);
+      if (!k) return;
+      e.preventDefault();
+      depth++;
+      setDrag(k);
+    };
+    const over = (e: DragEvent) => kind(e) && e.preventDefault();
+    const leave = () => {
+      depth = Math.max(0, depth - 1);
+      if (!depth) setDrag(null);
+    };
+    const drop = (e: DragEvent) => {
+      const k = kind(e);
+      depth = 0;
+      setDrag(null);
+      if (!k) return;
+      e.preventDefault();
+      const files = [...(e.dataTransfer?.files ?? [])];
+      if (files.length) return startUpload(files);
+      const url = (e.dataTransfer?.getData("text/uri-list") || "").split("\n").find((l) => /^https?:\/\//i.test(l));
+      if (url)
+        addJob({ url })
+          .then((j) => go("downloads", { t: j.id }))
+          .catch((err) => notify(t("没有开始下载"), errText(err)));
+    };
+    addEventListener("dragenter", enter);
+    addEventListener("dragover", over);
+    addEventListener("dragleave", leave);
+    addEventListener("drop", drop);
+    return () => {
+      removeEventListener("dragenter", enter);
+      removeEventListener("dragover", over);
+      removeEventListener("dragleave", leave);
+      removeEventListener("drop", drop);
+    };
+  }, []);
+  return drag;
+}
+
+/** 蒙层和卡片：和桌面端同一块，文件那种的说法换成上传 */
+export function WebDropZone({ drag }: { drag: Drag }) {
+  if (!drag) return null;
+  const files = drag.kind === "files";
+  return (
+    <div className="cp-drop" aria-live="polite">
+      <div className="cp-drop-card">
+        <span className="ico">
+          <Icon icon={files ? Upload04Icon : Download04Icon} size={22} />
+        </span>
+        <b>{files ? t("松手上传到服务器") : t("松手开始下载")}</b>
+        <span>{files ? t("视频、声音和图片；传完放进素材库") : drag.url ? bare(drag.url) : t("拖进来的链接")}</span>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- 右下角的上传卡 ---------------- */
+
+/** 最多列几个文件，其余的写「还有 N 个」 */
+const SHOW = 4;
+
+export function UploadTray({ offset = 24 }: { offset?: number }) {
+  const list = useSyncExternalStore(
+    (f) => {
+      subs.add(f);
+      return () => {
+        subs.delete(f);
+      };
+    },
+    () => items,
+  );
+  if (!list.length) return null;
+  const done = list.filter((x) => x.st === "done").length;
+  const bad = list.filter((x) => x.st === "err").length;
+  const busy = list.some((x) => x.st === "run" || x.st === "wait");
+  const left = list.reduce((n, x) => n + (x.st === "run" || x.st === "wait" ? x.size - x.sent : 0), 0);
+  const cur = list.find((x) => x.st === "run");
+  // 剩余时间：按现在这个文件的速度估整队的
+  const eta = cur?.eta && cur.size > cur.sent ? Math.round((cur.eta * left) / (cur.size - cur.sent)) : null;
+  const shown = list.slice(0, SHOW);
+  return (
+    <section className="cp glass wb-up" style={{ bottom: offset }} aria-label={t("上传")}>
+      <header>
+        <b>{busy ? t("正在上传 {done} / {total}", { done: Math.min(done + 1, list.length), total: list.length }) : bad ? t("{n}个没传上", { n: bad }) : t("传完了")}</b>
+        {busy && eta ? <span className="num">{etaText(eta)}</span> : null}
+        <span className="end">
+          {busy ? (
+            <Button variant="ghost" size="sm" onClick={() => set(list.filter((x) => x.st === "done"))}>
+              {t("全部取消")}
+            </Button>
+          ) : (
+            <IconButton icon={Cancel01Icon} label={t("关闭")} size="sm" onClick={() => set([])} />
+          )}
+        </span>
+      </header>
+      <ul>
+        {shown.map((x) => (
+          <li key={x.id} data-st={x.st}>
+            <div className="row">
+              <span className="name" title={x.name}>
+                {x.name}
+              </span>
+              {x.st === "done" ? (
+                <Icon icon={CheckmarkCircle02Icon} size={16} className="ok" />
+              ) : x.st === "err" ? (
+                <IconButton icon={RefreshIcon} label={t("再试一次")} size="sm" onClick={() => retry(x.id)} />
+              ) : (
+                <IconButton icon={Cancel01Icon} label={t("取消上传「{name}」", { name: x.name })} size="sm" onClick={() => cancel(x.id)} />
+              )}
+            </div>
+            {x.st === "run" && <ProgressBar p={x.sent / x.size} tick={300} label={t("上传「{name}」", { name: x.name })} />}
+            <div className="meta num">
+              {x.st === "err" ? (
+                <span className="bad">{x.err}</span>
+              ) : x.st === "run" ? (
+                <>
+                  <span>{`${Math.round((x.sent / x.size) * 100)}%`}</span>
+                  <span>{`${bytes(x.sent)} / ${bytes(x.size)}`}</span>
+                </>
+              ) : x.st === "wait" ? (
+                <span>{t("等着上传 · {size}", { size: bytes(x.size) })}</span>
+              ) : (
+                <span>{t("传好了 · {size}", { size: bytes(x.size) })}</span>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {list.length > SHOW && <footer>{t("还有{n}个", { n: list.length - SHOW })}</footer>}
+    </section>
+  );
+}

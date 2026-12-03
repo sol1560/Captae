@@ -21,6 +21,8 @@ import { onEvent } from "@/lib/store";
 import type { RemoteDevice, RemotePairing, RemoteStatus } from "@/lib/types";
 import { Collapse, Countdown, Icon } from "@/parts";
 import "./settings-phone.css";
+// D2 网页版：手机配的是自己部署的服务器，说法不一样（不在同一个 Wi-Fi 也能用），版式不变
+import { WEB } from "@/web/env";
 
 export function Phones({ open }: { open: boolean }) {
   // undefined：还没查；null：后端没有这个命令
@@ -58,19 +60,31 @@ export function Phones({ open }: { open: boolean }) {
   return (
     <>
       <h3 className="cp-set-h">{t("手机")}</h3>
-      <p className="cp-set-p">{t("用手机上的 Captae 把链接发到这台电脑下载、看进度、取下载好的文件。只在手机和电脑连着同一个 Wi-Fi 时能用。")}</p>
+      <p className="cp-set-p">
+        {WEB
+          ? t("用手机上的 Captae 把链接发到这台服务器下载、看进度、取下载好的文件。不在同一个 Wi-Fi 也能用，出门在外也行。")
+          : t("用手机上的 Captae 把链接发到这台电脑下载、看进度、取下载好的文件。只在手机和电脑连着同一个 Wi-Fi 时能用。")}
+      </p>
       <div className="cp-group">
         <div className="cp-set-sw">
           <Switch
             placement="end"
-            label={t("让手机连接这台电脑")}
-            description={st.error ? <span className="cp-phone-err">{t("没有打开：{why}", { why: st.error })}</span> : t("打开以后，配对过的手机能在同一个 Wi-Fi 下加下载、暂停和继续。手机改不了设置，也删不了素材")}
+            label={WEB ? t("让手机连接这台服务器") : t("让手机连接这台电脑")}
+            description={
+              st.error ? (
+                <span className="cp-phone-err">{t("没有打开：{why}", { why: st.error })}</span>
+              ) : WEB ? (
+                t("打开以后，配对过的手机在哪都能加下载、暂停和继续。手机改不了设置，也删不了素材")
+              ) : (
+                t("打开以后，配对过的手机能在同一个 Wi-Fi 下加下载、暂停和继续。手机改不了设置，也删不了素材")
+              )
+            }
             checked={st.enabled && st.running}
             disabled={busy}
             onChange={(e) => toggle(e.target.checked)}
           />
           {/* 打开以后才有：macOS 防火墙开着时第一次监听会问一次，不去检测防火墙状态，直接说清楚该怎么选 */}
-          <Collapse open={st.running}>
+          <Collapse open={st.running && !WEB}>
             <p className="cp-phone-fw">{t("如果 macOS 问要不要允许 Captae 接受传入连接，选允许，手机才连得上")}</p>
           </Collapse>
         </div>
@@ -155,7 +169,7 @@ function Pairing({ active }: { active: boolean }) {
       </div>
       <div className="cp-pair-side">
         <b>{t("用手机扫这个二维码")}</b>
-        <small>{t("在手机上打开 Captae › 管理电脑 › 添加电脑")}</small>
+        <small>{WEB ? t("在手机上打开 Captae › 管理电脑 › 添加服务器") : t("在手机上打开 Captae › 管理电脑 › 添加电脑")}</small>
         <div className="cp-pair-code">
           <span className="lbl">{t("或者在手机上输入配对码")}</span>
           {p.void ? (

@@ -160,6 +160,116 @@ enum Demo {
       res: w.flatMap { w in h.map { "\(w)×\($0)" } } ?? "", dur: Fmt.clock(dur), size: Fmt.mb(mb), when: when)
   }
 
+  // MARK: 1.0：服务器、分类、逐句字幕、搜索的台词和画面、剪辑
+
+  /// 自己部署的服务器（和电脑并列）
+  static let server = Computer(id: "srv", name: "Sol 的服务器", online: true, version: "1.0.0", running: 0, lastSeen: "刚刚", kind: .server)
+
+  /// 电脑 / 服务器上的分类
+  static let categories = ["短片", "预告片", "配乐", "幕后"]
+
+  /// 电脑上的素材带上分类（标题里看得出来的那几类）
+  static var computerAssetsCategorized: [Asset] {
+    (computerAssets + [sintelMaking]).map { a in
+      var a = a
+      if a.kind == .audio {
+        a.category = "配乐"
+      } else if a.title.contains("预告片") {
+        a.category = "预告片"
+      } else if a.title.contains("幕后") {
+        a.category = "幕后"
+      } else {
+        a.category = "短片"
+      }
+      return a
+    }
+  }
+
+  /// 电脑上的一条花絮：台词里提到 Sintel，给搜索的台词命中用
+  static let sintelMaking = asset(
+    119, .video, "Sintel · 幕后花絮", src: "YouTube", fmt: "MP4", w: 1280, h: 720, dur: 754, mb: 186, thumb: "sintel-3", when: "11月21日")
+
+  /// 手机上的「Sintel · 完整版短片」：预览、播放、剪辑的演示都用它
+  static var sintelFull: Asset {
+    var a = phoneAssets[4]
+    a.desc = "一个孤身的女孩翻过雪山，去找她救过的那条小龙。Blender 基金会 2010 年的开放电影。"
+    a.page = "https://www.bilibili.com/video/BV1qJ411m7Sg"
+    a.path = "相册"
+    a.when = "2026年12月2日 03:57"
+    return a
+  }
+
+  /// 逐句字幕：Sintel 开场那一段对白（电影是 CC BY 的，这里是照原文译的）
+  static let sintelCues: [Cue] = [
+    cue(1, 107, "这把刀有一段黑暗的过去。"),
+    cue(2, 112, "它沾过很多无辜的血。"),
+    cue(3, 118, "你一个人上路，什么都没准备，真傻。"),
+    cue(4, 124, "血还在流，算你走运。"),
+    cue(5, 129, "谢谢你。"),
+    cue(6, 133, "那么，是什么把你带到守门人的土地上来的？"),
+    cue(7, 139, "我在找一个人。"),
+    cue(8, 142, "很亲近的人？知己？"),
+    cue(9, 146, "一条龙。"),
+    cue(10, 151, "对一个独行的猎人来说，这条路很险。"),
+    cue(11, 157, "从我记事起，我就一直是一个人。"),
+  ]
+
+  static let makingCues: [Cue] = [
+    cue(1, 252, "Sintel 这个名字是荷兰语，意思是余烬。"),
+    cue(2, 258, "故事一开始，她在雪山上被守门人救了下来。"),
+    cue(3, 465, "我们给 Sintel 的头发做了三版，前两版都太硬。"),
+    cue(4, 472, "最后是靠一套新的毛发模拟才过关的。"),
+  ]
+
+  /// 按素材 id 的逐句字幕（手机上的 5、电脑上的 124 是同一条完整版，119 是花絮）
+  static let cues: [Int64: [Cue]] = [5: sintelCues, 124: sintelCues, 119: makingCues]
+
+  private static func cue(_ id: Int, _ start: Double, _ text: String) -> Cue {
+    Cue(id: id, start: start, end: start + Double(max(3, text.count / 4)), text: text)
+  }
+
+  /// 搜「Sintel」：台词命中（电脑搜的）
+  static var cueHits: [CueHit] {
+    [makingCues[0], makingCues[2]].map { CueHit(asset: sintelMaking, source: .computer, cue: $0) }
+  }
+
+  /// 搜「Sintel」：画面相近的（电脑按画面内容找的）
+  static var frameHits: [FrameHit] {
+    [
+      FrameHit(asset: computerAssets[4], source: .computer, time: 124, thumb: "sintel-1"),
+      FrameHit(asset: computerAssets[4], source: .computer, time: 581, thumb: "sintel-3"),
+      FrameHit(asset: computerAssets[1], source: .computer, time: 18, thumb: "sintel-3"),
+      FrameHit(asset: sintelMaking, source: .computer, time: 262, thumb: "sintel-1"),
+    ]
+  }
+
+  /// 剪辑的演示：标了三段，删了一句
+  static var edit: EditState {
+    EditState(
+      spans: [EditSpan(id: 1, start: 96, end: 176), EditSpan(id: 2, start: 310, end: 428), EditSpan(id: 3, start: 604, end: 702)],
+      activeSpan: 2, removedCues: [3], playhead: 139)
+  }
+
+  /// 打开 App 第一眼：最近的几条，没有在下的（两条下完了，一条暂停着）
+  static let recent: [DownloadItem] = [
+    DownloadItem(
+      job: Job(
+        id: 41, title: "Big Buck Bunny · 60fps 4K", src: "youtube.com/watch?v=aqz-KE-bpKQ",
+        url: "https://www.youtube.com/watch?v=aqz-KE-bpKQ", plat: "youtube", eng: .ytDlp, fmt: "MP4 · 2160p", dur: "10:34",
+        thumb: "bbb-frank", size: 640, got: 640, state: .done, phase: .done),
+      placement: .computer),
+    DownloadItem(
+      job: Job(
+        id: 42, title: "Sintel · 完整版短片", src: "bilibili.com/video/BV1qJ411m7Sg",
+        url: "https://www.bilibili.com/video/BV1qJ411m7Sg", plat: "bilibili", eng: .ytDlp, fmt: "MP4 · 1080p", dur: "14:48",
+        thumb: "sintel-1", size: 312, got: 312, state: .done, phase: .done),
+      placement: .computer),
+    onPhone[0],
+  ]
+
+  /// 预览、播放用的片子：用 Sintel 的剧照做的一段（14:48，没有声音），只在 Debug 里
+  static var clipURL: URL? { Bundle.main.url(forResource: "demo-clip", withExtension: "mp4") }
+
   // MARK: 分享卡片
 
   /// 从别的 App 分享进来的链接（读到以后）

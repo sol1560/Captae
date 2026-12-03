@@ -20,6 +20,16 @@ struct Computer: Identifiable, Hashable, Sendable {
   var needsPairing = false
   /// 正在连
   var connecting = false
+  /// 是家里的电脑，还是自己部署的服务器（1.0：服务器和电脑并列，扫网页上的二维码配对）
+  var kind: Kind = .computer
+
+  enum Kind: Hashable, Sendable {
+    case computer
+    case server
+  }
+
+  /// 菜单和列表里用的图标
+  var icon: String { kind == .server ? "server.rack" : "laptopcomputer" }
 }
 
 extension NearbyComputer: @retroactive Identifiable {

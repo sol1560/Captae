@@ -33,7 +33,7 @@ import { bare, home } from "@/lib/format";
 import { getPref, setPref } from "@/lib/prefs";
 import { useApp } from "@/lib/store";
 import { Collapse, Icon, IconSwap, TipIcon } from "@/parts";
-import { addTag, copyLink, moveToTrash, openFile, openProject, openSnapshot, openSource, redownload, removeTag, REVEAL, revealFile, revealProject, shareToAI, useOp } from "./act";
+import { addTag, convert, copyLink, moveToTrash, openFile, openProject, openSnapshot, openSource, redownload, removeTag, REVEAL, revealFile, revealProject, shareToAI, useOp } from "./act";
 import { Convert } from "./Convert";
 import { fetchAsset, knownAsset } from "./data";
 import { setCategory } from "./categories";
@@ -43,6 +43,10 @@ import { assetMenu, type Tool } from "./menu";
 import { fullTime, isAudio, isImage, isMedia, isSite, isVideo, isWeb, placeOf, sitePages, sourceUrl, type Asset } from "./model";
 import { Subtitle } from "./Subtitle";
 import { Trim } from "./Trim";
+import { MiniPreview } from "./player/Mini";
+// 网页版：下载到这台设备、放不了的编码、位置写服务器上的（web/MainParts.tsx）
+import { WEB } from "@/web/env";
+import { CantPlay, placeOnServer, playOf, SaveButton } from "@/web/MainParts";
 
 const EASE = [0.23, 1, 0.32, 1] as const;
 
@@ -64,6 +68,8 @@ export type DetailProps = {
    *  免得换了素材再换回来、窄窗口宽窗口来回切（播放器重新挂上）时又从那一秒自己播起来 */
   seek?: { id: number; at: number; n: number } | null;
   onSeeked?: () => void;
+  /** 放大（1.0）：at 是现在播到的秒数；mode = edit 直接进剪辑 */
+  onBig?: (a: Asset, at?: number, mode?: "view" | "edit") => void;
 };
 
 /** 换素材的交叉淡化：鼠标点 120ms，键盘直接换。退场的那张拿不到新 props，
@@ -84,7 +90,21 @@ export function Detail(p: DetailProps) {
             <TipIcon size="sm" variant="secondary" icon={Cancel01Icon} label={t("关上详情")} onClick={p.onClose} />
           </div>
         )}
-        <Preview a={a} seek={p.seek && p.seek.id === a.id ? p.seek : null} onSeeked={p.onSeeked} />
+        {WEB ? (
+          // 网页版用浏览器的 <video>（PLAN 第 3 节 D：libmpv 只在桌面端）
+          <LegacyPreview
+            a={a}
+            seek={p.seek && p.seek.id === a.id ? p.seek : null}
+            onSeeked={p.onSeeked}
+            // 「转一份能放的」：直接转成浏览器都能放的 MP4（H.264 + AAC），进度在下面「处理 › 转换」里
+            onConvert={() => {
+              p.onTool("convert");
+              void convert(a, "MP4", null, null);
+            }}
+          />
+        ) : (
+          <MiniPreview a={a} seek={p.seek && p.seek.id === a.id ? p.seek : null} onSeeked={p.onSeeked} onBig={p.onBig} />
+        )}
         <div className="cp-dtitle lib-dtitle">{a.title}</div>
         {a.desc && <p className="cp-desc lib-desc">{a.desc}</p>}
         {!a.exists && (
@@ -159,7 +179,8 @@ function useMediaSrc(path: string, want: boolean): string {
   return direct ? fileSrc(path) : src;
 }
 
-function Preview({ a, seek, onSeeked }: { a: Asset; seek?: { at: number; n: number } | null; onSeeked?: () => void }) {
+/** 1.0 以前的小预览：系统的 <video>。桌面端换成 libmpv（player/Mini.tsx）以后，网页版和 Linux 上原生播放器不可用时还用它（PLAN 第 3 节 D） */
+export function LegacyPreview({ a, seek, onSeeked, onConvert }: { a: Asset; seek?: { at: number; n: number } | null; onSeeked?: () => void; onConvert?: () => void }) {
   const [play, setPlay] = useState(false);
   const [bad, setBad] = useState(false);
   const media = useRef<HTMLMediaElement | null>(null);
@@ -190,7 +211,9 @@ function Preview({ a, seek, onSeeked }: { a: Asset; seek?: { at: number; n: numb
       pending.current = null;
     }
   };
-  const canPlay = a.exists && (isVideo(a) || isAudio(a));
+  // D2 网页版：服务器先看过编码，这台浏览器放不了的（HEVC、AC3）不给播放按钮，直接说明（浏览器自己不报错，等不到 onError）
+  const cant = WEB && a.exists && !playOf(a).ok;
+  const canPlay = a.exists && (isVideo(a) || isAudio(a)) && !cant;
   const src = useMediaSrc(a.path, play);
   useEffect(() => {
     if (!play || bad) return;
@@ -219,10 +242,11 @@ function Preview({ a, seek, onSeeked }: { a: Asset; seek?: { at: number; n: numb
         <div className="lib-unplayable">
           <span>{t("这个文件在这里放不了")}</span>
           <Button size="sm" variant="secondary" className="cp-pill" onClick={() => openFile(a)}>
-            {t("用默认程序打开")}
+            {WEB ? t("在新标签页打开") : t("用默认程序打开")}
           </Button>
         </div>
       )}
+      {cant && <CantPlay a={a} onConvert={() => onConvert?.()} />}
     </div>
   );
 }
@@ -257,10 +281,10 @@ function Actions({ a, onAskTrash, onAskRemove, onTool }: DetailProps) {
     );
   return (
     <div className="cp-dactions">
-      <TipIcon size="sm" variant="secondary" icon={SquareArrowUpRight02Icon} label={isWeb(a) ? t("在浏览器中打开") : t("用默认程序打开")} onClick={() => openFile(a)} />
-      <TipIcon size="sm" variant="secondary" icon={Folder01Icon} label={t(REVEAL)} onClick={() => revealFile(a)} />
+      <TipIcon size="sm" variant="secondary" icon={SquareArrowUpRight02Icon} label={isWeb(a) ? t("在浏览器中打开") : WEB ? t("在新标签页打开") : t("用默认程序打开")} onClick={() => openFile(a)} />
+      {WEB ? <SaveButton a={a} /> : <TipIcon size="sm" variant="secondary" icon={Folder01Icon} label={t(REVEAL)} onClick={() => revealFile(a)} />}
       {isSite(a) && <SiteButtons a={a} />}
-      {!isImage(a) && !isWeb(a) && <ShareButton a={a} />}
+      {!isImage(a) && !isWeb(a) && !WEB && <ShareButton a={a} />}
       {url && <TipIcon size="sm" variant="secondary" icon={Link01Icon} label={t("复制来源链接")} onClick={() => copyLink(a)} />}
       {more}
       <span className="end">
@@ -398,7 +422,7 @@ function Info({ a, onOpenAsset }: { a: Asset; onOpenAsset: (id: number) => void 
       <dd>
         {a.exists ? (
           <button className="lib-place" title={t("{action}：{path}", { action: t(REVEAL), path: home(a.path) })} onClick={() => revealFile(a)}>
-            {placeOf(a.path)}
+            {WEB ? placeOnServer(a.path) : placeOf(a.path)}
           </button>
         ) : (
           <span className="lib-muted" title={home(a.path)}>

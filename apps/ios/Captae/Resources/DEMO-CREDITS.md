@@ -8,3 +8,6 @@
 - sintel-1.jpg、sintel-3.jpg：*Sintel* (2010) © Blender Foundation | durian.blender.org
 - tos-01.jpg、tos-05.jpg：*Tears of Steel* (2012) © Blender Foundation | mango.blender.org
 - ed-emo-proog.jpg、ed-platform.jpg：*Elephants Dream* (2006) © Blender Foundation / Netherlands Media Art Institute | orange.blender.org
+
+`Demo/demo-clip.mp4`（1.0 的预览、播放、剪辑设计稿用）是拿上面的 sintel-1.jpg 做的一段静止画面的片子（14:48，没有声音），同样只在 Debug 里。
+逐句字幕的演示文字是照 *Sintel* 开场对白译的。

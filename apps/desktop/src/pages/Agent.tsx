@@ -14,6 +14,9 @@ import { Access, Connect } from "./agent/Connect";
 import { clientName, mcpLine } from "./agent/model";
 import { Presets } from "./agent/Presets";
 import { Advanced, Tools } from "./agent/Tools";
+// D2 网页版：连接本机 AI 助手的那几块换成一句说明，预设照旧（web/MainParts.tsx 的 AgentNote）
+import { WEB } from "@/web/env";
+import { AgentNote } from "@/web/MainParts";
 
 export function Agent() {
   const on = useApp((s) => s.settings?.mcpOn ?? true);
@@ -50,13 +53,19 @@ export function Agent() {
         <div className="cp-page-in">
           <div className="cp-page-grid">
             <div className="cp-page-main">
-              <Access on={on} clients={clients} />
-              <Connect info={info} />
-              <Calls info={info} />
-              <Tools />
+              {WEB ? (
+                <AgentNote />
+              ) : (
+                <>
+                  <Access on={on} clients={clients} />
+                  <Connect info={info} />
+                  <Calls info={info} />
+                  <Tools />
+                </>
+              )}
             </div>
             <div className="cp-page-side">
-              <Advanced />
+              {!WEB && <Advanced />}
               <Presets ref={presetsRef} info={info} />
             </div>
           </div>

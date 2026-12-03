@@ -28,9 +28,15 @@ import { onEvent, setState, useApp } from "@/lib/store";
 import { Icon, SiteIcon, TipIcon } from "@/parts";
 import { Topbar } from "@/shell/Topbar";
 import { moveToTrash, openFile, removeFromLibrary, TRASH, trash, useOps } from "./library/act";
+// D2 网页版：删除前的确认换一句说法
+import { WEB } from "@/web/env";
+import { serverPath } from "@/web/MainParts";
 import { BatchBar } from "./library/Batch";
 import { fetchAsset, knownAsset, useHidden, useLibrary } from "./library/data";
 import { CueHits } from "./library/CueHits";
+import { FrameHits } from "./library/FrameHits";
+import type { SideTab } from "./library/player/Side";
+import { Workspace, type BigMode } from "./library/player/Workspace";
 import { Detail } from "./library/Detail";
 import { GridSkeleton, Tile } from "./library/Grid";
 import { assetMenu, type Tool } from "./library/menu";
@@ -39,6 +45,7 @@ import { OrganizeDialog, type OrganizeMode } from "./library/Organize";
 import { openSettingsAt } from "@/shell/actions";
 import { anyFilter, DAYS, emptyText, extraFilters, filterLabel, gridColumns, isMedia, NO_FILTERS, siteKeyOf, type Asset, type Filters, type KindFilter } from "./library/model";
 import "./library/library.css";
+import "./library/search.css";
 
 const EASE = [0.23, 1, 0.32, 1] as const;
 
@@ -66,6 +73,18 @@ export function Library() {
   const [seek, setSeek] = useState<{ id: number; at: number; n: number } | null>(null);
   // 字幕里搜到了几句：网格是空的、字幕里搜到了时不说「没有找到」
   const [cueN, setCueN] = useState(0);
+  // 画面相近的搜到了几张；busy = 那一组的位置上有一行状态（模型没下、正在下、还在一条条看）
+  const [frameN, setFrameN] = useState(0);
+  const [frameBusy, setFrameBusy] = useState(false);
+  const onFrames = useCallback((n: number, busy: boolean) => {
+    setFrameN(n);
+    setFrameBusy(busy);
+  }, []);
+  /** 搜索时标题和标签那一组先只列两行，点「显示全部」才全列出来 */
+  const [allTitles, setAllTitles] = useState(false);
+  const [cols, setCols] = useState(3);
+  /** 放大后的预览（1.0）：哪一条、预览还是剪辑、右边看片段还是逐句、从第几秒开始。layer = 另一种版式（主区里盖一层，对照用） */
+  const [big, setBig] = useState<{ id: number; mode: BigMode; tab: SideTab; at?: number; layer?: boolean } | null>(null);
   const [tool, setToolState] = useState<Tool>(() => getPref<Tool>("libTool", "convert"));
   /** 从菜单里点了某个处理：详情里「处理」那一节收着也要打开 */
   const [toolBump, setToolBump] = useState(0);
@@ -212,6 +231,9 @@ export function Library() {
         setTool(tl);
         setToolBump((n) => n + 1);
       }
+      // ?view=big：直接放大（&mode=edit 进剪辑，&tab=lines 逐句，&at=40 从第 40 秒，&as=layer 另一种版式）
+      if (p.get("view") === "big") setBig({ id, mode: p.get("mode") === "edit" ? "edit" : "view", tab: p.get("tab") === "lines" ? "lines" : "segs", at: p.has("at") ? Number(p.get("at")) : undefined, layer: p.get("as") === "layer" });
+      else setBig(null);
     }
     // ?org=manage（侧栏「分类」旁边的「管理」）/ organize
     if (p.has("org")) {
@@ -252,6 +274,7 @@ export function Library() {
     if (fkey === firstKey.current) return;
     firstKey.current = fkey;
     colRef.current?.scrollTo({ top: 0 });
+    setAllTitles(false);
     // 单独问来的那一条（跳转过来的）不再留着：选中的不在新结果里就换成第一条
     setExtra(null);
   }, [fkey]);
@@ -563,6 +586,15 @@ export function Library() {
   /* ---------------- 网格 ---------------- */
 
   const numbered = picked.length > 1;
+  // 搜索时：标题和标签搜到的这一组排最前（最确定的），先只列两行；后面是字幕里说到的、画面相近的
+  const searching = !!filters.q.trim();
+  useEffect(() => {
+    if (searching) setCols(gridColumns(gridRef.current) || 3);
+  }, [searching, items.length, wide]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 字幕、画面也搜到了：标题这一组只列一行，三组在一屏里都露头；只有标题搜到时照常全列
+  const others = cueN > 0 || frameN > 0 || frameBusy;
+  const capped = searching && others && !allTitles && items.length > cols;
+  const shown = capped ? items.slice(0, cols) : items;
   const focusId = selected && items.some((a) => a.id === selected.id) ? selected.id : (items[0]?.id ?? null);
   const empty = emptyText(lib.all, filters);
 
@@ -584,7 +616,7 @@ export function Library() {
       }}
     >
       <div ref={gridRef} className="cp-grid lib-grid" role="listbox" aria-label={t("素材")} aria-multiselectable={selecting} data-selecting={selecting || undefined} data-kbd={kbdPick || undefined}>
-        {items.map((a) => (
+        {shown.map((a) => (
           <Tile
             key={a.id}
             a={a}
@@ -601,14 +633,14 @@ export function Library() {
         ))}
       </div>
     </ContextMenu>
-  ) : filters.q && cueN > 0 ? null : (
+  ) : filters.q && (cueN > 0 || frameN > 0 || frameBusy) ? null : (
     <div className="cp-listempty">
       <EmptyState
         bare
         tall
         icon={lib.all || anyFilter(filters) ? Search01Icon : Album02Icon}
         title={empty.title}
-        text={empty.text}
+        text={searching && !extraFilters(filters) && !filters.kind ? t("标题、标签、字幕里都没有这个词，画面里也没找到相近的。换个词试试") : empty.text}
         action={
           empty.clear ? (
             <Button variant="secondary" size="sm" className="cp-pill" onClick={clearFilters}>
@@ -638,15 +670,45 @@ export function Library() {
         onClose={onClose}
         seek={seek}
         onSeeked={() => setSeek(null)}
+        onBig={(a, at, mode) => setBig({ id: a.id, mode: mode ?? "view", tab: "segs", at })}
       />
+    );
+
+  const bigAsset = big && selected?.id === big.id ? selected : null;
+  const workspace = (w: boolean) =>
+    big &&
+    bigAsset && (
+      <Workspace
+        key={bigAsset.id}
+        a={bigAsset}
+        mode={big.mode}
+        onMode={(mode) => setBig((b) => b && { ...b, mode })}
+        tab={big.tab}
+        onTab={(tab) => setBig((b) => b && { ...b, tab })}
+        at={big.at}
+        wide={w}
+        onClose={() => setBig(null)}
+      />
+    );
+  // 放大后的预览：主区换成这一页（素材库的筛选、搜索、滚到哪都留着，回来还在）
+  if (big && bigAsset && !big.layer)
+    return (
+      <main ref={mainRef} className={`cp-main cp-lib ws-main${wide ? "" : " solo"}`}>
+        {workspace(wide)}
+      </main>
     );
 
   return (
     <main ref={mainRef} className={`cp-main cp-lib${wide && selected ? "" : " solo"}`}>
+      {big && bigAsset && big.layer && (
+        <div className="ws-layer">
+          <div className={`ws-layer-card${wide ? "" : " solo"}`}>{workspace(wide)}</div>
+        </div>
+      )}
       <div className="cp-listwrap">
         <div className="cp-col lib-col" ref={colRef} onScroll={fill} data-batch={selecting || undefined}>
           {topbar}
-          {lib.loaded && !cats.length && !hintOff && lib.all >= 8 && !filters.cat && (
+          {lib.loaded && !cats.length && !hintOff && lib.all >= 8 && !filters.cat && !searching && (
             <div className="cp-note lib-orghint">
               <Icon icon={SparklesIcon} size={16} />
               <div className="grow">
@@ -668,6 +730,20 @@ export function Library() {
               />
             </div>
           )}
+          {searching && lib.loaded && items.length > 0 && (
+            <div className="lib-cues-head lib-sec-head">
+              <span>
+                {t("标题和标签里有「{q}」的", { q: filters.q.trim() })}
+                <b>{t("{n}项", { n: total })}</b>
+              </span>
+            </div>
+          )}
+          {grid}
+          {capped && (
+            <button className="cp-link lib-cue-all lib-sec-all" onClick={() => setAllTitles(true)}>
+              {t("显示全部{n}项", { n: total })}
+            </button>
+          )}
           {filters.q && (
             <CueHits
               q={filters.q}
@@ -677,14 +753,28 @@ export function Library() {
                 selectById(a.id);
                 setSheet(true);
               }}
+              // 点一句：放大，停在那一句（1.0；以前是在右栏的小预览里从那一秒播）
               onPlay={(a, at) => {
                 selectById(a.id);
-                setSheet(true);
-                setSeek({ id: a.id, at, n: Date.now() });
+                setBig({ id: a.id, mode: "view", tab: "lines", at });
               }}
             />
           )}
-          {grid}
+          {filters.q && (
+            <FrameHits
+              q={filters.q}
+              kind={filters.kind}
+              onCount={onFrames}
+              onOpen={(a) => {
+                selectById(a.id);
+                setSheet(true);
+              }}
+              onPlay={(a, at) => {
+                selectById(a.id);
+                setBig({ id: a.id, mode: "view", tab: "lines", at });
+              }}
+            />
+          )}
           {hasMore && (
             <div className="lib-more" aria-live="polite">
               {moreSlow && <ShimmerText className="cp-wait">{t("正在读取更多")}</ShimmerText>}
@@ -727,7 +817,7 @@ export function Library() {
         className="cp"
         open={!!trashing}
         onOpenChange={(o) => !o && setTrashing(null)}
-        title={t("把这个文件移到{trash}？", { trash: t(TRASH) })}
+        title={WEB ? t("删除这个文件？") : t("把这个文件移到{trash}？", { trash: t(TRASH) })}
         description={tj?.title}
         confirmLabel={moveToTrash()}
         cancelLabel={t("先不删")}
@@ -740,8 +830,10 @@ export function Library() {
         }}
       >
         <p className="cp-dlg-p">
-          {t("文件会移到{trash}，素材库里也不再显示。几秒内可以撤销，之后想找回的话，可以去{trash}里拿。", { trash: t(TRASH) })}
-          {tj && <span className="lib-dlg-path">{home(tj.path)}</span>}
+          {WEB
+            ? t("文件会从服务器上删掉，素材库里也不再显示。几秒内可以撤销；服务器上没有废纸篓，之后就找不回来了。")
+            : t("文件会移到{trash}，素材库里也不再显示。几秒内可以撤销，之后想找回的话，可以去{trash}里拿。", { trash: t(TRASH) })}
+          {tj && <span className="lib-dlg-path">{WEB ? serverPath(tj.path) : home(tj.path)}</span>}
         </p>
       </AlertDialog>
     </main>

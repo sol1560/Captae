@@ -25,7 +25,8 @@ enum DeviceScope: Hashable {
 enum Route: Hashable {
   case settings
   case about
-  case asset(Asset, LibrarySource)
+  /// 剪辑这条素材（1.0）。素材详情不再是推进去的页面：它是素材库、搜索页的第二格（Design/PaneSplit.swift）
+  case edit(AssetRef)
 }
 
 /// 分享卡片（Share Extension 的界面）现在是哪种样子
@@ -74,6 +75,18 @@ struct ComposerSession: Identifiable, Hashable {
   var reading = false
   /// 保存成什么（下载页空状态里内嵌的输入卡选好了带过来）
   var format: FormatChoice = .best
+  /// 从「粘贴并下载」点开的：点了输入卡里的「粘贴」就直接开始读取，不用再点发送
+  var sendOnPaste = false
+  /// 读取或加任务失败（有竖栏时的玻璃卡片用；sheet 里的输入卡自己记）
+  var failure: Failure?
+  /// 只下一段（1.0）：起止时间，空着就是整条
+  var section: ClipSection?
+}
+
+/// 只下一段：起止时间（「1:30」「12:05」这样的写法，核心那边解析）
+struct ClipSection: Hashable {
+  var from = ""
+  var to = ""
 }
 
 /// 把电脑上的素材存到手机：走到哪了（计划 3.3，局域网下载，支持断点续传）。
@@ -131,6 +144,11 @@ final class AppModel {
   var scope: DeviceScope = .all
   var downloadsPath: [Route] = []
   var libraryPath: [Route] = []
+  var searchPath: [Route] = []
+  /// 标签栏在不在底部（iPad 上在顶部或侧边栏里；标签页里读到以后记在这）
+  var tabBarAtBottom = true
+  /// 下载页现在是只显示一格还是左右并排（并排时任务详情在右格里，不弹 sheet）
+  var downloadsMode: PaneMode = .single
 
   /// 配对过的电脑（RemoteHub 的设备列表里除了这台手机的那些）
   var computers: [Computer] = []
@@ -228,6 +246,32 @@ final class AppModel {
   /// 「管理电脑」里推进去了哪几页（输入配对码、电脑详情）
   var managePath: [ManageRoute] = []
 
+  // ---- 1.0：大屏布局、预览和剪辑、搜台词和画面（Model/Stage.swift、App/Chrome.swift） ----
+  /// 铰链的状态（系统给的）。没有铰链的设备一直是 .none
+  var posture: Posture = .none
+  @ObservationIgnored var hingeTask: Task<Void, Never>?
+  /// 素材库第二格里看的那一条（窄的时候它盖在网格上面，够宽时在右格）。开合前后是同一条
+  var librarySelection: AssetRef?
+  /// 搜索页第二格里看的那一条
+  var searchSelection: AssetRef?
+  /// 预览和播放：整个 App 一份
+  let stage = StageSession()
+  /// 正在做的剪辑
+  var edit = EditState()
+  /// 逐句字幕（按素材 id）。电脑、服务器上的素材从那边取
+  var cues: [Int64: [Cue]] = [:]
+  /// 电脑 / 服务器上的分类，和素材库现在按哪个分类看（nil = 全部）
+  var categories: [String] = []
+  var libraryCategory: String?
+  var librarySort: LibrarySort = .recent
+  /// 搜索：台词命中、画面相近的（发给电脑或服务器去搜），和是哪台搜的
+  var cueHits: [CueHit] = []
+  var frameHits: [FrameHit] = []
+  /// 有链接正拖在窗口上、还没松手（分屏时从别的 App 拖进来）
+  var dropTargeted = false
+  /// 设计稿：合上时输入卡用系统 sheet 的样子（给用户对照）；平常有竖栏时是内容区底部的玻璃卡片
+  var demoComposerSheet = false
+
   /// 演示：不自动聚焦输入框（截图时不弹键盘）
   var demo = false
   /// 演示：输入卡打开时弹键盘（10-composer）
@@ -239,6 +283,15 @@ final class AppModel {
 
   var computerName: String? { computer?.name }
 
+  /// 这条素材从哪放：这台设备上的是文件；电脑 / 服务器上的经接口边下边播（带 Range，远程协议接上以后给地址）。
+  /// 演示数据里没有真文件，放一段用开放电影剧照做的片子
+  func mediaURL(for ref: AssetRef) -> URL? {
+    #if DEBUG
+      if isDemo { return Demo.clipURL }
+    #endif
+    return ref.source == .phone ? URL(filePath: ref.asset.path) : nil
+  }
+
   /// 扫码页点了「输入 6 位数配对」：关掉扫码，在「管理电脑」sheet 里推进输入配对码（BRIEF 2.8 第 6 条）
   func enterPairingCode() {
     pairing = nil
@@ -249,8 +302,12 @@ final class AppModel {
   /// 演示模式（设计稿截图）：不打开核心，数据是 DemoRoute 填的
   var isDemo: Bool { core == nil && demo }
 
-  /// 「这台 iPhone」
+  /// 「这台 iPhone」「这台 iPad」
   var phoneLabel: String { cjk("这台", phoneName) }
+  /// 这台设备的图标
+  var deviceIcon: String { UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone" }
+  /// 句子里说这台设备的那个词：「手机」或者「iPad」（「存到手机」「存到 iPad」）
+  var deviceNoun: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : String(localized: "手机") }
 
   var computerItems: [DownloadItem] { items.filter { $0.placement == .computer } }
   /// 一台电脑上的任务和等它上线的（演示数据、没配对时存下的待发任务没有设备 id，算在现在看的那台上）
@@ -288,8 +345,9 @@ final class AppModel {
   func computerStatus(_ c: Computer) -> String {
     if c.needsPairing { return String(localized: "要重新配对") }
     if c.connecting { return String(localized: "正在连接…") }
+    let n = running(items(of: c)).count
     return c.online
-      ? String(localized: "在线 · 正在下 \(running(items(of: c)).count) 个")
+      ? (n > 0 ? String(localized: "在线 · 正在下 \(n) 个") : String(localized: "在线"))
       : c.lastSeen.isEmpty ? String(localized: "离线") : String(localized: "离线 · 上次在线 \(c.lastSeen)")
   }
 

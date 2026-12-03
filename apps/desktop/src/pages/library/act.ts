@@ -7,6 +7,8 @@ import { toast } from "sonner";
 import { joinList, N_, t, type Key } from "@/i18n";
 import { copyText, errText, invoke, openUrl, reveal } from "@/lib/bridge";
 import { COPIED_FILES_TIP, REVEAL, TRASH } from "@/lib/os";
+import { WEB } from "@/web/env";
+import { openInTab, saveToDevice } from "@/web/server";
 import { notify } from "@/lib/notify";
 import { go } from "@/lib/route";
 import { addJob, getState, onEvent, useApp } from "@/lib/store";
@@ -18,7 +20,8 @@ import { fileName, sourceUrl, type Asset, type NewFile, type SubResult } from ".
 /** 「在访达中显示」这一类的说法和「废纸篓 / 回收站」按系统换，定义在 lib/os.ts（下载页、AI 助手页、插件页也用），这里接着导出 */
 export { REVEAL, TRASH };
 /** 「移到废纸篓」（菜单项、按钮、确认弹窗都用这一句） */
-export const moveToTrash = () => t("移到{trash}", { trash: t(TRASH) });
+// D2 网页版：服务器上没有废纸篓，直接删（Library.tsx 里照样先确认）
+export const moveToTrash = () => (WEB ? t("删除") : t("移到{trash}", { trash: t(TRASH) }));
 
 /* ---------------- 进度 ---------------- */
 
@@ -205,6 +208,8 @@ export function cancelOp(a: Asset, k: OpKind, op: Op) {
 /* ---------------- 打开、显示、复制 ---------------- */
 
 export function openFile(a: Asset) {
+  // D2 网页版：没有「默认程序」，在新标签页里打开服务器上的这个文件（复刻的整站照旧，回放挂在同一个地址下）
+  if (WEB && a.type !== "site") return openInTab(a.path);
   // 复刻的整站：Captae 起回放服务，用默认浏览器打开（site.rs）
   if (a.type === "site") {
     invoke("site_open", { id: a.id }).catch((e) => notify(t("复刻的网站没能打开"), errText(e)));
@@ -224,6 +229,8 @@ export function openSnapshot(path: string) {
   invoke("open_path", { path }).catch((e) => notify(t("这个复刻没有定格版"), errText(e)));
 }
 export function revealFile(a: Asset) {
+  // D2 网页版：没有访达，「显示」换成下载到这台设备
+  if (WEB) return saveToDevice(a.path, fileName(a.path) || a.title);
   reveal(a.path).catch((e) => notify(t("打不开文件夹"), errText(e)));
 }
 export function copyLink(a: Asset) {
@@ -339,6 +346,8 @@ function later(a: Asset, title: string, doIt: () => Promise<unknown>, failTitle:
 
 /** 移到废纸篓（确认之后调） */
 export function trash(a: Asset, onUndo?: () => void) {
+  // D2 网页版：直接删。几秒内同样可以撤销（真的删是等提示条走了以后才做）
+  if (WEB) return later(a, t("已删除"), () => invoke("library_trash", { id: a.id }), t("没有删除"), onUndo);
   const trashName = t(TRASH);
   later(a, t("已移到{trash}", { trash: trashName }), () => invoke("library_trash", { id: a.id }), t("没有移到{trash}", { trash: trashName }), onUndo);
 }

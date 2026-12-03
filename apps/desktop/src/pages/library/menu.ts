@@ -20,6 +20,8 @@ import { t } from "@/i18n";
 import { COPY_FILES_TIP } from "@/lib/os";
 import { copyFiles, copyLink, copyPath, moveToTrash, openFile, openSource, redownload, REVEAL, revealFile, shareToAI } from "./act";
 import { isImage, isMedia, isWeb, sourceUrl, type Asset } from "./model";
+// D2 网页版：菜单里换掉、去掉几项（下载到这台设备、没有复制文件和本机路径）
+import { WEB } from "@/web/env";
 
 export type Tool = "convert" | "subtitle" | "trim";
 
@@ -65,14 +67,14 @@ export function assetMenu(a: Asset, h: MenuHandlers): DropdownMenuItem[] {
     : [];
 
   return [
-    { label: isWeb(a) ? t("在浏览器中打开") : t("用默认程序打开"), icon: SquareArrowUpRight02Icon, onSelect: () => openFile(a) },
-    { label: t(REVEAL), icon: Folder01Icon, onSelect: () => revealFile(a) },
+    { label: isWeb(a) ? t("在浏览器中打开") : WEB ? t("在新标签页打开") : t("用默认程序打开"), icon: SquareArrowUpRight02Icon, onSelect: () => openFile(a) },
+    { label: t(REVEAL), icon: WEB ? Download04Icon : Folder01Icon, onSelect: () => revealFile(a) },
     // 复制文件本身（像在访达里 ⌘C）：可以粘贴到剪映、Final Cut、访达、微信里
-    ...(!isWeb(a) && a.exists ? [{ label: t("复制文件"), description: t(COPY_FILES_TIP), icon: Copy01Icon, onSelect: () => copyFiles([a]) }] : []),
-    ...(!isImage(a) && !isWeb(a) ? [{ label: t("发给 AI"), description: t("文字稿和关键帧放进剪贴板"), icon: AiBrain01Icon, onSelect: () => shareToAI(a) }] : []),
+    ...(!isWeb(a) && a.exists && !WEB ? [{ label: t("复制文件"), description: t(COPY_FILES_TIP), icon: Copy01Icon, onSelect: () => copyFiles([a]) }] : []),
+    ...(!isImage(a) && !isWeb(a) && !WEB ? [{ label: t("发给 AI"), description: t("文字稿和关键帧放进剪贴板"), icon: AiBrain01Icon, onSelect: () => shareToAI(a) }] : []),
     ...tools,
     ...src,
-    { label: t("复制文件路径"), icon: Copy01Icon, divider: !url, onSelect: () => copyPath(a) },
+    ...(WEB ? [] : [{ label: t("复制文件路径"), icon: Copy01Icon, divider: !url, onSelect: () => copyPath(a) }]),
     ...pick,
     { label: t("从素材库移除"), description: t("文件留在原处"), icon: Cancel01Icon, divider: true, onSelect: () => h.askRemove(a) },
     { label: moveToTrash(), icon: Delete02Icon, danger: true, onSelect: () => h.askTrash(a) },

@@ -1,0 +1,295 @@
+// 放大后的预览右边那一栏（1.0 设计稿 D1 的骨架）：
+// - 预览时：逐句字幕，点一句跳到那里，播到哪一句哪一句亮着。
+// - 剪辑时：上面两个页签「片段 / 逐句」，是同一份剪辑方案的两种改法；下面是导出栏。
+//   片段：标出来的每一段（起、止、时长，单独导出、删除）。逐句：勾几句，「删掉选中的」或者「只留选中的」，删掉的划掉、可以恢复。
+// 版式照现有的右侧详情卡（.cp-dcard）和「字幕里说到的」那几行（CueHits.tsx）；逐句列表参考了 affectUI Voice Session（付费，只看版式：左边时间、右边一句话）。
+// 状态行、导出栏用现成的 .cp-note、.lib-run；工具条是多选工具条（Batch.tsx）那种浮在列表底部的玻璃条。
+// 动效（docs/MOTION.md）：行的悬停和选中即时（列表行，配方 a）；页签用 affectUI 分段控件自带的；工具条将来照 Batch.tsx 的进出场（配方 h，进 200ms 退 150ms）。
+import { Delete02Icon, FileExportIcon, ScissorIcon } from "@hugeicons/core-free-icons";
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Kbd } from "@/components/ui/kbd";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Select } from "@/components/ui/select";
+import { t, tx } from "@/i18n";
+import { go } from "@/lib/route";
+import { Icon, ProgressBar, TipIcon } from "@/parts";
+import { showAsset } from "../act";
+import { secs, type Asset } from "../model";
+import { cutLines, keepLines, lineKept, mmss, mmssd, sorted, total, type Cue, type Edl, type Segment } from "./model";
+import { cancelExport, clearExport, exportEdl, useExport, type Player } from "./state";
+import { losslessStart } from "./Timeline";
+
+export type SideTab = "segs" | "lines";
+
+/* ---------------- 逐句字幕 ---------------- */
+
+/** 没有字幕：说明 + 「生成字幕」（现有的功能，在详情的「处理 › 字幕」里） */
+function NoCues({ a, edit }: { a: Asset; edit: boolean }) {
+  return (
+    <div className="lib-empty ws-nocues">
+      <b>{t("这条素材还没有字幕")}</b>
+      <span>{edit ? t("逐句剪要先有带时间的字幕。可以让 Captae 听一遍生成，在这台电脑上识别，不上传") : t("有了字幕，就能点一句跳到那里，也能按句子剪")}</span>
+      <div className="acts">
+        <Button variant="secondary" size="sm" className="cp-pill" onClick={() => go("library", { asset: a.id, tool: "subtitle" })}>
+          {t("生成字幕")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+const PADS = [0, 0.3, 0.5, 1];
+
+export function Lines({ a, p, cues, edit, edl, onEdl, onActive }: { a: Asset; p: Player; cues: Cue[] | null; edit: boolean; edl: Edl; onEdl: (next: Edl) => void; onActive: (id: number | null) => void }) {
+  const [picked, setPicked] = useState<number[]>([]);
+  const list = useRef<HTMLUListElement>(null);
+  useEffect(() => setPicked([]), [a.id, edit]);
+  // 播到哪一句，哪一句滚进来（只在它不在可视范围里时）
+  const now = cues?.find((c) => p.pos >= c.start && p.pos < c.end)?.start ?? null;
+  useEffect(() => {
+    if (now == null) return;
+    list.current?.querySelector<HTMLElement>(`[data-at="${now}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [now]);
+
+  if (!cues) return <div className="ws-lines" />;
+  if (!cues.length) return <NoCues a={a} edit={edit} />;
+
+  const sel = cues.filter((c) => picked.includes(c.start));
+  const selSecs = sel.reduce((n, c) => n + (c.end - c.start), 0);
+  const toggle = (c: Cue) => setPicked((L) => (L.includes(c.start) ? L.filter((x) => x !== c.start) : [...L, c.start]));
+  const remove = () => {
+    onEdl({ ...edl, segments: cutLines(a, edl, sel, cues), cut: [...new Set([...edl.cut, ...sel.map((c) => c.start)])] });
+    onActive(null);
+    setPicked([]);
+  };
+  const keepOnly = () => {
+    onEdl({ ...edl, segments: keepLines(a, edl.pad, sel), cut: cues.filter((c) => !picked.includes(c.start)).map((c) => c.start) });
+    onActive(null);
+    setPicked([]);
+  };
+  /** 恢复一句：把这一句的时间加回去，和前后挨着的段并起来 */
+  const restore = (c: Cue) => {
+    const L = sorted([...edl.segments, { id: 0, start: c.start, end: c.end }]);
+    const out: Segment[] = [];
+    for (const s of L) {
+      const last = out[out.length - 1];
+      // 删的时候两边各让出了留白，所以隔着不到两倍留白的也算挨着
+      if (last && s.start <= last.end + edl.pad * 2 + 0.05) last.end = Math.max(last.end, s.end);
+      else out.push({ ...s });
+    }
+    const cut = edl.cut.filter((x) => x !== c.start);
+    // 全恢复了、又回到整条：算作没标过
+    const whole = out.length === 1 && out[0].start <= 0.05 && out[0].end >= (a.durS ?? 0) - 0.05;
+    onEdl({ ...edl, cut, segments: whole && !cut.length ? [] : out.map((s, i) => ({ ...s, id: i + 1 })) });
+  };
+
+  return (
+    <div className="ws-lines" data-edit={edit || undefined}>
+      {edit && (
+        <div className="ws-pad">
+          <span>{t("留下的句子前后各多留")}</span>
+          <Select
+            size="sm"
+            aria-label={t("留下的句子前后各多留")}
+            className="ws-pad-select"
+            value={String(edl.pad)}
+            onChange={(v) => onEdl({ ...edl, pad: Number(v) })}
+            options={PADS.map((v) => ({ value: String(v), label: v ? secs(v) : t("不留") }))}
+          />
+        </div>
+      )}
+      <ul ref={list} className="ws-cues" aria-label={t("逐句字幕")}>
+        {cues.map((c) => {
+          const gone = edl.cut.includes(c.start);
+          const out = !gone && !lineKept(edl.segments, c);
+          const on = picked.includes(c.start);
+          return (
+            <li key={c.start} className="ws-cue" data-at={c.start} data-now={now === c.start || undefined} data-on={on || undefined} data-gone={gone || undefined} data-out={out || undefined}>
+              {edit && (gone ? <span className="box" /> : <Checkbox aria-label={t("选这一句")} checked={on} onChange={() => toggle(c)} />)}
+              <button className="go" onClick={() => p.seek(c.start)} title={t("跳到这一句")}>
+                <span className="at num">{mmss(c.start)}</span>
+                <span className="tx">{c.text}</span>
+              </button>
+              {edit && gone && (
+                <button className="cp-link ws-back" onClick={() => restore(c)}>
+                  {t("恢复")}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {edit && sel.length > 0 && (
+        <div className="ws-linebar" role="toolbar" aria-label={t("选中的句子")} title={t("这几句一共 {time}", { time: secs(Math.round(selSecs * 10) / 10) })}>
+          <span className="n">
+            {tx("选中<b>{n}</b>句", { n: sel.length, b: (s) => <b>{s}</b> })}
+          </span>
+          <Button variant="ghost" size="sm" icon={<Icon icon={Delete02Icon} size={14} />} onClick={remove}>
+            {t("删掉选中的")}
+          </Button>
+          <Button variant="ghost" size="sm" icon={<Icon icon={ScissorIcon} size={14} />} onClick={keepOnly}>
+            {t("只留选中的")}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---------------- 片段 ---------------- */
+
+export function Segments({ a, p, edl, onEdl, keys, lossless, active, onActive }: { a: Asset; p: Player; edl: Edl; onEdl: (next: Edl) => void; keys: number[] | null; lossless: boolean; active: number | null; onActive: (id: number | null) => void }) {
+  const L = sorted(edl.segments);
+  if (!L.length)
+    return (
+      <div className="lib-empty ws-nosegs">
+        <b>{t("还没有标出片段")}</b>
+        <span>{tx("在时间轴上拖一下标出一段；或者播到想要的地方，按 {i} 标起点、{o} 标终点。可以标很多段", { i: <Kbd keys="I" size="sm" />, o: <Kbd keys="O" size="sm" /> })}</span>
+      </div>
+    );
+  const one = (s: Segment) => exportEdl(a, 1, s.end - s.start, { lossless, join: false, only: s.id });
+  return (
+    <ol className="ws-segs" aria-label={t("标出的片段")}>
+      {L.map((s, i) => {
+        const real = lossless && a.type === "video" ? losslessStart(keys, s) : s.start;
+        return (
+          <li key={s.id} className="ws-seg" data-on={active === s.id || undefined}>
+            <button
+              className="go"
+              onClick={() => {
+                onActive(s.id);
+                p.seek(s.start);
+              }}
+              title={t("跳到这一段")}
+            >
+              <b className="k num">{i + 1}</b>
+              <span className="r num">
+                {mmssd(s.start)} – {mmssd(s.end)}
+                {real < s.start - 0.05 && <small>{t("从关键帧 {time} 开始", { time: mmssd(real) })}</small>}
+              </span>
+              <span className="d num">{secs(Math.round((s.end - s.start) * 10) / 10)}</span>
+            </button>
+            <TipIcon size="sm" variant="ghost" icon={FileExportIcon} label={t("单独导出这一段")} onClick={() => one(s)} />
+            <TipIcon
+              size="sm"
+              variant="ghost"
+              icon={Delete02Icon}
+              label={t("删掉这一段")}
+              onClick={() => {
+                onEdl({ ...edl, segments: edl.segments.filter((x) => x.id !== s.id) });
+                if (active === s.id) onActive(null);
+              }}
+            />
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/* ---------------- 导出栏 ---------------- */
+
+export function ExportBar({ a, edl, lossless, onLossless }: { a: Asset; edl: Edl; lossless: boolean; onLossless: (v: boolean) => void }) {
+  const [join, setJoin] = useState(true);
+  const ex = useExport(a.id);
+  const n = edl.segments.length;
+  const all = total(edl.segments);
+  const video = a.type === "video";
+
+  if (ex?.st === "run")
+    return (
+      <div className="ws-export" data-st="run" aria-live="polite">
+        <div className="ws-exp-h">
+          <span>{ex.n > 1 ? t("正在导出第 {k} 段，共 {n} 段", { k: ex.seg, n: ex.n }) : t("正在导出")}</span>
+          <Button variant="ghost" size="sm" onClick={() => cancelExport(a, ex)}>
+            {t("取消")}
+          </Button>
+        </div>
+        <div className="cp-tprog">
+          <ProgressBar p={ex.pct / 100} tick={300} label={t("导出进度")} />
+          <span className="num">{Math.round(ex.pct)}%</span>
+        </div>
+      </div>
+    );
+
+  return (
+    <div className="ws-export" data-st={ex?.st}>
+      {ex?.st === "ok" && (
+        <div className="cp-note ws-done">
+          <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden>
+            <circle cx="9" cy="9" r="7.25" stroke="currentColor" strokeWidth="1.5" />
+            <path d="M5.8 9.3l2.2 2.2 4.2-4.6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <div className="grow">
+            {ex.n > 1 && ex.join ? t("导出好了 · {n} 段拼成一条，{time}", { n: ex.n, time: secs(Math.round(ex.secs)) }) : ex.n > 1 ? t("导出好了 · {n} 段，各自一个文件", { n: ex.n }) : t("导出好了 · {time}", { time: secs(Math.round(ex.secs)) })}
+            <small>{t("放进素材库了，挂在原素材下面")}</small>
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="cp-pill"
+            onClick={() => {
+              clearExport(a.id);
+              showAsset(ex.assetId);
+            }}
+          >
+            {t("去看")}
+          </Button>
+        </div>
+      )}
+      {ex?.st === "err" && (
+        <div className="cp-note" data-tone="err">
+          <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden>
+            <circle cx="9" cy="9" r="7.25" stroke="currentColor" strokeWidth="1.5" />
+            <path d="M9 5.6v4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+            <circle cx="9" cy="12.3" r="1" fill="currentColor" />
+          </svg>
+          <div className="grow">
+            {t("没有导出成")}
+            <small>{ex.err}</small>
+          </div>
+        </div>
+      )}
+      {video && (
+        <div className="ws-opt">
+          <span className="lib-flabel">{t("怎么切")}</span>
+          <SegmentedControl
+            aria-label={t("怎么切")}
+            size="sm"
+            fullWidth
+            value={lossless ? "lossless" : "precise"}
+            onChange={(v) => onLossless(v === "lossless")}
+            options={[
+              { value: "lossless", label: t("无损") },
+              { value: "precise", label: t("精确") },
+            ]}
+          />
+          <small>{lossless ? t("从最近的关键帧开始，不重新编码，很快") : t("从你标的那一帧开始，要重新编码，慢一些")}</small>
+        </div>
+      )}
+      <div className="ws-opt">
+        <span className="lib-flabel">{t("导出成")}</span>
+        <SegmentedControl
+          aria-label={t("导出成")}
+          size="sm"
+          fullWidth
+          disabled={n < 2}
+          value={join ? "join" : "each"}
+          onChange={(v) => setJoin(v === "join")}
+          options={[
+            { value: "join", label: t("拼成一条") },
+            { value: "each", label: t("各自导出") },
+          ]}
+        />
+      </div>
+      <div className="lib-run">
+        <span className="note num">{n ? t("共 {time}", { time: secs(Math.round(all)) }) : t("先标出要留的片段，或者按字幕删几句")}</span>
+        <Button size="sm" className="cp-pill" icon={<Icon icon={ScissorIcon} size={14} />} disabled={!n} onClick={() => exportEdl(a, n, all, { lossless: lossless && video, join: join || n < 2 })}>
+          {n ? t("导出{n}段", { n }) : t("导出")}
+        </Button>
+      </div>
+    </div>
+  );
+}

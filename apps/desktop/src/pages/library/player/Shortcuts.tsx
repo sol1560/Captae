@@ -1,0 +1,42 @@
+// 快捷键小抄：放大后的预览右上角「?」弹出来，也可以直接按 ?（1.0 设计稿 D1）。
+// affectUI 的 Popover（小弹层）里一行一条，右边是 affectUI 的 Kbd。版式参考了 affectUI Command Menu（付费，只看版式：左边说法、右边键）。
+// 键位照 mpv / IINA 的习惯（PLAN 第 3 节 D）。动效用 Popover 自带的（配方 f）。
+import type { RefObject } from "react";
+import { Kbd } from "@/components/ui/kbd";
+import { Popover } from "@/components/ui/popover";
+import { N_, t, type Key } from "@/i18n";
+
+type Row = { label: Key; keys: string[][]; edit?: boolean };
+
+const ROWS: Row[] = [
+  { label: N_("播放、暂停"), keys: [["Space"]] },
+  { label: N_("往回、往前跳 5 秒"), keys: [["←"], ["→"]] },
+  { label: N_("上一帧、下一帧"), keys: [[","], ["."]] },
+  { label: N_("慢一档、快一档"), keys: [["["], ["]"]] },
+  { label: N_("截一帧，存进素材库"), keys: [["S"]] },
+  { label: N_("标起点、标终点"), keys: [["I"], ["O"]], edit: true },
+  { label: N_("回到素材库"), keys: [["Esc"]] },
+  { label: N_("看这张小抄"), keys: [["?"]] },
+];
+
+export function Shortcuts({ open, onClose, anchor, edit }: { open: boolean; onClose: () => void; anchor: RefObject<HTMLElement | null>; edit: boolean }) {
+  return (
+    <Popover open={open} onClose={onClose} anchor={anchor} side="bottom" align="end" width={292} title={t("快捷键")} className="cp ws-keys">
+      <dl>
+        {ROWS.map((r) => (
+          <div key={r.label} data-dim={(r.edit && !edit) || undefined}>
+            <dt>
+              {t(r.label)}
+              {r.edit && !edit && <small>{t("剪辑时")}</small>}
+            </dt>
+            <dd>
+              {r.keys.map((k) => (
+                <Kbd key={k.join("+")} keys={k} size="sm" />
+              ))}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </Popover>
+  );
+}

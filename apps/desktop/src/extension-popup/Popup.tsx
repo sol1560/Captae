@@ -63,6 +63,9 @@ import {
   type State,
 } from "./model";
 import "./popup.css";
+// D2「我的 Captae 服务器」：面板里多出来的几块（Server.tsx）
+import { CookiesAsk, CookiesRow, ServerAdd, ServerCard, ServerEntry, type View } from "./Server";
+import type { Dest, ServerLink } from "./model";
 
 type Filter = "all" | Item["kind"];
 const HOST_DOWN = /HOST_MISSING|HOST_BROKEN|APP_NOT_RUNNING|HOST_GONE|TIMEOUT/;
@@ -91,6 +94,12 @@ export function Popup() {
   const [filter, setFilter] = useState<Filter>("all");
   const [waking, setWaking] = useState<"" | "busy" | "fail">("");
   const [hello, setHello] = useState(false);
+  // D2「我的 Captae 服务器」：面板现在画哪一块（演示构建可以用 &view=add|cookies 直接打开）、连接中、没连上的原因、办成以后顶上的一句
+  const demo = inExtension ? null : new URLSearchParams(location.search);
+  const [view, setView] = useState<View>((demo?.get("view") as View) || "main");
+  const [srvBusy, setSrvBusy] = useState(false);
+  const [srvErr, setSrvErr] = useState(() => (demo?.has("adderr") ? t("这个地址上没有找到 Captae 服务器。检查一下地址，或者在浏览器里先打开它看看") : ""));
+  const [note, setNote] = useState("");
 
   /** 读一次后台的状态：连接、这个页面的条目、进行中的下载、开关 */
   const load = useCallback(async () => {
@@ -317,6 +326,49 @@ export function Popup() {
     setWaking("fail");
   }, [load]);
 
+  /* ---- D2「我的 Captae 服务器」 ---- */
+  /** 连服务器：后台打开服务器的页面，等用户用通行密钥登录、点「允许」 */
+  const connectServer = useCallback(
+    async (url: string) => {
+      setSrvBusy(true);
+      setSrvErr("");
+      try {
+        await send<ServerLink>({ t: "server-connect", url });
+        await load();
+        setView("main");
+        setNote(t("服务器连上了，可以把下载交给它"));
+      } catch (e) {
+        setSrvErr((e as Error).message || t("没办成"));
+      } finally {
+        setSrvBusy(false);
+      }
+    },
+    [load],
+  );
+  const setDest = useCallback((dest: Dest) => {
+    setSt((s) => s && { ...s, dest });
+    send({ t: "dest", dest }).catch(() => undefined);
+  }, []);
+  const retryServer = useCallback(() => {
+    send({ t: "server-retry" })
+      .then(() => load())
+      .catch(() => undefined);
+  }, [load]);
+  /** 把这个网站的登录状态交给服务器（确认过才调） */
+  const sendCookies = useCallback(async () => {
+    setSrvBusy(true);
+    try {
+      await send({ t: "cookies-send" });
+      const s = await load();
+      setView("main");
+      setNote(t("{site} 的登录状态已经交给服务器", { site: s.cookies?.site ?? "" }));
+    } catch (e) {
+      failed(null, e);
+    } finally {
+      setSrvBusy(false);
+    }
+  }, [load, failed]);
+
   const views = useMemo(() => {
     const v: Record<string, RowView> = {};
     for (const it of items) v[it.id] = rowView(it, dl, jobs, checks);
@@ -325,6 +377,25 @@ export function Popup() {
 
   if (fatal) return <Shell conn={null} onGear={() => undefined}><EmptyState bare icon={null} title={t("出了点问题")} text={fatal} /></Shell>;
   if (!st) return <Shell conn={null} onGear={() => undefined} loading />;
+
+  // D2：服务器连没连着、这台电脑上的 Captae 用不用得了、下载交给谁（电脑上没有 Captae 时只有服务器）
+  const srv: ServerLink = st.server ?? { st: "none" };
+  const local = st.conn === "ok";
+  const remote = srv.st === "ok";
+  const dest: Dest = remote && (!local || st.dest === "server") ? "server" : "local";
+  const openServer = () => srv.st !== "none" && window.open(srv.url, "_blank", "noopener");
+  if (view === "add")
+    return (
+      <Shell conn={st.conn} onGear={() => open({ page: "extension" })} foot={null}>
+        <ServerAdd initial={srvErr ? "captae.example.co" : ""} error={srvErr || undefined} busy={srvBusy} onBack={() => setView("main")} onConnect={connectServer} />
+      </Shell>
+    );
+  if (view === "cookies" && srv.st !== "none" && st.cookies)
+    return (
+      <Shell conn={st.conn} onGear={() => open({ page: "extension" })} foot={null}>
+        <CookiesAsk site={st.cookies.site} count={st.cookies.count} host={srv.host} busy={srvBusy} onBack={() => setView("main")} onSend={sendCookies} />
+      </Shell>
+    );
 
   const host_ = host(st.page.url || "");
   const title = cleanTitle(st.page.title) || host_;
@@ -338,14 +409,42 @@ export function Popup() {
   const recs = items.filter((i) => views[i.id]?.k === "rec" || views[i.id]?.k === "saving").length;
 
   return (
-    <Shell conn={st.conn} onGear={() => open({ page: "extension" })} onOpen={() => open({})}>
-      {st.conn !== "ok" ? (
+    <Shell
+      conn={dest === "server" ? "ok" : st.conn}
+      label={dest === "server" && !local ? t("服务器已连上") : undefined}
+      onGear={() => (local ? open({ page: "extension" }) : openServer())}
+      onOpen={() => open({})}
+      foot={
+        dest === "server" ? (
+          <>
+            <span>{t("下载的东西在你的服务器上")}</span>
+            <button type="button" className="xp-link" onClick={openServer}>
+              {t("打开服务器")}
+              <Icon icon={ArrowRight01Icon} size={13} />
+            </button>
+          </>
+        ) : undefined
+      }
+    >
+      {!local && !remote ? (
         <>
           {/^https?:/.test(st.page.url || "") && <PageCard title={title} sub={host_} canClone={false} />}
           <Offline conn={st.conn} reason={st.reason} waking={waking} onWake={wake} onRetry={() => load().catch(() => undefined)} />
+          {/* D2：电脑上的 Captae 用不了时，也可以改连自己的服务器；连过但现在连不上的，写清楚是哪台 */}
+          {srv.st === "none" ? (
+            <ServerEntry onAdd={() => setView("add")} />
+          ) : (
+            <ServerCard srv={srv} dest={dest} local={false} onDest={setDest} onRetry={retryServer} onOpen={openServer} />
+          )}
         </>
       ) : (
         <>
+          {note && (
+            <div className="xp-hello" role="status">
+              <Icon icon={CheckmarkCircle02Icon} size={15} />
+              {note}
+            </div>
+          )}
           {hello && (
             <div className="xp-hello" role="status">
               <Icon icon={CheckmarkCircle02Icon} size={15} />
@@ -423,11 +522,15 @@ export function Popup() {
               }
             />
           )}
+          {/* D2：连着服务器（或者连过）时，这里是服务器的名字、状态和下载去向 */}
+          {srv.st !== "none" && <ServerCard srv={srv} dest={dest} local={local} onDest={setDest} onRetry={retryServer} onOpen={openServer} />}
           <div className="xp-opts cp-group" role="group" aria-label={t("插件设置")}>
             <div className="cp-set-sw">
               <Switch size="sm" placement="end" label={t("在网页上显示下载按钮")} checked={st.settings.inj} onChange={(e) => setOpt("inj", e.target.checked)} />
             </div>
-            {st.login?.site && (
+            {/* 下载交给服务器时，这个开关换成「把登录状态交给服务器」那一行：服务器读不到这个浏览器里的登录状态，要交上去才有 */}
+            {dest === "server" && st.cookies?.site && <CookiesRow site={st.cookies.site} given={st.cookies.given} onAsk={() => setView("cookies")} />}
+            {dest !== "server" && st.login?.site && (
               <div className="cp-set-sw">
                 <Switch
                   size="sm"
@@ -440,6 +543,8 @@ export function Popup() {
               </div>
             )}
           </div>
+          {/* D2：还没连过服务器时的一行入口 */}
+          {srv.st === "none" && <ServerEntry onAdd={() => setView("add")} />}
         </>
       )}
     </Shell>
@@ -510,8 +615,25 @@ function openExtensionsPage() {
 }
 
 /** 面板外框：顶上 logo + 状态 + 设置，底下「打开 Captae」 */
-function Shell({ conn, onGear, onOpen, loading, children }: { conn: Conn | null; onGear: () => void; onOpen?: () => void; loading?: boolean; children?: ReactNode }) {
-  const label = conn === "ok" ? t("已连上") : conn === "off" ? t("没有打开") : conn === "nohost" ? t("没有安装") : conn === "broken" ? t("连不上") : "";
+function Shell({
+  conn,
+  onGear,
+  onOpen,
+  loading,
+  children,
+  label: labelOver,
+  foot,
+}: {
+  conn: Conn | null;
+  onGear: () => void;
+  onOpen?: () => void;
+  loading?: boolean;
+  children?: ReactNode;
+  /** D2：下载交给服务器时顶上那句状态、底下那一行换掉；foot 传 null 是不要底下那一行（填地址、交登录状态那两块） */
+  label?: string;
+  foot?: ReactNode | null;
+}) {
+  const label = labelOver ?? (conn === "ok" ? t("已连上") : conn === "off" ? t("没有打开") : conn === "nohost" ? t("没有安装") : conn === "broken" ? t("连不上") : "");
   return (
     <div className="xp" data-conn={conn ?? undefined}>
       <header className="xp-head">
@@ -528,15 +650,19 @@ function Shell({ conn, onGear, onOpen, loading, children }: { conn: Conn | null;
         </span>
       </header>
       {children}
-      <footer className="xp-foot">
-        <span>{t("下载的东西都在 Captae 里")}</span>
-        {onOpen && conn === "ok" && (
-          <button type="button" className="xp-link" onClick={onOpen}>
-            {t("打开 Captae")}
-            <Icon icon={ArrowRight01Icon} size={13} />
-          </button>
-        )}
-      </footer>
+      {foot === null ? null : foot ? (
+        <footer className="xp-foot">{foot}</footer>
+      ) : (
+        <footer className="xp-foot">
+          <span>{t("下载的东西都在 Captae 里")}</span>
+          {onOpen && conn === "ok" && (
+            <button type="button" className="xp-link" onClick={onOpen}>
+              {t("打开 Captae")}
+              <Icon icon={ArrowRight01Icon} size={13} />
+            </button>
+          )}
+        </footer>
+      )}
     </div>
   );
 }

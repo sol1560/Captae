@@ -1,0 +1,97 @@
+/* 设置里的「Captae Engine」卡和「搜索」那一组（1.0 设计稿 D1）。底子是现成的 .cp-group / .cp-set-row，这里只补卡片里那几行。 */
+
+/* 版本号：跟在名字后面，等宽数字、灰一档 */
+.cp-eng .v {
+  font-weight: 400;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+/* 「有新版」：状态色只上小字（蓝是链接和进度的颜色，这里是「可以点更新」） */
+.cp-eng .new {
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--accent-ink);
+}
+/* 组成部分：一行一个，左边名字 + 版本、下面一句是做什么的，右边许可证 */
+.cp-eng-parts {
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+}
+.cp-eng-parts li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 7px 0;
+}
+.cp-eng-parts b {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 520;
+}
+.cp-eng-parts small {
+  display: block;
+  margin-top: 1px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.cp-eng-parts .lic {
+  font: 400 11.5px/1 var(--mono);
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.cp-eng-note {
+  padding: 10px 0;
+}
+.cp-eng-note .cp-note {
+  background: var(--card);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.07);
+}
+/* 许可证：点开在卡片里展开 */
+.cp-eng-lic {
+  padding-top: 10px;
+}
+.cp-eng-lic dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(72px, max-content) minmax(0, 1fr);
+  column-gap: 16px;
+  row-gap: 7px;
+  font-size: 12.5px;
+}
+.cp-eng-lic dl > div {
+  display: contents;
+}
+.cp-eng-lic dt {
+  color: var(--ink-2);
+}
+.cp-eng-lic dd {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink);
+}
+.cp-eng-lic dd small {
+  margin-left: 10px;
+  font-family: var(--font);
+  color: var(--ink-3);
+}
+.cp-eng-lic p {
+  margin: 12px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-3);
+}
+.cp-eng-lic .acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+/* 搜索：开关下面展开的几行，和上面那一行之间也要有分隔线（Collapse 多包了一层） */
+.cp-set-in {
+  border-top: 0.5px solid var(--line-2);
+}

@@ -79,6 +79,10 @@ export type State = {
   qual: Record<string, Choice>;
   settings: Settings;
   page: Page;
+  /** D2「我的 Captae 服务器」：连没连、下载去向、这个网站的登录状态交没交过（类型在文件末尾） */
+  server?: ServerLink;
+  dest?: Dest;
+  cookies?: SiteCookies;
 };
 /** 素材库里有没有（宿主的 check） */
 export type Check = { found: boolean; assetId?: number; title?: string; where?: string; dur?: string; kind?: string };
@@ -205,3 +209,12 @@ export function cleanTitle(title: string): string {
 
 /** 后台失败时的错误：带宿主层面的 code（HOST_MISSING…）或桌面端的 fail */
 export type PopupError = Error & { code?: string; fail?: Fail; reason?: string; login?: "sent" | "off" | "none" };
+
+/* ---------------- D2：我的 Captae 服务器（1.0 设计稿，面板部分见 Server.tsx） ---------------- */
+
+/** 自己部署的服务器：none 还没连；ok 连着；offline 连过、现在连不上。free 是服务器还剩多少空间（服务器写好的字，「41.6 GB」） */
+export type ServerLink = { st: "none" } | { st: "ok" | "offline"; url: string; host: string; free?: string; version?: string };
+/** 下载交给谁：这台电脑上的 Captae，还是我的服务器 */
+export type Dest = "local" | "server";
+/** 这个网站的登录状态：浏览器里有几条 cookies、什么时候交给过服务器 */
+export type SiteCookies = { site: string; count: number; given?: number | null };

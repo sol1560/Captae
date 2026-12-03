@@ -5,6 +5,7 @@ import { loadLang, parseLang, setLang, loadAndSetLang, t, type Lang } from "@/i1
 import { errText, invoke, listenEvents } from "./bridge";
 import type { AddRequest, AppUpdateStatus, Boot, CallRecord, CaptaeEvent, Category, DepStatus, Job, McpClient, Preset, Settings, Sniffed, TaskStatus } from "./types";
 import { notify } from "./notify";
+import { WEB } from "@/web/env";
 
 export type AppState = {
   /** 外部工具（yt-dlp、ffmpeg、aria2、语音识别……）装没装、什么版本；null = 还没查 */
@@ -210,9 +211,10 @@ export async function boot() {
   listenEvents(handle);
   try {
     const b = await invoke<Boot>("boot");
-    systemLang = parseLang(b.systemLang);
+    // D2 网页版：「跟随系统」按浏览器的语言，不按服务器的（容器里没设 LANG，核心库会按英文算；验证 S3 5.1）
+    systemLang = WEB ? parseLang(navigator.language) : parseLang(b.systemLang);
     // 先把词表加载好再画第一屏，不先闪一下中文
-    const l = parseLang(b.lang) ?? effectiveLang(b.settings);
+    const l = WEB ? effectiveLang(b.settings) : (parseLang(b.lang) ?? effectiveLang(b.settings));
     await loadAndSetLang(l).catch((e) => console.error(e));
     state = { ...state, lang: l };
     const jobs: Record<number, Job> = {};

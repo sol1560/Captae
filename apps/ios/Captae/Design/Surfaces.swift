@@ -26,6 +26,20 @@ extension View {
   }
 }
 
+extension View {
+  /// 在滚动视图上方固定一块（封面、预览），内容从它下面滚过。
+  /// iOS 27 起用 `safeAreaBar`（系统按顶栏给柔和的渐隐边缘，BRIEF 2.7）；26 上用 `safeAreaInset`：
+  /// 实测 iPad（iOS 26.5）上 `safeAreaBar` 放在并排的一格里时位置会偏、下面的内容被它压住一截
+  @ViewBuilder
+  func pinnedTop<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
+    if #available(iOS 27.0, *) {
+      safeAreaBar(edge: .top, spacing: 0, content: bar)
+    } else {
+      safeAreaInset(edge: .top, spacing: 0, content: bar)
+    }
+  }
+}
+
 /// 分组标题：卡片上方的一行小字（「在手机上」「进行到哪一步」）
 struct SectionLabel: View {
   var title: Text

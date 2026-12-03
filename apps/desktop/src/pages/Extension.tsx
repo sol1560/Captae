@@ -11,8 +11,15 @@ import { Features, Found } from "./extension/Found";
 import { Install } from "./extension/Install";
 import { extLine } from "./extension/model";
 import { Browsers, StatusCard } from "./extension/Status";
+// D2 网页版：这一页换成「把插件连到这台服务器」（web/ExtensionPage.tsx）；桌面端的那一页讲的是本机的连接程序
+import { WEB } from "@/web/env";
+import { WebExtension } from "@/web/ExtensionPage";
 
 export function Extension() {
+  return WEB ? <WebExtension /> : <DesktopExtension />;
+}
+
+function DesktopExtension() {
   const [st, reload, setSt] = useExtStatus();
   const path = useExtPath();
   const line = extLine(st);

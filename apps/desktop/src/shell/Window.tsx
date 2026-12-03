@@ -24,6 +24,10 @@ import { AppUpdateHost } from "./AppUpdate";
 import { DropZone, useDrop } from "./DropZone";
 import { Sidebar, WindowDots } from "./Sidebar";
 import { TitleBar } from "./WindowControls";
+// D2 网页版：没有窗口按钮和红绿灯；连不上服务器的说明；拖文件进来是上传（web/）
+import { WEB } from "@/web/env";
+import { WebOffline } from "@/web/MainParts";
+import { UploadTray, useWebDrop, WebDropZone } from "@/web/Upload";
 
 const narrowQuery = matchMedia("(max-width: 760px)");
 
@@ -37,6 +41,7 @@ export function Window() {
   const [narrow, setNarrow] = useState(narrowQuery.matches);
   const [sideOpen, setSideOpen] = useState(false); // 窄窗口时侧栏盖在上面
   const drag = useDrop(); // 拖文件、链接进窗口（DropZone.tsx）
+  const webDrag = useWebDrop(); // D2 网页版：浏览器自己的拖放事件（桌面端的那套是 Tauri 的，在浏览器里不挂）
 
   useEffect(() => {
     const f = () => setNarrow(narrowQuery.matches);
@@ -73,7 +78,7 @@ export function Window() {
   // 剪贴板提示：复制了视频链接、1 分钟内把 Captae 拿到前面时后端发 clipboard 事件（复制那一刻什么都不弹，见 src-tauri/src/clip_ask.rs）。
   // 刚打开 Captae 的那一下，后端等页面开始听事件了才问：这里（子组件的监听都挂好以后）告诉它一声
   useEffect(() => {
-    invoke("clip_check").catch(() => undefined);
+    if (!WEB) invoke("clip_check").catch(() => undefined);
   }, []);
 
   // 下载页自己在输入框上方提示；别的页面弹一条提示条
@@ -125,23 +130,27 @@ export function Window() {
     <>
       <div className="cp cp-window" data-side={collapsed ? "off" : "on"} data-narrow={narrow || undefined}>
         {/* Windows、Linux：窗口最上面一条，放「收起 / 展开侧栏」和窗口按钮（主窗口无边框，系统不画标题栏） */}
-        {!isMac && <TitleBar collapsed={collapsed} onToggle={toggle} />}
+        {!isMac && !WEB && <TitleBar collapsed={collapsed} onToggle={toggle} />}
         <Sidebar onToggle={toggle} />
         {/* 遮罩在窄窗口里一直挂着、用 data-open 开关：收起时和侧栏一起淡出（原来一收就卸掉，遮罩第一帧就没了，侧栏还在往外滑） */}
         {narrow && <div className="cp-side-scrim" data-open={sideOpen || undefined} onClick={() => setSideOpen(false)} />}
-        {collapsed && isMac && (
+        {collapsed && (isMac || WEB) && (
           <div className="cp-side-float" data-tauri-drag-region>
-            <WindowDots />
+            {!WEB && <WindowDots />}
             <IconButton icon={SidebarLeftIcon} label={t("展开侧栏")} size="sm" onClick={toggle} />
           </div>
         )}
         {offline ? (
           <main className="cp-main solo">
-            <div className="cp-offline">
-              <b>{t("Captae 的后台没有响应")}</b>
-              <span>{t("退出 Captae 再打开一次试试。还是不行的话，把下面这行字发给我们。")}</span>
-              <code>{offline}</code>
-            </div>
+            {WEB ? (
+              <WebOffline detail={offline} />
+            ) : (
+              <div className="cp-offline">
+                <b>{t("Captae 的后台没有响应")}</b>
+                <span>{t("退出 Captae 再打开一次试试。还是不行的话，把下面这行字发给我们。")}</span>
+                <code>{offline}</code>
+              </div>
+            )}
           </main>
         ) : page === "library" ? (
           <Library />
@@ -156,9 +165,11 @@ export function Window() {
         )}
       </div>
       <SettingsDialog open={dialog === "settings"} onClose={() => openDialog(null)} />
-      <OnboardingHost open={dialog === "onboarding"} onClose={() => openDialog(null)} />
-      <AppUpdateHost />
+      {!WEB && <OnboardingHost open={dialog === "onboarding"} onClose={() => openDialog(null)} />}
+      {!WEB && <AppUpdateHost />}
       <DropZone drag={drag} />
+      {WEB && <WebDropZone drag={webDrag} />}
+      {WEB && <UploadTray offset={dockBelow ? 132 : 24} />}
       <ToastLayer offset={dockBelow ? 132 : 24} />
     </>
   );

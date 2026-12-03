@@ -1,0 +1,1068 @@
+/* 播放器、放大后的预览、时间轴、逐句和片段（1.0 设计稿 D1）。照 docs/design/README.md 的「轻玻璃」：
+ * 画面和时间轴是内容，不透明；浮在画面上的控制条、画面上的菜单、逐句列表底部的工具条才是玻璃。
+ * 蓝只用在进度（进度条的已播部分）和选中（正在改的那一段）；标出来的段是近黑的框，段外面淡下去。
+ * 动效数值照 docs/MOTION.md，只动 transform、opacity；减少动效的写在每段后面。 */
+
+/* ---------------- 画面 + 控制条 ---------------- */
+.pl {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  background: #0c0c0d;
+  outline: none;
+}
+.pl[data-kind="audio"] {
+  background: #262628;
+}
+.pl-stage {
+  position: absolute;
+  inset: 0;
+}
+/* 正式版里这一块不画底，底下的原生画面层透上来（S1 第 7 节） */
+.pl-hole {
+  position: absolute;
+  inset: 0;
+}
+.pl .pl-still {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  opacity: 1;
+}
+.pl .pl-poster {
+  object-fit: cover;
+  opacity: 0.45;
+}
+.pl .pl-wave {
+  padding: 0 8%;
+}
+.pl[data-size="big"] .pl-wave {
+  gap: 4px;
+}
+.pl[data-size="big"] .pl-wave i {
+  flex-basis: 4px;
+  height: 46%;
+}
+.pl-wave-at {
+  position: absolute;
+  top: 22%;
+  bottom: 22%;
+  width: 1.5px;
+  margin-left: -0.75px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+/* 这一句字幕：画面下方，控制条出来时让到它上面 */
+.pl-cap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 14px;
+  display: flex;
+  justify-content: center;
+  padding: 0 24px;
+  pointer-events: none;
+}
+.pl-cap span {
+  max-width: 100%;
+  padding: 3px 9px 4px;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.58);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: center;
+}
+.pl[data-size="big"] .pl-cap span {
+  font-size: 16px;
+  padding: 4px 12px 5px;
+}
+.pl[data-paused] .pl-cap,
+.pl[data-menu] .pl-cap,
+.pl:focus-within .pl-cap {
+  bottom: 74px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pl:hover .pl-cap {
+    bottom: 74px;
+  }
+}
+/* 还没出第一帧、放不了 */
+.pl-veil {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 20px;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 12.5px;
+  text-align: center;
+}
+.pl-veil[data-cant] {
+  background: rgba(20, 20, 22, 0.72);
+  color: #fff;
+}
+.pl-veil .ui-shm-text.cp-wait {
+  --ui-shm-text-glow: #ffffff;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+/* 控制条：轻玻璃，浮在画面上。播放中鼠标移开就收起（只动透明度，进 150ms、退 120ms） */
+.pl-bar {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  padding: 7px 8px 5px;
+  border-radius: 13px;
+  /* 画面多半是深色的：用实一点的那一档玻璃，压在暗画面上还是浅的 */
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-edge), 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 8px 24px -8px rgba(0, 0, 0, 0.4);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.pl[data-size="mini"] .pl-bar {
+  left: 6px;
+  right: 6px;
+  bottom: 6px;
+  padding: 6px 5px 3px;
+  border-radius: 11px;
+}
+.pl[data-paused] .pl-bar,
+.pl[data-menu] .pl-bar,
+.pl:focus-within .pl-bar {
+  opacity: 1;
+  pointer-events: auto;
+  transition-duration: 150ms;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pl:hover .pl-bar {
+    opacity: 1;
+    pointer-events: auto;
+    transition-duration: 150ms;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .pl-bar {
+    background: #ffffff;
+  }
+}
+/* 控制条上的图标按钮：深色的字（affectUI 的幽灵按钮默认是灰的，压在玻璃上像不能点） */
+.pl-bar .ui-icb,
+.pl-bar .ui-button {
+  --ui-icb-icon: var(--ink);
+  color: var(--ink);
+}
+.pl-bar .ui-icb[data-variant="ghost"]:hover,
+.pl-bar .ui-button:hover {
+  background: rgba(0, 0, 0, 0.07);
+}
+.pl-bar .ui-icb[aria-pressed="true"] {
+  background: rgba(0, 0, 0, 0.09);
+  box-shadow: none;
+}
+.pl-row {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  margin-top: 1px;
+}
+.pl-gap {
+  flex: 1;
+}
+.pl-time {
+  margin-left: 4px;
+  font-size: 12px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.pl-time i {
+  font-style: normal;
+  color: var(--ink-3);
+}
+.ui-button.pl-speed {
+  min-width: 36px;
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 560;
+}
+.pl[data-size="big"] .pl-row {
+  gap: 3px;
+}
+.pl[data-size="big"] .pl-time {
+  margin-left: 8px;
+  font-size: 12.5px;
+}
+/* 进度条：原生 range（照 Trim.tsx 的把手）。已播的部分是蓝的；把手平时很小，鼠标在控制条上时变大一点 */
+.pl-seek {
+  display: block;
+  width: 100%;
+  height: 14px;
+  margin: 0;
+  background: none;
+  -webkit-appearance: none;
+  appearance: none;
+  outline: none;
+  cursor: default;
+}
+.pl-seek::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 99px;
+  background: linear-gradient(to right, var(--accent) var(--pl-at, 0%), rgba(0, 0, 0, 0.16) var(--pl-at, 0%));
+}
+.pl-seek::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 11px;
+  height: 11px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.22), 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+.pl-seek::-moz-range-track {
+  height: 3px;
+  border-radius: 99px;
+  background: rgba(0, 0, 0, 0.16);
+}
+.pl-seek::-moz-range-progress {
+  height: 3px;
+  border-radius: 99px;
+  background: var(--accent);
+}
+.pl-seek::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.22), 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+.pl-seek:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 2px var(--accent), 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pl-bar {
+    transition-duration: 1ms;
+  }
+}
+
+/* 右栏小预览：还没点播放时是封面 + 播放按钮（原来的样子）；点了以后换成播放器 */
+.lib-preview .pl {
+  border-radius: 0;
+}
+
+/* ---------------- 放大后的预览：这一页的骨架 ---------------- */
+.ws-col {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 18px 14px 22px;
+}
+.ws-top {
+  flex: none;
+  margin-bottom: 0;
+  /* 这一页不滚动，顶栏下面没有东西滚过去：不用玻璃，也不画底下那条线 */
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+/* 标题太长时末尾省略，右边的分段控件和按钮不被挤出去（library.css 里顶栏的标题是不缩的，这里要能缩） */
+.cp-lib .cp-topbar.ws-top h1 {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ws-top .sub {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.cp-lib .cp-topbar.ws-top .end {
+  flex: none;
+  margin-left: auto;
+  padding-left: 8px;
+}
+.ws-backbtn {
+  flex: none;
+}
+.ws-top .cp-round[aria-pressed="true"],
+.ws-top .cp-round[aria-expanded="true"] {
+  background: var(--ink);
+  color: #fff;
+}
+/* 画面那一块：占满时间轴上面剩下的地方，画面按自己的比例摆在正中 */
+.ws-stage {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 150px;
+  container-type: size;
+  display: grid;
+  place-items: center;
+}
+.ws-screen {
+  position: relative;
+  width: min(100cqw, calc(100cqh * var(--ar, 1.7778)));
+  aspect-ratio: var(--ar, 1.7778);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  background: #0c0c0d;
+  box-shadow: var(--sh-float);
+}
+@container libcol (max-width: 560px) {
+  .ws-top .sub {
+    display: none;
+  }
+}
+
+/* ---------------- 时间轴 ---------------- */
+.tl {
+  flex: none;
+  margin-top: 10px;
+  padding: 4px 12px 12px;
+  border-radius: var(--r-lg);
+  background: var(--card);
+  box-shadow: var(--sh-card);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.tl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 34px;
+}
+.tl-now {
+  padding-left: 2px;
+  font: 500 12.5px/1 var(--mono);
+  color: var(--ink-2);
+}
+.tl-marks,
+.tl-zoom {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.tl-marks {
+  margin-left: -8px;
+}
+.tl-marks .ui-kbd,
+.tl-marks kbd {
+  margin-left: 6px;
+}
+.tl-zoom {
+  margin-right: -4px;
+}
+.tl-track {
+  position: relative;
+  padding-top: 18px;
+  touch-action: none;
+  cursor: default;
+}
+/* 刻度：每一格左边一条细线，时间写在线右边（第一格贴着左边也不会被裁） */
+.tl-ruler {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 18px;
+  overflow: hidden;
+}
+.tl-ruler span {
+  position: absolute;
+  top: 2px;
+  bottom: 0;
+  padding-left: 7px;
+  border-left: 1px solid var(--line-2);
+  font-size: 10.5px;
+  line-height: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.tl-lanes {
+  position: relative;
+}
+.tl-clip {
+  position: relative;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--well);
+}
+.tl-film {
+  position: relative;
+  display: flex;
+  height: 46px;
+  background: #1c1c1e;
+}
+.tl-film-cover {
+  position: absolute;
+  inset: 0;
+  background-size: auto 100%;
+  background-repeat: repeat-x;
+  opacity: 0.5;
+}
+.tl-film img {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+/* 关键帧：放大到看得清才出现的一行细线 */
+.tl-keys {
+  position: relative;
+  height: 0;
+  background: var(--card);
+}
+.tl-keys[data-on] {
+  height: 11px;
+  box-shadow: inset 0 -0.5px 0 var(--line);
+}
+.tl-keys i {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 1px;
+  margin-left: -0.5px;
+  background: var(--ink-3);
+}
+.tl-wave {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  height: 30px;
+  padding: 0 1px;
+}
+.tl[data-kind="audio"] .tl-wave {
+  height: 64px;
+}
+.tl-wave i {
+  flex: 1 1 0;
+  min-width: 1px;
+  height: 84%;
+  border-radius: 1px;
+  background: rgba(0, 0, 0, 0.34);
+  transform-origin: center;
+}
+.tl-wave:not([data-ready]) i {
+  background: rgba(0, 0, 0, 0.14);
+}
+/* 字幕：哪里有一句话，哪里一小段横条 */
+.tl-cues {
+  position: relative;
+  height: 9px;
+  box-shadow: inset 0 0.5px 0 var(--line);
+}
+.tl-cues i {
+  position: absolute;
+  top: 3px;
+  height: 3px;
+  min-width: 2px;
+  border-radius: 2px;
+  background: var(--ink-3);
+}
+/* 段外面：淡下去（盖一层主区的底色），留下的段保持原样 */
+.tl-wash {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(247, 247, 247, 0.78);
+  pointer-events: none;
+}
+/* 标出来的一段：近黑的框，两端是把手；正在改的那一段是蓝的（选中） */
+.tl-seg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  border: 2px solid var(--ink);
+  --seg: var(--ink);
+}
+.tl-seg[data-on] {
+  border-color: var(--accent);
+  --seg: var(--accent);
+  z-index: 1;
+}
+.tl-seg[data-cut-l] {
+  border-left: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.tl-seg[data-cut-r] {
+  border-right: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+/* 段的编号：时间轴下面一行，对着每一段的中间（段可能只有十几像素宽，写在里面放不下） */
+.tl-nums {
+  position: relative;
+  height: 16px;
+  margin-top: 5px;
+}
+.tl-nums b {
+  position: absolute;
+  top: 0;
+  width: 16px;
+  height: 16px;
+  margin-left: -8px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #fff;
+  font: 620 10.5px/16px var(--font);
+  text-align: center;
+}
+.tl-nums b[data-on] {
+  background: var(--accent);
+}
+/* 把手挂在段的外侧（像系统的剪辑把手）：段再窄，里面的画面也不会被把手盖住 */
+.tl-seg .h {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 9px;
+  background: var(--seg);
+  cursor: ew-resize;
+  outline: none;
+}
+.tl-seg .h.l {
+  left: -10px;
+  border-radius: 6px 0 0 6px;
+}
+.tl-seg .h.r {
+  right: -10px;
+  border-radius: 0 6px 6px 0;
+}
+/* 把手只在正在改的那一段、和鼠标停着的那一段上出现：标了很多段（按字幕删句子以后）时不会满轴都是把手 */
+.tl-seg .h {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-hover) ease;
+}
+.tl-seg[data-on] .h {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: hover) and (pointer: fine) {
+  .tl-seg:hover .h {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+@media (hover: none) {
+  .tl-seg .h {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.tl-seg {
+  border-radius: 5px;
+}
+.tl[data-edit] .tl-seg[data-on] {
+  border-radius: 0;
+}
+.tl-seg .h::before {
+  /* 把手看着 10px，能抓的范围往两边各多 6px */
+  content: "";
+  position: absolute;
+  inset: 0 -6px;
+}
+.tl-seg .h::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 2px;
+  height: 14px;
+  margin: -7px 0 0 -1px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.92);
+}
+.tl-seg .h:focus-visible {
+  box-shadow: 0 0 0 2px var(--aui-focus);
+}
+/* 按了 I、还没按 O：起点先画一条线 */
+.tl-in {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ink);
+  pointer-events: none;
+}
+/* 播放头：近黑的细线带一圈白边（压在深色的画面帧上也看得见），顶上一个小圆点落在刻度里 */
+.tl-play {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.tl-play i {
+  position: absolute;
+  top: 8px;
+  bottom: 0;
+  left: -0.75px;
+  width: 1.5px;
+  background: var(--ink);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.85);
+}
+.tl-play::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: -4.5px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 0 0 1.5px #fff;
+  z-index: 1;
+}
+/* 正在拖的那一端旁边：时间（深色提示条那种玻璃） */
+.tl-tip {
+  position: absolute;
+  bottom: calc(100% - 19px);
+  z-index: 3;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 5px 9px;
+  border-radius: 9px;
+  background: var(--glass-dark);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  color: #fff;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.tl-tip b {
+  font-weight: 600;
+}
+.tl-tip span {
+  color: rgba(255, 255, 255, 0.66);
+}
+.tl-note {
+  margin: 7px 2px 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ink-3);
+}
+.tl-note:empty {
+  display: none;
+}
+/* 放大以后：全长的小条，框出现在看的是哪一截 */
+.tl-over {
+  position: relative;
+  height: 8px;
+  margin-top: 9px;
+  border-radius: 4px;
+  background: var(--well);
+}
+.tl-over .s {
+  position: absolute;
+  top: 2.5px;
+  bottom: 2.5px;
+  border-radius: 1.5px;
+  background: var(--ink-3);
+}
+.tl-over .at {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  margin-left: -0.75px;
+  background: var(--ink);
+}
+.tl-over .win {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  box-sizing: border-box;
+  min-width: 10px;
+  border: 1.5px solid var(--ink-2);
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.05);
+}
+
+/* ---------------- 右边那一栏 ---------------- */
+.ws-detail .ws-side {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 10px;
+}
+.ws-side-h {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 6px 9px;
+}
+.ws-side-h b {
+  font-size: 13.5px;
+  font-weight: 620;
+}
+.ws-side-h span {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.ws-tabs {
+  flex: none;
+  margin-bottom: 8px;
+}
+.ws-side-b {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+.ws-lines {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.ws-pad {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px 8px 6px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.ws-pad-select {
+  width: 92px;
+}
+.ws-cues {
+  flex: 1 0 auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* 一句：左边时间、右边话（可以折行）。悬停和「正在播这一句」即时，不过渡（列表行） */
+.ws-cue {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 5px 6px;
+  border-radius: 8px;
+}
+.ws-cue .ui-checkbox,
+.ws-cue .box {
+  flex: none;
+  margin-top: 2px;
+}
+.ws-cue .box {
+  width: 16px;
+  height: 16px;
+}
+.ws-cue .go {
+  flex: 1;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: default;
+}
+.ws-cue .at {
+  flex: none;
+  width: 36px;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--ink-3);
+}
+.ws-cue .tx {
+  min-width: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ink-2);
+}
+.ws-cue[data-on] {
+  background: var(--hover);
+}
+@media (hover: hover) and (pointer: fine) {
+  .ws-cue:hover {
+    background: var(--hover);
+  }
+}
+.ws-cue[data-now] {
+  background: var(--select);
+}
+.ws-cue[data-now] .tx {
+  color: var(--ink);
+  font-weight: 540;
+}
+.ws-cue[data-now] .at {
+  color: var(--ink-2);
+}
+/* 删掉的：划掉、变淡，右边「恢复」。不在留下的段里的（没删、但段没标到它）：只变淡 */
+.ws-cue[data-gone] .tx {
+  color: var(--ink-4);
+  text-decoration: line-through;
+  text-decoration-color: var(--ink-4);
+}
+.ws-cue[data-gone] .at,
+.ws-cue[data-out] .at,
+.ws-cue[data-out] .tx {
+  color: var(--ink-4);
+}
+.ws-back {
+  flex: none;
+  align-self: center;
+  font-size: 12px;
+}
+.ws-cue .go:focus-visible {
+  outline: 2px solid var(--aui-focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+/* 选了几句以后：浮在列表底部的工具条（玻璃，和素材库的多选工具条同一种） */
+.ws-linebar {
+  position: sticky;
+  bottom: 4px;
+  z-index: 2;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  margin: 8px 2px 4px;
+  padding: 5px 5px 5px 12px;
+  border-radius: 13px;
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-edge), var(--glass-shadow);
+  white-space: nowrap;
+}
+.ws-linebar .n {
+  margin-right: auto;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.ws-linebar .n b {
+  margin: 0 2px;
+  color: var(--ink);
+  font-weight: 620;
+}
+.ws-linebar .ui-button {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+.ws-nocues,
+.ws-nosegs {
+  margin: 2px 0;
+  line-height: 1.5;
+}
+.ws-nocues .acts {
+  margin-top: 10px;
+}
+.ws-nosegs kbd {
+  margin: 0 2px;
+  vertical-align: 1px;
+}
+
+/* 片段 */
+.ws-segs {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ws-seg {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 28px 28px;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  padding: 0 3px 0 0;
+  border-radius: 9px;
+}
+.ws-seg[data-on] {
+  background: var(--select);
+}
+@media (hover: hover) and (pointer: fine) {
+  .ws-seg:not([data-on]):hover {
+    background: var(--hover);
+  }
+}
+.ws-seg .go {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  height: 100%;
+  min-height: 44px;
+  padding: 0 4px 0 8px;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: default;
+}
+.ws-seg .go:focus-visible {
+  outline: 2px solid var(--aui-focus);
+  outline-offset: -2px;
+  border-radius: 9px;
+}
+.ws-seg .k {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #fff;
+  font: 620 10.5px/18px var(--font);
+  text-align: center;
+}
+.ws-seg[data-on] .k {
+  background: var(--accent);
+}
+.ws-seg .r {
+  min-width: 0;
+  font-size: 13px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.ws-seg .r small {
+  display: block;
+  margin-top: 1px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.ws-seg .d {
+  font-size: 12px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+/* 导出栏 */
+.ws-export {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 12px 2px 2px;
+  border-top: 0.5px solid var(--line-2);
+}
+.ws-opt {
+  display: grid;
+  grid-template-columns: minmax(46px, max-content) minmax(0, 1fr);
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 5px;
+}
+.ws-opt small {
+  grid-column: 2;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--ink-3);
+}
+.ws-exp-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  padding-left: 2px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.ws-export .cp-tprog {
+  width: 100%;
+  margin-top: 0;
+}
+.ws-done > svg {
+  color: var(--ok);
+}
+/* 窄窗口：时间轴下面一行，片段和导出点开在浮卡里 */
+.ws-brief {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+.ws-brief .note {
+  margin-right: auto;
+  padding-left: 2px;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+/* 快捷键小抄 */
+.ws-keys dl {
+  margin: 2px 0 0;
+}
+.ws-keys dl > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 30px;
+}
+.ws-keys dt {
+  font-size: 13px;
+  color: var(--ink);
+}
+.ws-keys dt small {
+  margin-left: 6px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.ws-keys dd {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+}
+.ws-keys [data-dim] dt,
+.ws-keys [data-dim] dd {
+  opacity: 0.5;
+}
+
+/* ---------------- 另一种版式（留给用户对照）：主区里盖一层 ---------------- */
+.ws-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  background: var(--scrim);
+}
+.ws-layer-card {
+  position: absolute;
+  inset: 20px 24px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  border-radius: var(--r-2xl);
+  background: var(--main);
+  box-shadow: var(--sh-dialog);
+  overflow: hidden;
+}
+.ws-layer-card.solo {
+  grid-template-columns: minmax(0, 1fr);
+}

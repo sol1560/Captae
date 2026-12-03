@@ -31,6 +31,7 @@ import { categoryHandlers } from "./mock-categories";
 import { subsHandlers } from "./mock-subs";
 import { remoteHandlers } from "./mock-remote";
 import { updateHandlers } from "./mock-update";
+import { webHandlers } from "./mock-web";
 import bbb from "./img/bbb-frank.jpg";
 import edEmo from "./img/ed-emo-proog.jpg";
 import edPlat from "./img/ed-platform.jpg";
@@ -1129,6 +1130,8 @@ export function createMock() {
   };
 
   const tables = [core, libraryHandlers, categoryHandlers, agentHandlers, extensionHandlers, remoteHandlers, updateHandlers, subsHandlers];
+  // D2 网页版：带 &web 时把网页版的命令排到最前面（mock-web.ts），同名的盖掉桌面端的
+  if (q.has("web")) tables.unshift(webHandlers);
 
   // 等界面画出来、下载页订阅了事件再发（截图时也要等一下）
   if (q.has("wait")) setTimeout(() => void core.login_open({ jobId: 27, kind: "login" }, ctx), STILL ? 400 : 1200);
@@ -1178,3 +1181,8 @@ export function createMock() {
     },
   };
 }
+
+/* ==== 1.0 设计稿 D1（桌面端：播放器、剪辑、搜画面、Captae Engine）加的，开始 ==== */
+// 演示命令在 mock-d1.ts，它自己挂到素材库那张表上（libraryHandlers），这里只负责把它带进来
+import "./mock-d1";
+/* ==== D1 结束 ==== */

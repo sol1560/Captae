@@ -1,0 +1,734 @@
+/* 网页版（1.0 设计稿 D2）自己的样式。颜色、圆角、投影都用 theme.css 的变量；卡片、要点、一行状态用 theme.css 和 onboarding.css 里现成的 .cp-ob*。
+ * 这里只写：登录前那几页的页面外壳和手机上的排法、几块新内容（恢复码、三条路、可点的地址）、主界面里网页版才有的几块。
+ * 这一步是静态设计稿，没有新加动效；将来要加的地方写在各组件开头的注释里。 */
+
+/* ================= 登录前的几页 ================= */
+
+/* 页面：侧栏那种灰底（和主界面的窗口底色同一个），卡片居中 */
+.wb {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-rows: 52px minmax(0, 1fr) 44px;
+  justify-items: center;
+  background: var(--side);
+  overflow-y: auto;
+}
+/* 左上角的 logo 和字标：和主界面侧栏里的位置、大小一样 */
+.wb-top {
+  justify-self: stretch;
+  display: flex;
+  align-items: center;
+  padding: 0 22px;
+}
+.wb-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+/* 最下面一行小字：现在打开的是哪台服务器 */
+.wb-bottom {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+/* 卡片：和上手引导同一张（560 宽、20px 圆角、弹窗的投影），竖向居中，装不下时里面滚动 */
+.wb-card {
+  align-self: center;
+  width: min(560px, calc(100% - 32px));
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.wb-card[data-art="low"] .cp-ob-art {
+  height: 132px;
+}
+/* 头图矮了，界面片段往上收一点 */
+.wb-card[data-art="low"] .cp-ob-scene {
+  transform: translateY(-22px);
+}
+/* 上手引导里这一块是四页叠放的格子，这里只有一页：普通的块，内容从上往下排。
+   选择器多写一层 .wb-card：打包以后 onboarding.css 可能排在这份后面，同样权重的会被它盖回去 */
+.wb-card .wb-body {
+  display: block;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* 标题：上手引导的标题字号（24px、600） */
+.wb-body > h1 {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.25;
+  font-weight: 620;
+  letter-spacing: -0.015em;
+}
+.wb-body .lead {
+  overflow-wrap: anywhere;
+}
+/* 要点里的说明可能有两行（日志在哪看） */
+.wb-body .cp-ob-item {
+  align-items: start;
+}
+.wb-body .cp-ob-item .tile {
+  margin-top: 1px;
+}
+.wb-body .cp-ob-item > div > span {
+  display: block;
+  line-height: 1.45;
+}
+
+/* 输入：标题下面空一段 */
+.wb-field {
+  margin-top: 22px;
+}
+.wb-stack {
+  display: grid;
+  gap: 14px;
+}
+/* 认领码、恢复码：等宽、字距拉开一点，一组一组好对 */
+.wb-code {
+  font-size: 15px !important;
+  letter-spacing: 0.06em;
+}
+.wb-code::placeholder {
+  letter-spacing: 0.06em;
+}
+
+/* 一行状态：说明最多两行；错误色也只上在小图标上 */
+.wb-status .sub[data-tone="err"] > svg {
+  color: var(--err);
+}
+.wb-status .sub[data-tone="err"] {
+  color: var(--ink-2);
+}
+/* 右边没有按钮时不占一列 */
+.wb-status .acts:empty {
+  display: none;
+}
+.wb-rows {
+  display: grid;
+  gap: 8px;
+}
+.wb-rows .cp-ob-do {
+  margin-top: 0;
+}
+.wb-rows {
+  margin-top: 20px;
+}
+
+/* 代理地址 + 测试：按钮和输入框的那一行对齐（上面有一行标签） */
+.wb-proxy {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: start;
+}
+.wb-proxy > .ui-button {
+  margin-top: 26px;
+}
+.wb-proxy[data-size="lg"] > .ui-button {
+  height: 40px;
+  padding: 0 16px;
+}
+
+/* 恢复码：白卡里两列等宽字，下面一行复制、下载 */
+.wb-codes {
+  margin-top: 18px;
+  border-radius: var(--r-lg);
+  background: var(--card);
+  box-shadow: var(--sh-card);
+}
+.wb-codes ol {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 12px;
+  margin: 0;
+  padding: 16px 20px 12px;
+  list-style: none;
+  font-size: 14px;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  user-select: all;
+}
+.wb-codes .acts {
+  display: flex;
+  gap: 4px;
+  padding: 6px 10px 8px;
+  border-top: 0.5px solid var(--line-2);
+}
+.wb-check {
+  margin-top: 16px;
+}
+
+/* 好了：这台服务器的地址 */
+.wb-addr {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+.wb-addr code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+}
+
+/* 登录页底栏左边的「用恢复码登录」 */
+.wb-alt {
+  padding: 6px 12px;
+}
+
+/* 这个地址用不了通行密钥：三条路，前面是 1、2、3 */
+.wb-ways {
+  display: grid;
+  gap: 16px;
+  margin: 20px 0 4px;
+  padding: 0;
+  list-style: none;
+  counter-reset: way;
+}
+.wb-ways > li {
+  position: relative;
+  padding-left: 38px;
+  counter-increment: way;
+}
+.wb-ways > li::before {
+  content: counter(way);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: #efefef;
+}
+.wb-ways b {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.wb-ways p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.wb-ways ul {
+  display: grid;
+  gap: 3px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+.wb-ways ul .cp-link {
+  margin-right: 8px;
+}
+.wb-env {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 4px 6px 4px 12px;
+  border-radius: var(--r-md);
+  background: rgba(0, 0, 0, 0.04);
+}
+.wb-env code {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  user-select: all;
+}
+.wb-inline {
+  display: block;
+  margin-top: 4px;
+  color: var(--ink);
+  user-select: all;
+}
+
+/* 127.0.0.1：可点的地址，一整行 */
+.wb-open {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 52px;
+  margin-top: 22px;
+  padding: 0 16px 0 18px;
+  border-radius: var(--r-xl);
+  background: var(--card);
+  box-shadow: var(--sh-card);
+  color: var(--ink);
+  font-size: 15px;
+  text-decoration: none;
+}
+.wb-open .mono {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--accent-ink);
+}
+.wb-open svg {
+  color: var(--ink-3);
+}
+.wb-open:focus-visible {
+  outline: 2px solid rgba(0, 122, 255, 0.55);
+  outline-offset: 2px;
+}
+.wb-next-link {
+  display: inline-flex;
+  text-decoration: none;
+  border-radius: 99px;
+}
+
+/* ---------------- 头图里的界面片段 ---------------- */
+/* 日志里打出认领码的那一行 */
+.wb-f-log {
+  left: 40px;
+  top: 52px;
+  padding: 11px 14px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.wb-f-log .hl {
+  color: var(--ink);
+  font-weight: 560;
+}
+/* 设置里「通行密钥」那一行 */
+.wb-f-key {
+  left: 44px;
+  top: 58px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 14px 10px 10px;
+}
+.wb-f-key .tile {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: #fff;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.1);
+}
+.wb-f-key b,
+.wb-f-net b {
+  display: block;
+  font-weight: 600;
+}
+.wb-f-key span:not(.tile),
+.wb-f-net span {
+  color: var(--ink-3);
+}
+.cp-frag .ok {
+  flex: none;
+  color: var(--ok);
+}
+.wb-f-key .ok {
+  margin-left: 8px;
+}
+/* 代理地址和测试结果 */
+.wb-f-addr {
+  left: 36px;
+  top: 44px;
+  padding: 9px 14px;
+  color: var(--ink-2);
+}
+.wb-f-net {
+  left: 92px;
+  top: 98px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px 10px 12px;
+}
+/* 锁 + 主机名 */
+.wb-f-host {
+  left: 50%;
+  top: 60px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 14px 0 11px;
+  border-radius: 99px;
+  white-space: nowrap;
+}
+.wb-f-host[data-tone="warn"] svg {
+  color: var(--warn);
+}
+
+/* ---------------- 手机（很多人会用手机走完部署后的第一步） ---------------- */
+@media (max-width: 600px) {
+  /* 卡片铺满：头图在上、内容能滚、底栏贴底；最上面那一行 logo 叠在头图上 */
+  .wb {
+    grid-template-rows: minmax(0, 1fr);
+    background: #f9f9f9;
+  }
+  .wb-top {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 4;
+    height: 48px;
+    padding: 0 14px;
+  }
+  .wb-brand {
+    height: 30px;
+    padding: 0 12px 0 5px;
+    border-radius: 99px;
+    font-size: 13.5px;
+    gap: 7px;
+    background: rgba(255, 255, 255, 0.62);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    box-shadow: var(--glass-edge), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+  }
+  .wb-brand > svg {
+    width: 20px;
+    height: 20px;
+  }
+  .wb-bottom {
+    display: none;
+  }
+  .wb-card {
+    align-self: stretch;
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .wb-card .cp-ob-art,
+  .wb-card[data-art="low"] .cp-ob-art {
+    height: 156px;
+  }
+  .wb-card[data-art="low"] .cp-ob-art {
+    height: 112px;
+  }
+  /* 界面片段是按 560 宽的头图摆的：整块缩小，从上沿居中对齐 */
+  .wb-card .cp-ob-scene {
+    left: 50%;
+    right: auto;
+    width: 560px;
+    height: 212px;
+    transform: translateX(-50%) translateY(26px) scale(0.66);
+    transform-origin: 50% 0;
+  }
+  .wb-card[data-art="low"] .cp-ob-scene {
+    transform: translateX(-50%) translateY(20px) scale(0.6);
+  }
+  .wb-card .wb-body {
+    padding: 0 20px 8px;
+  }
+  .wb-body > h1 {
+    font-size: 22px;
+  }
+  .wb-card .cp-ob-foot {
+    padding: 12px 16px calc(14px + env(safe-area-inset-bottom));
+    border-top: 0.5px solid var(--line);
+    background: #f9f9f9;
+  }
+  /* 手机上输入框、按钮都高一点，好点 */
+  .wb-card .cp-ob-next {
+    min-height: 40px;
+  }
+  .wb-codes ol {
+    padding: 14px 16px 10px;
+    font-size: 13.5px;
+  }
+  .wb-proxy {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wb-proxy > .ui-button {
+    margin-top: 0;
+    justify-self: start;
+  }
+  /* 一行状态：手机上说明可能三行，不固定高度 */
+  .wb-card .wb-status {
+    height: auto;
+    min-height: 76px;
+  }
+  .wb-card .wb-status .sub .line {
+    -webkit-line-clamp: 4;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .wb-brand {
+    background: #ffffff;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* ================= 主界面里网页版不一样的地方 ================= */
+
+/* 没有窗口按钮和红绿灯：侧栏最上面直接是 logo 那一行，中线和主区顶栏对齐（顶栏：8px 外边距 + 56px 高，中线在 36px）。
+   Windows、Linux 上原来给标题条留的那一条也不留（浏览器自己有窗口） */
+:root[data-web] .cp-window {
+  padding-top: 0;
+}
+:root[data-web] .cp-window > .cp-main {
+  margin-top: 8px;
+}
+:root[data-web] .cp-side {
+  padding-top: 23px;
+}
+:root[data-web] .cp-window[data-narrow] .cp-side,
+:root[data-web] .cp-side-scrim {
+  top: 0;
+}
+/* 侧栏收起时主区左上角只有「展开侧栏」一个按钮，顶栏的标题少让一点 */
+:root[data-web] .cp-window[data-side="off"] .cp-topbar {
+  padding-left: 60px;
+}
+
+/* 侧栏底部「服务器」那一行：空间快满了、连不上时，小圆点和右边的小字用提醒色 */
+.cp-side-foot .cp-live[data-tone="warn"] {
+  background: var(--warn);
+}
+.cp-side-row .trail[data-tone="warn"] {
+  color: var(--warn);
+}
+
+/* ---------------- 设置 ---------------- */
+/* 保存位置：一条用量 + 两头的数字。用量不是进度，条用深灰，不用强调色 */
+.wb-usage {
+  padding: 12px 0 14px;
+}
+.wb-usage .bar {
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+}
+.wb-usage .bar i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: #4a4a4a;
+}
+.wb-usage .bar + .nums {
+  margin-top: 7px;
+}
+.wb-usage .nums {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.wb-usage .nums span:first-child {
+  color: var(--ink-2);
+}
+.wb-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+.wb-warn svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--warn);
+}
+/* 列表空着 */
+.wb-none {
+  padding: 16px 0;
+  font-size: 12.5px;
+  text-align: center;
+  color: var(--ink-3);
+}
+/* 登录状态过期了：小字用提醒色 */
+.cp-site .st.wb-exp {
+  color: var(--warn);
+}
+/* 代理：输入框 + 测试，下面一句结果（状态色只上小图标） */
+.wb-proxyset .wb-proxy > .ui-button {
+  margin-top: 24px;
+}
+.wb-testline {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  flex: none;
+}
+.wb-testline svg {
+  flex: none;
+  margin-top: 1px;
+}
+.wb-testline[data-tone="ok"] svg {
+  color: var(--ok);
+}
+.wb-testline[data-tone="warn"] svg {
+  color: var(--warn);
+}
+.wb-testline[data-tone="err"] svg {
+  color: var(--err);
+}
+.cp-set-test-r.wb-testline[data-tone] {
+  color: var(--ink-2);
+}
+.wb-testline b {
+  margin-right: 8px;
+  font-weight: 560;
+  color: var(--ink);
+}
+/* 关于：镜像名那一行小字、怎么更新 */
+.cp-set-row small.wb-image {
+  margin-top: 3px;
+  color: var(--ink-4);
+  overflow-wrap: anywhere;
+}
+.wb-howto {
+  padding: 6px 0 12px;
+}
+.wb-howto p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+/* ---------------- 素材详情：这台浏览器放不了的编码 ---------------- */
+.wb-cantplay {
+  padding: 0 18px;
+  text-align: center;
+  line-height: 1.45;
+}
+.wb-cantplay .acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+/* ---------------- AI 助手页的说明卡 ---------------- */
+.wb-agentnote {
+  padding: 14px 16px;
+}
+.wb-agentnote b {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.wb-agentnote p {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-3);
+}
+
+/* ---------------- 右下角的上传卡（浮在内容上：玻璃） ---------------- */
+.wb-up {
+  position: fixed;
+  right: 24px;
+  z-index: 55;
+  width: 332px;
+  padding: 6px 6px 8px;
+  border-radius: var(--r-xl);
+  background: var(--glass-strong);
+  font-size: 13px;
+}
+.wb-up header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 4px 0 10px;
+}
+.wb-up header b {
+  font-weight: 600;
+}
+.wb-up header .num {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.wb-up header .end {
+  display: flex;
+  margin-left: auto;
+  color: var(--ink-3);
+}
+.wb-up ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wb-up li {
+  padding: 4px 4px 8px 10px;
+}
+.wb-up li + li {
+  border-top: 0.5px solid var(--line);
+}
+.wb-up .row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  color: var(--ink-3);
+}
+.wb-up .name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 520;
+  color: var(--ink);
+}
+.wb-up .row > svg.ok {
+  flex: none;
+  margin-right: 8px;
+  color: var(--ok);
+}
+.wb-up .cp-progress {
+  margin: 1px 8px 7px 0;
+}
+.wb-up .meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding-right: 8px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.wb-up .meta .bad {
+  color: var(--err);
+}
+.wb-up footer {
+  padding: 6px 10px 2px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .wb-up {
+    background: #ffffff;
+  }
+}
