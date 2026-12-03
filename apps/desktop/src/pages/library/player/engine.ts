@@ -10,7 +10,7 @@
 // 跳转：拖的过程中按关键帧跳（快），一帧最多发一次；松手、点一下、键盘是精确跳。「跳完了」认后端的 restarts 加一（mpv 的 playback-restart），
 // 不认位置（S1：命令发出去不到 3 毫秒位置就变成目标值了，那时一帧都还没解）。本地刚跳过以后，后端这之前推来的旧位置不认，不然进度条会往回跳一下。
 import { t } from "@/i18n";
-import { errText, fileSrc, invoke, listenPlayer, native, platform } from "@/lib/bridge";
+import { errText, fileSrc, http, invoke, listenPlayer, native, platform } from "@/lib/bridge";
 import { notify } from "@/lib/notify";
 import { showAsset } from "../act";
 import type { Asset } from "../model";
@@ -19,7 +19,8 @@ import type { AudioTrack, PlayerCmd, PlayerInfo, PlayerPush, SubTrack } from "./
 export type Backend = "native" | "video" | "mock";
 /** 构建时可以强行指定（`VITE_PLAYER_BACKEND=video npm run build`）：在 Mac 上试 Windows、Linux 用的 <video> 壳。正式构建不设它 */
 const FORCED: unknown = import.meta.env.VITE_PLAYER_BACKEND;
-export const BACKEND: Backend = !native ? "mock" : FORCED === "video" || FORCED === "native" ? FORCED : platform === "mac" ? "native" : "video";
+// 网页版（经 HTTP 连着服务器）：浏览器的 <video>，文件从服务器的 /files 取
+export const BACKEND: Backend = http ? "video" : !native ? "mock" : FORCED === "video" || FORCED === "native" ? FORCED : platform === "mac" ? "native" : "video";
 
 export type Live = {
   /** 现在开着哪条素材 */
@@ -269,8 +270,8 @@ let stall = 0;
 const STALL_MS = 6000;
 
 function openVideo(a: Asset, g: number) {
-  // Linux 上 WebKitGTK 放不了 asset 协议的视频，先问 Captae 要一个本机小服务的地址（media_server.rs）
-  const src = platform === "linux" ? invoke<string>("media_src", { path: a.path }) : Promise.resolve(fileSrc(a.path));
+  // Linux 的桌面端上 WebKitGTK 放不了 asset 协议的视频，先问 Captae 要一个本机小服务的地址（media_server.rs）；网页版不管什么系统都直接用 /files
+  const src = native && platform === "linux" ? invoke<string>("media_src", { path: a.path }) : Promise.resolve(fileSrc(a.path));
   // 字幕：这两个系统上是页面按逐句字幕画的，有就给一条「Captae 生成」的轨、默认开着
   const cues = invoke<{ lang: string; cues: unknown[] }>("library_cues", { id: a.id }).catch(() => ({ lang: "", cues: [] }));
   Promise.all([src, cues])

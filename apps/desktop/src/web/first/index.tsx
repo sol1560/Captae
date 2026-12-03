@@ -16,7 +16,8 @@
 // 点按钮会照真的顺序走到下一页（认领 → 通行密钥 → 恢复码 → 代理 → 好了 → 主界面），演示里「进入主界面」是换成 ?mock&web 重新打开。
 import { MotionConfig } from "motion/react";
 import { useState, type ReactNode } from "react";
-import { passkeyEnv } from "../env";
+import { MOCK, passkeyEnv } from "../env";
+import { setupPage } from "./api";
 import { Approve, Insecure, Login, LoginRecovery, Loopback, PasswordLogin, PasswordSetup } from "./Login";
 import { Claim, Done, Passkey, ProxyStep, Recovery } from "./Setup";
 
@@ -43,8 +44,12 @@ export const isFirstPage = (p: string): p is Exclude<FirstPage, "main"> => p in 
 export function FirstRun({ page }: { page: Exclude<FirstPage, "main"> }) {
   const [cur, setCur] = useState<FirstPage>(page);
   const go: Go = (next) => {
+    if (next === "main" && !MOCK) {
+      // 登录好了：整页重新打开，服务器这时才给主界面的文件。浏览器插件来连接的（/connect）回到原来的地址，接着问「允许吗」
+      return location.pathname === "/connect" ? location.reload() : location.replace("/");
+    }
     if (next === "main") {
-      // 登录好了：正式版是整页换成主界面（服务器这时才给主界面的文件）
+      // 演示：换成 ?mock&web 重新打开
       const q = new URLSearchParams(location.search);
       q.set("web", "");
       q.delete("st");
@@ -53,6 +58,7 @@ export function FirstRun({ page }: { page: Exclude<FirstPage, "main"> }) {
     }
     // 认领以后该设通行密钥了：这个地址下浏览器不给用的话，换成说明页
     if (next === "passkey") {
+      if (!MOCK) return setCur(setupPage());
       const env = passkeyEnv();
       if (env !== "ok") return setCur(env);
     }

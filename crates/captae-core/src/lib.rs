@@ -25,6 +25,8 @@ pub mod library;
 pub mod live_photo;
 pub mod llm;
 pub mod login;
+// 服务器上的登录状态存储（上传的 cookies.txt、插件交的 cookies），crates/captae-server 用
+pub mod login_server;
 // 只有桌面端用（desktop feature），手机端不编进去，见 Cargo.toml
 #[cfg(feature = "desktop")]
 pub mod mcp;

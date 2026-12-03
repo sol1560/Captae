@@ -282,7 +282,11 @@ print(lib.OrtGetApiBase().contents.GetVersionString().decode())
 ' "$1" 2>&1 | tail -1
 }
 ORT_OUT="$OUT/lib/$ORT_LIB"
-if ! version_is "$OUT/onnxruntime.version" "$ORT_VER" || [[ ! -f "$ORT_OUT" || "$(sha256 "$ORT_OUT")" != "$ORT_LIB_SHA256" ]]; then
+# 服务器镜像（CAPTAE_SIDECARS_ONLY=1）不带它：服务器程序编的时候没开核心库的 vision 特性，带了也用不上（白占二三十 MB）。
+# 以后出带搜画面的镜像变体时设 CAPTAE_SIDECARS_ORT=1
+WITH_ORT=1
+[[ "${CAPTAE_SIDECARS_ONLY:-}" == 1 && "${CAPTAE_SIDECARS_ORT:-}" != 1 ]] && WITH_ORT=0
+if [[ $WITH_ORT == 1 ]] && { ! version_is "$OUT/onnxruntime.version" "$ORT_VER" || [[ ! -f "$ORT_OUT" || "$(sha256 "$ORT_OUT")" != "$ORT_LIB_SHA256" ]]; }; then
   echo "准备 ONNX Runtime $ORT_VER …"
   official="$(curl -fsSL --retry 3 "$ORT_PYPI" | python3 -I -c '
 import json, sys
@@ -308,16 +312,21 @@ print(next((f["digests"]["sha256"] for f in json.load(sys.stdin)["urls"] if f["f
 fi
 
 # ---------- captae 命令行 ----------
-# 打正式包时由 build-release-linux.sh 设好去掉本机路径的编译参数（CARGO_ENCODED_RUSTFLAGS）再调用这里
-echo "编译 captae 命令行 …"
-(cd "$ROOT" && cargo build --release -p captae-cli --quiet)
-install -m 755 "${CARGO_TARGET_DIR:-$ROOT/target}/release/captae" "$OUT/bin/captae"
+# 打正式包时由 build-release-linux.sh 设好去掉本机路径的编译参数（CARGO_ENCODED_RUSTFLAGS）再调用这里。
+# CAPTAE_SIDECARS_ONLY=1（服务器镜像 deploy/docker/Dockerfile 用）：只准备外部程序，不编命令行（那里没有 Rust，服务器程序另外交叉编）
+CHECK_TOOLS="yt-dlp deno ffmpeg ffprobe aria2c"
+if [[ "${CAPTAE_SIDECARS_ONLY:-}" != 1 ]]; then
+  echo "编译 captae 命令行 …"
+  (cd "$ROOT" && cargo build --release -p captae-cli --quiet)
+  install -m 755 "${CARGO_TARGET_DIR:-$ROOT/target}/release/captae" "$OUT/bin/captae"
+  CHECK_TOOLS="$CHECK_TOOLS captae"
+fi
 
 # ---------- 检查：干净的 PATH 和环境下都跑得起来 ----------
 echo "检查 …"
 HOMETMP="$TMP/home"
 mkdir -p "$HOMETMP"
-for tool in yt-dlp deno ffmpeg ffprobe aria2c captae; do
+for tool in $CHECK_TOOLS; do
   f="$OUT/bin/$tool"
   [[ $tool == yt-dlp ]] && f="$OUT/yt-dlp/$YTDLP_EXE"
   case $tool in
@@ -343,6 +352,7 @@ for lib in $needed; do
 done
 echo "  aria2c 只动态依赖：$needed"
 # ONNX Runtime：加载得了、版本对；除了 glibc 只依赖 libstdc++、libgcc_s（系统都带）
+if [[ $WITH_ORT == 1 ]]; then
 out="$(ort_version "$ORT_OUT")"
 if [[ "$out" != "$ORT_VER" ]]; then
   echo "  $ORT_LIB 加载不了，或者版本不是 ${ORT_VER}：$out" >&2
@@ -356,4 +366,5 @@ for lib in $needed; do
   esac
 done
 printf '  %-8s %s（%s）\n' "onnxruntime" "$out" "lib/$ORT_LIB"
+fi
 echo "完成：$OUT"

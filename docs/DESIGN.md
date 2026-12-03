@@ -13,6 +13,7 @@ crates/captae-core        核心库：Captae Engine（站点解析 sites/、各�
                           src/ops/ 是各个入口共用的操作和后台工作（第 16 节）
 crates/captae-cli         命令行 captae：MCP stdio、Native Messaging 宿主、probe / download / update / engine / status 等
 crates/captae-api         后端接口（只是库）：核心库上面的一份 HTTP + WebSocket 接口和入口权限表（第 16 节）
+crates/captae-server      服务器程序（自己部署的网页版）：登录、服务器才有的命令、上传、静态文件，建在 captae-api 上（第 17 节）；镜像在 deploy/docker/
 crates/captae-remote      让手机连接这台电脑：局域网服务、配对、给手机的接口，和手机端用的 Rust 客户端（接口见它的 CLIENT.md）
 crates/captae-mobile      手机端（iOS / Android）用的 UniFFI 绑定
 apps/desktop/src-tauri    桌面端的 Rust 外壳（Tauri 2）：窗口、登录窗口、各页面用的命令（封装，逻辑在核心库的 ops）、Captae 自己的更新（第 15 节）
@@ -1743,9 +1744,161 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
 
 ### 16.6 这一阶段没做的
 
+（前三条第 3 阶段做了，见第 17 节。）
+
 - 登录、会话、限速、Origin 核对、静态文件：都是第 3 阶段 `captae-server` 的事，`captae-api` 不管。
 - 前端的 HTTP 版 `bridge.ts`：没写，界面没动。
 - 基于文件的登录存储（`login::Store` 和 `ops::login::LoginJar` 的服务器版）：没写。没有存储的入口，「已登录的网站」照样列（都是没登录），退出只是让 Captae 忘掉这个网站。
 - `/files` 只认目录，不认「素材库里登记了、但在保存位置以外」的单个文件（桌面端拖进来的本机文件）：网页版放文件进来是上传到保存位置，用不上。
 - 桌面端自己没有改成走 `captae-api`：界面照旧用 Tauri 的 `invoke`，两边调的是 `ops` 里同一批函数。
 
+
+## 17. 服务器程序（`crates/captae-server`，自己部署的网页版）
+
+2026-12-03 加（1.0 第 3 阶段 A 块）。一个进程，浏览器打开它：认领、设通行密钥、填代理，进主界面，下载的东西存在服务器上，在浏览器里播。
+界面还是 `apps/desktop/src/` 那一套 React，和后端说话的那一层按构建换成 HTTP 的。镜像在 `deploy/docker/`。
+
+```
+浏览器 ──┬─ GET  /、/assets/*            主界面（登录过才给）              web.rs
+         ├─ GET  /_login/*               登录前的几页（不用登录）          web.rs
+         ├─ *    /auth/*                 认领、通行密钥、恢复码、访问密码   auth.rs
+         ├─ POST /api/<命令>             先查服务器自己的命令（cmds.rs），没有再交给 captae-api（入口 Web）
+         ├─ GET  /events（WebSocket）、GET /files                           captae-api
+         └─ POST /upload?name=…          上传                              upload.rs
+浏览器插件 ── /ext/v1/*（设备令牌）                                         ext.rs
+```
+
+### 17.1 结构
+
+| 文件 | 里面是什么 |
+|---|---|
+| `lib.rs` | `Srv`（全部状态）、路由、**门**（`gate`：认人、核对 Origin、加安全头）、`/auth/*` 的处理函数、`POST /api/<命令>` |
+| `config.rs` | 环境变量（17.2） |
+| `auth.rs` | 认领码、通行密钥（`webauthn-rs` 0.6，MPL-2.0，纯 Rust）、恢复码、访问密码（argon2id）、会话、设备令牌 |
+| `limit.rs` | 登录那几个入口的限速 |
+| `cmds.rs` | 服务器才有的命令，和几条 `captae-api` 的命令在这里多做的一点 |
+| `status.rs` | `server_status`、`server_about`、`server_check_update`、`proxy_test` |
+| `play.rs` | 这条素材浏览器放不放得了（ffprobe 看编码） |
+| `upload.rs` | 上传 |
+| `ext.rs` | 给浏览器插件的地址 |
+| `web.rs` | 界面的静态文件、页面的内容安全策略 |
+| `main.rs` | 入口、停止信号、`healthcheck` 子命令 |
+
+核心库用 `Core::open_server` 打开（默认拦内网地址、直链用自带下载器，第 4 节），目录是 `Paths::portable(<数据目录>)`：一个卷里 `data/`（库、设置、队列）、`Movies/`、`Music/`、`Pictures/`、`Documents/`。
+`ops::background` 的三件事在监听之后起起来（订阅到点自己查）。
+
+**谁能进来只在一个地方管**：`gate` 用 `layer` 挂在整个路由上，静态文件和找不到的路径（fallback）也过它（用 `route_layer` 管不到 fallback，验证 S3 时漏过一次）。
+不带会话能到的只有 `is_public` 列的：`GET /healthz`、`GET /auth/state`、登录的八个 `POST /auth/…`、`/_login/` 下面的文件。`/ext/` 下面认设备令牌、不认会话；别的一律要会话，没有就是 401
+（浏览器直接打开页面时 401 的正文是登录页，照常显示）。测试 `everything_needs_a_session_except_the_allow_list` 把登记的路径、每一条命令和一批随手编的路径不带会话各请求一遍。
+改东西的请求（不是 GET / HEAD）带了 `Origin` 就必须是对外地址；WebSocket 一定要有 `Origin` 而且对得上。
+
+**服务器才有的命令不进 `captae-api` 的权限表**（那张表核对的是桌面端的全部命令）：`cmds::SERVER_COMMANDS`，都要会话。
+`server_status`、`server_about`、`server_check_update`、`proxy_test`、`passkey_list`、`passkey_add_start`、`passkey_add_finish`、`passkey_remove`、`recovery_status`、`recovery_regen`、
+`password_change`、`session_logout`、`cookies_list`、`cookies_upload`、`cookies_remove`、`ext_devices`、`ext_revoke`、`ext_approve`、`extension_status`、`library_delete`、`library_trash`。
+其中 `extension_status`、`library_trash` 和桌面端的命令同名（界面调的就是这两个名字）：服务器先查自己的，回的是服务器上的意思（有没有插件拿着设备令牌连着；直接删文件）。
+返回的形状见 `apps/desktop/src/web/types.ts`，演示数据（`src/dev/mock-web.ts`）是同一个形状。
+另外四条 `captae-api` 的命令在这里多做一点：`boot`（页面带上浏览器的语言 `lang`，回的 `systemLang` 就是它；设置里没指定语言时服务器生成的文字也用它，记在库里）、
+`set_settings`（改回「跟随浏览器」时用记下的那个）、`library_get` / `library_query`（素材带上 `play`）。
+
+### 17.2 环境变量
+
+配置只靠环境变量。
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `CAPTAE_HOME` | `/data` | 数据目录。要能写：容器里是普通用户（uid 10001），写不了时启动就退出，日志里写怎么改（`chown` 或 `--user`） |
+| `CAPTAE_LISTEN` | `0.0.0.0:$PORT`，`PORT` 没设是 8787 | 监听地址。认平台给的 `PORT` |
+| `CAPTAE_ORIGIN` | 没有 | 对外地址（`https://captae.example.com`）。没设时认 Railway 的 `RAILWAY_PUBLIC_DOMAIN`；都没有时按每个请求的 Host 判断（日志里说明）。放到公网上请设成固定的 |
+| `CAPTAE_SETUP_TOKEN` | 没有 | 预设的认领码（16 个字母或数字，横线随意）。设了日志里不把它打出来 |
+| `CAPTAE_ALLOW_PASSWORD` | 关 | `1`：允许访问密码 |
+| `CAPTAE_TRUST_PROXY` | `0` | 前面有几层自己的反向代理。0 = 来源地址就是连接的对端，不信 `X-Forwarded-For`；n = 取它从右数第 n 个；对外地址按 Host 判断时也才信 `X-Forwarded-Proto` |
+| `CAPTAE_RESET_LOGIN` | 没有 | `password`：清掉访问密码；`all`：通行密钥、恢复码、访问密码、会话、设备令牌全清。素材和设置不动。用完要去掉，不然每次启动都清 |
+| `CAPTAE_UPLOAD_MAX_MB`、`CAPTAE_UPLOAD_TOTAL_MB` | 4096、8192 | 上传：单个文件、同时在传的总量 |
+| `CAPTAE_WEB_DIR` | 程序旁边的 `web/` | 界面的文件（`npm run build:web` 的产物） |
+| `CAPTAE_SIDECAR_DIR` | 没有（从 PATH 找） | 随镜像带的 ffmpeg、ffprobe、aria2c、deno 和 `yt-dlp/` 所在的目录 |
+| `CAPTAE_DEPLOY` | 有 Railway 的变量是 `railway`，否则 `docker` | `docker` / `railway` / `cloudflare`，只决定「怎么更新」写哪一种 |
+| `CAPTAE_IMAGE` | 构建时写进镜像 | 「关于」里显示的镜像名 |
+| `CAPTAE_SUBS_EVERY_SECS` | 600 | 订阅多久看一遍到期的（最小 5，测试用） |
+| `CAPTAE_BROWSER` | 没有 | 无界面浏览器的路径（4.8，抖音的第三条路） |
+| `CAPTAE_LOG` | `info` | 日志级别（`tracing` 的过滤写法） |
+
+### 17.3 登录
+
+只有一个主人。
+
+- **认领码**：没有主人时启动打一行 `CAPTAE_CLAIM_CODE=XXXX-XXXX-XXXX-XXXX`（16 位，去掉了 0 O 1 I）。输对了给这个浏览器一张 30 分钟的票（Cookie `captae_setup`），
+  拿着票才能建第一把通行密钥或设访问密码；建好那一刻认领码和所有票作废。所以认领以后换个地址（127.0.0.1 换成 localhost）还能再输一次。
+  输错回「还能试几次」，10 次换一个新的（打在日志里，预设的那个被换掉以后重启也不再认）。没人认领时重启，认领码不变。有了主人以后重启不再打。
+- **通行密钥**：域名（RP ID）是对外地址的主机名，每把记着注册时的域名，只在那个域名下能用（换了域名用恢复码进来再加一把）。
+  **对外地址是 IP 时照常启动**，这个地址下没有通行密钥那一套（`webauthn_for` 回 None），登录页据 `GET /auth/state` 的 `webauthn`、`passwordAllowed` 和浏览器的 `isSecureContext`
+  决定画哪一页：能用 → 设通行密钥；`127.0.0.1` → 换成 localhost；局域网 IP → 开了访问密码就设密码，没开就是说明页。
+  第一把建成时给 8 个恢复码。再加一把是两条命令（`passkey_add_start` → 浏览器的系统窗口 → `passkey_add_finish`）。最后一把不让删，除非开着访问密码而且设过。
+- **恢复码**：10 位、五个一组，每个用一次，只存 argon2id 的哈希（一组共用一个盐，登录时算一次）。重新生成时原来的全部作废。
+- **访问密码**：`CAPTAE_ALLOW_PASSWORD=1` 才有，至少 12 位，argon2id。没有恢复码，忘了用 `CAPTAE_RESET_LOGIN` 重来。设过以后把开关关掉：这条路没有了，不会变回没人认领。
+- **会话**：Cookie `captae_session`，`HttpOnly`、`SameSite=Strict`、30 天，对外地址是 https 时加 `Secure`。库里只存令牌的 SHA-256。
+- **限速**（`limit.rs`，只数失败的）：按来源地址，15 分钟里 5 次就锁，60 秒起每次翻倍、最长 1 小时，成功清零，IPv6 按前 64 位算；
+  全局（每个入口各算各的）15 分钟里 30 次锁 60 秒。通行密钥登录不进全局那一道：别人把恢复码、密码两个入口顶住，有通行密钥的主人照样进得来。
+  锁着时直接回 429 和「等多少秒」，不去验。记在库里，重启不清零。
+- **设备令牌**（浏览器插件，以后还有手机）：插件自己生成一个验证值，带着它的 SHA-256 打开 `/connect?challenge=…&browser=…&os=…&version=…`；主人登录后在那一页点「允许」（`ext_approve`）；
+  插件拿验证值 `POST /ext/v1/token` 取令牌（`cpd_…`），十分钟内、只取得到一次。令牌不经过网址和页面。库里只存哈希，能列出来、能吊销。
+  范围 `extension` 只到得了 `/ext/v1/me`、`add`（标成插件来的，内网地址一律拦，带了保存位置、原始参数这类字段整个拒掉）、`jobs`、`downloaded`、`cookies`（只收它说的那一个网站的域名下面的）。
+  拿令牌调 `/api/*`、`/files`、`/events`、`/upload` 都是 401。
+
+### 17.4 存在哪
+
+登录相关的状态和交上来的 cookies 都在素材库那一个 SQLite 文件里（`library.rs` 末尾的 `SERVER_SCHEMA`，第一次调 `Library::server_db` 时建，桌面端和手机端不建），不另开文件：
+以后按用量计费的平台上只要复制这一个库，全部状态就跟着走。
+
+| 表 | 存什么 |
+|---|---|
+| `server_kv` | 认领码和输错的次数、主人的编号、访问密码的哈希、页面告诉的浏览器语言、上次查新版的结果 |
+| `server_passkeys` | 通行密钥（只有公钥）、注册时的域名、名字、上次使用 |
+| `server_recovery` | 恢复码的哈希、用没用过 |
+| `server_sessions`、`server_devices` | 会话、设备令牌（令牌的哈希） |
+| `server_limits` | 限速的记录 |
+| `server_cookies` | 交上来的登录状态，按网站归好（`login::site_key`；google.com 的跟着 YouTube） |
+
+**已登录的网站**（`crates/captae-core/src/login_server.rs` 的 `ServerJar`）：同时实现下载时按域名读的 `login::Store` 和设置里用的 `ops::login::LoginJar`，所以下载带登录状态走的是桌面端同一条路（5.x）。
+来源两个：上传 `cookies.txt`（`cookies_upload`，页面发文件的内容；Netscape 格式，最多 2 MB、5000 条，格式不对说是第几行，不把那一行的内容带出来）、插件交某个网站的。
+同一个网站重新交一次整份换掉。cookie 的值不进日志、不进任何回应：列表里只有网站、条数、谁交的、最早过期的时间（测试里抓日志核对）。
+
+还在库外面的：`settings.json`、`secrets.json`、`queue.json`、`logins.json`、`presets.json`（核心库原来的文件，这一块没动）。退出时把库的预写日志并回去（`wal_checkpoint(TRUNCATE)`）。
+
+### 17.5 和桌面端不一样的地方
+
+- **设置**：回给页面的代理地址里密码是 `***`（`boot`、`set_settings` 的返回、`settings` 事件，`captae-api` 的 `guard.rs`）；页面原样发回来（用户名没变、密码还是 `***`）时放回存着的密码。
+  保存位置不能改。多一个只有主人能改的开关「也下内网里的东西」（设置里的 `blockInternal`，默认拦）；浏览器插件交来的地址不看它，一律拦。
+- **文件**（`captae-api` 的 `files.rs`）：存下的网页（html / htm）按网页给，带 `Content-Security-Policy: sandbox`（不给 `allow-same-origin`，脚本也不给），拿不到这个域名下的 Cookie 和接口；
+  别的能当网页执行的类型（svg、xml、xhtml、mht、pdf、js……）按下载给，同样带沙盒。所有文件带 `nosniff`。`/files` 只许界面自己套进框里（`X-Frame-Options: SAMEORIGIN`），别的页面都是 `DENY`。
+- **能不能在浏览器里放**（`play.rs`）：ffprobe 看编码，不看扩展名。画面 H.264 / VP9 / AV1 / VP8，声音 AAC / Opus / MP3 / Vorbis / FLAC / PCM 算放得了；别的在素材的 `play` 字段里说是画面还是声音放不了、是什么编码。
+  结果按素材缓存（`asset_cache` 的 `play`，带着文件的大小和修改时间）。取一条素材时当场看，取一页时只带看过的、没看过的放到后台去看。界面怎么画不在这一块。
+- **上传**（`POST /upload?name=…`，请求体就是文件）：只收视频、声音、图片；边收边写进 `<数据目录>/data/work/upload/`，收完才挪进保存位置、入库；
+  超了上限、取消、断开时半成品删掉；文件名只取最后一段、清掉路径符号，同名的加 (2)。
+- **删除**：没有废纸篓，`library_delete`（界面调的名字是 `library_trash`）直接删文件和记录（只删保存位置下面的）。先确认、几秒内能撤销是界面做的：过了那几秒才调。
+- **测试代理**（`proxy_test`）：先连代理本身，再问出口（`https://ipinfo.io/json`，问不到退到 Cloudflare 的 `/cdn-cgi/trace`；都不要密钥），最后用下载时那条路（yt-dlp 带同一个代理）读一条 YouTube 公开视频。
+  回 `ok` / `connect` / `verify` 三种。地点是「国家代码 · 城市」，界面按自己的语言把国家代码换成名字。不填代理就是测服务器直连。
+- **查新版**（`server_check_update`）：读桌面端应用内更新用的那份清单（GitHub Release 的 `latest.json`）里的版本号，走设置里的代理，查不到不算错。容器里不自己更新，界面说明怎么换镜像。
+- **停止**：收到 SIGTERM / SIGINT 停止接新请求、结束外部工具的子进程（`tools::kill_all`）、停后台循环、并回库的预写日志，整个收尾有 2.5 秒的上限。
+- **直链**：服务器模式和 socks 代理下不交给 aria2c，用自带下载器（`engine/direct.rs`）。文件 8 MB 起、服务器认 Range 时分几路（设置里的「下载加速」，最多 8 路），每一路都过内网检查；不认 Range、不让同时连几路时退回一路。
+
+### 17.6 界面怎么接上
+
+- `apps/desktop/src/web/bridge.ts`：和 `lib/bridge.ts` 导出一样的东西，`invoke` 走 `POST /api/<命令>`（失败 reject 成那一句话），事件走一条 WebSocket（开合的时机在 `web/events.ts`、`link.ts`：标签页看不见时断开），
+  文件是 `/files?p=…`，401 时整页重新打开（服务器给登录页）。
+- `npm run build:web`（`vite.web.config.ts`）：把所有落到 `lib/bridge.ts` 的引用换成 `web/bridge.ts`，`@tauri-apps/api` 换成空实现。出两份互不相干的产物：
+  `dist-web/`（主界面，登录过才给）和 `dist-web/_login/`（登录前的几页，入口 `web/first/entry.tsx`，不引用主界面的文件）。产物放目录里，服务器用 `CAPTAE_WEB_DIR` 指过去（镜像里是 `/opt/captae/web`）；
+  没有编进程序：界面改了不用重编 Rust，镜像里本来就是分开的两层。桌面端的 `npm run build`、`build:mock` 不经过这个配置。
+- 演示参数（`&st=`、`&web=` 这些）只在演示构建里认（`web/env.ts` 的 `MOCK`），网页版的正式构建里是常量。
+
+### 17.7 镜像（`deploy/docker/`）
+
+`Dockerfile` 四段：界面（跑在构建机的架构上）、服务器程序（跑在构建机的架构上，目标架构不一样时交叉编）、外部程序（跑在目标架构上，执行 `scripts/fetch-sidecars-linux.sh`，
+`CAPTAE_SIDECARS_ONLY=1` 不编命令行：yt-dlp 验官方签名、deno、BtbN 的静态 ffmpeg、从源码编的 aria2）、运行（Debian 12、`tini`、uid 10001、数据在 `/data`、健康检查是 `captae-server healthcheck`）。
+构建上下文是仓库根目录（`Dockerfile.dockerignore`）。`compose.yaml` 默认只在本机开端口，前面放反向代理配 https。
+
+### 17.8 测试
+
+`cargo test -p captae-server`：认领码的五种情况、会话和退出、不带会话一律 401、Origin（POST 和 WebSocket）、限速、恢复码只用一次、访问密码只在开着时有、对外地址是 IP 时能启动、
+数据目录写不了时的说明、设备令牌的范围和吊销、cookies.txt 的解析和上限、cookies 不出现在回应和日志里、上传的上限 / 取消 / 文件名、沙盒头、越界路径、网页版才有的命令、能不能放；
+`tests/signal.rs` 起真的程序，开着事件连接和一个子进程发 SIGTERM，3 秒内退出。给人看的句子跟着语言变，断言按状态码和代码写。
+通行密钥的注册和登录要认证器，在容器里的浏览器脚本里做（虚拟认证器，脚本和结果不在仓库里）。

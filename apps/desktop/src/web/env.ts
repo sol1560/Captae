@@ -15,16 +15,19 @@ const inTauri = "__TAURI_INTERNALS__" in window;
 export const WEB = !inTauri && (document.documentElement.hasAttribute("data-web") || q.has("web"));
 if (WEB) document.documentElement.dataset.web = "";
 
-/** 登录前的独立页面的名字（演示构建用网址参数选；正式版由服务器按登录状态决定给哪一页）。空 = 主界面 */
-export const WEB_PAGE = WEB ? (q.get("web") ?? "") : "";
-/** 这一页的状态（截图用） */
-export const WEB_ST = q.get("st") ?? "";
-/** 演示参数 */
-export const webParam = (k: string) => q.get(k) ?? "";
+/** 这次是不是带着演示后端（开发服务器、演示构建里网址带 ?mock）。网页版的正式构建里永远是 false，演示的那几段整个被去掉 */
+export const MOCK = (import.meta.env.DEV || import.meta.env.MODE === "mock") && q.has("mock");
+
+/** 登录前的独立页面的名字（演示构建用网址参数选；正式版由服务器按登录状态决定给哪一页，见 first/entry.tsx）。空 = 主界面 */
+export const WEB_PAGE = WEB && MOCK ? (q.get("web") ?? "") : "";
+/** 这一页的状态（截图用）。只在演示构建里认：正式的网页版不让网址里的参数改页面的样子 */
+export const WEB_ST = MOCK ? (q.get("st") ?? "") : "";
+/** 演示参数（同上，只在演示构建里认） */
+export const webParam = (k: string) => (MOCK ? (q.get(k) ?? "") : "");
 
 /** 浏览器地址栏里的服务器地址。演示构建是从 file:// 打开的，换成一个示例地址 */
 export function serverOrigin(): string {
-  if (location.protocol === "file:" || q.has("mock")) return webParam("origin") || "https://captae.example.com";
+  if (location.protocol === "file:" || MOCK) return webParam("origin") || "https://captae.example.com";
   return location.origin;
 }
 /** 只要主机名和端口：captae.example.com、192.168.1.9:8787 */

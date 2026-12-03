@@ -1,0 +1,130 @@
+//! `captae-server`：自己部署的网页版的服务器程序。配置只靠环境变量（`config.rs`，docs/DESIGN.md 第 17 节）。
+
+use captae_server::config::Config;
+use captae_server::Srv;
+use std::time::{Duration, Instant};
+
+/// 收到停止信号以后最多再等多久就退出（平台只给 5 秒左右，留够余量）
+const QUIT_WITHIN: Duration = Duration::from_millis(2500);
+
+/// `captae-server healthcheck`：问一下本机正在跑的那个服务器的 `/healthz`，通了退出 0，不通退出 1。
+/// 给镜像的健康检查用（镜像里不另装 curl）。监听地址照同一组环境变量算
+fn healthcheck() -> i32 {
+    use std::io::{Read, Write};
+    let port = Config::from_env(|k| std::env::var(k).ok()).map(|c| c.listen.port()).unwrap_or(8787);
+    let ask = || -> std::io::Result<bool> {
+        let mut s = std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_secs(3))?;
+        s.set_read_timeout(Some(Duration::from_secs(3)))?;
+        s.write_all(b"GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")?;
+        let mut buf = [0u8; 64];
+        let n = s.read(&mut buf)?;
+        Ok(buf[..n].starts_with(b"HTTP/1.1 200"))
+    };
+    match ask() {
+        Ok(true) => 0,
+        _ => 1,
+    }
+}
+
+fn main() {
+    if std::env::args().nth(1).as_deref() == Some("healthcheck") {
+        std::process::exit(healthcheck());
+    }
+    let started = Instant::now();
+    let level = std::env::var("CAPTAE_LOG").ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(|| "info".into());
+    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_new(&level).unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"))).with_target(false).with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout())).init();
+    let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+        Ok(rt) => rt,
+        Err(e) => {
+            eprintln!("起不来：{e}");
+            std::process::exit(1);
+        }
+    };
+    let code = rt.block_on(async move {
+        match run(started).await {
+            Ok(()) => 0,
+            Err(e) => {
+                tracing::error!("{e:#}");
+                1
+            }
+        }
+    });
+    // 不等运行时把还在跑的后台任务一个个收掉：该写的已经写完了
+    std::process::exit(code);
+}
+
+async fn run(started: Instant) -> anyhow::Result<()> {
+    let cfg = Config::from_env(|k| std::env::var(k).ok())?;
+    let listen = cfg.listen;
+    let srv = Srv::open(cfg).await?;
+    let cfg = &srv.cfg;
+    match &cfg.origin {
+        Some(o) => tracing::info!("对外地址：{o}（来自 {}）", cfg.origin_from),
+        None => tracing::info!("没有设 CAPTAE_ORIGIN：对外地址按每个请求的 Host 判断。放到公网上请设成固定的地址（https://你的域名）"),
+    }
+    if let Some(o) = &cfg.origin {
+        if srv.auth.webauthn_for(o).is_none() {
+            tracing::warn!("对外地址 {o} 是 IP，用不了通行密钥。{}", if cfg.allow_password { "这台服务器开了访问密码，用它登录" } else { "要么配一个 https 的域名，要么设 CAPTAE_ALLOW_PASSWORD=1 改用访问密码" });
+        }
+    }
+    if cfg.web_dir.is_none() {
+        tracing::warn!("没有找到界面的文件（CAPTAE_WEB_DIR）：只有接口，打开网址看不到页面");
+    }
+    if cfg.trust_proxy > 0 {
+        tracing::info!("来源地址取 X-Forwarded-For 从右数第 {} 个（CAPTAE_TRUST_PROXY）", cfg.trust_proxy);
+    }
+    let listener = tokio::net::TcpListener::bind(listen).await.map_err(|e| anyhow::anyhow!("监听 {listen} 失败：{e}"))?;
+    srv.start_background();
+    srv.auth.announce();
+    tracing::info!("captae-server {} 在 {listen} 上等着了，数据在 {}，启动用了 {} 毫秒", captae_server::VERSION, cfg.home.display(), started.elapsed().as_millis());
+
+    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+    let http = {
+        let srv = srv.clone();
+        tokio::spawn(async move {
+            let _ = srv
+                .serve(listener, async move {
+                    let _ = rx.await;
+                })
+                .await;
+        })
+    };
+    let sig = wait_signal().await;
+    let t0 = Instant::now();
+    tracing::info!("收到 {sig}：停止接新请求，结束下载和处理的子进程，把库写完");
+    let _ = tx.send(());
+    let srv2 = srv.clone();
+    // 收尾整个卡在一个上限里：哪一步卡住了也照样退出（子进程已经先结束了）
+    let tidy = async {
+        let _ = tokio::task::spawn_blocking(move || srv2.shutdown()).await;
+        // 手上的请求给一点时间做完；开着的事件连接（WebSocket）不等
+        let _ = tokio::time::timeout(Duration::from_millis(300), http).await;
+    };
+    if tokio::time::timeout(QUIT_WITHIN, tidy).await.is_err() {
+        tracing::warn!("收尾没在 {} 毫秒里做完，直接退出", QUIT_WITHIN.as_millis());
+    }
+    tracing::info!("收尾用了 {} 毫秒，退出", t0.elapsed().as_millis());
+    Ok(())
+}
+
+#[cfg(unix)]
+async fn wait_signal() -> &'static str {
+    use tokio::signal::unix::{signal, SignalKind};
+    let (mut term, mut int) = match (signal(SignalKind::terminate()), signal(SignalKind::interrupt())) {
+        (Ok(a), Ok(b)) => (a, b),
+        _ => {
+            let _ = tokio::signal::ctrl_c().await;
+            return "SIGINT";
+        }
+    };
+    tokio::select! {
+        _ = term.recv() => "SIGTERM",
+        _ = int.recv() => "SIGINT",
+    }
+}
+
+#[cfg(not(unix))]
+async fn wait_signal() -> &'static str {
+    let _ = tokio::signal::ctrl_c().await;
+    "Ctrl-C"
+}

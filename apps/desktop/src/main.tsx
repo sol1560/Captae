@@ -37,7 +37,9 @@ async function start() {
   }
   // —— D2 网页版 开始：登录前的独立页面（认领、设通行密钥、填代理、登录……，见 web/first/index.tsx）。
   // 不取启动快照、不挂主界面；界面语言按浏览器的（服务器在容器里，它的系统语言是英文）。演示构建可以用 &lang= 换
-  if (WEB_PAGE && WEB_PAGE !== "main") {
+  // 只在演示构建里：真的网页版里这几页是单独的一份产物（dist-web/_login，入口 web/first/entry.tsx），桌面端用不到。
+  // 不挡的话这几页和它们的头图会被打进桌面端的安装包（check-bundle 第 4 项「图片只有上手引导的剧照」因此不过）
+  if (import.meta.env.MODE === "mock" && WEB_PAGE && WEB_PAGE !== "main") {
     const first = await import("./web/first");
     if (first.isFirstPage(WEB_PAGE)) {
       const forced = mocked ? new URLSearchParams(location.search).get("lang") : null;

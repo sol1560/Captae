@@ -33,7 +33,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "licenses")
 # 三个平台的安装包：(rustc 目标, 表里的叫法)。跑之前要 `cargo fetch --locked`，不然离线拿不到 Windows / Linux 专有 crate 的元数据
 DESKTOP_TARGETS = [("aarch64-apple-darwin", "macOS"), ("x86_64-pc-windows-msvc", "Windows"), ("x86_64-unknown-linux-gnu", "Linux")]
-OWN = {"captae-core", "captae-desktop", "captae-cli", "captae-mobile"}
+OWN = {"captae-core", "captae-desktop", "captae-cli", "captae-mobile", "captae-api", "captae-server"}
+# 服务器镜像（deploy/docker/）：captae-server 在两种架构的 Linux 上
+SERVER_TARGETS = [("x86_64-unknown-linux-gnu", "amd64"), ("aarch64-unknown-linux-gnu", "arm64")]
 # 手机端：iOS 真机和 Android arm64（模拟器的 aarch64-apple-ios-sim、x86_64-linux-android 编进去的包和它们一样）
 MOBILE_TARGETS = [("aarch64-apple-ios", "iOS"), ("aarch64-linux-android", "Android")]
 LICENSE_FILE = re.compile(r"(?i)^(licen[cs]e|copying|unlicense|notice)([-._].*)?$")
@@ -189,6 +191,14 @@ MOBILE_HEAD = [
 ]
 
 
+SERVER_HEAD = [
+    "# 编进服务器程序的 Rust 依赖",
+    "",
+    "由 `scripts/gen-licenses.py` 生成（不要手改）：`captae-server`（自己部署的网页版，镜像 deploy/docker/）在 Linux（x86_64、aarch64 GNU）上",
+    "真正编进去的第三方 crate，「平台」一列写只在哪种架构上编进去（「全部」就是两种都有）。通行密钥用的 webauthn-rs 一族是 MPL-2.0，没有改过，源码见表里的仓库地址。",
+]
+
+
 def write_rust(rows, verbatim, std_texts, head=None, name="rust-crates.md"):
     from collections import Counter
 
@@ -231,6 +241,10 @@ def per_target(pkgs, targets):
 
 def rust_desktop():
     return rust(*per_target(["captae-desktop", "captae-cli"], DESKTOP_TARGETS))
+
+
+def rust_server():
+    return rust(*per_target(["captae-server"], SERVER_TARGETS))
 
 
 def rust_mobile():
@@ -424,6 +438,8 @@ if __name__ == "__main__":
     write_rust(*r)
     m = rust_mobile()
     write_rust(*m, head=MOBILE_HEAD, name="rust-crates-mobile.md")
+    sv = rust_server()
+    write_rust(*sv, head=SERVER_HEAD, name="rust-crates-server.md")
     n = npm()
     write_npm(*n)
     a = android()
@@ -431,5 +447,6 @@ if __name__ == "__main__":
         write_android(a)
     print(f"licenses/rust-crates.md：{len(r[0])} 个 crate，原样附上的许可证文本 {len(r[1])} 份")
     print(f"licenses/rust-crates-mobile.md：{len(m[0])} 个 crate，原样附上的许可证文本 {len(m[1])} 份")
+    print(f"licenses/rust-crates-server.md：{len(sv[0])} 个 crate，原样附上的许可证文本 {len(sv[1])} 份")
     print(f"licenses/npm-packages.md：{len(n[0])} 个包")
     print(f"licenses/android-libraries.md：{len(a)} 个库" if a is not None else "licenses/android-libraries.md：跳过（见上面的原因）")

@@ -1,0 +1,28 @@
+# Captae 服务器：docker compose up -d，然后看日志里的认领码（docker compose logs captae | grep CAPTAE_CLAIM_CODE）。
+# 数据全在 captae-data 这一个卷里（素材、素材库、设置、登录状态）。更新：docker compose pull && docker compose up -d
+services:
+  captae:
+    image: ${CAPTAE_IMAGE:-captae-server:dev}
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    restart: unless-stopped
+    ports:
+      # 只在这台机器上开：前面放反向代理 / Cloudflare Tunnel / Tailscale 给它配 https。要让局域网直接连，改成 "8787:8787"
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - captae-data:/data
+    environment:
+      # 浏览器里打开的地址。通行密钥绑在这个域名上：要 https 的域名，或者 http://localhost:8787
+      CAPTAE_ORIGIN: ${CAPTAE_ORIGIN:-http://localhost:8787}
+      # 自己预设认领码（16 个字母或数字）；不设就看日志里打出来的那一个
+      # CAPTAE_SETUP_TOKEN: ""
+      # 用局域网 IP 的 http 地址打开时用不了通行密钥，要用访问密码就打开这一项
+      # CAPTAE_ALLOW_PASSWORD: "1"
+      # 前面有几层自己的反向代理（登录限速按来源地址分，在代理后面时要告诉它）
+      # CAPTAE_TRUST_PROXY: "1"
+    # 收到停止信号后 3 秒内退出；留一点余量
+    stop_grace_period: 10s
+
+volumes:
+  captae-data:

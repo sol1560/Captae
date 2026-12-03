@@ -193,7 +193,8 @@ function Language({ s }: { s: Settings }) {
     langFocus.current = null;
   }, []);
   const sys = LANGS.find((l) => l.code === getSystemLang())?.name ?? "English";
-  const options = [{ value: "system", label: t("跟随系统（{lang}）", { lang: sys }) }, ...LANGS.map((l) => ({ value: l.code, label: l.name }))];
+  // 网页版：跟的是浏览器的语言（服务器在容器里，它的系统语言没有意义）
+  const options = [{ value: "system", label: WEB ? t("跟随浏览器（{lang}）", { lang: sys }) : t("跟随系统（{lang}）", { lang: sys }) }, ...LANGS.map((l) => ({ value: l.code, label: l.name }))];
   return (
     <Row
       title={

@@ -50,6 +50,7 @@ pub mod table;
 #[cfg(test)]
 mod tests;
 
+pub use guard::keep_proxy_password;
 pub use table::{allowed, Cmd, Entry, COMMANDS, ELSEWHERE};
 
 use axum::body::Bytes;
@@ -205,6 +206,12 @@ impl Api {
     /// 这个入口的路由：`POST /api/{cmd}`、`GET /events`、`GET /files`。认证、静态文件、别的路径由调用方自己加
     pub fn router(&self) -> Router {
         Router::new().route("/api/{cmd}", post(api)).route("/events", get(events::serve)).route("/files", get(files::serve)).with_state(self.clone())
+    }
+
+    /// 只有事件和文件两条路由（`GET /events`、`GET /files`）：调用方自己接 `POST /api/{cmd}` 时用
+    /// （服务器程序在前面先查自己的命令，没有再交给 [`Api::call`]）
+    pub fn media_router(&self) -> Router {
+        Router::new().route("/events", get(events::serve)).route("/files", get(files::serve)).with_state(self.clone())
     }
 
     /// 推一条不是核心库发的事件给连着 `/events` 的页面

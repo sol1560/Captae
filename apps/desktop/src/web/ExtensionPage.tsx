@@ -15,7 +15,7 @@ import { Features, Found } from "@/pages/extension/Found";
 import { Icon } from "@/parts";
 import { Topbar } from "@/shell/Topbar";
 import { serverOrigin } from "./env";
-import { CopyButton } from "./first/Setup";
+import { CopyButton } from "./CopyButton";
 import type { ExtDevice } from "./types";
 import "./web.css";
 

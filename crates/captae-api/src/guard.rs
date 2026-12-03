@@ -46,6 +46,11 @@ pub(crate) fn check(api: &Api, cmd: &str, mut args: Value, caller: Option<&Calle
             if args.get("patch").and_then(|p| p.get("saveDir")).is_some() {
                 return Err(Fail::BadRequest(tr!("这里不能改保存位置")));
             }
+            // 页面拿到的代理地址里密码是抹掉的（见 `shape`）：原样发回来（只改了别的部分）时把存着的密码放回去
+            if let Some(u) = args.get("patch").and_then(|p| p.get("proxyUrl")).and_then(Value::as_str) {
+                let kept = keep_proxy_password(u, &api.core().settings().proxy_url);
+                args["patch"]["proxyUrl"] = Value::String(kept);
+            }
         }
         // 网页版放文件进素材库是上传（第 3 阶段）：这条命令收的是服务器上的路径，只认保存位置下面已有的文件
         (Entry::Web, "library_import") => {
@@ -60,8 +65,60 @@ pub(crate) fn check(api: &Api, cmd: &str, mut args: Value, caller: Option<&Calle
     Ok(args)
 }
 
-/// 命令做完以后看回去的东西：手机拿到的任务和素材里没有电脑上的路径
+/// 代理地址里密码的位置（`协议://用户名:密码@地址`）：用户名和密码各自的范围
+fn proxy_userinfo(u: &str) -> Option<(std::ops::Range<usize>, std::ops::Range<usize>)> {
+    let start = u.find("://")? + 3;
+    let at = start + u[start..].find('@')?;
+    if u[start..at].contains('/') {
+        return None;
+    }
+    let colon = start + u[start..at].find(':')?;
+    Some((start..colon, colon + 1..at))
+}
+
+/// 页面发回来的代理地址里密码还是抹掉的样子（`***`）、用户名也没变：换回存着的那个密码。别的情况原样用页面给的
+pub fn keep_proxy_password(new: &str, stored: &str) -> String {
+    if let (Some((nu, np)), Some((su, sp))) = (proxy_userinfo(new), proxy_userinfo(stored)) {
+        if &new[np.clone()] == "***" && new[nu] == stored[su] {
+            return format!("{}{}{}", &new[..np.start], &stored[sp], &new[np.end..]);
+        }
+    }
+    new.to_string()
+}
+
+/// 网页版：设置里代理地址的密码不原样给页面（`socks5://user:***@host:1080`）。设置本身里密码是原样的，要用它登录代理；
+/// 页面只要知道填没填、填的是哪台
+fn mask_settings(settings: &mut Value) {
+    if let Some(u) = settings.get("proxyUrl").and_then(Value::as_str) {
+        let red = captae_core::net::redact(u);
+        settings["proxyUrl"] = Value::String(red);
+    }
+}
+
+/// 推给页面的事件：网页版的「设置变了」同样抹掉代理密码。回 None 表示这条事件照原样发
+pub(crate) fn shape_event(api: &Api, ev: &captae_core::Event) -> Option<String> {
+    if api.entry() != Entry::Web || !matches!(ev, captae_core::Event::Settings { .. }) {
+        return None;
+    }
+    let mut v = serde_json::to_value(ev).ok()?;
+    mask_settings(v.get_mut("settings")?);
+    Some(v.to_string())
+}
+
+/// 命令做完以后看回去的东西：手机拿到的任务和素材里没有电脑上的路径；网页版拿到的设置里没有代理密码
 pub(crate) fn shape(api: &Api, cmd: &str, mut out: Value) -> Value {
+    if api.entry() == Entry::Web {
+        match cmd {
+            "boot" => {
+                if let Some(s) = out.get_mut("settings") {
+                    mask_settings(s);
+                }
+            }
+            "set_settings" => mask_settings(&mut out),
+            _ => {}
+        }
+        return out;
+    }
     if api.entry() != Entry::Lan {
         return out;
     }

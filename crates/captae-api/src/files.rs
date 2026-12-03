@@ -42,9 +42,24 @@ fn mime_of(p: &Path) -> &'static str {
         Some("webp") => "image/webp",
         Some("srt" | "vtt" | "txt") => "text/plain; charset=utf-8",
         Some("json") => "application/json",
-        // 存下的网页、复刻的整站是别的网站的内容：不按网页给（按网页给就成了和界面同源的脚本），浏览器拿到的是纯文字 / 下载
+        // 存下的网页：按网页给，但一定带着沙盒（见 `send_file`），它在浏览器里没有这个域名的身份
+        Some("html" | "htm") => "text/html; charset=utf-8",
+        // 认不出的、别的能当成网页执行的（见 `active`）：浏览器拿到的是下载
         _ => "application/octet-stream",
     }
+}
+
+/// 沙盒：存下的网页、复刻的整站是别的网站的内容。不给 `allow-same-origin`，它在浏览器里是一个谁也不是的来源：
+/// 读不到这个域名下的 Cookie 和存储，往接口发请求也不带会话（会话 Cookie 是 SameSite=Strict）。脚本、表单、弹窗也都不给
+const SANDBOX: &str = "sandbox";
+
+/// 能被浏览器当成网页执行的类型（脚本能在里面跑）：除了 html / htm 进沙盒按网页给，其余一律按下载给，同样带着沙盒
+fn active(p: &Path) -> bool {
+    matches!(p.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref(), Some("html" | "htm" | "xhtml" | "xht" | "shtml" | "svg" | "svgz" | "xml" | "xsl" | "xslt" | "mht" | "mhtml" | "js" | "mjs" | "wasm" | "swf" | "pdf"))
+}
+
+fn is_html(p: &Path) -> bool {
+    matches!(p.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref(), Some("html" | "htm"))
 }
 
 /// `Range: bytes=a-b` / `bytes=a-` / `bytes=-n` → [起, 止]（含）。只认一段；多段、看不懂的当成没有 Range
@@ -146,7 +161,10 @@ async fn send_file(p: &Path, h: &HeaderMap, attach: bool) -> Response {
         // 素材是主人自己的东西：不让中间的代理缓存，浏览器每次用之前核对一下
         .header(header::CACHE_CONTROL, "private, no-cache")
         .header("X-Content-Type-Options", "nosniff");
-    if attach {
+    if active(p) {
+        res = res.header(header::CONTENT_SECURITY_POLICY, SANDBOX);
+    }
+    if attach || (active(p) && !is_html(p)) {
         if let Ok(v) = HeaderValue::from_str(&disposition(p)) {
             res = res.header(header::CONTENT_DISPOSITION, v);
         }

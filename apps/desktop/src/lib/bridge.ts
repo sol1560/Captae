@@ -7,6 +7,8 @@ import { t } from "@/i18n";
 import type { CaptaeEvent } from "./types";
 
 export const native = isTauri();
+/** 是不是经 HTTP 连着自己部署的 Captae 服务器（网页版的 web/bridge.ts 里是 true）。这里是桌面端和演示构建，一直是 false */
+export const http = false;
 export type Platform = "mac" | "win" | "linux";
 const detected: Platform = /Mac/.test(navigator.platform) ? "mac" : /Win/.test(navigator.platform) ? "win" : "linux";
 /** 在浏览器里看演示数据时可以用 `&os=win` / `&os=linux` / `&os=mac` 换成别的系统（窗口按钮、说法、快捷键写法），截图核对用；Captae 里永远按真实的系统 */
