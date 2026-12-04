@@ -393,7 +393,8 @@ fun CoverGlow(thumb: String?, modifier: Modifier = Modifier, height: Dp = 320.dp
 fun MetaFlow(parts: List<String>, modifier: Modifier = Modifier, style: androidx.compose.ui.text.TextStyle = CaptaeType.footnote, color: Color = Palette.ink3) {
   val shown = parts.filter { it.isNotEmpty() }
   // 读屏：几段是一句话，合成一个落点念（不然「哔哩哔哩 ·」「MP4 ·」各停一次，还把分隔点念出来）
-  val spoken = shown.joinToString("，")
+  // 只给读屏念、不上屏：用半角逗号隔开（原来是中文的全角逗号，英文等界面的读屏名字里夹着一个中文标点）
+  val spoken = shown.joinToString(", ")
   androidx.compose.foundation.layout.FlowRow(modifier.clearAndSetSemantics { contentDescription = spoken }) {
     // 分隔点挂在上一段末尾：换行时是「mango.blender.org ·」换行「M3U8 → MP4」，下一行不以点开头
     shown.forEachIndexed { i, p ->

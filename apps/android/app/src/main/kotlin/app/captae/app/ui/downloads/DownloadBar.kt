@@ -99,7 +99,7 @@ fun BoxScope.DownloadBar(
     state.running > 0 -> listOfNotNull(
       plural(R.plurals.bar_running, state.running, state.running, speed(state.speed)),
       state.current?.let { str(R.string.bar_current, it.job.title, it.job.percent()) },
-    ).joinToString("，")
+    ).joinToString(", ")  // 只给读屏念：半角逗号，各语言都认
     state.allPaused -> str(R.string.bar_paused, state.paused)
     else -> str(R.string.bar_idle)
   }
