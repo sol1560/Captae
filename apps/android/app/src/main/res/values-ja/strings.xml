@@ -44,7 +44,8 @@
     <item quantity="other">%1$d 件ダウンロード中 · %2$d%%</item>
   </plurals>
   <string name="bar_paused">すべて一時停止中 · %1$d 件</string>
-  <string name="bar_idle">リンクを貼り付け</string>
+  <string name="bar_idle">リンクを貼り付けてダウンロード</string>
+  <string name="bar_idle_short">リンクを貼り付け</string>
   <string name="bar_paste">貼り付け</string>
   <!-- 下载条右边一直在的「+」（BRIEF 2.3 末尾：开始下载的入口必须一直看得见） -->
   <string name="bar_new">新規ダウンロード</string>
@@ -88,7 +89,7 @@
   <string name="ctx_show_files">「ファイル」で表示</string>
   <string name="ctx_delete">削除</string>
   <!-- BRIEF 2.8 第 3 条：取消写全，同桌面端 -->
-  <string name="ctx_cancel_download">キャンセル</string>
+  <string name="ctx_cancel_download">ダウンロードをキャンセル</string>
   <string name="ctx_cancel_record">録画をキャンセル</string>
 
   <!-- 网站名（中文名；YouTube、X 这类英文名不翻） -->
@@ -293,7 +294,7 @@
   <string name="pair_back">戻る</string>
   <string name="pair_scan_hint">コンピュータの「Captae › 設定 › スマートフォン」、またはサーバの Web ページの「設定 › スマートフォン」にある QR コードを読み取ってください</string>
   <string name="pair_same_wifi">コンピュータとペアリングするときは、スマートフォンとコンピュータを同じ Wi-Fi に接続してください。サーバはどこからでも接続できます</string>
-  <string name="pair_enter_code">6 桁のコードを入力</string>
+  <string name="pair_enter_code">6 桁の数字でペアリング</string>
   <!-- 输入配对码 sheet（BRIEF 2.8 第 6 条，照 iOS）：导航标题是电脑名 -->
   <string name="pair_code_title">ペアリングコードを入力</string>
   <string name="pair_code_sub">コンピュータに表示された 6 桁の数字</string>
@@ -314,7 +315,7 @@
   <string name="set_concurrency">同時ダウンロード</string>
   <string name="set_concurrency_value">%1$d 件</string>
   <string name="set_computers">コンピュータとサーバ</string>
-  <string name="set_paired">ペアリング済み</string>
+  <string name="set_paired">ペアリング済みのコンピュータとサーバ</string>
   <plurals name="set_paired_value">
     <item quantity="other">%1$d 台</item>
   </plurals>

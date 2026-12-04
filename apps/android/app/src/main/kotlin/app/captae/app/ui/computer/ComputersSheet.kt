@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +44,7 @@ import app.captae.app.demo.DemoData
 import app.captae.app.model.Computer
 import app.captae.app.ui.parts.dotJoin
 import app.captae.glass.controls.Dot
+import app.captae.glass.theme.PressFill
 import app.captae.glass.controls.GroupedDivider
 import app.captae.glass.controls.GroupedRow
 import app.captae.glass.controls.GroupedSection
@@ -123,7 +125,7 @@ fun ComputersSheet(
     ) {
       // 「都改成在这台手机上下」：RemoteHub.moveToPhone（空 = 全部）调本机的 add
       val allToPhone = { if (!demo) RemoteRuntime.hub?.moveToPhone(emptyList()) }
-      if (macs.isEmpty()) NotPaired(nearby, onScan, onCode) else Paired(macs, waiting, onScan, onAllToPhone = { allToPhone() }, onOpen = { if (!demo) confirmRemove = it })
+      if (macs.isEmpty()) NotPaired(nearby, onScan, onCode) else Paired(macs, waiting, onScan, onAllToPhone = { allToPhone() }, onOpen = { confirmRemove = it })
     }
   }
 }
@@ -253,7 +255,7 @@ private fun ComputerRow(name: String, sub: String, online: Boolean?, onClick: ()
     Modifier
       .fillMaxWidth()
       .heightIn(min = 68.dp)
-      .clickable(role = Role.Button, onClick = onClick)
+      .clickable(interactionSource = null, indication = PressFill, role = Role.Button, onClick = onClick)
       .padding(horizontal = 16.dp, vertical = 12.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(12.dp),

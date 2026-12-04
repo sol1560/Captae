@@ -585,8 +585,10 @@ private fun Shell(s: AppState) {
       onDismiss = close,
       onScan = { s.sheet = null; s.push(Screen.PairScan) },
       onCode = { n -> s.sheet = if (n == null) Sheet.PairCode() else Sheet.PairCode(name = n.name, host = n.hosts.firstOrNull(), port = n.port.toInt()) },
-      onRename = { id, name -> RemoteRuntime.rename(id, name) },
+      // 演示数据下对话框照样弹（调试版看版式用），按了什么都不做
+      onRename = { id, name -> if (!s.demo) RemoteRuntime.rename(id, name) },
       onRemove = { id ->
+        if (s.demo) return@ComputersSheet
         RemoteRuntime.remove(id)
         // 正看着删掉的那台：退回全部设备（一台都不剩就是这台手机）
         if (s.scope == DeviceScope.Mac && s.selected?.id == id) { s.selectedMac = null; s.scope = if (s.macs.size > 1) DeviceScope.All else DeviceScope.Phone }

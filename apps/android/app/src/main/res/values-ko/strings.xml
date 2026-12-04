@@ -24,7 +24,7 @@
   <string name="device_needs_pairing">다시 페어링 필요</string>
   <string name="device_running">%1$d개 다운로드 중</string>
   <string name="device_last_seen">마지막 접속: %1$s</string>
-  <string name="device_add">컴퓨터/서버 추가…</string>
+  <string name="device_add">컴퓨터 또는 서버 추가…</string>
   <string name="device_manage">기기 관리…</string>
   <string name="device_menu_a11y">%1$s, 기기 전환</string>
 
@@ -45,6 +45,7 @@
   </plurals>
   <string name="bar_paused">모두 일시 정지됨 · %1$d개</string>
   <string name="bar_idle">링크를 붙여넣어 다운로드</string>
+  <string name="bar_idle_short">링크 붙여넣기</string>
   <string name="bar_paste">붙여넣기</string>
   <!-- 下载条右边一直在的「+」（BRIEF 2.3 末尾：开始下载的入口必须一直看得见） -->
   <string name="bar_new">새 다운로드</string>

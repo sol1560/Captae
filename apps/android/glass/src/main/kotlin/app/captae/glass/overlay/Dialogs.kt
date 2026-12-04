@@ -10,6 +10,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -95,15 +98,16 @@ internal fun DialogButton(action: DialogAction, onClick: () -> Unit, modifier: M
     action.role == DialogAction.Role.Destructive -> Palette.systemRed
     else -> Palette.ink
   }
+  // 按钮上的字不截断：系统字号调大、译文长（「Diesen Computer entfernen」）时换行，按钮跟着长高
   Box(
     modifier
-      .height(48.dp)
+      .heightIn(min = 48.dp)
       .background(if (pressed) down else base, RoundedCornerShape(24.dp))
       .clickable(enabled = action.enabled, interactionSource = interaction, indication = null, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
-      .padding(horizontal = 16.dp),
+      .padding(horizontal = 16.dp, vertical = 10.dp),
     contentAlignment = Alignment.Center,
   ) {
-    Text(action.label, style = CaptaeType.body.weight(if (action.role == DialogAction.Role.Cancel) FontWeight.Normal else FontWeight.Medium), color = color, maxLines = 1)
+    Text(action.label, style = CaptaeType.body.weight(if (action.role == DialogAction.Role.Cancel) FontWeight.Normal else FontWeight.Medium), color = color, maxLines = 3, textAlign = TextAlign.Center)
   }
 }
 
@@ -415,8 +419,8 @@ fun GlassAlert(
         Spacer(Modifier.height(18.dp))
         val visible = buttons
         if (visible.size <= 2) {
-          Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            for (b in visible) DialogButton(b, onClick = { dismiss(); b.onClick() }, modifier = Modifier.weight(1f))
+          Row(Modifier.padding(horizontal = 16.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            for (b in visible) DialogButton(b, onClick = { dismiss(); b.onClick() }, modifier = Modifier.weight(1f).fillMaxHeight())
           }
         } else {
           Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

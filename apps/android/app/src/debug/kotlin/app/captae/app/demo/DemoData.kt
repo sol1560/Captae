@@ -123,6 +123,16 @@ object DemoData {
     offlineNet,
   )
 
+  /** 正在录的直播（02-live：任务详情里「停止并保存」「取消录制」两颗并排的那一组） */
+  val liveRecording = DownloadItem(
+    Job(
+      id = 21, title = "Blender Today Live", src = "youtube.com/watch?v=live-demo",
+      url = "https://www.youtube.com/watch?v=live-demo", plat = "youtube", eng = Engine.YtDlp, fmt = "MP4", dur = "",
+      thumb = "still:ed_platform", got = 86.0, speed = 1.2, state = JobState.Run, phase = Phase.Dl, live = true, recording = true,
+    ),
+    Where.Phone,
+  )
+
   val sintelRunning: DownloadItem get() = downloads[2]
   val tosPicking: DownloadItem get() = downloads[1]
 
@@ -204,12 +214,12 @@ object DemoData {
   val ALL = listOf(
     "01-empty", "01-list", "01-list-mac", "01-list-scrolled", "01-errors", "01-list-large",
     "09-menu",
-    "10-composer", "10-composer-reading", "10-composer-offline",
+    "10-composer", "10-composer-reading", "10-composer-offline", "10-composer-section",
     "11-context",
     "03-grid", "03-grid-mac", "03-offline", "03-empty",
     "05-none", "05-online", "05-offline",
     "12-search",
-    "02-running", "02-pick", "02-failed",
+    "02-running", "02-pick", "02-failed", "02-live",
     "04-video", "04-remote", "04-saving",
     "06-scan", "06-code", "06-failed",
     "07-main", "07-proxy", "07-about",
@@ -231,6 +241,9 @@ object DemoData {
     "02-running" -> Scene(sheet = Sheet.JobDetail(sintelRunning))
     "02-pick" -> Scene(sheet = Sheet.JobDetail(tosPicking))
     "02-failed" -> Scene(downloads = DownloadsMode.Errors, sheet = Sheet.JobDetail(needLogin))
+    // 1.0 第 5 阶段 E2 补的两个：演示数据里原来没有、版式上有挤的风险的状态
+    "02-live" -> Scene(sheet = Sheet.JobDetail(liveRecording))
+    "10-composer-section" -> Scene(sheet = Sheet.Composer(YOUTUBE_URL, section = true))
     // 第一次用、什么都没有：没配对、没任务（下载条是「粘贴链接下载」）
     "03-empty" -> Scene(tab = Tab.Library, library = LibraryMode.Empty, downloads = DownloadsMode.Empty, computer = ComputerMode.None)
     "03-grid" -> Scene(tab = Tab.Library)

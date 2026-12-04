@@ -50,7 +50,8 @@
     <item quantity="other">Descargando %1$d · %2$d%%</item>
   </plurals>
   <string name="bar_paused">Todo en pausa · %1$d</string>
-  <string name="bar_idle">Pegar un enlace</string>
+  <string name="bar_idle">Pegar enlace para descargar</string>
+  <string name="bar_idle_short">Pegar un enlace</string>
   <string name="bar_paste">Pegar</string>
   <!-- 下载条右边一直在的「+」（BRIEF 2.3 末尾：开始下载的入口必须一直看得见） -->
   <string name="bar_new">Nueva descarga</string>
@@ -170,7 +171,7 @@
   <string name="dur_s">%1$d s</string>
 
   <!-- ───── 任务详情（BRIEF 02） ───── -->
-  <string name="detail_title">Detalles</string>
+  <string name="detail_title">Detalles de la descarga</string>
   <string name="detail_untitled">Aún sin título</string>
   <string name="detail_on_mac">En el equipo</string>
   <string name="detail_steps">Progreso</string>
@@ -309,7 +310,7 @@
   <string name="pair_back">Atrás</string>
   <string name="pair_scan_hint">Escanea el código QR de Captae › Ajustes › Teléfonos en el equipo, o el de Ajustes › Teléfonos en la página web de tu servidor</string>
   <string name="pair_same_wifi">Para vincular un equipo, el teléfono y el equipo deben estar en la misma red Wi-Fi. Un servidor funciona desde cualquier lugar</string>
-  <string name="pair_enter_code">Escribir el código de 6 dígitos</string>
+  <string name="pair_enter_code">Vincular con el código de 6 dígitos</string>
   <!-- 输入配对码 sheet（BRIEF 2.8 第 6 条，照 iOS）：导航标题是电脑名 -->
   <string name="pair_code_title">Introducir código de vinculación</string>
   <string name="pair_code_sub">Los 6 dígitos que aparecen en el equipo</string>

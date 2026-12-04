@@ -1,7 +1,13 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package app.captae.app.ui.downloads
 
 import app.captae.app.ui.parts.LocalReducedMotion
 import app.captae.app.ui.parts.swapBlur
+import app.captae.app.ui.parts.swapSpec
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import app.captae.glass.theme.PressFill
 import app.captae.app.ui.parts.springOf
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.IntOffset
@@ -73,6 +79,7 @@ import app.captae.glass.controls.RadioDot
 import app.captae.glass.controls.Radius
 import app.captae.glass.controls.SecondaryButton
 import app.captae.glass.controls.StepTimeline
+import app.captae.glass.controls.TrailingAction
 import app.captae.glass.controls.cardShadow
 import app.captae.glass.icons.Icon
 import app.captae.glass.icons.Sym
@@ -126,17 +133,7 @@ fun JobDetailSheet(item: DownloadItem?, macName: String?, onDismiss: () -> Unit,
           // （从上方 8dp + 4dp 模糊进来、旧的往下出，弹簧 0.3s，高度跟着走）；带进度条的几种之间不播
           val reduced = LocalReducedMotion.current
           val shift = with(LocalDensity.current) { 8.dp.roundToPx() }
-          AnimatedContent(
-            targetState = view,
-            contentKey = { it.group() },
-            transitionSpec = {
-              val fade = springOf<Float>(0.3f)
-              val move = springOf(0.3f, IntOffset.VisibilityThreshold)
-              ((fadeIn(fade) + slideIn(move) { IntOffset(0, -shift) }) togetherWith (fadeOut(fade) + slideOut(move) { IntOffset(0, shift) }))
-                .using(SizeTransform(clip = false) { _, _ -> springOf(0.3f, IntSize.VisibilityThreshold) })
-            },
-            label = "detailBlock",
-          ) { v0 ->
+          AnimatedContent(targetState = view, contentKey = { it.group() }, transitionSpec = { swapSpec(reduced, shift) }, label = "detailBlock") { v0 ->
             val v = if (v0.group() == view.group()) view else v0
             Column(Modifier.fillMaxWidth().then(if (reduced) Modifier else swapBlur()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
               if (v == JobView.Pick) PickBar(shown) else ActionRow(shown, v)
@@ -213,7 +210,8 @@ private fun ActionRow(item: DownloadItem, view: JobView) {
   val j = item.job
   val actions = LocalJobActions.current
   val assets = LocalAssetActions.current
-  Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+  // 并排放不下时第二颗换到下一行（德文「Stoppen und speichern」「Aufnahme abbrechen」、系统字号调大时），按钮上的字不截
+  FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
     when {
       j.recording -> {
         SecondaryButton(str(R.string.job_stop_record), onClick = { actions.act(item, JobOp.Stop) }, sf = Sym.stop)
@@ -255,11 +253,13 @@ private fun PickBar(item: DownloadItem) {
   val j = item.job
   val actions = LocalJobActions.current
   val now = rememberNow(1000)
-  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-    val until = j.pickUntil
-    if (until != null) LiveCountdownRing(until, pickSecondsTotal(), size = 22.dp) else CountdownRing(item.pickLeft / 5f, size = 22.dp)
-    Text(str(R.string.job_auto_pick, pickLeftOf(item, now), j.variantName()), style = CaptaeType.subheadline.monospacedDigit(), color = Palette.ink2, modifier = Modifier.weight(1f))
-    PrimaryButton(str(R.string.job_start_now), onClick = { actions.act(item, JobOp.PickGo) })
+  // 系统字号调大或译文长、左边那一句被挤到三行以上时，按钮换到下面一行、靠右（TrailingAction，1.0 第 5 阶段 E2）
+  TrailingAction(Modifier.fillMaxWidth(), gap = 10.dp, stackedGap = 10.dp, actionAtEnd = true, action = { PrimaryButton(str(R.string.job_start_now), onClick = { actions.act(item, JobOp.PickGo) }) }) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+      val until = j.pickUntil
+      if (until != null) LiveCountdownRing(until, pickSecondsTotal(), size = 22.dp) else CountdownRing(item.pickLeft / 5f, size = 22.dp)
+      Text(str(R.string.job_auto_pick, pickLeftOf(item, now), j.variantName()), style = CaptaeType.subheadline.monospacedDigit(), color = Palette.ink2, modifier = Modifier.weight(1f))
+    }
   }
 }
 
@@ -272,7 +272,7 @@ private fun PickSection(item: DownloadItem) {
     j.vars.forEachIndexed { i, v ->
       if (i > 0) Box(Modifier.fillMaxWidth().height(0.5.dp).background(Palette.line2))
       Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.RadioButton, onClick = { actions.pickVariant(item, i) }),
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(Radius.sm)).clickable(interactionSource = null, indication = PressFill, role = Role.RadioButton, onClick = { actions.pickVariant(item, i) }),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
@@ -281,7 +281,8 @@ private fun PickSection(item: DownloadItem) {
           Text(v.p, style = CaptaeType.body.weight(if (i == j.vIdx) FontWeight.SemiBold else FontWeight.Normal))
           dotJoin(variantNote(i, j.vars.size), v.r).takeIf { it.isNotEmpty() }?.let { Text(it, style = CaptaeType.footnote.monospacedDigit(), color = Palette.ink3) }
         }
-        if (v.mb > 0) Text(mb(v.mb), style = CaptaeType.subheadline.monospacedDigit(), color = Palette.ink2, modifier = Modifier.width(72.dp), textAlign = TextAlign.End)
+        // 大小这一栏照字的宽度（原来定死 72，系统字号调大时「1.40 GB」被折成两行）
+        if (v.mb > 0) Text(mb(v.mb), style = CaptaeType.subheadline.monospacedDigit(), color = Palette.ink2, maxLines = 1, softWrap = false, textAlign = TextAlign.End)
       }
     }
   }
@@ -298,7 +299,7 @@ private fun EntriesSection(item: DownloadItem) {
       if (i > 0) Box(Modifier.fillMaxWidth().height(0.5.dp).background(Palette.line2))
       val on = e.id in picked
       Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Checkbox, onClick = { picked = if (on) picked - e.id else picked + e.id }),
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(Radius.sm)).clickable(interactionSource = null, indication = PressFill, role = Role.Checkbox, onClick = { picked = if (on) picked - e.id else picked + e.id }),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {

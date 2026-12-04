@@ -39,7 +39,8 @@ sealed interface Sheet {
    输入卡：url 是一打开就填好的链接（从下载条「+」点开时剪贴板里是链接就填好）。
    mode = Reading 时 startedAt 是开始读取的时刻（「已经用了几秒」）；error 是加任务失败时的一句话（留在输入卡里，链接不丢）。
    */
-  data class Composer(val url: String = "", val mode: ComposerMode = ComposerMode.Edit, val startedAt: Long = 0, val error: String? = null) : Sheet
+  /** section：一打开「只下这一段」那一行就是开着的（只有调试版的演示入口 10-composer-section 用，看那一行的版式） */
+  data class Composer(val url: String = "", val mode: ComposerMode = ComposerMode.Edit, val startedAt: Long = 0, val error: String? = null, val section: Boolean = false) : Sheet
   /** 管理电脑（配对、电脑列表、等电脑上线） */
   data object Computers : Sheet
   /** 输入配对码（BRIEF 2.8 第 6 条：两边都是 sheet，从「管理电脑」、扫码页进来）；failed 是配对码过期了 */

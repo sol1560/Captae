@@ -19,6 +19,8 @@ import app.captae.app.ui.parts.dotJoin
 import app.captae.app.ui.parts.plural
 import app.captae.app.ui.parts.str
 import app.captae.glass.controls.Dot
+import app.captae.glass.controls.BarTitle
+import androidx.compose.ui.platform.LocalConfiguration
 import app.captae.glass.controls.NavIconSize
 import app.captae.glass.core.GlassEffect
 import app.captae.glass.core.GlassShapes
@@ -95,7 +97,8 @@ fun DeviceTitleMenu(
     Row(
       Modifier
         .heightIn(min = 44.dp)
-        .widthIn(max = 264.dp)
+        // 最宽到右边「更多」那颗圆钮的左边留 8（屏宽 − 左右各 16 − 44 − 8）；名字太长时省略
+        .widthIn(max = (LocalConfiguration.current.screenWidthDp - 84).coerceIn(200, 420).dp)
         .glassEffect(GlassEffect.Regular.interactive(), GlassShapes.capsule)
         .padding(start = if (scope == DeviceScope.Phone || mac == null) 16.dp else 14.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)
         .clearAndSetSemantics {},
@@ -103,7 +106,8 @@ fun DeviceTitleMenu(
       horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
       if (scope != DeviceScope.Phone && mac != null) Dot(if (dotOnline) Palette.ok else Palette.ink4, size = 8.dp)
-      Text(name, style = CaptaeType.headline, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+      // 栏里的标题：系统字号再大也只放大到 1.35 倍，「Todos los dispositivos」放不下时再缩一点（BarTitle），最后才省略
+      BarTitle(name, Modifier.weight(1f, fill = false))
       Icon(Sym.chevronDown, size = 15.dp, weight = FontWeight.SemiBold, tint = Palette.ink2)
     }
   }

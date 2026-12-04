@@ -87,6 +87,7 @@ import app.captae.app.ui.parts.rememberShimmerPhase
 import app.captae.app.ui.parts.shimmer
 import app.captae.app.ui.parts.str
 import app.captae.app.ui.parts.swapBlur
+import app.captae.app.ui.parts.iconSwapSpec
 import app.captae.glass.controls.pressScale
 import app.captae.glass.icons.Icon
 import app.captae.glass.icons.Sym
@@ -132,9 +133,11 @@ fun PlayerBox(asset: Asset, stageKey: Stage.Key, canPlay: Boolean, onPlay: () ->
       )
     }
     // 封面：没在放的时候一直在；放起来以后等第一帧出来再淡出，中间不闪黑
-    val coverAlpha by animateFloatAsState(if (showVideo && Stage.started) 0f else 1f, tween(200, easing = Ease.OutQuint), label = "cover")
-    if (coverAlpha > 0f) {
-      val m = Modifier.fillMaxSize().graphicsLayer { alpha = coverAlpha }
+    // 透明度只在绘制阶段读，要不要画只在过零的那一下变（不让这一块在淡出的 200ms 里每帧重组）
+    val coverAlpha = animateFloatAsState(if (showVideo && Stage.started) 0f else 1f, tween(200, easing = Ease.OutQuint), label = "cover")
+    val coverShown by remember { derivedStateOf { coverAlpha.value > 0f } }
+    if (coverShown) {
+      val m = Modifier.fillMaxSize().graphicsLayer { alpha = coverAlpha.value }
       if (audio) WaveformCover(m, dur = if (here) "" else asset.dur, corner = 0.dp)
       else Thumb(asset.thumb, m, dur = if (here) "" else asset.dur, plat = asset.plat, corner = 0.dp)
     }
@@ -266,15 +269,7 @@ private fun BoxScope.PlayerControls(audio: Boolean) {
       ) {
         if (waiting) Spinner() else {
           val reduced = LocalReducedMotion.current
-          AnimatedContent(
-            targetState = state,
-            transitionSpec = {
-              val t = tween<Float>(100, easing = Ease.OutQuint)
-              if (reduced) fadeIn(t) togetherWith fadeOut(t)
-              else (fadeIn(t) + scaleIn(t, initialScale = 0.5f)) togetherWith (fadeOut(t) + scaleOut(t, targetScale = 0.5f))
-            },
-            label = "playPause",
-          ) { s ->
+          AnimatedContent(targetState = state, transitionSpec = { iconSwapSpec(reduced) }, label = "playPause") { s ->
             Box(if (reduced) Modifier else swapBlur(100)) {
               when (s) {
                 2 -> Icon(Sym.arrowClockwise, size = 24.dp, weight = FontWeight.SemiBold, tint = Color.White)

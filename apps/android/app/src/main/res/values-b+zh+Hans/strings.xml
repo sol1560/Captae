@@ -50,6 +50,7 @@
   </plurals>
   <string name="bar_paused">全部暂停了 · %1$d 个</string>
   <string name="bar_idle">粘贴链接下载</string>
+  <string name="bar_idle_short">粘贴链接</string>
   <string name="bar_paste">粘贴</string>
   <!-- 下载条右边一直在的「+」（BRIEF 2.3 末尾：开始下载的入口必须一直看得见） -->
   <string name="bar_new">新下载</string>

@@ -54,8 +54,10 @@
     <item quantity="other">Downloading %1$d · %2$d%%</item>
   </plurals>
   <string name="bar_current" translatable="false">%1$s %2$s</string>
+  <string name="bar_running_compact" translatable="false">%1$d · %2$d%%</string>
   <string name="bar_paused">All paused · %1$d</string>
   <string name="bar_idle">Paste a link to download</string>
+  <string name="bar_idle_short">Paste a link</string>
   <string name="bar_paste">Paste</string>
   <!-- 下载条右边一直在的「+」（BRIEF 2.3 末尾：开始下载的入口必须一直看得见） -->
   <string name="bar_new">New download</string>
@@ -449,7 +451,7 @@
   <string name="play_buffering">Buffering</string>
   <string name="cue_title">Subtitles</string>
   <plurals name="cue_detail">
-    <item quantity="one">%1$d line · tap it to jump there</item>
+    <item quantity="one">%1$d line · tap a line to jump there</item>
     <item quantity="other">%1$d lines · tap a line to jump there</item>
   </plurals>
   <string name="asset_category">Category</string>

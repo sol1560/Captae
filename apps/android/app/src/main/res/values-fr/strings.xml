@@ -26,7 +26,7 @@
   <string name="device_needs_pairing">Jumelage à refaire</string>
   <string name="device_running">%1$d en cours</string>
   <string name="device_last_seen">Dernière connexion\u00A0: %1$s</string>
-  <string name="device_add">Ajouter ordinateur/serveur…</string>
+  <string name="device_add">Ajouter un ordinateur ou un serveur…</string>
   <string name="device_manage">Gérer les appareils…</string>
   <string name="device_menu_a11y">%1$s, changer d’appareil</string>
 
@@ -50,7 +50,8 @@
     <item quantity="other">%1$d en cours · %2$d%%</item>
   </plurals>
   <string name="bar_paused">Tout est en pause · %1$d</string>
-  <string name="bar_idle">Coller un lien</string>
+  <string name="bar_idle">Coller un lien pour télécharger</string>
+  <string name="bar_idle_short">Coller un lien</string>
   <string name="bar_paste">Coller</string>
   <!-- 下载条右边一直在的「+」（BRIEF 2.3 末尾：开始下载的入口必须一直看得见） -->
   <string name="bar_new">Nouveau téléchargement</string>
@@ -66,7 +67,7 @@
   <!-- 任务卡 -->
   <string name="job_reading">Récupération des infos de la vidéo…</string>
   <string name="job_reading_a11y">Récupération des infos de la vidéo</string>
-  <string name="job_auto_pick">%2$s dans %1$d\u00A0s</string>
+  <string name="job_auto_pick">%2$s automatiquement dans %1$d\u00A0s</string>
   <string name="job_start_now">Démarrer maintenant</string>
   <string name="job_downloaded_a11y">%1$s téléchargés</string>
   <string name="job_eta">Reste %1$s</string>
@@ -75,7 +76,7 @@
   <string name="job_queued_ahead">En attente · %1$d avant</string>
   <string name="job_starting">Démarrage…</string>
   <string name="job_done">Téléchargé · %1$s</string>
-  <string name="job_pause">Pause</string>
+  <string name="job_pause">Mettre en pause</string>
   <string name="job_resume">Reprendre</string>
   <string name="job_retry">Réessayer</string>
   <string name="job_cancel">Annuler</string>
@@ -94,7 +95,7 @@
   <string name="ctx_show_files">Afficher dans Fichiers</string>
   <string name="ctx_delete">Supprimer</string>
   <!-- BRIEF 2.8 第 3 条：取消写全，同桌面端 -->
-  <string name="ctx_cancel_download">Annuler</string>
+  <string name="ctx_cancel_download">Annuler le téléchargement</string>
   <string name="ctx_cancel_record">Annuler l’enregistrement</string>
 
   <!-- 网站名（中文名；YouTube、X 这类英文名不翻） -->
@@ -170,7 +171,7 @@
   <string name="dur_s">%1$d\u00A0s</string>
 
   <!-- ───── 任务详情（BRIEF 02） ───── -->
-  <string name="detail_title">Détails</string>
+  <string name="detail_title">Détails du téléchargement</string>
   <string name="detail_untitled">Pas encore de titre</string>
   <string name="detail_on_mac">Sur l’ordinateur</string>
   <string name="detail_steps">Progression</string>
@@ -179,7 +180,7 @@
   <string name="detail_decide_later">Défini après chargement</string>
 
   <!-- ───── 输入卡（BRIEF 2.4） ───── -->
-  <string name="composer_placeholder">Collez un lien vidéo, musique ou image</string>
+  <string name="composer_placeholder">Collez un lien de vidéo, de musique ou d’image</string>
   <string name="composer_paste">Coller</string>
   <string name="composer_dest_a11y">Où télécharger</string>
   <string name="composer_fmt_a11y">Format d’enregistrement</string>
@@ -194,10 +195,10 @@
   <string name="composer_site_a11y">Lien %1$s</string>
 
   <!-- 格式（桌面端 pages/downloads/model.ts 的 FMT） -->
-  <string name="fmt_best">MP4 · Qualité max</string>
+  <string name="fmt_best">MP4 · Meilleure qualité</string>
   <string name="fmt_mp3">Audio seul · MP3</string>
-  <string name="fmt_webm">WebM · Qualité max</string>
-  <string name="fmt_mkv">MKV · Qualité max</string>
+  <string name="fmt_webm">WebM · Meilleure qualité</string>
+  <string name="fmt_mkv">MKV · Meilleure qualité</string>
   <string name="fmt_keep">Format d’origine</string>
   <string name="fmt_aac">Audio seul · AAC</string>
   <string name="fmt_flac">Audio seul · FLAC</string>
@@ -309,7 +310,7 @@
   <string name="pair_back">Retour</string>
   <string name="pair_scan_hint">Scannez le code QR dans Captae › Réglages › Téléphones sur l’ordinateur, ou dans Réglages › Téléphones sur la page web de votre serveur</string>
   <string name="pair_same_wifi">Pour un ordinateur, le téléphone et l’ordinateur doivent être sur le même réseau Wi-Fi. Un serveur fonctionne de partout</string>
-  <string name="pair_enter_code">Saisir le code à 6 chiffres</string>
+  <string name="pair_enter_code">Jumeler avec le code à 6 chiffres</string>
   <!-- 输入配对码 sheet（BRIEF 2.8 第 6 条，照 iOS）：导航标题是电脑名 -->
   <string name="pair_code_title">Saisir le code de jumelage</string>
   <string name="pair_code_sub">Les 6 chiffres affichés sur l’ordinateur</string>
@@ -478,7 +479,7 @@
   <string name="library_all_categories">Toutes les catégories</string>
   <string name="library_category_a11y">Catégorie</string>
   <string name="library_sort_a11y">Trier</string>
-  <string name="library_sort_recent">Plus récents</string>
+  <string name="library_sort_recent">Téléchargés récemment</string>
   <string name="library_sort_name">Nom</string>
   <string name="library_sort_size">Taille</string>
   <!-- 1.0：输入卡的「只下一段」 -->

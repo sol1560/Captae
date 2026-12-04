@@ -137,6 +137,43 @@ object PressDim : IndicationNodeFactory {
   override fun equals(other: Any?) = other === this
 }
 
+/**
+ 列表里一行的按下反馈：行后面垫一层很淡的墨色（iOS 列表行按下时的灰底），字和图标不变。
+ 整行降到 30% 不透明度是无边框文字按钮的反馈，放在一整行上就是一闪（动效评审：反馈要「感觉到，不是看到」）。
+ 按下立刻出现（高亮要即时，MOTION 1.4），松手 150ms 淡掉。用法：`clickable(interactionSource = null, indication = PressFill, …)`。
+ */
+object PressFill : IndicationNodeFactory {
+  override fun create(interactionSource: InteractionSource): DelegatableNode = PressFillNode(interactionSource)
+  override fun hashCode(): Int = -2
+  override fun equals(other: Any?) = other === this
+}
+
+private class PressFillNode(private val source: InteractionSource) : Modifier.Node(), DrawModifierNode {
+  private val fill = Animatable(0f)
+
+  override fun onAttach() {
+    coroutineScope.launch {
+      var pressed = 0
+      source.interactions.collect {
+        when (it) {
+          is PressInteraction.Press -> pressed++
+          is PressInteraction.Release, is PressInteraction.Cancel -> pressed = (pressed - 1).coerceAtLeast(0)
+        }
+        launch {
+          if (pressed > 0) fill.snapTo(1f) else fill.animateTo(0f, tween(150))
+          invalidateDraw()
+        }
+      }
+    }
+  }
+
+  override fun ContentDrawScope.draw() {
+    val a = fill.value
+    if (a > 0f) drawRect(Color.Black.copy(alpha = 0.06f * a))
+    drawContent()
+  }
+}
+
 private class PressDimNode(private val source: InteractionSource) : Modifier.Node(), DrawModifierNode {
   private val alpha = Animatable(1f)
   private val paint = Paint()

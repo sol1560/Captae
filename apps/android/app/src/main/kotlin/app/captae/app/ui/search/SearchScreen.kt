@@ -54,6 +54,7 @@ import app.captae.app.model.CueHit
 import app.captae.app.model.FrameHit
 import app.captae.app.ui.parts.SectionLabel
 import app.captae.glass.controls.pressScale
+import app.captae.glass.theme.PressFill
 import app.captae.glass.theme.monospaced
 import uniffi.captae_mobile.Capability
 import app.captae.app.model.Asset
@@ -268,7 +269,7 @@ private fun CueHitRow(h: CueHit, query: String, onClick: () -> Unit) {
     }
   }
   Row(
-    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp).semantics(mergeDescendants = true) {},
+    Modifier.fillMaxWidth().clickable(interactionSource = null, indication = PressFill, role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp).semantics(mergeDescendants = true) {},
     horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
     Box(Modifier.padding(top = 1.dp).clip(RoundedCornerShape(5.dp)).background(Palette.well).padding(horizontal = 6.dp, vertical = 3.dp)) {
@@ -336,7 +337,8 @@ private fun SearchField(value: String, onChange: (String) -> Unit, placeholder: 
       modifier = Modifier.weight(1f).padding(vertical = 10.dp).semantics { contentDescription = placeholder },
       decorationBox = { inner ->
         Box(contentAlignment = Alignment.CenterStart) {
-          if (value.isEmpty()) Text(placeholder, style = CaptaeType.body, color = Palette.ink3, maxLines = 1)
+          // 提示放不下时折成两行（系统字号调大、「Titres, dialogues, images」），框跟着长高
+          if (value.isEmpty()) Text(placeholder, style = CaptaeType.body, color = Palette.ink3, maxLines = 2)
           inner()
         }
       },
@@ -369,7 +371,7 @@ private fun ResultRow(h: Hit, device: String) {
   Row(
     Modifier
       .fillMaxWidth()
-      .clickable(role = Role.Button, onClick = h.onClick)
+      .clickable(interactionSource = null, indication = PressFill, role = Role.Button, onClick = h.onClick)
       .padding(horizontal = 12.dp, vertical = 10.dp)
       .semantics(mergeDescendants = true) {},
     verticalAlignment = Alignment.CenterVertically,

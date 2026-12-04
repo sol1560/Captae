@@ -25,7 +25,7 @@
   <string name="device_needs_pairing">Muss neu gekoppelt werden</string>
   <string name="device_running">%1$d aktiv</string>
   <string name="device_last_seen">Zuletzt online: %1$s</string>
-  <string name="device_add">Computer/Server hinzufügen…</string>
+  <string name="device_add">Computer oder Server hinzufügen…</string>
   <string name="device_manage">Geräte verwalten…</string>
   <string name="device_menu_a11y">%1$s, Gerät wechseln</string>
 
@@ -47,7 +47,8 @@
     <item quantity="other">%1$d Downloads · %2$d%%</item>
   </plurals>
   <string name="bar_paused">Alle pausiert · %1$d</string>
-  <string name="bar_idle">Link einfügen</string>
+  <string name="bar_idle">Link einfügen und herunterladen</string>
+  <string name="bar_idle_short">Link einfügen</string>
   <string name="bar_paste">Einfügen</string>
   <!-- 下载条右边一直在的「+」（BRIEF 2.3 末尾：开始下载的入口必须一直看得见） -->
   <string name="bar_new">Neuer Download</string>
@@ -91,7 +92,7 @@
   <string name="ctx_show_files">In „Dateien“ anzeigen</string>
   <string name="ctx_delete">Löschen</string>
   <!-- BRIEF 2.8 第 3 条：取消写全，同桌面端 -->
-  <string name="ctx_cancel_download">Abbrechen</string>
+  <string name="ctx_cancel_download">Download abbrechen</string>
   <string name="ctx_cancel_record">Aufnahme abbrechen</string>
 
   <!-- 网站名（中文名；YouTube、X 这类英文名不翻） -->
@@ -191,10 +192,10 @@
   <string name="composer_site_a11y">Link von %1$s</string>
 
   <!-- 格式（桌面端 pages/downloads/model.ts 的 FMT） -->
-  <string name="fmt_best">MP4 · Beste</string>
+  <string name="fmt_best">MP4 · Beste Qualität</string>
   <string name="fmt_mp3">Nur Audio · MP3</string>
-  <string name="fmt_webm">WebM · Beste</string>
-  <string name="fmt_mkv">MKV · Beste</string>
+  <string name="fmt_webm">WebM · Beste Qualität</string>
+  <string name="fmt_mkv">MKV · Beste Qualität</string>
   <string name="fmt_keep">Originalformat beibehalten</string>
   <string name="fmt_aac">Nur Audio · AAC</string>
   <string name="fmt_flac">Nur Audio · FLAC</string>
@@ -301,7 +302,7 @@
   <string name="pair_back">Zurück</string>
   <string name="pair_scan_hint">Scanne den QR-Code unter Captae › Einstellungen › Smartphones auf dem Computer oder unter Einstellungen › Smartphones auf der Webseite deines Servers</string>
   <string name="pair_same_wifi">Für einen Computer müssen Smartphone und Computer im selben WLAN sein. Ein Server funktioniert von überall</string>
-  <string name="pair_enter_code">6-stelligen Code eingeben</string>
+  <string name="pair_enter_code">Mit 6-stelligem Code koppeln</string>
   <!-- 输入配对码 sheet（BRIEF 2.8 第 6 条，照 iOS）：导航标题是电脑名 -->
   <string name="pair_code_title">Kopplungscode eingeben</string>
   <string name="pair_code_sub">Die 6 Ziffern, die der Computer anzeigt</string>

@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import app.captae.app.BuildConfig
 import app.captae.app.ui.parts.CaptaeLogo
 import app.captae.glass.controls.GroupedDivider
+import app.captae.glass.theme.PressFill
 import app.captae.glass.controls.GroupedRow
 import app.captae.glass.controls.GroupedSection
 import app.captae.glass.controls.RadioDot
@@ -216,7 +217,7 @@ fun ProxyScreen(onBack: () -> Unit, initialManual: Boolean, demo: Boolean = true
 @Composable
 private fun ChoiceRow(title: String, selected: Boolean, onClick: () -> Unit) {
   Row(
-    Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.RadioButton, onClick = onClick).padding(horizontal = 16.dp),
+    Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(interactionSource = null, indication = PressFill, role = Role.RadioButton, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(14.dp),
   ) {

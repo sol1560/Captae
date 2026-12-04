@@ -92,10 +92,14 @@ import app.captae.app.model.Asset
 import app.captae.app.ui.parts.Thumb
 import app.captae.app.ui.parts.WaveformCover
 import app.captae.glass.controls.GroupedSection
+import app.captae.glass.controls.EqualGrid
+import app.captae.glass.controls.pressScale
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import app.captae.glass.controls.PrimaryButton
 import app.captae.glass.controls.ProgressBar
 import app.captae.glass.controls.Radius
 import app.captae.glass.controls.SecondaryButton
+import app.captae.glass.controls.TrailingAction
 import app.captae.glass.controls.cardShadow
 import app.captae.glass.icons.Icon
 import app.captae.glass.icons.Sym
@@ -195,9 +199,12 @@ fun AssetDetailScreen(
       // 钉在上面的一块：导航栏那一段（状态栏 + 按钮行）和下面的预览连在一起，中间不留缝
       val top = padding.calculateTopPadding()
       // 放起来以后（有画面的）延伸收掉，导航栏那一段是页面的底色；200ms 淡出，只动透明度
-      val ext by animateFloatAsState(if (audio || (here && Stage.hasVideo)) 0f else 1f, tween(200, easing = Ease.OutQuint), label = "ext")
+      // 透明度只在绘制阶段读，要不要画只在过零的那一下变（原来在组合里读，淡出的 200ms 里这一页每帧重组，
+      // 正好是播放器起播、主线程最忙的时候；课程 Performance：不要每帧走一遍状态）
+      val ext = animateFloatAsState(if (audio || (here && Stage.hasVideo)) 0f else 1f, tween(200, easing = Ease.OutQuint), label = "ext")
+      val extShown by remember { derivedStateOf { ext.value > 0f } }
       Box(Modifier.fillMaxWidth().height(top)) {
-        if (!audio && ext > 0f) CoverExtension(asset.thumb, top, Modifier.graphicsLayer { alpha = ext })
+        if (!audio && extShown) CoverExtension(asset.thumb, top, Modifier.graphicsLayer { alpha = ext.value })
       }
       PlayerBox(asset, key, canPlay = canPlay, onPlay = { play(null) })
       Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -310,7 +317,8 @@ private fun CoverExtension(thumb: String?, height: Dp, modifier: Modifier = Modi
 @Composable
 private fun LocalActions(asset: Asset, modifier: Modifier = Modifier) {
   val act = LocalAssetActions.current
-  Row(modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+  // 四个一排；一格里放不下最长的那个词（系统字号调大、「Supprimer」「Computer」）时折成两排，字不从词中间断开
+  EqualGrid(modifier.fillMaxWidth(), gap = 8.dp, wrap = true) {
     ActionTile(str(R.string.ctx_share), Sym.squareAndArrowUp) { act.share(asset) }
     ActionTile(str(R.string.ctx_send_mac), Sym.squareAndArrowDown) { act.transfer(asset, false) }
     ActionTile(str(R.string.ctx_show_files), Sym.folder) { act.showFiles(asset) }
@@ -319,17 +327,18 @@ private fun LocalActions(asset: Asset, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun RowScope.ActionTile(label: String, sf: String, danger: Boolean = false, onClick: () -> Unit = {}) {
+private fun ActionTile(label: String, sf: String, danger: Boolean = false, onClick: () -> Unit = {}) {
   val c = if (danger) Palette.err else Palette.ink
+  // 方块按下缩到 .98（MOTION 1.2）
+  val source = remember { MutableInteractionSource() }
   Column(
     Modifier
-      .weight(1f)
-      .fillMaxHeight()
+      .pressScale(source, 0.98f)
       .heightIn(min = 76.dp)
       .cardShadow(Radius.lg)
       .clip(RoundedCornerShape(Radius.lg))
       .background(Palette.card)
-      .clickable(role = Role.Button, onClick = onClick)
+      .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick)
       .padding(horizontal = 4.dp, vertical = 12.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
@@ -358,7 +367,10 @@ private fun RemoteActions(asset: Asset, saving: Float?, saved: Boolean, online: 
 @Composable
 private fun SavingProgress(p: Float, onCancel: () -> Unit = {}) {
   val savingLabel = str(R.string.asset_saving_a11y, (p * 100).toInt())
-  Row(
+  val cancelSource = remember { MutableInteractionSource() }
+  // 「正在存到手机 62%」加右边的「取消」：系统字号调大、译文长（Enregistrement sur votre téléphone）时左边被挤到三行、一个词拆成两截，
+  // 这时「取消」换到下面一行、靠右（TrailingAction，1.0 第 5 阶段 E2）
+  TrailingAction(
     Modifier
       .fillMaxWidth()
       .heightIn(min = 48.dp)
@@ -366,20 +378,22 @@ private fun SavingProgress(p: Float, onCancel: () -> Unit = {}) {
       .background(Palette.select)
       .padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
       .semantics { contentDescription = savingLabel },
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(12.dp),
+    gap = 12.dp,
+    actionAtEnd = true,
+    action = {
+      Box(
+        Modifier.pressScale(cancelSource, 0.97f).clip(RoundedCornerShape(16.dp)).background(Palette.card).clickable(interactionSource = cancelSource, indication = null, role = Role.Button, onClick = onCancel).padding(horizontal = 12.dp, vertical = 7.dp),
+      ) {
+        Text(str(R.string.job_cancel), style = CaptaeType.footnote.weight(FontWeight.SemiBold))
+      }
+    },
   ) {
-    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
       Row {
         Text(str(R.string.asset_saving), style = CaptaeType.subheadline.weight(FontWeight.SemiBold), modifier = Modifier.weight(1f))
         Text("${(p * 100).toInt()}%", style = CaptaeType.subheadline.monospacedDigit().weight(FontWeight.SemiBold))
       }
       ProgressBar(p)
-    }
-    Box(
-      Modifier.clip(CircleShape).background(Palette.card).clickable(role = Role.Button, onClick = onCancel).padding(horizontal = 12.dp, vertical = 7.dp),
-    ) {
-      Text(str(R.string.job_cancel), style = CaptaeType.footnote.weight(FontWeight.SemiBold))
     }
   }
 }
