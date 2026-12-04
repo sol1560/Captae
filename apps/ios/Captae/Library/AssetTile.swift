@@ -4,6 +4,7 @@ import SwiftUI
 
 struct AssetTile: View {
   var asset: Asset
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -14,14 +15,15 @@ struct AssetTile: View {
         Text(asset.title)
           .font(.cpMetaMedium)
           .foregroundStyle(Palette.ink)
-          .lineLimit(1)
+          // 辅助功能的大字号下一行放不了几个字，标题给到三行、元信息两行
+          .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
         HStack(spacing: 4) {
           SiteIcon(plat: nil, url: siteURL, size: 12)
           Text(asset.src)
         }
         .lineLimit(1)
         Text([asset.fmt, asset.when].filter { !$0.isEmpty }.joined(separator: " · "))
-          .lineLimit(1)
+          .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
       }
       .font(.cpSmall)
       .foregroundStyle(Palette.ink3)

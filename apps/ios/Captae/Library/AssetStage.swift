@@ -48,6 +48,7 @@ private struct StageEmpty: View {
 }
 
 private struct StageContent: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   var ref: AssetRef
 
   @Environment(AppModel.self) private var model
@@ -234,7 +235,8 @@ private struct StageContent: View {
         .font(.cpMeta)
         .monospacedDigit()
         .foregroundStyle(Palette.ink3)
-        .lineLimit(1)
+        // 辅助功能的大字号下一行只剩「本地 · M…」，给到三行
+        .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
       Spacer(minLength: 8)
       if model.canEdit(ref) {
         // 剪辑：标出几段、按字幕删几句（Edit/EditView.swift）。导出交给电脑或服务器，本机素材在本机导出。

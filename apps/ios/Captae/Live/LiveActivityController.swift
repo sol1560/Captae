@@ -53,7 +53,7 @@ final class LiveActivityController {
       Self.log.info("Live Activity 开始：\(d.title, privacy: .public)")
     } catch {
       refused = true
-      Self.log.info("Live Activity 没开成（这次打开不再试）：\(error.localizedDescription, privacy: .public)")
+      Self.log.info("Live Activity 没开成（这次打开不再试）：\(error.userMessage, privacy: .public)")
     }
   }
 

@@ -78,7 +78,7 @@ nonisolated enum LocalExport {
       return made
     } catch {
       for u in made { try? FileManager.default.removeItem(at: u) }
-      log.info("本机导出没做完，写了一半的删掉了：\(error.localizedDescription, privacy: .public)")
+      log.info("本机导出没做完，写了一半的删掉了：\(error.userMessage, privacy: .public)")
       throw error
     }
   }

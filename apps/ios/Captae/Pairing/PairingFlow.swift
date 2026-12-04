@@ -53,6 +53,7 @@ struct PairingFlow: View {
 private struct ScanStep: View {
   var useCode: () -> Void
   @Environment(AppModel.self) private var model
+  @Environment(\.dynamicTypeSize) private var typeSize
   @State private var photo: PhotosPickerItem?
 
   /// 这台设备能用相机扫码（模拟器不能；没给相机权限时 isAvailable 是 false）
@@ -70,19 +71,24 @@ private struct ScanStep: View {
         Spacer(minLength: 0)
         ViewfinderCorners(arm: 0.2, radius: 22)
           .stroke(.white, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
-          .frame(width: 250, height: 250)
+          // 辅助功能的大字号下取景框让出地方给说明和按钮（不然说明被截断、两颗按钮只剩「…」）
+          .frame(width: typeSize.isAccessibilitySize ? 150 : 250, height: typeSize.isAccessibilitySize ? 150 : 250)
           .accessibilityHidden(true)
         Text(canScan || model.isDemo ? "对准电脑上 Captae「设置 › 手机」里的二维码，或者服务器网页上「设置 › 手机」里的" : "这台设备用不了相机扫码。可以把电脑上或者服务器网页上的二维码截图，从相册里选")
           .font(.cpSecondary)
           .foregroundStyle(.white)
           .multilineTextAlignment(.center)
-          .padding(.horizontal, 40)
-          .padding(.top, 28)
+          // 大字号下这一段有七八行：放不下时缩一点，不截断
+          .minimumScaleFactor(0.7)
+          .padding(.horizontal, typeSize.isAccessibilitySize ? 24 : 40)
+          .padding(.top, typeSize.isAccessibilitySize ? 16 : 28)
         if model.pairingBusy {
           ProgressView().tint(.white).padding(.top, 16)
         }
         Spacer(minLength: 0)
-        HStack(spacing: 10) {
+        // 大字号下两颗按钮并排放不下：上下排
+        let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+        row {
           PhotosPicker(selection: $photo, matching: .images) {
             Label("从相册选", systemImage: "photo")
           }

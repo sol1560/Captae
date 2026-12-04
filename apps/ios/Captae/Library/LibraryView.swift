@@ -57,6 +57,8 @@ struct LibraryView: View {
 /// 素材库的网格这一格
 private struct LibraryGrid: View {
   @Environment(AppModel.self) private var model
+  @Environment(\.dynamicTypeSize) private var typeSize
+  @ScaledMetric(relativeTo: .footnote) private var tileMin: CGFloat = 150
   @Environment(\.paneMode) private var mode
   @State private var kind: KindFilter = .all
   @State private var width: CGFloat = 370
@@ -77,10 +79,11 @@ private struct LibraryGrid: View {
   private func offline(_ c: Computer) -> Bool { !c.online || model.shelves[c.id]?.error != nil }
   private var empty: Bool { scope == .phone && model.phoneAssets.isEmpty }
 
-  /// 一行放几张卡：每张至少 150 宽，取偶数（折痕落在两列之间，不压在某一列正中），至少 2 列
+  /// 一行放几张卡：每张至少 150 宽，取偶数（折痕落在两列之间，不压在某一列正中），至少 2 列。
+  /// 辅助功能的大字号下一张卡要更宽字才放得下（两列时标题只剩「slow-b…」）：最小宽度跟着字号放大，放不下两张就退到 1 列
   private var columns: [GridItem] {
-    let fit = Int((width + Spacing.cards) / (150 + Spacing.cards))
-    let n = max(2, fit - fit % 2)
+    let fit = Int((width + Spacing.cards) / (tileMin + Spacing.cards))
+    let n = typeSize.isAccessibilitySize && fit < 2 ? 1 : max(2, fit - fit % 2)
     return Array(repeating: GridItem(.flexible(), spacing: Spacing.cards), count: n)
   }
 
@@ -147,7 +150,9 @@ private struct LibraryGrid: View {
         selection: $kind,
         label: String(localized: "类型")
       )
-      HStack(spacing: 6) {
+      // 辅助功能的大字号下两颗并排各只剩「全部…」「最近…」：改成上下排
+      let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
+      row {
         // 分类是电脑 / 服务器上的（手机上的素材没有分类）：没有分类、电脑端太旧不会分类时不出这一颗。
         // 「全部设备」又配了不止一台时也不出：各台的分类不是同一套，选了哪台再按它的分类筛
         if !model.categories.isEmpty && (scope == .computer || (scope == .all && model.computers.count == 1)) {
@@ -160,8 +165,10 @@ private struct LibraryGrid: View {
             FilterChip(icon: "folder", text: model.libraryCategory ?? String(localized: "全部分类"), on: model.libraryCategory != nil)
           }
           .accessibilityLabel(Text("分类"))
+          // 读屏：念出现在选的是哪个（只有名字的话听不出筛没筛）
+          .accessibilityValue(Text(verbatim: model.libraryCategory ?? String(localized: "全部分类")))
         }
-        Spacer(minLength: 0)
+        if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
         Menu {
           Picker("排序", selection: Binding(get: { model.librarySort }, set: { model.librarySort = $0 })) {
             ForEach(LibrarySort.allCases) { Text($0.title).tag($0) }
@@ -170,6 +177,7 @@ private struct LibraryGrid: View {
           FilterChip(icon: "arrow.up.arrow.down", text: String(localized: String.LocalizationValue(model.librarySort.rawValue)), on: false)
         }
         .accessibilityLabel(Text("排序"))
+        .accessibilityValue(Text(verbatim: String(localized: String.LocalizationValue(model.librarySort.rawValue))))
       }
     }
   }

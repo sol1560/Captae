@@ -154,7 +154,7 @@ struct ComposerDock: View {
         model.composer?.failure = Failure(f)
       } catch {
         model.composer?.reading = false
-        model.composer?.failure = Failure(code: .unknown, message: error.localizedDescription)
+        model.composer?.failure = Failure(code: .unknown, message: error.userMessage)
       }
     }
   }

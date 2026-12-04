@@ -307,7 +307,16 @@
         }
       }
     },
-    "Big Buck Bunny" : {},
+    "Big Buck Bunny" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Big Buck Bunny"
+          }
+        }
+      }
+    },
     "Blender 开放电影剧照" : {
       "localizations" : {
         "en" : {
@@ -378,8 +387,30 @@
         }
       }
     },
+    "MKV · 最清晰" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MKV · Best"
+          }
+        }
+      }
+    },
     "MP4" : {
       "extractionState" : "manual"
+    },
+    "MP4 · 最清晰" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MP4 · Best"
+          }
+        }
+      }
     },
     "Rust 库" : {
       "localizations" : {
@@ -397,6 +428,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sintel trailer"
+          }
+        }
+      }
+    },
+    "WebM · 最清晰" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebM · Best"
           }
         }
       }
@@ -977,6 +1019,17 @@
         }
       }
     },
+    "全部" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All"
+          }
+        }
+      }
+    },
     "全部分类" : {
       "localizations" : {
         "en" : {
@@ -1373,6 +1426,39 @@
         }
       }
     },
+    "只要声音 · AAC" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audio only · AAC"
+          }
+        }
+      }
+    },
+    "只要声音 · FLAC" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audio only · FLAC"
+          }
+        }
+      }
+    },
+    "只要声音 · MP3" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audio only · MP3"
+          }
+        }
+      }
+    },
     "可以再试一次；长按这一条能复制错误信息" : {
       "localizations" : {
         "en" : {
@@ -1463,6 +1549,17 @@
         }
       }
     },
+    "名字" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name"
+          }
+        }
+      }
+    },
     "和电脑配对" : {
       "localizations" : {
         "en" : {
@@ -1499,6 +1596,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Get back on the same Wi-Fi and open Captae on the computer"
+          }
+        }
+      }
+    },
+    "图片" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Images"
           }
         }
       }
@@ -1829,7 +1937,8 @@
             "value" : "Size"
           }
         }
-      }
+      },
+      "extractionState" : "manual"
     },
     "好" : {
       "localizations" : {
@@ -2648,6 +2757,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Best"
+          }
+        }
+      }
+    },
+    "最近下载" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recently Downloaded"
           }
         }
       }
@@ -3867,6 +3987,17 @@
         }
       }
     },
+    "视频" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video"
+          }
+        }
+      }
+    },
     "视频和图片存进相册，声音存到「文件」› Captae" : {
       "localizations" : {
         "en" : {
@@ -4660,6 +4791,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nearby computers"
+          }
+        }
+      }
+    },
+    "音频" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audio"
           }
         }
       }

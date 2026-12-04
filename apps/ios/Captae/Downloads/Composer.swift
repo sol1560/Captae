@@ -421,7 +421,7 @@ struct ComposerSheet: View {
       } catch MobileError.Failed(let f) {
         phase = .failed(Failure(f))
       } catch {
-        phase = .failed(Failure(code: .unknown, message: error.localizedDescription))
+        phase = .failed(Failure(code: .unknown, message: error.userMessage))
       }
     }
   }

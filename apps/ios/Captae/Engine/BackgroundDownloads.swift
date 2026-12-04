@@ -101,7 +101,7 @@ final class BackgroundDownloads {
       Self.log.info("申请后台继续下载：\(id, privacy: .public)")
     } catch {
       refused = true
-      Self.log.error("申请后台继续下载失败（这次打开不再试）：\(error.localizedDescription, privacy: .public)")
+      Self.log.error("申请后台继续下载失败（这次打开不再试）：\(error.userMessage, privacy: .public)")
     }
   }
 
