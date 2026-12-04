@@ -11,8 +11,10 @@ name = "captae-server"
 path = "src/main.rs"
 
 [dependencies]
-# 不开 desktop：服务器上没有本机控制接口、插件宿主、MCP、剪贴板
-captae-core = { path = "../captae-core", default-features = false }
+# 不开 desktop：服务器上没有本机控制接口、插件宿主、MCP、剪贴板。
+# 开 vision（搜画面）：Linux 上 ONNX Runtime 是运行时加载的动态库，镜像里有那个库（full 变体）才用得上；
+# 默认的镜像不带，`frame_index_status` 说算不了，界面上「搜索」一组不出现（docs/DESIGN.md 17.7）
+captae-core = { path = "../captae-core", default-features = false, features = ["vision"] }
 captae-api = { path = "../captae-api" }
 anyhow.workspace = true
 serde.workspace = true

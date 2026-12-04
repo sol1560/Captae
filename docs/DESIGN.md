@@ -1249,7 +1249,7 @@ assets/               字体（Geist）、上手引导的剧照、站点图标
   - 下载列表里「要登录」「要验证」的任务，按钮是「去交登录状态」，打开「设置 › 已登录的网站」（服务器上没有登录窗口）。
   - 侧栏没有「AI 助手」，`#/agent` 只剩预设（1.0 不做 AI 助手连服务器）。
   - 复刻的整站没有「打开」（回放）和 AI 复刻的工程那两个按钮，定格版在新标签页打开；剪辑里「换一段声音」选的是这台设备上的文件，先上传（`web/Upload.tsx` 的 `uploadOne`，进度在右下角的上传卡里），传完自动选上。
-  - 设置：「字幕 › 语音转文字」看 `server_status` 的 `whisper`，默认镜像不带，这时只有一句说明和「怎么换」（指向 `docs/DEPLOY.md`，文档还没写）；「帮助 › 上手清单 › 重新查看」把侧栏关掉的清单放回来。
+  - 设置：「字幕 › 语音转文字」看 `server_status` 的 `whisper`，默认镜像不带，这时只有一句说明和「怎么换」（指向 `docs/DEPLOY.md` 的 `#speech-to-text`）；「帮助 › 上手清单 › 重新查看」把侧栏关掉的清单放回来。
 - **网页版的事件连接**（`web/events.ts`、`web/link.ts`）：标签页看不见时断开，看得见了马上再连，连上以后重新取一遍快照（`store.ts` 的 `resync`）；看得见时连接自己断了按 1、2、5、10、30 秒重试，看不见时不重试。
   原因是没人用就休眠、按用量计费的平台（Cloudflare Containers）上，页面连着实例就一直不睡。服务器状态的一分钟轮询在看不见时也停。`events.ts` 不碰浏览器的任何东西，现在接的是演示用的连接，
   真的 WebSocket 接上时只换 `link.ts` 里的 `open`。页面上 `<html data-link>` 是现在的状态。
@@ -1972,7 +1972,10 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
 - **测试代理**（`proxy_test`）：先连代理本身，再问出口（`https://ipinfo.io/json`，问不到退到 Cloudflare 的 `/cdn-cgi/trace`；都不要密钥），最后用下载时那条路（yt-dlp 带同一个代理）读一条 YouTube 公开视频。
   回 `ok` / `connect` / `verify` 三种。地点是「国家代码 · 城市」，界面按自己的语言把国家代码换成名字。不填代理就是测服务器直连。
 - **查新版**（`server_check_update`）：读桌面端应用内更新用的那份清单（GitHub Release 的 `latest.json`）里的版本号，走设置里的代理，查不到不算错。容器里不自己更新，界面说明怎么换镜像。
-- **停止**：收到 SIGTERM / SIGINT 停止接新请求、结束外部工具的子进程（`tools::kill_all`）、停后台循环、并回库的预写日志，整个收尾有 2.5 秒的上限。
+- **停止**：收到 SIGTERM / SIGINT 停止接新请求、给正在下和排着队的任务做上记号（核心库给桌面端装更新用的 `hold_for_update`，要在结束子进程之前，不然被结束的下载会记成出错）、
+  结束外部工具的子进程（`tools::kill_all`）、停后台循环、并回库的预写日志，整个收尾有 2.5 秒的上限。
+  **下次启动接着下**：起后台那一步调 `release_held(true)`，有记号的任务自己继续（重启容器、换镜像、平台重新部署时服务器上没有人守着点「继续」）。
+  主人自己暂停的、没收到信号就没了的（硬停、断电）没有记号，照桌面端的做法暂停着等人点
 - **直链**：服务器模式和 socks 代理下不交给 aria2c，用自带下载器（`engine/direct.rs`）。文件 8 MB 起、服务器认 Range 时分几路（设置里的「下载加速」，最多 8 路），每一路都过内网检查；不认 Range、不让同时连几路时退回一路。
 
 ### 17.6 界面怎么接上
@@ -1984,17 +1987,55 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
   没有编进程序：界面改了不用重编 Rust，镜像里本来就是分开的两层。桌面端的 `npm run build`、`build:mock` 不经过这个配置。
 - 演示参数（`&st=`、`&web=` 这些）只在演示构建里认（`web/env.ts` 的 `MOCK`），网页版的正式构建里是常量。
 
-### 17.7 镜像（`deploy/docker/`）
+### 17.7 镜像和部署（`deploy/`）
 
-`Dockerfile` 四段：界面（跑在构建机的架构上）、服务器程序（跑在构建机的架构上，目标架构不一样时交叉编）、外部程序（跑在目标架构上，执行 `scripts/fetch-sidecars-linux.sh`，
-`CAPTAE_SIDECARS_ONLY=1` 不编命令行：yt-dlp 验官方签名、deno、BtbN 的静态 ffmpeg、从源码编的 aria2）、运行（Debian 12、`tini`、uid 10001、数据在 `/data`、健康检查是 `captae-server healthcheck`）。
-构建上下文是仓库根目录（`Dockerfile.dockerignore`）。`compose.yaml` 默认只在本机开端口，前面放反向代理配 https。
+给部署的人看的说明是 `docs/DEPLOY.md`（中文）和 `docs/DEPLOY.en.md`（英文），界面里指向它的链接用的是文档里写死的锚点（`<a id="…">`：`reverse-proxy`、`cloudflare-tunnel`、`tailscale`、`speech-to-text`）。
+
+**两种变体**（`deploy/docker/Dockerfile` 的 `--build-arg VARIANT=`），amd64、arm64 两个架构：
+
+| | `default` | `full` |
+|---|---|---|
+| 有什么 | 下载、播放、转换、剪辑、网站字幕、烧录字幕（带中日韩字体） | 另有语音转文字和搜画面 |
+| 多出来的层 | | Debian 的 Python 3.11；`/opt/captae/venv`（faster-whisper 等 23 个包，版本和校验值钉在 `requirements-full.txt`，`pip install --require-hashes`）；ONNX Runtime 的动态库 |
+| 下载（压缩后） | amd64 236 MB、arm64 227 MB | amd64 383 MB、arm64 342 MB |
+| 装好 | amd64 564 MB、arm64 528 MB | amd64 1042 MB、arm64 874 MB |
+
+`full` 前面的层和 `default` 是同一份。各层（arm64 / amd64，MB）：Debian 12 108 / 86，apt（tini、证书、fontconfig、DejaVu）15，Noto Sans CJK 19.5，外部程序 352 / 408
+（ffmpeg 共用库版 148 / 192、yt-dlp 97 / 95、deno 82 / 92、aria2c 11），服务器程序 24 / 27，界面 4.6，许可证 4.6；`full` 另有 Python 43 / 41、虚拟环境 276 / 402、ONNX Runtime 27 / 35。
+
+各段：界面（跑在构建机的架构上）、服务器程序（跑在构建机的架构上，目标架构不一样时交叉编）、外部程序（跑在目标架构上，执行 `scripts/fetch-sidecars-linux.sh`，
+`CAPTAE_SIDECARS_ONLY=1` 不编命令行：yt-dlp 验官方签名、deno、BtbN 的 ffmpeg、从源码编的 aria2）、字体、`full` 多出来的、运行（Debian 12、`tini`、uid 10001、数据在 `/data`、
+健康检查是 `captae-server healthcheck`）。构建上下文是仓库根目录（`Dockerfile.dockerignore`）。几处要知道为什么的：
+
+- **ffmpeg 用共用库的构建**（`CAPTAE_SIDECARS_FFMPEG=shared`）：BtbN 同一次构建的 `gpl-shared`，同一个 FFmpeg 提交、同一组依赖库和 configure 参数，只是两个程序共用七个 `libav*.so`。
+  静态的两个程序各 126 MB（arm64），共用库版一共 148 MB，省 100 MB 上下；功能一样（脚本照旧检查 `subtitles` 滤镜，容器里实测过转换、导出、拼接、烧录）。
+  两个程序的 RPATH 是 `$ORIGIN/../lib`，所以 `bin/`、`lib/` 两层原样放在 `/opt/captae/ffmpeg-shared/`，`/opt/captae/ffmpeg`、`ffprobe` 是指过去的链接。桌面端的安装包照旧用静态的。
+- **中日韩字体**：Debian 12 的 `fonts-noto-cjk` 整包 91 MB，只取 `NotoSansCJK-Regular.ttc` 一个文件（19.5 MB，一个文件里简、繁、港、日、韩五种字形，校验值写死）和包里的字体配置。
+  核心库烧录时按文字指定 Noto Sans CJK SC / JP / KR（6.x），粗体由 libass 加粗。
+- **服务器程序开核心库的 `vision` 特性**（`crates/captae-server/Cargo.toml`）：Linux 上 ONNX Runtime 是运行时加载的动态库，`default` 里没有那个库，`frame_index_status` 的 `available` 是 false，
+  界面上「搜索」一组不出现；`full` 里库在 `/opt/captae/`（`vision/runtime.rs` 在附带程序的目录里找得到）。画面索引在服务器上默认关。
+- **语音转文字的 Python**：虚拟环境建在运行时的同一个路径上。`/opt/captae/python3` 是一个转到 `venv/bin/python3` 的小脚本（核心库先在附带程序的目录里按名字找 `python3`；
+  放链接不行，Python 按启动它的路径找 `pyvenv.cfg`）。`server_status` 的 `whisper` 就是问它 `import faster_whisper` 成不成。onnxruntime 的 wheel 里自带的那份库和搜画面用的逐字节相同，换成了链接。
+- **`MALLOC_MMAP_THRESHOLD_=1048576`**：不设的话算恢复码、访问密码的哈希（argon2id，一次 19 MiB）用过的内存被 glibc 留在进程里，
+  实测首次设置以后服务器从 4 MB 涨到 140 MB 不再降，256 MB 的机器上接着下一条 YouTube 整个容器被系统杀掉。设了以后首次设置完是 4 MB。
+- **缓存目录**（`XDG_CACHE_HOME`、`DENO_DIR`）放在 `/tmp/captae-cache`：用 `--user` 换了用户（挂 NAS 的目录时）yt-dlp、deno、fontconfig 也有地方写。
+
+**构建**：`deploy/docker/build.sh` 一条命令出两个架构、两种变体（本机用时一个架构一个标签；`--push` 出多架构的清单；`--push --digests` 加 `--merge` 给一个架构一台机器的构建用）。
+发版用 `.github/workflows/server-image.yml`（只能手动运行，两个架构各在自己架构的机器上构建，发到 `ghcr.io/<仓库主人>/captae-server`，标签 `<版本>`、`<版本>-full`、`latest`、`full`）。
+**发版的顺序是先发镜像、再发桌面端的 `latest.json`**：服务器查新版读的是那份清单（17.5），镜像还没发就会提示一个拉不到的新版。
+镜像里别人的东西和许可证见 `licenses/server-image.md`；`full` 的 Python 包清单由 `deploy/docker/gen-full-licenses.py` 生成。
+
+**部署用的文件**：`deploy/docker/compose.yaml`（默认只在本机开端口）和 `deploy/docker/examples/` 四份（Caddy 自动签证书、Cloudflare Tunnel、Tailscale、出口代理）。
+出口代理那一份是威胁模型里「下载工具自己跟的跳转拦不住」的兜底：`captae` 只接在 `internal: true` 的网络上，出口全走一个不放行内网地址的 squid，另有一个小转发替它对外开端口。
+`deploy/railway/railway.ts` 是 Railway 的项目定义（它的 Infrastructure as Code；`railway.json` 那一套 Railway 已经弃用）：一个服务、一个挂在 `/data` 的卷、三个变量。
+Railway 的卷按 root 挂进来，所以要 `RAILWAY_RUN_UID=0`（容器里用 root 跑）；对外地址认 `RAILWAY_PUBLIC_DOMAIN`，要了域名以后的下一次部署才有；带卷的服务重新部署时旧的先停、新的再起，中间几秒是 502。
 
 ### 17.8 测试
 
 `cargo test -p captae-server`：认领码的五种情况、会话和退出、不带会话一律 401、Origin（POST 和 WebSocket）、限速、恢复码只用一次、访问密码只在开着时有、对外地址是 IP 时能启动、
 数据目录写不了时的说明、设备令牌的范围和吊销、cookies.txt 的解析和上限、cookies 不出现在回应和日志里、上传的上限 / 取消 / 文件名、沙盒头、越界路径、网页版才有的命令、能不能放；
-`tests/signal.rs` 起真的程序，开着事件连接和一个子进程发 SIGTERM，3 秒内退出。给人看的句子跟着语言变，断言按状态码和代码写。
+`tests/signal.rs` 起真的程序，开着事件连接和一个子进程发 SIGTERM，3 秒内退出；
+`tests/resume.rs` 起真的程序，直链下到一半 SIGTERM，再起来自己下完、文件逐字节一样，SIGKILL 以后暂停着、点继续下完（要 ffprobe 和 1.37 以上的 aria2c，没有就跳过）。给人看的句子跟着语言变，断言按状态码和代码写。
 通行密钥的注册和登录要认证器，在容器里的浏览器脚本里做（虚拟认证器，脚本和结果不在仓库里）。
 
 ## 18. 手机端 1.0：电脑上的素材边下边播、剪辑方案、导出（`captae-remote`、`crates/captae-mobile`、`apps/ios`，2026-12-03）

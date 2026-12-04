@@ -1,28 +1,53 @@
-# Captae 服务器：docker compose up -d，然后看日志里的认领码（docker compose logs captae | grep CAPTAE_CLAIM_CODE）。
-# 数据全在 captae-data 这一个卷里（素材、素材库、设置、登录状态）。更新：docker compose pull && docker compose up -d
+# Captae 服务器（自己部署的网页版）。完整的说明：docs/DEPLOY.md（English: docs/DEPLOY.en.md）
+#
+#   第一次    docker compose up -d
+#             docker compose logs captae | grep CAPTAE_CLAIM_CODE      # 认领码，第一次打开网页时要输
+#             浏览器打开 http://localhost:8787（只在这台机器上能开；要从别的设备打开见下面「端口」那一段）
+#   更新      docker compose pull && docker compose up -d              # 数据在卷里，不受影响；正在下的任务会自己接着下
+#   备份      docker compose stop
+#             docker run --rm -v captae-data:/data:ro -v "$PWD":/backup debian:bookworm-slim tar -C /data -czf /backup/captae-backup.tgz .
+#             docker compose start
+#   看日志    docker compose logs -f captae
+#
+# 旁边的 examples/ 里是接在它前面的几种做法，各自一份完整的 compose：
+#   caddy/              Caddy 自动签证书（有公网 IP 和自己的域名）
+#   cloudflare-tunnel/  Cloudflare Tunnel（没有公网 IP、NAS 在家里）
+#   tailscale/          Tailscale（只给自己的设备用）
+#   egress-proxy/       容器的出口全走一个不放行内网的代理（放在公网上时建议加）
 services:
   captae:
-    image: ${CAPTAE_IMAGE:-captae-server:dev}
-    build:
-      context: ../..
-      dockerfile: deploy/docker/Dockerfile
+    # 两种镜像：latest（或者 1.0.0 这样的版本号）是默认的；full（或者 1.0.0-full）多了语音转文字和搜画面，
+    # 下载多 110 到 150 MB、装好多 350 到 480 MB（docs/DEPLOY.md 第 6 节）。
+    # 想自己从源码构建：在仓库根目录 deploy/docker/build.sh --platforms linux/amd64 --variants default，再把这里换成它打的标签
+    image: ${CAPTAE_IMAGE:-ghcr.io/sol1560/captae-server:latest}
     restart: unless-stopped
     ports:
-      # 只在这台机器上开：前面放反向代理 / Cloudflare Tunnel / Tailscale 给它配 https。要让局域网直接连，改成 "8787:8787"
+      # 端口。默认只在这台机器上开：前面放反向代理 / Cloudflare Tunnel / Tailscale 给它配 https（examples/）。
+      # 要让局域网里别的设备直接连，改成 "8787:8787"，并且看下面 CAPTAE_ALLOW_PASSWORD 那一条
       - "127.0.0.1:8787:8787"
     volumes:
+      # 数据全在这一个卷里：素材、素材库、设置、登录状态。
+      # 想放到指定的目录（NAS 上的共享文件夹）：换成 "/volume1/docker/captae:/data"，那个目录要归 uid 10001，
+      # 或者用下面的 user 换成目录主人的 uid:gid（docs/DEPLOY.md「挂自己的目录」）
       - captae-data:/data
+    # user: "1026:100"
     environment:
-      # 浏览器里打开的地址。通行密钥绑在这个域名上：要 https 的域名，或者 http://localhost:8787
+      # 浏览器里打开的地址，一个字都不能差。通行密钥绑在这个域名上：要 https 的域名，或者 http://localhost:8787
       CAPTAE_ORIGIN: ${CAPTAE_ORIGIN:-http://localhost:8787}
       # 自己预设认领码（16 个字母或数字）；不设就看日志里打出来的那一个
       # CAPTAE_SETUP_TOKEN: ""
-      # 用局域网 IP 的 http 地址打开时用不了通行密钥，要用访问密码就打开这一项
+      # 用局域网 IP 的 http 地址打开时浏览器不给用通行密钥，改用访问密码就打开这一项（密码走 http 是明文的，只适合自己家的网络）
       # CAPTAE_ALLOW_PASSWORD: "1"
-      # 前面有几层自己的反向代理（登录限速按来源地址分，在代理后面时要告诉它）
+      # 前面有几层自己的反向代理（登录限速按来源地址分，在代理后面时要告诉它；没有代理时不要设）
       # CAPTAE_TRUST_PROXY: "1"
+      # 忘了登录办法时的找回，用完一定去掉（docs/DEPLOY.md「找回登录」）
+      # CAPTAE_RESET_LOGIN: "all"
     # 收到停止信号后 3 秒内退出；留一点余量
     stop_grace_period: 10s
+    # 内存小的机器（1 GB 的 VPS、老 NAS）可以给它封个顶，免得转换大视频时把别的服务挤掉
+    # mem_limit: 768m
 
 volumes:
+  # 名字写死：不管这份文件放在哪个目录里，卷都叫 captae-data（备份、恢复的命令照抄就对；换一种示例来用，数据还是同一份）
   captae-data:
+    name: captae-data

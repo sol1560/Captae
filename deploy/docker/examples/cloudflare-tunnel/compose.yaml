@@ -1,0 +1,40 @@
+# Captae 经 Cloudflare Tunnel 对外：不用公网 IP、不用在路由器上开端口，https 由 Cloudflare 给。说明：docs/DEPLOY.md「Cloudflare Tunnel」
+# 要有：一个 Cloudflare 账号（免费的就行）和一个托管在 Cloudflare 上的域名。
+#
+#   1. Cloudflare 控制台 › Zero Trust › Networks › Tunnels › Create a tunnel › Cloudflared，起个名字，复制那串令牌
+#   2. 这个隧道的 Public Hostname：填 captae.你的域名，Service 选 HTTP，地址填 captae:8787
+#   3. printf 'CAPTAE_DOMAIN=captae.example.com\nTUNNEL_TOKEN=粘贴那串令牌\n' > .env && chmod 600 .env
+#   4. docker compose up -d
+#      docker compose logs captae | grep CAPTAE_CLAIM_CODE
+#   5. 浏览器打开 https://captae.example.com
+#
+# 要知道的：免费版单个请求的正文最多 100 MB，所以从浏览器上传的文件不能比这大（下载到服务器、在浏览器里播放不受影响）；
+# Cloudflare 的条款不鼓励拿它的 CDN 大量传视频，自己一个人看问题不大，量大时换成 examples/caddy 或 Tailscale。
+services:
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?在 .env 里写 TUNNEL_TOKEN=隧道的令牌}
+    depends_on:
+      - captae
+
+  captae:
+    image: ${CAPTAE_IMAGE:-ghcr.io/sol1560/captae-server:latest}
+    restart: unless-stopped
+    # 不对外开端口：只有 cloudflared 从 compose 的网络里连它
+    expose:
+      - "8787"
+    volumes:
+      - captae-data:/data
+    environment:
+      CAPTAE_ORIGIN: https://${CAPTAE_DOMAIN:?在 .env 里写 CAPTAE_DOMAIN=你的域名}
+      # cloudflared 是前面那一层代理：登录限速认 Cloudflare 报上来的来源地址（X-Forwarded-For 最右边那个）
+      CAPTAE_TRUST_PROXY: "1"
+    stop_grace_period: 10s
+
+volumes:
+  # 名字写死：不管这份文件放在哪个目录里，卷都叫 captae-data（备份、恢复的命令照抄就对；换一种示例来用，数据还是同一份）
+  captae-data:
+    name: captae-data

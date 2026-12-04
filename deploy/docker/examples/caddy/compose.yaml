@@ -1,0 +1,45 @@
+# Captae 前面放 Caddy：自动向 Let's Encrypt 申请和续期证书。说明：docs/DEPLOY.md「反向代理」
+# 要有：一个域名，A / AAAA 记录指到这台机器；这台机器的 80、443 端口从公网能到。
+#
+#   echo 'CAPTAE_DOMAIN=captae.example.com' > .env
+#   docker compose up -d
+#   docker compose logs captae | grep CAPTAE_CLAIM_CODE
+#   浏览器打开 https://captae.example.com
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      CAPTAE_DOMAIN: ${CAPTAE_DOMAIN:?在 .env 里写 CAPTAE_DOMAIN=你的域名}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # 证书和账号。丢了会重新申请，短时间里反复申请会被 Let's Encrypt 限速
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - captae
+
+  captae:
+    image: ${CAPTAE_IMAGE:-ghcr.io/sol1560/captae-server:latest}
+    restart: unless-stopped
+    # 不对外开端口：只有 Caddy 从 compose 的网络里连它
+    expose:
+      - "8787"
+    volumes:
+      - captae-data:/data
+    environment:
+      CAPTAE_ORIGIN: https://${CAPTAE_DOMAIN}
+      # 前面有一层自己的反向代理：登录限速认 Caddy 报上来的来源地址
+      CAPTAE_TRUST_PROXY: "1"
+    stop_grace_period: 10s
+
+volumes:
+  # 名字写死：不管这份文件放在哪个目录里，卷都叫 captae-data（备份、恢复的命令照抄就对；换一种示例来用，数据还是同一份）
+  captae-data:
+    name: captae-data
+  caddy-data:
+  caddy-config:

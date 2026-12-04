@@ -146,6 +146,20 @@ Windows 上支持 Chrome、Chromium、Edge 各渠道、Brave、Vivaldi、Opera�
 - YouTube 例外：默认不带登录状态，只在年龄限制、会员视频、要确认不是机器人时才带（用账号大量下载，账号可能被 YouTube 限制），第一次带时会提示一句。
 - 登录状态只留在这台电脑上：Captae 里的登录存在登录窗口自己的存储里，下载时临时写给下载引擎、用完就删；插件带来的只用这一次。
 
+## 自己部署网页版
+
+Captae 也能跑在你自己的 NAS、VPS 或者云平台上，用浏览器打开：下载的东西存在服务器上，在浏览器里看、剪、转换，界面和桌面端是同一套。只有一个主人，用通行密钥登录。
+
+```sh
+mkdir captae && cd captae
+curl -fsSLO https://raw.githubusercontent.com/sol1560/Captae/main/deploy/docker/compose.yaml
+docker compose up -d
+docker compose logs captae | grep CAPTAE_CLAIM_CODE     # 认领码，第一次打开 http://localhost:8787 时要输
+```
+
+镜像有 amd64 和 arm64 两个架构。怎么配 https（反向代理、Cloudflare Tunnel、Tailscale）、在 Railway 上部署、带语音转文字和搜画面的 `full` 镜像、
+更新和备份、放在公网上要注意什么，都在[部署文档](docs/DEPLOY.md)里。
+
 ## 开发
 
 需要 Rust、Node；跑端到端测试还要本机有 ffmpeg、aria2c、yt-dlp（`brew install ffmpeg aria2 yt-dlp`）。

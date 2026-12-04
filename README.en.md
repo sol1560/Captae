@@ -142,6 +142,20 @@ The extension isn't in the stores yet, so load it in developer mode:
 - YouTube is the exception: by default no sign-in is used, only for age-restricted videos, members-only videos, or when YouTube asks you to confirm you're not a bot (downloading a lot with an account may get the account limited by YouTube). You'll see a note the first time.
 - Sign-ins stay on this computer: sign-ins made in Captae are kept in the sign-in window's own storage, written temporarily for the download engine during a download and deleted afterward; sign-ins brought along by the extension are used only for that one download.
 
+## Self-hosting the web version
+
+Captae also runs on your own NAS, VPS or a cloud platform, opened in a browser: downloads are stored on the server, and you watch, trim and convert them in the browser with the same interface as the desktop app. It has one owner and signs in with passkeys.
+
+```sh
+mkdir captae && cd captae
+curl -fsSLO https://raw.githubusercontent.com/sol1560/Captae/main/deploy/docker/compose.yaml
+docker compose up -d
+docker compose logs captae | grep CAPTAE_CLAIM_CODE     # the claim code, asked for when you first open http://localhost:8787
+```
+
+Images are published for amd64 and arm64. Setting up https (reverse proxy, Cloudflare Tunnel, Tailscale), deploying on Railway, the `full` image with speech to text and visual search,
+updating and backing up, and what to watch out for on the public internet are all covered in the [deployment guide](docs/DEPLOY.en.md).
+
 ## Development
 
 You need Rust and Node; the end-to-end tests also need ffmpeg, aria2c and yt-dlp on your machine (`brew install ffmpeg aria2 yt-dlp`).

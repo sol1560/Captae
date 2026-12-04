@@ -1,0 +1,45 @@
+# Captae 只放在自己的 Tailscale 网络里：外面的人连地址都打不开，https 证书由 Tailscale 给。说明：docs/DEPLOY.md「Tailscale」
+# 要有：一个 Tailscale 账号；在控制台的 DNS 页打开 MagicDNS 和 HTTPS Certificates。
+#
+#   1. Tailscale 控制台 › Settings › Keys › Generate auth key（勾 Reusable 不用勾），复制
+#   2. 控制台 DNS 页最上面写着你的网络名，形如 tail1234.ts.net
+#   3. printf 'TS_AUTHKEY=tskey-auth-粘贴\nCAPTAE_DOMAIN=captae.tail1234.ts.net\n' > .env && chmod 600 .env
+#   4. docker compose up -d
+#      docker compose logs captae | grep CAPTAE_CLAIM_CODE
+#   5. 在装了 Tailscale 的设备上打开 https://captae.tail1234.ts.net（第一次要等十几秒签证书）
+services:
+  tailscale:
+    image: tailscale/tailscale:latest
+    restart: unless-stopped
+    # 这台机器在 Tailscale 网络里的名字：和 CAPTAE_DOMAIN 的第一段一样
+    hostname: captae
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:?在 .env 里写 TS_AUTHKEY=认证密钥}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+      # 不要内核的网卡，容器里不用给特权
+      TS_USERSPACE: "true"
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      - ./serve.json:/config/serve.json:ro
+
+  captae:
+    image: ${CAPTAE_IMAGE:-ghcr.io/sol1560/captae-server:latest}
+    restart: unless-stopped
+    # 和 tailscale 那个容器共用网络：tailscale serve 把 https 的请求转到 127.0.0.1:8787
+    network_mode: service:tailscale
+    depends_on:
+      - tailscale
+    volumes:
+      - captae-data:/data
+    environment:
+      CAPTAE_ORIGIN: https://${CAPTAE_DOMAIN:?在 .env 里写 CAPTAE_DOMAIN=captae.你的网络名.ts.net}
+      # tailscale serve 是前面那一层代理
+      CAPTAE_TRUST_PROXY: "1"
+    stop_grace_period: 10s
+
+volumes:
+  # 名字写死：不管这份文件放在哪个目录里，卷都叫 captae-data（备份、恢复的命令照抄就对；换一种示例来用，数据还是同一份）
+  captae-data:
+    name: captae-data
+  tailscale-state:

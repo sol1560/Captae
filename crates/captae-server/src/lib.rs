@@ -111,10 +111,22 @@ impl Srv {
             t.subs_after = t.subs_after.min(Duration::from_secs(secs));
         }
         *self.background.lock().unwrap() = Some(captae_core::ops::background::start_with(self.core.clone(), t));
+        // 上次是收到停止信号退出的（重启容器、换镜像、平台重新部署）：那时正在下、排着队的任务做了记号（见 shutdown），这里接着下。
+        // 服务器上没有人守着点「继续」；主人自己暂停的、被硬停（没收到信号）的不在这里面，照旧暂停着
+        let resumed = self.core.release_held(true);
+        if !resumed.is_empty() {
+            tracing::info!("上次停止时正在下的 {} 个任务接着下", resumed.len());
+        }
     }
 
-    /// 收到停止信号：结束 yt-dlp / ffmpeg / aria2 子进程（没写完的输出删掉，断点续传的留着）、停后台循环、把库写完
+    /// 收到停止信号：正在下的任务做上记号、结束 yt-dlp / ffmpeg / aria2 子进程（没写完的输出删掉，断点续传的留着）、停后台循环、把库写完
     pub fn shutdown(&self) {
+        // 正在下载、排着队的任务先停下来做上记号（核心库给桌面端装更新用的那一套：hold_for_update / release_held），下次启动接着下。
+        // 要在结束子进程之前：不然 aria2c、yt-dlp 被结束会记成下载出错
+        let held = self.core.hold_for_update();
+        if held > 0 {
+            tracing::info!("{held} 个任务先停下，下次启动接着下");
+        }
         captae_core::tools::kill_all();
         if let Some(b) = self.background.lock().unwrap().take() {
             b.stop();
