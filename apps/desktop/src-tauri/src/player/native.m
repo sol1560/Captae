@@ -293,7 +293,15 @@ static CVReturn cap_on_display_link(CVDisplayLinkRef l, const CVTimeStamp *now, 
 @property(nonatomic) int lastVisible;
 /// 全屏：钉在父视图上、跟着窗口变大小，不听网页报的位置（见 cap_player_set_rect）
 @property(nonatomic) BOOL fill;
+/// 说了要钉、在等窗口变大小（系统的全屏过渡做完的那一下）
+@property(nonatomic) BOOL fillPending;
+@property(nonatomic) int fillGen;
+/// 钉着的时候窗口的底色换成黑的，这里记着原来的；keepBg = 不换（调试版量位置同步时要留着洋红）
+@property(nonatomic, strong) NSColor *savedBg;
+@property(nonatomic) BOOL keepBg;
 @end
+
+static void cap_pin(CapVideoView *v);
 
 @implementation CapVideoView
 - (BOOL)isOpaque { return YES; }
@@ -310,7 +318,32 @@ static CVReturn cap_on_display_link(CVDisplayLinkRef l, const CVTimeStamp *now, 
     self.lastVisible = v;
     if (self.onVisible) self.onVisible(v, self.onVisibleData);
 }
+/// 父视图变了大小、窗口进完了全屏：在等的话现在钉上（和这次变大小同一轮主循环，新大小的第一帧上屏之前）
+- (void)parentResized:(NSNotification *)n {
+    if (self.fillPending) cap_pin(self);
+}
 @end
+
+/// 钉在整个父视图上，之后跟着窗口自己变大小；窗口的底色换成黑的。
+/// 换底色是因为钉着的时候网页在整个窗口里都不画底，原生层有哪一帧没盖住（系统退出全屏的过渡一开头先把内容区缩回去，窗口还是全屏那么大），
+/// 露出来的就是窗口的底色：全屏时四周本来是黑的，露黑看不出来，露浅灰是闪一下
+static void cap_pin(CapVideoView *v) {
+    NSView *parent = v.superview;
+    if (!parent) return;
+    v.fillPending = NO;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    v.fill = YES;
+    v.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    v.frame = parent.bounds;
+    v.hidden = NO;
+    [CATransaction commit];
+    NSWindow *w = v.window;
+    if (w && !v.savedBg && !v.keepBg) {
+        v.savedBg = w.backgroundColor ?: NSColor.windowBackgroundColor;
+        w.backgroundColor = NSColor.blackColor;
+    }
+}
 
 /// 网页给的是视口左上角为原点的坐标；AppKit 的视图默认左下角为原点。
 /// 还要加上标题栏那一段：tao 建的窗口不管标题栏什么样式都是 fullSizeContentView，标题栏是普通样式时 WebKit 自己把网页内容往下让出标题栏的高度，
@@ -349,8 +382,10 @@ void *cap_player_attach(void *wk, void *mpv, const CapRenderFns *fns, CapVisible
     [parent addSubview:v positioned:NSWindowBelow relativeTo:web];
     NSWindow *win = web.window;
     v.lastVisible = win ? ((win.occlusionState & NSWindowOcclusionStateVisible) != 0 && !win.isMiniaturized) : 0;
+    [NSNotificationCenter.defaultCenter addObserver:v selector:@selector(parentResized:) name:NSViewFrameDidChangeNotification object:parent];
     if (win) {
         NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
+        [nc addObserver:v selector:@selector(parentResized:) name:NSWindowDidEnterFullScreenNotification object:win];
         [nc addObserver:v selector:@selector(occlusionChanged:) name:NSWindowDidChangeOcclusionStateNotification object:win];
         [nc addObserver:v selector:@selector(occlusionChanged:) name:NSWindowDidMiniaturizeNotification object:win];
         [nc addObserver:v selector:@selector(occlusionChanged:) name:NSWindowDidDeminiaturizeNotification object:win];
@@ -359,30 +394,45 @@ void *cap_player_attach(void *wk, void *mpv, const CapRenderFns *fns, CapVisible
 }
 
 /// 在主线程调用。坐标是网页里的（左上角原点，CSS 像素 = 点）；宽或高不到 1 就藏起来。
-/// fill != 0（放大后的预览进了全屏）：不看坐标，钉在整个父视图上，之后跟着窗口自己变大小（autoresizing），黑边由 mpv 画。
-/// 窗口进出系统全屏的那半秒里大小由系统一路在改，这时要是还等网页量了再报，每一步都晚一拍、边上露出窗口的底色；钉住以后和网页无关
+/// fill 是几个标记：1 = 钉在整个父视图上（放大后的预览进了全屏），不看坐标，之后跟着窗口自己变大小（autoresizing），黑边由 mpv 画；
+/// 2 = 先别钉，等窗口变了大小再钉（窗口这会儿还不是全屏、正要进：系统的过渡要半秒到一秒，这期间网页被冻着、还是原来的版式，
+///     现在就钉的话旧版式的那一块里画面被放大了一圈，2026-12-04 实测；2 秒没等到也钉）；4 = 钉着时不把窗口底色换成黑的（调试版量位置同步用）。
+/// 为什么要钉：窗口进出系统全屏时大小由系统在改，这时要是还等网页量了再报，每一步都晚一拍、边上露出窗口的底色；钉住以后和网页无关
 void cap_player_set_rect(void *view, double x, double y, double w, double h, double viewportH, int fill) {
     CapVideoView *v = (__bridge CapVideoView *)view;
     NSView *parent = v.superview;
     if (!parent) return;
+    if (fill & 1) {
+        v.keepBg = (fill & 4) != 0;
+        if ((fill & 2) && !v.fill) {
+            if (v.fillPending) return;
+            v.fillPending = YES;
+            int gen = ++v.fillGen;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                if (v.fillPending && v.fillGen == gen) cap_pin(v);
+            });
+            return;
+        }
+        cap_pin(v);
+        return;
+    }
+    v.fillPending = NO;
+    v.fillGen++;
+    if (v.savedBg) {
+        v.window.backgroundColor = v.savedBg;
+        v.savedBg = nil;
+    }
     [CATransaction begin];
     [CATransaction setDisableActions:YES];   // 不要隐式动画，不然会慢慢滑过去
-    if (fill) {
-        v.fill = YES;
-        v.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-        v.frame = parent.bounds;
-        v.hidden = NO;
+    if (v.fill) {
+        v.fill = NO;
+        v.autoresizingMask = parent.isFlipped ? NSViewNotSizable : NSViewMinYMargin;
+    }
+    if (w < 1 || h < 1) {
+        v.hidden = YES;
     } else {
-        if (v.fill) {
-            v.fill = NO;
-            v.autoresizingMask = parent.isFlipped ? NSViewNotSizable : NSViewMinYMargin;
-        }
-        if (w < 1 || h < 1) {
-            v.hidden = YES;
-        } else {
-            v.frame = cap_rect_in_parent(parent, v.web, x, y, w, h, viewportH);
-            v.hidden = NO;
-        }
+        v.frame = cap_rect_in_parent(parent, v.web, x, y, w, h, viewportH);
+        v.hidden = NO;
     }
     [CATransaction commit];
 }

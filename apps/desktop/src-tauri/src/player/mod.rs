@@ -322,13 +322,14 @@ pub async fn player_cmd(handle: tauri::AppHandle, player: State<'_, Player>, cmd
 
 /// 页面报画面那一块现在在哪（视口左上角为原点，CSS 像素；`vh` 是页面的 innerHeight）。宽或高是 0 就把原生层藏起来。
 /// `fill`（全屏时）：不看位置，原生层钉在整个窗口上、之后自己跟着窗口变大小，黑边由 mpv 画。
+/// `wait`（和 `fill` 一起给）：窗口这会儿还不是全屏、正要进，等它变了大小再钉（过渡期间网页是冻着的，见 native.m）。
 /// 同步命令：Tauri 在主线程上跑它，正好直接改视图的位置，不用再转一道
 #[tauri::command]
-pub fn player_rect(player: State<Player>, x: f64, y: f64, w: f64, h: f64, vh: f64, fill: Option<bool>) {
+pub fn player_rect(player: State<Player>, x: f64, y: f64, w: f64, h: f64, vh: f64, fill: Option<bool>, wait: Option<bool>) {
     #[cfg(target_os = "macos")]
-    player.mac.set_rect(x, y, w, h, vh, fill.unwrap_or(false));
+    player.mac.set_rect(x, y, w, h, vh, fill.unwrap_or(false), wait.unwrap_or(false));
     #[cfg(not(target_os = "macos"))]
-    let _ = (&player, x, y, w, h, vh, fill);
+    let _ = (&player, x, y, w, h, vh, fill, wait);
 }
 
 /// 截现在这一帧（不带字幕），存成 PNG 放进素材库、挂在这条素材下面。回 `{path, assetId}`

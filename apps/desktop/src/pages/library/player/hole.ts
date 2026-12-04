@@ -20,10 +20,13 @@
 //    黑边由 mpv 自己画。窗口进出系统全屏有半秒的过渡，这段时间里窗口大小由系统一路在改；位置要是还靠网页量了再报，
 //    每一步都晚一拍（就是拖窗口边时画面边上那条缝）。钉住以后这段时间和网页无关，不会露出窗口的底色。
 //    钉上、放开的先后（和上面「换地方」是同一个道理：原生层比网页快）：
-//    - 钉上（原生层要盖的地方变大）：马上发。网页还是普通版式的那一两帧里，原生层在不透明的面板底下多出来的部分看不见。
+//    - 钉上：窗口已经是全屏的（用户自己点过绿色按钮）马上钉；窗口正要进全屏时带 wait，原生那头等窗口真的变了大小才钉。
+//      系统的全屏过渡要半秒到一秒，这期间网页是冻着的（WebKit 不交新画面，窗口里还是普通版式），马上钉的话旧版式的洞里画面被放大了一圈
+//      （2026-12-04 在真窗口里逐帧看到的）。等窗口变大小的那一下钉：和新大小的第一帧同时上屏。
 //    - 放开（变小）：先等网页把普通版式画出来（WAIT 帧）再让原生层缩回去。反过来的话，网页还是全屏版式（整个窗口都不画底）的那几帧里
 //      原生层已经缩回去了，四周露出窗口的底色，整个窗口闪一下。
 import { invoke } from "@/lib/bridge";
+import { fullscreenState } from "./engine";
 
 /** 底由 ::before 画、要开洞的祖先 */
 const HOLED = ".cp-dcard, .cp-main";
@@ -37,7 +40,7 @@ let frame: HTMLElement | null = null;
 let raf = 0;
 let ro: ResizeObserver | null = null;
 
-type Rect = { x: number; y: number; w: number; h: number; vh: number; fill: boolean };
+type Rect = { x: number; y: number; w: number; h: number; vh: number; fill: boolean; wait: boolean };
 /** 上一次量到的（连同要开洞的几层在哪）：没变就不重算洞的路径 */
 let lastClip = "";
 /** 上一次发给原生层的 */
@@ -103,12 +106,14 @@ function measure(): Rect | null {
       a.style.setProperty("--hole-clip", holePath(ab.width, ab.height, x - ab.left, y - ab.top, w, h, r));
     });
   }
-  return { x, y, w, h, vh: window.innerHeight, fill: el.dataset.fill != null };
+  const fill = el.dataset.fill != null;
+  // 窗口这会儿还不是全屏（正要进）：让原生那头等窗口变了大小再钉。窗口进完了（on）这里的 wait 变成假，会再发一次「现在就钉」，原生那头已经钉了就什么都不做
+  return { x, y, w, h, vh: window.innerHeight, fill, wait: fill && fullscreenState() !== "on" };
 }
 
 function send(r: Rect): Promise<unknown> | null {
   // 钉在整个窗口上的时候位置由原生那头自己跟，窗口怎么变都不用再报
-  const key = r.fill ? "fill" : `${r.x},${r.y},${r.w},${r.h},${r.vh}`;
+  const key = r.fill ? (r.wait ? "fill-wait" : "fill") : `${r.x},${r.y},${r.w},${r.h},${r.vh}`;
   if (key === sent) return null;
   sent = key;
   pinned = r.fill;

@@ -110,7 +110,15 @@ export function Workspace({ a, mode, onMode, tab, onTab, at, wide, onClose }: Wo
     leaving.current = window.setTimeout(leftFull, 2500);
   }, [leftFull]);
   // 窗口退出了全屏（这里让它退的，或者用户用绿色按钮、菜单退的）：版式换回来
-  useEffect(() => onFullscreen((s) => s === "off" && fullNow.current && leftFull()), [leftFull]);
+  // 窗口进完了全屏（on）：让画面那一块马上再报一次（原生层这时该钉上了；平常每帧都报，这是给窗口没在画的时候兜底）
+  useEffect(
+    () =>
+      onFullscreen((s) => {
+        refitHole();
+        if (s === "off" && fullNow.current) leftFull();
+      }),
+    [leftFull],
+  );
   // 版式的开关挂在 <html> 上（要管到这一页外面的侧栏、窗口骨架）。和这次渲染同一帧生效
   useLayoutEffect(() => {
     if (!full) return;
