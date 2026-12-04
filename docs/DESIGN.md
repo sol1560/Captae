@@ -1894,6 +1894,7 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
 返回的形状见 `apps/desktop/src/web/types.ts`，演示数据（`src/dev/mock-web.ts`）是同一个形状。
 另外四条 `captae-api` 的命令在这里多做一点：`boot`（页面带上浏览器的语言 `lang`，回的 `systemLang` 就是它；设置里没指定语言时服务器生成的文字也用它，记在库里）、
 `set_settings`（改回「跟随浏览器」时用记下的那个）、`library_get` / `library_query`（素材带上 `play`）。
+记下的语言（`server_kv` 的 `browser_lang`）下次启动时核心库在恢复队列之前就套上（`open_mode`）：恢复时写进任务记录的那句「…任务已恢复，点继续接着下」才不会是容器的系统语言。
 
 ### 17.2 环境变量
 
@@ -2006,7 +2007,7 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
 - **测试代理**（`proxy_test`）：先连代理本身，再问出口（`https://ipinfo.io/json`，问不到退到 Cloudflare 的 `/cdn-cgi/trace`；都不要密钥），最后用下载时那条路（yt-dlp 带同一个代理）读一条 YouTube 公开视频。
   回 `ok` / `connect` / `verify` 三种。地点是「国家代码 · 城市」，界面按自己的语言把国家代码换成名字。不填代理就是测服务器直连。
 - **查新版**（`server_check_update`）：读桌面端应用内更新用的那份清单（GitHub Release 的 `latest.json`）里的版本号，走设置里的代理，查不到不算错。容器里不自己更新，界面说明怎么换镜像。
-- **停止**：收到 SIGTERM / SIGINT 停止接新请求、给正在下和排着队的任务做上记号（核心库给桌面端装更新用的 `hold_for_update`，要在结束子进程之前，不然被结束的下载会记成出错）、
+- **停止**：收到 SIGTERM / SIGINT 停止接新请求、给正在下和排着队的任务做上记号（核心库给桌面端装更新用的那一套，`hold_running`，任务记录里写「服务器停止：先停下，再起来以后接着下」；要在结束子进程之前，不然被结束的下载会记成出错）、
   结束外部工具的子进程（`tools::kill_all`）、停后台循环、并回库的预写日志，整个收尾有 2.5 秒的上限（`CAPTAE_QUIT_MS`）。
   **下次启动接着下**：起后台那一步调 `release_held(true)`，有记号的任务自己继续（重启容器、换镜像、平台重新部署时服务器上没有人守着点「继续」）。
   主人自己暂停的、没收到信号就没了的（硬停、断电）没有记号，照桌面端的做法暂停着等人点
@@ -2052,6 +2053,11 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
   放链接不行，Python 按启动它的路径找 `pyvenv.cfg`）。`server_status` 的 `whisper` 就是问它 `import faster_whisper` 成不成。onnxruntime 的 wheel 里自带的那份库和搜画面用的逐字节相同，换成了链接。
 - **`MALLOC_MMAP_THRESHOLD_=1048576`**：不设的话算恢复码、访问密码的哈希（argon2id，一次 19 MiB）用过的内存被 glibc 留在进程里，
   实测首次设置以后服务器从 4 MB 涨到 140 MB 不再降，256 MB 的机器上接着下一条 YouTube 整个容器被系统杀掉。设了以后首次设置完是 4 MB。
+  **程序自己也定了同一个阈值**（`captae-server` 的 `main.rs` 一开头 `mallopt(M_MMAP_THRESHOLD, 1 MiB)`，只在 Linux 的 glibc 上）：不用镜像直接跑程序的人一样不涨。
+  实测启动时去掉这个环境变量：首次设置以后改前 139 MiB，改后 6 MiB。环境变量留着，子进程（yt-dlp、ffmpeg）跟着用。
+- **内存小时 ffmpeg 少开线程**（核心库 `ffmpeg.rs` 的 `thread_cap`，只在 Linux 上看）：x264 和解码器按核数开线程，每个线程都要自己的帧缓冲。
+  能用的内存取 cgroup 的上限和整机内存里小的那个：不到 512 MiB 时 `-threads 1`，不到 1 GiB 时 `-threads 2`（解码、滤镜、编码都限），再大不管。高级模式的额外参数里自己写了 `-threads` 的以它为准。
+  实测看得见 18 个核的容器里给 720p 烧录字幕：384 MB 改前 ffmpeg 被系统杀掉，改后 4.3 秒做完、全程没有进程被杀；256 MB 改后烧录也做完了（5.2 秒），但下载那一段里有子进程被系统杀过一次（任务都完成了，没查是哪一个）。文档写的仍然是留 512 MB 以上。
 - **缓存目录**（`XDG_CACHE_HOME`、`DENO_DIR`）放在 `/tmp/captae-cache`：用 `--user` 换了用户（挂 NAS 的目录时）yt-dlp、deno、fontconfig 也有地方写。
 
 **构建**：`deploy/docker/build.sh` 一条命令出两个架构、两种变体（本机用时一个架构一个标签；`--push` 出多架构的清单；`--push --digests` 加 `--merge` 给一个架构一台机器的构建用）。
@@ -2091,7 +2097,7 @@ Railway 的卷按 root 挂进来，所以要 `RAILWAY_RUN_UID=0`（容器里用 
 | 「文件在不在」 | 素材的 `exists` = 本地有，或者 `server_objects` 里有（`library.rs` 里一处）。不在每次列素材时去问对象存储；启动时在后台和桶里实际有的对一遍（`storage_reconcile`）：桶里没了的去掉记录，本地多留的一份清掉。列不出来就什么都不动 |
 | 播放、下载到这台设备 | `Core::file_url`：直接用密钥时是对象存储自己的预签名地址（SigV4，`dl` 时带 `response-content-disposition`）；经网关时问网关要（`GET <网关>/-/sign?bucket=&key=&ttl=[&dl=1]`，回同域的相对地址，记到有效期的一半）。`/files` 回 302 指过去，界面那几处（`fileSrc`、`saveToDevice`、`openInTab`）不用改。直接用密钥时页面的内容安全策略 `media-src` 放行那个源 |
 | 存下的网页、能执行的类型 | 不给限时地址：`Core::file_open` 从对象存储读，经服务器转，沙盒头、`nosniff`、按下载给和本地盘时是同一份代码（`files.rs` 的 `guarded`） |
-| 要读文件内容的操作 | `Core::hold(路径)` 先取回临时盘（放回原来的路径，修改时间也放回去，按它做的缓存不用重算），回一个把手；拿着的时候不清，都放手以后过 `CAPTAE_SCRATCH_KEEP_SECS` 才清。后台任务（转换、字幕、剪辑、导出，`run_task_as`）开头自动取它那条素材；拼接、剪出几句、时间轴的关键帧 / 小图 / 波形各自取。取之前核对临时盘（要的大小加 256 MB），不够明说要多少、剩多少。「能不能放」不取回：本地那一份删掉之前先看好编码；之后要看的让 ffprobe 直接读对象存储（只读文件头） |
+| 要读文件内容的操作 | `Core::hold(路径)` 先取回临时盘（放回原来的路径，修改时间也放回去，按它做的缓存不用重算），回一个把手；拿着的时候不清，都放手以后过 `CAPTAE_SCRATCH_KEEP_SECS` 才清。后台任务（转换、字幕、剪辑、导出，`run_task_as`）开头自动取它那条素材；拼接、剪出几句、时间轴的关键帧 / 小图 / 波形各自取；画面索引抽帧前取（`vision/index.rs`），拿到这条素材看完。取之前核对临时盘（要的大小加 256 MB），不够明说要多少、剩多少。「能不能放」不取回：本地那一份删掉之前先看好编码；之后要看的让 ffprobe 直接读对象存储（只读文件头） |
 | 删 | `Core::file_delete`：对象、记录、没传完的分段上传 |
 | 状态 | `server_status` 的 `storage`：`kind: "s3"`、`provider`、`path` 是桶名、`free` / `total` 是空的、`scratchFree` 是临时盘还剩多少 |
 

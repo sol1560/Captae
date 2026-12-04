@@ -185,9 +185,9 @@ impl Srv {
 
     /// 收到停止信号：正在下的任务做上记号、结束 yt-dlp / ffmpeg / aria2 子进程（没写完的输出删掉，断点续传的留着）、停后台循环、把库写完
     pub fn shutdown(&self) {
-        // 正在下载、排着队的任务先停下来做上记号（核心库给桌面端装更新用的那一套：hold_for_update / release_held），下次启动接着下。
+        // 正在下载、排着队的任务先停下来做上记号（核心库给桌面端装更新用的那一套：hold_running / release_held，任务记录里那句话换成服务器的），下次启动接着下。
         // 要在结束子进程之前：不然 aria2c、yt-dlp 被结束会记成下载出错
-        let held = self.core.hold_for_update();
+        let held = self.core.hold_running(captae_core::tr!("服务器停止：先停下，再起来以后接着下"));
         if held > 0 {
             tracing::info!("{held} 个任务先停下，下次启动接着下");
         }

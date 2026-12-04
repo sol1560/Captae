@@ -23,7 +23,23 @@ fn healthcheck() -> i32 {
     }
 }
 
+/// glibc 的 malloc 会把用过的大块留在进程里：算一次 argon2id 要 19 MiB，首次设置（认领、通行密钥、恢复码）几个线程各算几次以后，
+/// 进程一直占着 140 MB 不还（实测见 `docs/DESIGN.md` 第 17 节；256 MB 的机器上接着下一条视频整个容器被系统杀掉）。
+/// 把「多大以上的块单独向系统要、用完就还」的阈值定死在 1 MiB：定死以后 glibc 不再自己把它往上调，首次设置完回到几 MiB。
+/// 镜像里另有同一个开关的环境变量 `MALLOC_MMAP_THRESHOLD_`（子进程也跟着用）；这里管的是不用镜像、直接跑这个程序的人。
+/// musl 和别的系统没有这个毛病，不动
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn tame_malloc() {
+    // SAFETY：mallopt 只改分配器的参数，这时还只有主线程
+    unsafe {
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 1 << 20);
+    }
+}
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+fn tame_malloc() {}
+
 fn main() {
+    tame_malloc();
     if std::env::args().nth(1).as_deref() == Some("healthcheck") {
         std::process::exit(healthcheck());
     }

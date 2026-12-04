@@ -236,6 +236,15 @@ impl Core {
         let settings = state.settings(&lib, &o.paths);
         // 界面语言：这个进程里生成的任务记录、错误说法都用它（i18n.rs）
         crate::i18n::apply(&settings.language);
+        // 服务器模式下设置里没指定语言（网页版的「跟随浏览器」）：页面上次告诉过服务器的语言记在 `server_kv` 的 `browser_lang`（服务器程序 `cmds.rs` 的 boot 记的）。
+        // 要在恢复队列之前套上：恢复时写进任务记录的那几句（「…任务已恢复，点继续接着下」）才是对的语言，不然是容器的系统语言（英文）。
+        // 表还没建（第一次启动）、没记过时照上面的来
+        if server && settings.language.is_empty() {
+            let noted = lib.with_db(|db| Ok(db.query_row("SELECT value FROM server_kv WHERE key = 'browser_lang'", [], |r| r.get::<_, String>(0)).ok())).ok().flatten();
+            if let Some(l) = noted.as_deref().and_then(crate::i18n::Lang::parse) {
+                crate::i18n::set(l);
+            }
+        }
         let tools = Toolbox::from_settings(&settings, o.sidecar_dir.clone(), Some(o.paths.data.clone())).with_runner(runner.clone());
         let presets = state.presets(&lib, &o.paths);
         let (tx, _) = broadcast::channel(1024);
@@ -844,6 +853,11 @@ impl Core {
     /// 不先停下来的话，退出前结束 aria2c、yt-dlp 会被当成下载出错：Windows 上更新插件先收拾（结束附带程序）再去运行安装程序，
     /// 中间这段时间里任务被记成「失败」写进 queue.json，新版打开后就不会接着下（Devin 的 Windows U4）。返回停下来的任务数
     pub fn hold_for_update(&self) -> usize {
+        self.hold_running(tr!("重新打开 Captae 装更新：先停下，新版打开后接着下"))
+    }
+
+    /// [`Core::hold_for_update`] 的那一套，任务记录里那句话由调用方给：服务器收到停止信号时用的也是它，那里说的不是「装更新」
+    pub fn hold_running(&self, log: String) -> usize {
         let ids: Vec<JobId> = self
             .jobs()
             .into_iter()
@@ -851,7 +865,7 @@ impl Core {
             .map(|j| j.id)
             .collect();
         for &id in &ids {
-            self.pause_now(id, tr!("重新打开 Captae 装更新：先停下，新版打开后接着下"));
+            self.pause_now(id, log.clone());
         }
         self.held.lock().unwrap().extend(ids.iter().copied());
         self.persist_queue();

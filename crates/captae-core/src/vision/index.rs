@@ -86,6 +86,8 @@ impl Backend for Real {
         Box::pin(async move {
             let e = super::embedder(core)?;
             let tools = core.toolbox();
+            // 保存位置是对象存储时文件多半不在本地：先取回临时盘，拿着把手到这条素材看完（本地卷什么都不做）
+            let _held = core.hold(&a.path).await?;
             if !a.path.exists() {
                 return Err(anyhow!(crate::tr!("文件已经不在了：{path}", path = a.path.display())));
             }

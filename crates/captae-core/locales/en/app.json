@@ -279,5 +279,6 @@
   "传到对象存储：{title}": "Upload to object storage: {title}",
   "服务器的临时盘不够：取回这个文件要 {need}，只剩 {free}。等别的任务做完，或者删掉一些还没传完的东西再试": "Not enough room on the server's scratch disk: this file needs {need} and only {free} is left. Wait for other tasks to finish, or delete some items that haven't been uploaded yet, then try again",
   "从对象存储取回文件失败：{path}": "Couldn't fetch the file from object storage: {path}",
-  "取回来的大小不对（应该 {want} 字节，拿到 {got} 字节）": "The fetched size doesn't match (expected {want} bytes, got {got} bytes)"
+  "取回来的大小不对（应该 {want} 字节，拿到 {got} 字节）": "The fetched size doesn't match (expected {want} bytes, got {got} bytes)",
+  "服务器停止：先停下，再起来以后接着下": "Paused because the server is stopping. It continues once the server is back up"
 }

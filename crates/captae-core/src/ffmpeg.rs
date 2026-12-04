@@ -128,6 +128,51 @@ fn can_remux(src: &Probe, format: &str) -> bool {
     }
 }
 
+/// 这台机器（或者这个容器）一共能用多少内存，字节。只在 Linux 上看：cgroup 的上限（v2 的 memory.max、v1 的 memory.limit_in_bytes）和整机内存里小的那个。
+/// 别的系统、读不到时 None
+fn memory_limit() -> Option<u64> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let read = |p: &str| std::fs::read_to_string(p).ok();
+    let cgroup = ["/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"].iter().filter_map(|p| read(p)).filter_map(|s| s.trim().parse::<u64>().ok()).min();
+    let total = read("/proc/meminfo").and_then(|s| meminfo_total(&s));
+    match (cgroup, total) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
+}
+
+/// `/proc/meminfo` 里的 `MemTotal:  16384 kB` → 字节
+fn meminfo_total(s: &str) -> Option<u64> {
+    let l = s.lines().find_map(|l| l.strip_prefix("MemTotal:"))?;
+    l.split_whitespace().next()?.parse::<u64>().ok().map(|kb| kb * 1024)
+}
+
+/// 内存多少时 ffmpeg 最多开几个线程。x264 和解码器按核数开线程，每个线程都要自己的帧缓冲：
+/// 实测 18 个核、384 MB 的容器里烧录 720p 字幕，ffmpeg 被系统杀掉；限到 2 个核就没事（`docs/DESIGN.md` 第 17 节）。
+/// 不到 512 MiB 开 1 个，不到 1 GiB 开 2 个，再大不管
+fn cap_for(limit: u64) -> Option<u32> {
+    const MIB: u64 = 1 << 20;
+    match limit {
+        l if l < 512 * MIB => Some(1),
+        l if l < 1024 * MIB => Some(2),
+        _ => None,
+    }
+}
+
+/// 这台机器上给 ffmpeg 限几个线程（进程里只看一次）。None：不限
+fn thread_cap() -> Option<u32> {
+    static CAP: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+    *CAP.get_or_init(|| {
+        let cap = memory_limit().and_then(cap_for);
+        if let Some(n) = cap {
+            tracing::info!("这台机器内存小，ffmpeg 最多开 {n} 个线程");
+        }
+        cap
+    })
+}
+
 pub struct Job<'a> {
     pub tools: &'a Toolbox,
     pub duration: Option<f64>,
@@ -169,7 +214,17 @@ impl Job<'_> {
     async fn run_once(&self, pre: &[String], mid: &[String], out: &Path, mut on: impl FnMut(f64)) -> Result<()> {
         let mut c = self.tools.command(Tool::Ffmpeg)?;
         c.args(["-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-progress", "pipe:1"]);
-        c.args(pre).args(mid).args(&self.extra).arg(out);
+        // 内存小的机器（thread_cap）：解码、滤镜、编码都限线程。写在各自那一段的最前面，后面参数里（高级模式的额外参数）再写 -threads 的以后面的为准
+        match thread_cap() {
+            Some(n) => {
+                let n = n.to_string();
+                c.args(["-threads", &n, "-filter_threads", &n]).args(pre).args(["-threads", &n]).args(mid);
+            }
+            None => {
+                c.args(pre).args(mid);
+            }
+        }
+        c.args(&self.extra).arg(out);
         c.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
         // 启动不了：带上错误码 tool。errors::from_anyhow 先看错误码，不再靠「启动 ffmpeg 失败」这几个字归类（说法跟着界面语言）。
         // 说法照旧，原文 raw 和 tools::spawn_failure 的写法一样
@@ -1158,6 +1213,21 @@ pub async fn to_wav16k(tools: &Toolbox, src: &Path, out: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    /// 内存小时给 ffmpeg 限线程：按内存上限分档，整机内存从 /proc/meminfo 读得出来
+    #[test]
+    fn thread_cap_follows_the_memory_limit() {
+        use super::{cap_for, meminfo_total};
+        const MIB: u64 = 1 << 20;
+        assert_eq!(cap_for(256 * MIB), Some(1));
+        assert_eq!(cap_for(384 * MIB), Some(1));
+        assert_eq!(cap_for(512 * MIB), Some(2));
+        assert_eq!(cap_for(1023 * MIB), Some(2));
+        assert_eq!(cap_for(1024 * MIB), None);
+        assert_eq!(cap_for(u64::MAX), None, "cgroup 没设上限时读到的是 max（解析不了）或者一个极大的数");
+        assert_eq!(meminfo_total("MemTotal:        8029736 kB\nMemFree:          123456 kB\n"), Some(8029736 * 1024));
+        assert_eq!(meminfo_total("MemFree: 1 kB\n"), None);
+    }
+
     /// Linux：有中文字体就烧得出来；没有就先说清楚（不烧出满屏方框）。Docker 的 Ubuntu 22.04 里装 fonts-noto-cjk 前后各跑一次
     #[cfg(target_os = "linux")]
     #[tokio::test]

@@ -12,7 +12,7 @@ This document covers how to get it running and how to keep it safe on the public
 1. [Which option to pick](#choose)
 2. [Docker (NAS, VPS, your own computer)](#docker)
    - [Giving it https](#https): [reverse proxy](#reverse-proxy), [Cloudflare Tunnel](#cloudflare-tunnel), [Tailscale](#tailscale), [local network only](#lan)
-   - [Mounting your own folder](#bind-mount), [common NAS pitfalls](#nas), [keeping it away from your local network](#egress)
+   - [Mounting your own folder](#bind-mount), [common NAS pitfalls](#nas), [keeping it away from your local network](#egress), [storing files in object storage](#object-storage)
 3. [Railway](#railway)
 4. [Cloudflare](#cloudflare)
 5. [First run](#first-run)
@@ -31,12 +31,12 @@ This document covers how to get it running and how to keep it safe on the public
 
 | | Docker | Railway | Cloudflare |
 |---|---|---|---|
-| Good for | You have a NAS, a VPS or a computer that's always on | You don't want to look after a machine | See [section 4](#cloudflare) |
-| Cost | Nothing if you already have the machine | Hobby plan, $5 a month including $5 of usage; anything above that is billed by usage | |
-| https | You set it up (three ready-made ways below, two of them free) | Built in | |
-| Where data lives | Your disk | A platform volume (5 GB by default on Hobby, can be enlarged) | |
-| Outbound address | A home connection is best: video sites rarely ask it to verify | A data-center address; some sites will ask for verification and you may need a [proxy](#proxy) | |
-| Limits | You update and back up yourself | A few seconds of downtime on each redeploy; a file uploaded from the browser has to finish within 5 minutes | |
+| Good for | You have a NAS, a VPS or a computer that's always on | You don't want to look after a machine | You don't want to look after a machine and use it lightly (it sleeps when idle, and a sleeping container isn't billed) |
+| Cost | Nothing if you already have the machine | Hobby plan, $5 a month including $5 of usage; anything above that is billed by usage | Workers Paid, $5 a month; a dollar or two more with heavier use, worked out in [section 4](#cloudflare) |
+| https | You set it up (three ready-made ways below, two of them free) | Built in | Built in |
+| Where data lives | Your disk | A platform volume (5 GB by default on Hobby, can be enlarged) | Your own R2 bucket (the first 10 GB each month are free) |
+| Outbound address | A home connection is best: video sites rarely ask it to verify | A data-center address; some sites will ask for verification and you may need a [proxy](#proxy) | A data-center address, as on Railway |
+| Limits | You update and back up yourself | A few seconds of downtime on each redeploy; a file uploaded from the browser has to finish within 5 minutes | A few seconds' wait on the first visit after it sleeps; one file is limited by the scratch disk (about 7 GB); browser uploads up to 95 MB |
 
 Images are published for amd64 and arm64 (x86 Synology and QNAP models, Raspberry Pi 4 / 5, Docker on Apple Silicon) and are based on Debian 12.
 Requirements: 1 core and 512 MB of memory are enough to download and play; 2 cores are better if you convert or burn in subtitles. For the `full` image with speech to text and visual search, plan for 2 GB of memory or more.
@@ -209,7 +209,7 @@ These were verified by simulation in Docker on a Mac (non-root user, folder perm
   Synology shared folders also have their own permission layer (ACLs). If it still can't write after `chown`, give the matching user read/write access to the folder in Control Panel, or use option 2.
 - **Architecture**: x86 models use the amd64 image, ARM models (Raspberry Pi, some entry-level NAS units) use arm64; `docker compose pull` picks the right one. 32-bit ARM machines are not supported.
 - **Low memory**: idle, Captae itself uses a dozen or so MB. Downloading from sites like YouTube, the download engine briefly needs 100–200 MB; converting or burning in subtitles, ffmpeg needs another 100–200 MB.
-  Measured with 2 cores and a 384 MB limit: downloading, converting and burning subtitles into a 720p video all complete. At 256 MB, burning in subtitles gets killed by the system (Captae stays up; that task is reported as failed). Leave it 512 MB or more.
+  With less than 1 GB of memory Captae makes ffmpeg use fewer threads (slower, but a many-core machine won't run out of memory). Measured with a 384 MB limit: downloading, converting and burning subtitles into a 720p video all complete. At 256 MB they also completed, but the system killed a process along the way. Leave it 512 MB or more.
   If you're worried about it squeezing out other services on the NAS while converting a large video, add `mem_limit: 768m` to the compose file.
 - **Disk sleep**: Captae looks at due subscriptions every ten minutes and checks for a new download engine once a day, so the disk holding its data probably won't sleep for long.
 - **Power loss, forced shutdown**: on a normal stop (`docker compose stop`, shutting the NAS down) downloads in progress are noted and continue by themselves at the next start. After a hard power cut they sit at "Paused"; click Resume to continue.
@@ -237,6 +237,27 @@ On the Proxy step of the first run, enter `http://egress:3128` and click Test. W
 This example only handles outbound traffic; add https in front as in 2.1 (the top of its `compose.yaml` says how to combine them).
 
 At home, used only by you, with links you found yourself: you can skip this. On the public internet, or with unprotected services on your local network: do it.
+
+<a id="object-storage"></a>
+
+### 2.5 Storing files in object storage
+
+Downloaded files go into the data volume by default. They can go to S3-compatible object storage instead (Cloudflare R2, Backblaze B2, MinIO…), for a machine with a small disk or when you want the files off that machine. Add to `environment:` in the compose file:
+
+```yaml
+      CAPTAE_S3_BUCKET: captae                                         # bucket name; create it first
+      CAPTAE_S3_ENDPOINT: https://<account-id>.r2.cloudflarestorage.com  # the storage API endpoint
+      CAPTAE_S3_ACCESS_KEY_ID: <access key id>
+      CAPTAE_S3_SECRET_ACCESS_KEY: <secret access key>
+```
+
+The region defaults to `auto` (what R2 uses); for MinIO also set `CAPTAE_S3_REGION: us-east-1`. The other switches (key prefix, part size, how long timed links last) are in `docs/DESIGN.md` 17.2.
+
+- **You still need the data volume**: the library, thumbnails and scratch space are on it. A file is uploaded once it's downloaded and processed, and the local copy is deleted; it's fetched back for converting, editing or subtitles and cleared ten minutes after its last use. A small disk is enough, but one file can't be larger than the free space.
+- **The browser must be able to reach the storage endpoint**: playback and "Download to this device" have the browser fetch from object storage directly with a timed link (valid 6 hours by default), not through Captae.
+  If the server talks to an internal address (such as `http://minio:9000`), also set `CAPTAE_S3_PUBLIC_ENDPOINT` to the address browsers should use.
+- **Already running on a local volume**: after adding these variables and restarting, items still stored locally are uploaded one by one in the background. The reverse (object storage back to a local volume) isn't implemented.
+- **What was verified**: everything was exercised on MinIO, and on R2 through Cloudflare's Worker ([section 4](#cloudflare)). Connecting to R2, B2 or AWS S3 directly with access keys was not tried.
 
 <a id="railway"></a>
 
@@ -283,9 +304,47 @@ under Variables add `RAILWAY_RUN_UID=0`, `PORT=8787` and `CAPTAE_TRUST_PROXY=1`;
 
 ## 4. Cloudflare
 
-One-click deployment on Cloudflare Containers is described in `deploy/cloudflare/` (this section will be filled in when that part is finished).
+On Cloudflare Containers, a very small Worker sits in front and the Captae server runs in a container behind it. When nobody is using it the container sleeps and isn't billed; opening the page wakes it in a few seconds.
+The container's disk is temporary, so downloaded files, covers and the library all live in your own R2 bucket. The configuration and scripts are in `deploy/cloudflare/` in the repository.
 
 If you already have a NAS and only want Cloudflare to provide https for it, use [Cloudflare Tunnel](#cloudflare-tunnel) above. That is a different thing, and it's free.
+
+**What you need**: a Cloudflare account on Workers Paid (the free plan has no container allowance), with R2 enabled once in the dashboard. On your computer: Node.js and Docker running (`wrangler deploy` builds the image locally and pushes it).
+
+**Cost**: Workers Paid is $5 a month and includes 25 GiB-hours of memory, 375 vCPU-minutes and 200 GB-hours of disk each month; anything above that is billed by the second
+(memory $0.0000025 per GiB-second, CPU $0.00002 per vCPU-second, disk $0.00000007 per GB-second). A container is billed only while awake; after the last request it stays up for the sleep time you set (120 seconds by default) and then a bit over a minute more.
+An example: the default instance type (`standard-1`, 4 GiB of memory, 8 GB of disk), opened 10 times a day for 5 minutes each, is awake about 41 hours a month and costs $1.30 (CPU mostly idle) to $2.30 (CPU busy the whole time) on top of the $5.
+R2 is free for the first 10 GB each month and $0.015 per GB after that, with no charge for reading out of R2. These figures come from Cloudflare's published prices (2026-12-03) and were not checked against a real bill; the allowances are shared by the whole account.
+
+**Steps**:
+
+```sh
+git clone https://github.com/sol1560/Captae && cd Captae/deploy/cloudflare
+npm install
+npx wrangler login                    # skip if you're already logged in
+npx wrangler secret put SETUP_TOKEN   # optional: choose your own claim code, 16 letters or digits
+npx wrangler deploy                   # 1–2 minutes the first time; it creates the R2 bucket itself
+```
+
+Open the `https://captae.<your-subdomain>.workers.dev` it prints and follow [First run](#first-run). If you didn't set `SETUP_TOKEN`, the claim code is in the Cloudflare dashboard under this Worker › Logs; look for `CAPTAE_CLAIM_CODE`.
+This **doesn't need any API token or R2 access key**: the container reads and writes R2 through the Worker's binding, and no key is inside the container.
+The instance type, sleep time, bucket name and using an image you built yourself are set in `wrangler.jsonc`; the table is in `deploy/cloudflare/README.md`.
+
+**Things to know on Cloudflare** (measured on a real account, instance type `standard-1`):
+
+- **Sleeping and waking**: while the page is open and its tab is visible the container stays awake and is billed; it sleeps once you switch tabs or minimize the browser. It doesn't sleep while a download, conversion or upload is running (a 5-minute download was not interrupted in testing).
+  The first visit after it sleeps waits 1.4–9.7 seconds, usually under 2. Subscriptions are watched by a cron trigger (every 15 minutes by default), which wakes the container only when one is due.
+- **One file is limited by the scratch disk**: downloads, merges and conversions happen on the container's temporary disk and are then uploaded to R2. `standard-1` had 7.46 GB free in testing; merging audio and video needs room for the separate parts and the result together. When there isn't enough, the task says how much it needs and how much is left.
+- **Browser uploads up to 95 MB**: Cloudflare caps a request body at 100 MB, so the page stops larger files before sending. Having the server download from a link is not limited this way.
+- **Passkeys are bound to the domain**: after moving from the `workers.dev` address to your own domain, sign in with a recovery code and add a passkey under the new domain. Save the recovery codes during first-run setup. (Changing domains was not tested.)
+- **A hard stop loses the last moment**: when the platform puts it to sleep normally it gets notice and nothing is lost. A stop without notice can lose up to the last second written to the library; a running download is still listed, but its partial data is gone and it starts over when the container comes back.
+- **Things that stay on the temporary disk**: cloned sites and exported subtitle and transcript files are not uploaded to R2 and are gone once the container sleeps (per-line subtitles are in the library and unaffected).
+- **The download engine doesn't update itself in the container** (an update wouldn't survive): it's updated with a new image. The default image is used, without speech to text or visual search; `full` was not tried, and its models would sit on the temporary disk and be downloaded again on every wake.
+- **Instance types**: `basic` (1 GiB of memory, 4 GB of disk) is cheaper and enough for one download at a time; `lite` (256 MiB) doesn't work.
+
+**Updating**: when there's a new image, run `npx wrangler deploy` again. A running container isn't replaced right away; it uses the new image the next time it wakes.
+
+**Removing it**: `npx wrangler delete` removes the Worker (and its cron trigger); the container application, the image in the registry and the R2 bucket are deleted separately. A running container doesn't stop right away (it ran for about two more minutes in testing, still writing to the bucket), so wait for it to stop before emptying and deleting the bucket.
 
 <a id="first-run"></a>
 
@@ -349,7 +408,7 @@ Operations where ffmpeg has to read from the network itself, such as downloading
 
 ## 8. Environment variables
 
-All configuration is through environment variables (in Docker, under `environment:` in the compose file; on Railway, the service's Variables).
+All configuration is through environment variables (in Docker, under `environment:` in the compose file; on Railway, the service's Variables). The object storage ones are in [section 2.5](#object-storage).
 
 | Variable | Default | Meaning |
 |---|---|---|

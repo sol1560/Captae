@@ -90,7 +90,8 @@ mod tests {
         assert!(r["note"].as_str().is_some_and(|n| want.iter().all(|w| n.contains(w))), "{r}");
         assert!(call(json!({})).await.unwrap_err().to_string().contains("BAD_ARGS"));
         set(&c, "enable", Some(false)).unwrap();
-        if cfg!(feature = "vision") {
+        // 这台机器上算不了（Linux 上没装 ONNX Runtime 的库，比如 CI 的 Ubuntu）时先说的是「这个版本搜不了」，轮不到「关着」那一句
+        if cfg!(feature = "vision") && vision::available(&c) {
             assert!(call(json!({"q": "x"})).await.unwrap()["note"].as_str().unwrap().contains("turned off"));
         }
         set(&c, "enable", Some(true)).unwrap();
