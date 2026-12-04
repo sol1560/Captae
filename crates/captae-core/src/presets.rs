@@ -188,6 +188,39 @@ impl Preset {
     }
 }
 
+/// 「移动到…」「保存到…」这一步真的搬到哪。桌面端、手机端就是 [`Preset::target_dir`]（用户的主目录下面，或者他自己选的文件夹）。
+/// **服务器模式下一律落在保存位置下面**（数据卷里的 Movies / Music / Pictures / Documents）：
+/// 容器里的主目录不在数据卷上，搬过去的文件换一次容器就没了；预设里的文件夹又是网页那头给的，不能让它指到卷外面去。
+/// - 预设里指定了文件夹、它本来就在某个保存位置下面：照用；
+/// - 说的是「文稿」：文稿那个保存位置；说的是「Final Cut」：影片下面的「Final Cut 素材」；
+/// - 别的（别处的文件夹、一个名字）：只取最后一段名字，放在影片下面
+pub fn move_dir(core: &Core, p: &Preset, label: Option<&str>) -> PathBuf {
+    if !core.server_mode() {
+        return p.target_dir(label);
+    }
+    let roots = [&core.paths.movies, &core.paths.music, &core.paths.pictures, &core.paths.documents];
+    // 只看写法、不去碰磁盘：绝对路径、里面没有 `..`、在某个保存位置下面
+    let inside = |d: &Path| d.is_absolute() && !d.components().any(|c| matches!(c, std::path::Component::ParentDir)) && roots.iter().any(|r| d.starts_with(r));
+    if let Some(d) = p.dir.as_deref().filter(|d| inside(d)) {
+        return d.to_path_buf();
+    }
+    let l = label.unwrap_or("");
+    if p.dir.is_none() && l.contains("文稿") {
+        return core.paths.documents.clone();
+    }
+    if p.dir.is_none() && l.contains("Final Cut") {
+        return core.paths.movies.join(tr!("Final Cut 素材"));
+    }
+    // 最后一段名字：预设里指定的文件夹的，没有就是步骤文字里的；都没有叫 Captae
+    let named = match &p.dir {
+        Some(d) => d.file_name().map(|n| n.to_string_lossy().to_string()),
+        // 先去掉「文件夹」再去引号（`target_dir` 是反过来做的，「参考」文件夹 会剩下一个 」；那边不动，免得桌面端已有的文件夹换名字）
+        None => Path::new(l.replace("文件夹", "").trim().trim_matches(|c| c == '「' || c == '」').trim()).file_name().map(|n| n.to_string_lossy().to_string()),
+    };
+    let name = named.map(|n| n.trim().to_string()).filter(|n| !n.is_empty() && n != "." && n != ".." && n != "~").unwrap_or_else(|| "Captae".into());
+    core.paths.movies.join(name)
+}
+
 /// 默认的三个预设。名字按当前界面语言生成（还没保存过时每次都重新生成）；步骤是存储格式，照旧写中文原文
 pub fn defaults() -> Vec<Preset> {
     let p = |name: String, steps: &[&str], agent: bool| Preset { name, steps: steps.iter().map(|s| s.to_string()).collect(), agent, dir: None };
@@ -426,7 +459,7 @@ async fn run_one(
             Some(out)
         }
         Step::MoveTo(label) => {
-            let dir = p.target_dir(label.as_deref());
+            let dir = move_dir(core, p, label.as_deref());
             tokio::fs::create_dir_all(&dir).await.map_err(|e| anyhow!(tr!("文件夹「{path}」不能写入：{error}", path = dir.display(), error = e)))?;
             // 有文字稿的流程（播客转文字）只搬文字稿，媒体文件留在素材库目录
             let src = transcript.clone().unwrap_or_else(|| cur.clone());
@@ -508,6 +541,45 @@ mod tests {
         let mut r = AddRequest::default();
         defaults()[2].apply_download(&mut r);
         assert_eq!(r.quality.as_deref(), Some("1080p"));
+    }
+
+    /// 服务器模式下「移动到…」「保存到…」的目标都在保存位置下面（数据卷里），不管预设里写的是哪；桌面端照旧
+    #[tokio::test]
+    async fn server_moves_stay_inside_the_save_locations() {
+        let d = tempfile::tempdir().unwrap();
+        let paths = crate::Paths::portable(d.path());
+        let (movies, docs, music) = (paths.movies.clone(), paths.documents.clone(), paths.music.clone());
+        let core = Core::open_server(crate::Options { paths, sidecar_dir: None, restore: false }, std::sync::Arc::new(crate::tools::DesktopRunner)).await.unwrap();
+        let pre = |dir: Option<PathBuf>| Preset { name: "t".into(), steps: vec![], agent: false, dir };
+        let label = |s: &str| match Step::parse(s) {
+            Step::MoveTo(l) => l,
+            x => panic!("{s} 不是搬文件的步骤：{x:?}"),
+        };
+        // 默认预设里的两步
+        assert_eq!(move_dir(&core, &pre(None), label("保存到「文稿」文件夹").as_deref()), docs);
+        assert_eq!(move_dir(&core, &pre(None), label("移动到 Final Cut 素材文件夹").as_deref()), movies.join(tr!("Final Cut 素材")));
+        // 步骤里写的别处的路径、一个名字、什么都没写
+        assert_eq!(move_dir(&core, &pre(None), label("移动到 ~/Desktop/clips").as_deref()), movies.join("clips"));
+        assert_eq!(move_dir(&core, &pre(None), label("移动到 /etc/cron.d").as_deref()), movies.join("cron.d"));
+        assert_eq!(move_dir(&core, &pre(None), label("移动到「参考」文件夹").as_deref()), movies.join("参考"));
+        assert_eq!(move_dir(&core, &pre(None), label("移动到指定文件夹").as_deref()), movies.join("Captae"));
+        assert_eq!(move_dir(&core, &pre(None), label("移动到 ..").as_deref()), movies.join("Captae"));
+        // 预设里指定的文件夹：保存位置下面的照用，外面的只取名字，带 `..` 想绕出去的不认
+        assert_eq!(move_dir(&core, &pre(Some(music.join("播客"))), None), music.join("播客"));
+        assert_eq!(move_dir(&core, &pre(Some(PathBuf::from("/home/captae/Movies/x"))), None), movies.join("x"));
+        assert_eq!(move_dir(&core, &pre(Some(PathBuf::from("/"))), None), movies.join("Captae"));
+        assert_eq!(move_dir(&core, &pre(Some(movies.join("../../etc"))), None), movies.join("etc"));
+        // 指定了外面的文件夹时不再看步骤文字（不会因为文字里有「文稿」就换地方）
+        assert_eq!(move_dir(&core, &pre(Some(PathBuf::from("/tmp/out"))), label("保存到「文稿」文件夹").as_deref()), movies.join("out"));
+        for got in [move_dir(&core, &pre(Some(PathBuf::from("/a/b"))), None), move_dir(&core, &pre(None), Some("x/../../y"))] {
+            assert!(got.starts_with(d.path()) && !got.components().any(|c| matches!(c, std::path::Component::ParentDir)), "{}", got.display());
+        }
+
+        // 桌面端：照旧是预设里写的、主目录下面的
+        let d2 = tempfile::tempdir().unwrap();
+        let desk = Core::open(crate::Options { paths: crate::Paths::portable(d2.path()), sidecar_dir: None, restore: false }).await.unwrap();
+        assert_eq!(move_dir(&desk, &pre(Some(PathBuf::from("/tmp/out"))), None), PathBuf::from("/tmp/out"));
+        assert_eq!(move_dir(&desk, &pre(None), Some("「文稿」文件夹")), pre(None).target_dir(Some("「文稿」文件夹")));
     }
 
     /// 试运行：下载步骤跳过、「移动到」只复制不搬原文件、失败后后面的步骤不执行。需要本机有 ffmpeg。
