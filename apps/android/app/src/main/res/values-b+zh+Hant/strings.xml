@@ -14,12 +14,12 @@
   <string name="tab_search">搜尋</string>
 
   <!-- ───── 设备（BRIEF 2.1：标题即设备菜单） ───── -->
-  <string name="device_all">所有裝置</string>
+  <string name="device_all">全部裝置</string>
   <string name="device_phone">這台手機</string>
   <string name="device_count">%1$d 台裝置</string>
-  <string name="device_online">線上</string>
+  <string name="device_online">在線上</string>
   <string name="device_offline">離線</string>
-  <string name="device_needs_pairing">需要重新配對</string>
+  <string name="device_needs_pairing">要重新配對</string>
   <string name="device_running">正在下載 %1$d 個</string>
   <string name="device_last_seen">上次上線 %1$s</string>
   <string name="device_add">新增電腦或伺服器…</string>
@@ -37,11 +37,11 @@
   <string name="bar_running">正在下載 %1$d 個 · %2$s</string>
   <!-- 收起成一行时：个数 + 总进度（同 iOS） -->
   <string name="bar_running_short">正在下載 %1$d 個 · %2$d%%</string>
-  <string name="bar_paused">已全部暫停 · %1$d 個</string>
+  <string name="bar_paused">全部暫停了 · %1$d 個</string>
   <string name="bar_idle">貼上連結下載</string>
   <string name="bar_paste">貼上</string>
   <!-- 下载条右边一直在的「+」（BRIEF 2.3 末尾：开始下载的入口必须一直看得见） -->
-  <string name="bar_new">新增下載</string>
+  <string name="bar_new">新下載</string>
 
   <!-- ───── 下载页 ───── -->
   <string name="empty_title">貼上連結，開始下載</string>
@@ -54,7 +54,7 @@
   <!-- 任务卡 -->
   <string name="job_reading">正在讀取影片資訊…</string>
   <string name="job_reading_a11y">正在讀取影片資訊</string>
-  <string name="job_auto_pick">%1$d 秒後自動用 %2$s</string>
+  <string name="job_auto_pick">%1$d 秒後自動使用 %2$s</string>
   <string name="job_start_now">立即開始</string>
   <string name="job_downloaded_a11y">已下載 %1$s</string>
   <string name="job_eta">剩餘 %1$s</string>
@@ -79,7 +79,7 @@
   <string name="ctx_share">分享</string>
   <string name="ctx_save_phone">儲存到手機</string>
   <string name="ctx_send_mac">傳到電腦</string>
-  <string name="ctx_show_files">在「檔案」中顯示</string>
+  <string name="ctx_show_files">在「檔案」中查看</string>
   <string name="ctx_delete">刪除</string>
   <!-- BRIEF 2.8 第 3 条：取消写全，同桌面端 -->
   <string name="ctx_cancel_download">取消下載</string>
@@ -120,7 +120,7 @@
   <string name="step_queued">排隊中 · 最多同時下載 %1$d 個</string>
   <string name="step_paused">已暫停 · 已下載的 %1$s 會保留</string>
   <string name="step_opening">正在打開網頁</string>
-  <string name="step_pick_hint">選一個畫質，倒數結束後自動用 %1$s</string>
+  <string name="step_pick_hint">選一個畫質，倒數結束自動使用 %1$s</string>
 
   <!-- 出错（桌面端 failInfo） -->
   <string name="fail_generic">下載失敗</string>
@@ -147,11 +147,11 @@
   <string name="fail_live_upcoming_at">直播在 %1$s 開始，開始以後再下載</string>
   <string name="fail_live_there">要錄下來，在電腦上的 Captae 裡按「從現在開始錄」</string>
   <string name="fail_live_there_server">要錄下來，在伺服器的網頁上按「從現在開始錄」</string>
-  <string name="fail_live_hand">這裡不能錄直播，交給電腦以後在電腦上按「從現在開始錄」</string>
-  <string name="fail_live_hand_server">這裡不能錄直播，交給伺服器以後在網頁上按「從現在開始錄」</string>
-  <string name="fail_live_pair_hint">這裡不能錄直播。配對一台電腦，可以在電腦上錄</string>
+  <string name="fail_live_hand">這裡無法錄直播，交給電腦以後在電腦上按「從現在開始錄」</string>
+  <string name="fail_live_hand_server">這裡無法錄直播，交給伺服器以後在網頁上按「從現在開始錄」</string>
+  <string name="fail_live_pair_hint">這裡無法錄直播。配對一台電腦，可以在電腦上錄</string>
   <string name="fail_tool_there">電腦上的下載元件出了問題，在電腦上打開 Captae 的設定檢查一下，再重試</string>
-  <string name="fail_tool_there_server">伺服器上的下載元件出了問題，看一下伺服器的記錄，再重試</string>
+  <string name="fail_tool_there_server">伺服器上的下載元件出了問題，看一下伺服器的記錄檔，再重試</string>
 
   <!-- 剩余时间（桌面端 format.ts dur） -->
   <string name="dur_hm">%1$d 小時 %2$d 分</string>
@@ -165,7 +165,7 @@
   <string name="detail_steps">進行到哪一步</string>
   <string name="detail_save_as">會儲存為</string>
   <string name="detail_pick">選擇畫質</string>
-  <string name="detail_decide_later">讀到以後再決定</string>
+  <string name="detail_decide_later">讀取後再決定</string>
 
   <!-- ───── 输入卡（BRIEF 2.4） ───── -->
   <string name="composer_placeholder">貼上影片、音樂或圖片的連結</string>
@@ -248,13 +248,13 @@
   <string name="computers_scan">掃描配對</string>
   <string name="computers_nearby">附近的電腦</string>
   <string name="computers_nearby_footer">和這台手機在同一個 Wi-Fi 下、開啟了「讓手機連線到這台電腦」的電腦</string>
-  <string name="computers_enter_code">在同一個 Wi-Fi 裡 · 輸入電腦上的 6 位數來配對</string>
+  <string name="computers_enter_code">在同一個 Wi-Fi 裡 · 輸入電腦上的 6 位數配對</string>
   <string name="computers_paired">已配對的電腦</string>
   <string name="computers_waiting">等電腦上線</string>
   <string name="computers_waiting_footer">回到同一個 Wi-Fi 後自動傳過去。急著要的話，可以改成在這台手機上下載</string>
   <string name="computers_all_to_phone">都改成在這台手機上下載</string>
   <!-- BRIEF 2.8 第 5 条原话；安卓手机名是「Pixel 9」（BRIEF 第 3 节） -->
-  <string name="computers_lan_footer">在電腦上，這台手機叫「%1$s」，配對過的手機可以在電腦的「設定 › 手機」裡撤銷</string>
+  <string name="computers_lan_footer">在電腦上，這台手機叫「%1$s」，可以在電腦的「設定 › 手機」裡撤銷配對</string>
   <string name="computers_waiting_count">%1$d 個</string>
   <string name="computers_add">新增電腦</string>
   <string name="computers_servers">伺服器</string>
@@ -263,8 +263,8 @@
   <string name="computers_add_server_sub">掃描伺服器網頁上 設定 › 手機裡的 QR 碼，在哪裡都連得上</string>
   <string name="server_unreachable_hint">伺服器現在無法連線，檢查一下它是不是開著、網址有沒有變</string>
   <string name="computers_server_needs_pairing">需要重新配對：在伺服器的網頁上打開 設定 › 手機，再掃描一次</string>
-  <string name="computers_server_footer">在伺服器的網頁上，這台手機叫「%1$s」，配對過的手機可以在那裡的「設定 › 手機」裡撤銷</string>
-  <string name="computers_both_footer">在電腦和伺服器上，這台手機都叫「%1$s」，配對過的手機可以在電腦的「設定 › 手機」、伺服器網頁的「設定 › 手機」裡各自撤銷</string>
+  <string name="computers_server_footer">在伺服器的網頁上，這台手機叫「%1$s」，可以在那裡的「設定 › 手機」裡撤銷</string>
+  <string name="computers_both_footer">在電腦和伺服器上，這台手機都叫「%1$s」，可以在電腦的「設定 › 手機」、伺服器網頁的「設定 › 手機」裡各自撤銷</string>
   <string name="computers_waiting_server">等伺服器上線</string>
   <string name="computers_waiting_server_footer">伺服器連上以後自動傳過去。急著要的話，可以改成在這台手機上下載</string>
   <string name="computers_remove_server">刪除這台伺服器</string>
@@ -284,7 +284,7 @@
   <string name="pair_code_sub">在電腦上看到的 6 位數</string>
   <string name="pair_code_where">在電腦上打開 Captae › 設定 › 手機，開啟「讓手機連線到這台電腦」就能看到</string>
   <string name="pair_expired">配對碼過期了，在電腦上重新打開 QR 碼</string>
-  <string name="pair_expired_sub">配對碼 5 分鐘內有效，用一次就失效</string>
+  <string name="pair_expired_sub">配對碼 5 分鐘內有效，用一次就作廢</string>
   <string name="pair_rescan">重新掃描</string>
   <string name="pair_code_a11y">配對碼，已輸入 %1$d 位</string>
 
@@ -303,20 +303,20 @@
   <string name="set_network">網路</string>
   <string name="set_proxy">代理伺服器</string>
   <string name="set_proxy_manual">手動填寫</string>
-  <string name="set_proxy_off">不用</string>
+  <string name="set_proxy_off">不使用</string>
   <string name="set_about">關於</string>
   <string name="set_version">版本</string>
-  <string name="set_licenses">開放原始碼授權</string>
+  <string name="set_licenses">開源授權條款</string>
   <string name="set_source">原始碼</string>
   <string name="proxy_none">不用代理伺服器</string>
   <string name="proxy_manual_footer">用下面填的位址</string>
   <string name="proxy_none_footer">不經過代理伺服器，直接連線</string>
-  <string name="proxy_none_footer_server">不經過代理伺服器，直接連線，連伺服器也是。交給伺服器下載的用伺服器自己的網路</string>
-  <string name="proxy_manual_footer_server">用下面填的位址，連伺服器也走這個代理伺服器。交給伺服器下載的用伺服器自己的網路</string>
+  <string name="proxy_none_footer_server">不經過代理伺服器，直接連線，連線到伺服器也是。交給伺服器下載的用伺服器自己的網路</string>
+  <string name="proxy_manual_footer_server">用下面填的位址，連線到伺服器也走這個代理伺服器。交給伺服器下載的用伺服器自己的網路</string>
   <string name="proxy_addr">代理伺服器位址</string>
   <string name="proxy_addr_footer">寫成 位址:連接埠，例如 127.0.0.1:7890。SOCKS 代理伺服器前面加 socks5://</string>
   <string name="about_version">版本 %1$s</string>
-  <string name="about_tagline">開放原始碼的影片下載工具，AGPL-3.0 授權</string>
+  <string name="about_tagline">開源的影片下載工具，AGPL-3.0 授權</string>
   <string name="about_stills_footer">示範用的劇照來自 Blender 基金會的開放電影（CC BY）</string>
   <string name="lic_use_app">這個 App</string>
   <string name="lic_use_ytdlp">讀取網頁裡的影片</string>
@@ -380,16 +380,16 @@
   <string name="computers_name_placeholder">在這台手機上顯示的名稱</string>
   <!-- 1.0：素材详情里播放、逐句字幕 -->
   <string name="play_preparing">正在準備播放…</string>
-  <string name="play_remuxing">電腦正在換成能播放的封裝格式…</string>
+  <string name="play_remuxing">電腦正在換成可以播放的封裝…</string>
   <string name="play_failed">無法播放</string>
   <string name="play_failed_generic">播放出了問題，再試一次</string>
   <string name="play_file_gone">檔案已經不在了</string>
-  <string name="play_unplayable">這一項在這台手機上無法播放</string>
+  <string name="play_unplayable">這個項目在這台手機上無法播放</string>
   <string name="play_unplayable_remote">%1$s這台手機的播放器不支援。可以存下來用別的 App 看，或者在電腦上轉成 MP4 再播放</string>
   <string name="play_unplayable_local">%1$s這台手機的播放器不支援。可以用別的 App 打開</string>
   <string name="play_what_video">畫面的編碼（%1$s）</string>
-  <string name="play_what_audio">聲音的編碼（%1$s）</string>
-  <string name="play_what_container">%1$s這種封裝格式</string>
+  <string name="play_what_audio">音訊的編碼（%1$s）</string>
+  <string name="play_what_container">%1$s這種封裝</string>
   <string name="play_open_other">用別的 App 打開</string>
   <string name="play_back10">倒轉 10 秒</string>
   <string name="play_forward10">快轉 10 秒</string>
@@ -412,7 +412,7 @@
   <string name="search_cues">台詞</string>
   <string name="search_count_cues">%1$d 句</string>
   <string name="search_frames">畫面相近的</string>
-  <string name="search_frames_note">按畫面內容找的，不一定都對</string>
+  <string name="search_frames_note">依畫面內容找的，不一定都對</string>
   <string name="search_note_cues">台詞是%1$s搜尋的</string>
   <string name="search_note_all">台詞和畫面是%1$s搜尋的</string>
   <string name="search_frame_a11y">%1$s，%2$s</string>
