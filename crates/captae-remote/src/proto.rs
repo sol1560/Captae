@@ -333,9 +333,118 @@ pub struct LibQuery {
     pub offset: Option<u32>,
 }
 
+// ------------------------------------------------------------------ 自己部署的服务器（1.0 第 3 阶段）
+
+/// 服务器的配对值多久有效（网页上「设置 › 手机」出的二维码）
+pub const SERVER_PAIR_TTL_MS: i64 = 10 * 60 * 1000;
+
+/// 服务器的对外地址规整成 `https://主机[:端口]`。只认 https，不带用户名密码、路径、查询；主机名转小写，443 不写。
+/// 不合要求的回 None：手机不会往 http 的地址发配对值和令牌
+pub fn server_origin(s: &str) -> Option<String> {
+    let u = url::Url::parse(s.trim()).ok()?;
+    if u.scheme() != "https" || !u.username().is_empty() || u.password().is_some() || u.query().is_some() || u.fragment().is_some() {
+        return None;
+    }
+    if !matches!(u.path(), "" | "/") {
+        return None;
+    }
+    let host = u.host_str().filter(|h| !h.is_empty())?.to_ascii_lowercase();
+    Some(match u.port() {
+        Some(p) => format!("https://{host}:{p}"),
+        None => format!("https://{host}"),
+    })
+}
+
+/// 服务器网页上「设置 › 手机」的二维码：`captae://server?u=<https 的对外地址>&c=<一次性配对值>&n=<名字>`。
+/// 和电脑的二维码（[`PairLink`]）不一样的地方：没有证书指纹（服务器用的是公开签发的证书，手机走系统的证书校验），地址是一个域名
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerLink {
+    /// 规整过的对外地址（[`server_origin`]）
+    pub origin: String,
+    /// 一次性配对值（十分钟内、只能用一次）
+    pub code: String,
+    /// 只用来显示（配对前告诉用户在连哪台）。服务器给的是它的主机名
+    pub name: String,
+}
+
+impl ServerLink {
+    pub fn to_uri(&self) -> String {
+        let mut q = url::form_urlencoded::Serializer::new(String::new());
+        q.append_pair("u", &self.origin);
+        q.append_pair("c", &self.code);
+        if !self.name.is_empty() {
+            q.append_pair("n", &self.name);
+        }
+        format!("captae://server?{}", q.finish())
+    }
+
+    /// 扫到的内容 → 服务器的配对链接。不是这种二维码、地址不是 https、缺东西时 None
+    pub fn parse(s: &str) -> Option<ServerLink> {
+        let u = url::Url::parse(s.trim()).ok()?;
+        if u.scheme() != "captae" || u.host_str() != Some("server") {
+            return None;
+        }
+        let (mut origin, mut code, mut name) = (None, None, String::new());
+        for (k, v) in u.query_pairs() {
+            match &*k {
+                "u" => origin = server_origin(&v),
+                "c" => code = Some(v.to_string()),
+                "n" => name = v.chars().filter(|c| !c.is_control()).take(80).collect(),
+                _ => {}
+            }
+        }
+        let origin = origin?;
+        let code = code.filter(|c| !c.is_empty() && c.len() <= 128)?;
+        if name.trim().is_empty() {
+            name = server_host(&origin);
+        }
+        Some(ServerLink { origin, code, name })
+    }
+}
+
+/// 对外地址里的主机名（带着不是 443 的端口）：服务器没有自己的名字，界面上用它
+pub fn server_host(origin: &str) -> String {
+    origin.strip_prefix("https://").unwrap_or(origin).trim_end_matches('/').to_string()
+}
+
+/// 服务器上 `POST /v1/pair` 成功的回应：和电脑的 [`Paired`] 一样，多一个 `id`
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ServerPaired {
+    /// 设备令牌（只这一次给，服务器上只存哈希）
+    pub token: String,
+    /// 服务器给这台手机编的号（在网页上断开用）
+    pub device: String,
+    /// 显示的名字（服务器的主机名）
+    pub name: String,
+    /// 这台服务器自己的编号：地址以后可以换（换域名），它不变。手机按它认「是不是配对过的那台」
+    pub id: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn server_link_roundtrip() {
+        let l = ServerLink { origin: "https://captae.example.com".into(), code: random_b64(16), name: "captae.example.com".into() };
+        let u = l.to_uri();
+        assert!(u.starts_with("captae://server?u=https%3A%2F%2Fcaptae.example.com&c="), "{u}");
+        assert_eq!(ServerLink::parse(&u), Some(l.clone()));
+        // 电脑的二维码不是它，反过来也不是
+        assert_eq!(PairLink::parse(&u), None);
+        assert_eq!(ServerLink::parse("captae://pair?h=1.2.3.4&p=1&fp=abc&c=x"), None);
+        // 只认 https；带了路径、用户名密码的不认
+        for bad in ["http://captae.example.com", "https://u:p@captae.example.com", "https://captae.example.com/x", "ftp://captae.example.com", "captae.example.com", ""] {
+            assert_eq!(server_origin(bad), None, "{bad}");
+            assert_eq!(ServerLink::parse(&format!("captae://server?u={}&c=abc", url::form_urlencoded::byte_serialize(bad.as_bytes()).collect::<String>())), None, "{bad}");
+        }
+        assert_eq!(server_origin("HTTPS://Captae.Example.com:443/").as_deref(), Some("https://captae.example.com"));
+        assert_eq!(server_origin("https://localhost:8443").as_deref(), Some("https://localhost:8443"));
+        // 没给名字：用主机名
+        let l2 = ServerLink::parse("captae://server?u=https%3A%2F%2Flocalhost%3A8443&c=abc").unwrap();
+        assert_eq!((l2.name.as_str(), l2.origin.as_str()), ("localhost:8443", "https://localhost:8443"));
+        assert_eq!(ServerLink::parse("captae://server?u=https%3A%2F%2Fa.example&c="), None);
+    }
 
     #[test]
     fn pair_link_roundtrip() {

@@ -5,7 +5,8 @@
 //! - 登录的那几个地址（`/auth/*`，`auth.rs`）；
 //! - 服务器才有的命令（`cmds.rs`：通行密钥、已登录的网站、服务器状态、测试代理……），和 `captae-api` 的命令并排在 `/api/` 下面，先查自己的；
 //! - 上传（`POST /upload`，`upload.rs`）；
-//! - 给浏览器插件用的地址（`/ext/v1/*`，认设备令牌，`ext.rs`）。
+//! - 给浏览器插件用的地址（`/ext/v1/*`，认设备令牌，`ext.rs`）；
+//! - 给手机 App 用的地址（`/v1/*`，认范围 `phone` 的设备令牌，`phone.rs`）：和手机对局域网里的电脑说的是同一套。
 //!
 //! **谁能进来**只在一个地方管：[`gate`] 挂在整个路由上（静态文件、找不到的路径都过它）。不带会话能到的只有
 //! [`is_public`] 列的那几个；`/ext/` 下面认设备令牌；别的一律要会话，没有就是 401。
@@ -16,6 +17,7 @@ pub mod cmds;
 pub mod config;
 pub mod ext;
 pub mod limit;
+pub mod phone;
 pub mod play;
 pub mod status;
 #[cfg(test)]
@@ -51,6 +53,8 @@ pub struct Inner {
     pub jar: ServerJar,
     pub uploads: upload::Uploads,
     pub status: status::Cache,
+    /// 配对过的手机和给它们的那套接口（`/v1/*`）
+    pub phones: phone::Phones,
     background: Mutex<Option<Background>>,
     /// 对象存储那一圈后台工作（对账、补传、清理取回来的文件）
     storage_bg: Mutex<Option<tokio::task::JoinHandle<()>>>,
@@ -123,7 +127,9 @@ impl Srv {
                 captae_core::i18n::set(l);
             }
         }
-        Ok(Srv(Arc::new(Inner { core, cfg, auth, api, jar, uploads: Default::default(), status: Default::default(), background: Mutex::new(None), storage_bg: Mutex::new(None), ticking: Default::default() })))
+        // 手机：`/v1/info` 里报的名字是对外地址的主机名（没配对外地址时按请求的 Host 认，这里先叫 Captae）
+        let phones = phone::Phones::open(&core, &api, cfg.origin.as_deref().and_then(|o| o.split_once("://")).map(|(_, h)| h.to_string()).unwrap_or_else(|| "Captae".into()))?;
+        Ok(Srv(Arc::new(Inner { core, cfg, auth, api, jar, uploads: Default::default(), status: Default::default(), phones, background: Mutex::new(None), storage_bg: Mutex::new(None), ticking: Default::default() })))
     }
 
     /// 起后台的三件事（补归类、补逐句字幕、订阅定时检查，`captae_core::ops::background`）
@@ -192,6 +198,8 @@ impl Srv {
             tracing::info!("{held} 个任务先停下，下次启动接着下");
         }
         captae_core::tools::kill_all();
+        // 连着的手机：实时事件断开（它们过一会儿自己再连）
+        self.phones.stop();
         if let Some(b) = self.background.lock().unwrap().take() {
             b.stop();
         }
@@ -287,6 +295,11 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/files"),
     ("GET", "/internal/busy"),
     ("POST", "/internal/tick"),
+    ("POST", "/v1/pair"),
+    ("GET", "/v1/info"),
+    ("GET", "/v1/me"),
+    ("GET", "/v1/library"),
+    ("GET", "/v1/events"),
 ];
 
 /// 不带会话就能到的：健康检查、登录页自己的文件（`/_login/` 下面）、登录要用的那几个地址。别的都不在这里
@@ -295,6 +308,8 @@ pub fn is_public(method: &Method, path: &str) -> bool {
     match path {
         "/healthz" | "/auth/state" => read,
         "/auth/claim" | "/auth/passkey/register/start" | "/auth/passkey/register/finish" | "/auth/password/setup" | "/auth/passkey/login/start" | "/auth/passkey/login/finish" | "/auth/recovery" | "/auth/password/login" => method == Method::POST,
+        // 手机拿配对值来换令牌（`phone.rs`）
+        "/v1/pair" => method == Method::POST,
         _ => read && path.starts_with("/_login/"),
     }
 }
@@ -368,6 +383,11 @@ async fn gate(State(s): State<Srv>, mut req: Request, next: Next) -> Response {
         }
         req.extensions_mut().insert(ctx);
         return secure_headers(next.run(req).await, &path);
+    }
+
+    // ---- 给手机的地址（`phone.rs`）：认范围 phone 的设备令牌，不认会话 Cookie。`/v1/` 下面的请求在这里就回答完，不往后面的路由走
+    if path.starts_with("/v1/") {
+        return secure_headers(phone::serve(&s, ctx, req).await, &path);
     }
 
     // ---- 内部入口（「忙不忙」）：只认带着口令的请求，不认会话。口令不对、没配口令时和别的没登录的请求一个样（401），

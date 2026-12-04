@@ -14,6 +14,9 @@
 //!   进度经实时事件推（`{"type": "export", "task": …}`）。手机只看得到、取消得了手机发起的导出，别的后台任务碰不到
 //! - 边下边播：`GET /v1/library/{id}/playable`（系统播放器能不能放）、`POST …/prepare`（换个封装的那一份）、`GET …/stream`（带 Range 取它）
 //! - 加任务认 `section`（只下一段）；`GET /v1/info` 多一项 `caps`（这台电脑会什么）
+//!
+//! 1.0 第 3 阶段：这份路由也寄在自己部署的服务器里（[`hosted_router`]）。那里没有配对的三条（服务器有自己的配对），
+//! 认人由服务器程序做；文件已经传到对象存储、本地没有时，文件和封面回 302 指到限时地址（手机的客户端跟着跳）。
 
 use super::{now_ms, Remote, Session, Shared};
 use crate::proto::{self, code, AddJob, ExportReq, LibQuery, PairReq, SpakeFinish, SpakeStart, SpakeStarted};
@@ -39,15 +42,18 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 type St = State<Remote>;
 
-/// 已经验过令牌的手机（中间件放进请求里）
+/// 已经验过令牌的手机（中间件放进请求里；寄在服务器里时由服务器程序放）
 #[derive(Clone)]
-struct Phone {
-    id: String,
-    name: String,
+pub struct Phone {
+    /// 设备编号（撤销、认「还在不在名单上」用）
+    pub id: String,
+    /// 手机名：加的任务记成「来自 <手机名>」
+    pub name: String,
 }
 
-pub fn router(r: Remote) -> Router {
-    let authed = Router::new()
+/// 要认过人才能到的那些
+fn authed_routes() -> Router<Remote> {
+    Router::new()
         .route("/v1/me", get(me))
         .route("/v1/jobs", get(jobs).post(add))
         .route("/v1/jobs/{id}/action", post(action))
@@ -72,7 +78,11 @@ pub fn router(r: Remote) -> Router {
         .route("/v1/cues/search", get(cues_search))
         .route("/v1/frames/search", get(frames_search))
         .route("/v1/events", get(events))
-        .route_layer(middleware::from_fn_with_state(r.clone(), auth));
+}
+
+#[cfg(feature = "server")]
+pub fn router(r: Remote) -> Router {
+    let authed = authed_routes().route_layer(middleware::from_fn_with_state(r.clone(), auth));
     Router::new()
         .route("/v1/info", get(info))
         .route("/v1/pair", post(pair))
@@ -82,6 +92,26 @@ pub fn router(r: Remote) -> Router {
         .fallback(not_allowed)
         .method_not_allowed_fallback(not_allowed)
         .with_state(r)
+}
+
+/// 寄在服务器里的那一份：`/v1/info` 和要认过人的那些，都要调用方先认好人（请求里有 [`Phone`]），没有的一律 401。
+/// 没有配对的三条。别的路径和方法照旧 403
+pub fn hosted_router(r: Remote) -> Router {
+    Router::new()
+        .route("/v1/info", get(info))
+        .merge(authed_routes())
+        .route_layer(middleware::from_fn(need_phone))
+        .fallback(not_allowed)
+        .method_not_allowed_fallback(not_allowed)
+        .with_state(r)
+}
+
+/// 请求里要有调用方放的 [`Phone`]（它认过设备令牌了）；没有就是 401，不往下走
+async fn need_phone(req: Request, next: Next) -> Response {
+    if req.extensions().get::<Phone>().is_none() {
+        return reply(StatusCode::UNAUTHORIZED, code::UNAUTHORIZED, tr!("这台手机还没配对，或者已经被断开了"));
+    }
+    next.run(req).await
 }
 
 // ------------------------------------------------------------------ 回应
@@ -204,6 +234,7 @@ async fn pair(State(r): St, body: Bytes) -> Response {
 }
 
 /// 6 位数配对第一步：收手机的 SPAKE2 消息，回电脑的消息和确认码。每次开始算试一次（一次只能验证一个猜测）
+#[cfg(feature = "server")]
 async fn pair_start(State(r): St, body: Bytes) -> Response {
     use spake2::{Ed25519Group, Identity, Password, Spake2};
     let req: SpakeStart = match parse(&body) {
@@ -250,6 +281,7 @@ async fn pair_start(State(r): St, body: Bytes) -> Response {
 }
 
 /// 6 位数配对第二步：手机的确认码对了（手机知道 6 位数、看到的是这张证书）就发令牌
+#[cfg(feature = "server")]
 async fn pair_finish(State(r): St, body: Bytes) -> Response {
     let req: SpakeFinish = match parse(&body) {
         Ok(x) => x,
@@ -433,7 +465,7 @@ async fn library(State(r): St, q: Result<Query<LibQuery>, axum::extract::rejecti
         offset: q.offset,
     };
     match r.0.core.lib.query(&query) {
-        Ok((items, total)) => Json(json!({"items": items.iter().map(asset_json).collect::<Vec<_>>(), "total": total})).into_response(),
+        Ok((items, total)) => Json(json!({"items": items.iter().map(|a| asset_out(&r, a)).collect::<Vec<_>>(), "total": total})).into_response(),
         Err(e) => fail(e),
     }
 }
@@ -518,9 +550,38 @@ fn get_asset(r: &Remote, id: Result<Path<u64>, axum::extract::rejection::PathRej
 
 async fn asset(State(r): St, id: Result<Path<u64>, axum::extract::rejection::PathRejection>) -> Response {
     match get_asset(&r, id) {
-        Ok(a) => Json(asset_json(&a)).into_response(),
+        Ok(a) => Json(asset_out(&r, &a)).into_response(),
         Err(e) => e,
     }
+}
+
+/// 素材给手机看的样子（[`asset_json`]）。封面本地没有、在对象存储里的也算有（服务器的磁盘是临时的那种平台上，封面用到才取）
+fn asset_out(r: &Remote, a: &captae_core::library::Asset) -> Value {
+    let mut v = asset_json(a);
+    if v["hasThumb"] != true && a.thumb.as_deref().is_some_and(|t| r.0.core.stored(t).is_some()) {
+        v["hasThumb"] = json!(true);
+    }
+    v
+}
+
+/// 文件本地没有、已经传到对象存储了（自己部署的服务器把保存位置设成对象存储时）：回 302 指到限时地址，内容由对象存储直接给，
+/// 带不带 Range 都行。手机的客户端跟着跳过去（换了主机时不带设备令牌）。不在对象存储里回 None。
+/// 素材库里记着「在对象存储里」的路径都是保存位置和缩略图目录下面的，这里的路径又只来自素材库，不会给出别的东西
+async fn send_stored(r: &Remote, p: &std::path::Path, attach: bool) -> Option<Response> {
+    let core = &r.0.core;
+    core.stored(p)?;
+    Some(match core.file_url(p, attach).await {
+        Ok(Some(url)) => match HeaderValue::from_str(&url) {
+            // 地址有期限：不让中间的缓存把这次跳转记住
+            Ok(v) => Response::builder().status(StatusCode::FOUND).header(header::LOCATION, v).header(header::CACHE_CONTROL, "private, no-store").body(Body::empty()).unwrap_or_else(|_| not_found()),
+            Err(_) => not_found(),
+        },
+        Ok(None) => return None,
+        Err(e) => {
+            tracing::error!("没拿到素材文件的限时地址：{e:#}");
+            reply(StatusCode::BAD_GATEWAY, code::FAILED, tr!("服务器现在读不到存文件的地方，过一会儿再试"))
+        }
+    })
 }
 
 async fn thumb(State(r): St, id: Result<Path<u64>, axum::extract::rejection::PathRejection>, h: HeaderMap) -> Response {
@@ -530,7 +591,8 @@ async fn thumb(State(r): St, id: Result<Path<u64>, axum::extract::rejection::Pat
     };
     match a.thumb {
         Some(p) if p.is_file() => send_file(&p, &h, false).await,
-        _ => not_found(),
+        Some(p) => send_stored(&r, &p, false).await.unwrap_or_else(not_found),
+        None => not_found(),
     }
 }
 
@@ -541,7 +603,7 @@ async fn file(State(r): St, id: Result<Path<u64>, axum::extract::rejection::Path
         Err(e) => return e,
     };
     if !a.path.is_file() {
-        return not_found();
+        return send_stored(&r, &a.path, true).await.unwrap_or_else(not_found);
     }
     send_file(&a.path, &h, true).await
 }
@@ -551,7 +613,8 @@ async fn file(State(r): St, id: Result<Path<u64>, axum::extract::rejection::Path
 /// 取一条素材，文件要还在（时间轴、导出、播放都要读文件）。文件不在了回「找不到」，不把电脑上的路径带出去
 fn media_asset(r: &Remote, id: Result<Path<u64>, axum::extract::rejection::PathRejection>) -> Result<captae_core::library::Asset, Response> {
     let a = get_asset(r, id)?;
-    if !a.path.is_file() {
+    // 本地没有、在对象存储里的也算在（要读内容的操作会先把它取回临时盘）
+    if !a.path.is_file() && r.0.core.stored(&a.path).is_none() {
         return Err(not_found());
     }
     Ok(a)
@@ -672,7 +735,7 @@ async fn export_start(State(r): St, body: Bytes) -> Response {
     };
     let s = r.0.clone();
     match s.core.lib.get(b.id) {
-        Ok(Some(a)) if a.path.is_file() => {}
+        Ok(Some(a)) if a.path.is_file() || s.core.stored(&a.path).is_some() => {}
         Ok(_) => return not_found(),
         Err(e) => return fail(e),
     }

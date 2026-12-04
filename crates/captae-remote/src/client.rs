@@ -3,11 +3,13 @@
 //! - 配对：扫二维码（[`pair_qr`]，按二维码里的指纹钉死证书）或者 6 位数（[`pair_code`]，SPAKE2，看到的证书指纹绑进确认码）。
 //!   拿到的 [`Credentials`] 里有设备令牌，手机存进 iOS 钥匙串 / Android Keystore。
 //! - 之后每个连接都按指纹钉死证书（[`Client`]），不看系统根证书、不看主机名。
+//! - 自己部署的服务器（1.0 第 3 阶段）是另一种连法：[`pair_server`] 拿网页上二维码里的一次性配对值换令牌，[`Client::for_server`] 连它。
+//!   地址是一个 https 的域名，证书走系统的校验（不钉指纹），走手机上设的代理；别的（调接口、实时事件、断点续传）是同一份代码。
 //! - 实时事件（[`Client::subscribe`]）：WebSocket，断了自动重连（1、2、4… 最多 30 秒），每次连上先收一份任务快照；被撤销了就停。
 //! - 错误：服务端的回应变成 [`RemoteError`]（`code` 见 `proto::code`）；连不上、证书对不上另有代码（[`code`]）。
 //!   给人看的文字由 App 按代码自己写（这里的 message 只给开发者看，不跟界面语言走）。
 
-use crate::proto::{self, AddJob, ExportReq, LibQuery, PairLink, Paired, PhoneHello, SpakeFinish, SpakeStart, SpakeStarted};
+use crate::proto::{self, AddJob, ExportReq, LibQuery, PairLink, Paired, PhoneHello, ServerLink, ServerPaired, SpakeFinish, SpakeStart, SpakeStarted};
 use anyhow::{anyhow, Context, Result};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
@@ -31,6 +33,10 @@ pub mod code {
     pub const PAIR_MISMATCH: &str = "PAIR_MISMATCH";
     /// 二维码不是 Captae 的
     pub const BAD_LINK: &str = "BAD_LINK";
+    /// 服务器的证书这台手机不认（过期了、不是签给这个域名的、签它的机构系统不信）
+    pub const CERT_UNTRUSTED: &str = "CERT_UNTRUSTED";
+    /// 那个地址上不是能和手机说话的 Captae 服务器（地址不对，或者服务器上的 Captae 太旧，还没有给手机的入口）
+    pub const NOT_CAPTAE: &str = "NOT_CAPTAE";
 }
 
 /// 服务端回的错误，或者客户端认出来的几种情况
@@ -248,6 +254,8 @@ pub struct Client {
     http: reqwest::Client,
     /// 下文件用：没有总时长限制（只有读超时）
     dl: reqwest::Client,
+    /// 连的是自己部署的服务器（不是局域网里的电脑）
+    server: Option<ServerSide>,
 }
 
 /// 实时事件
@@ -276,7 +284,7 @@ impl Client {
         let http = http_client(&t, Some(Duration::from_secs(60)))?;
         let dl = http_client(&t, None)?;
         let host = creds.hosts.first().cloned().unwrap_or_default();
-        Ok(Client { creds: Mutex::new(creds), host: Mutex::new(host), tls: t, http, dl })
+        Ok(Client { creds: Mutex::new(creds), host: Mutex::new(host), tls: t, http, dl, server: None })
     }
 
     /// 建好客户端并找一个连得上的地址（挨个试 `GET /v1/me`）。连上的地址排到第一个（`credentials()` 拿去存）
@@ -288,6 +296,11 @@ impl Client {
 
     /// 重新找地址（换了 Wi-Fi、电脑换了地址、Bonjour 发现了新地址以后）
     pub async fn reconnect(&self) -> Result<Value> {
+        // 服务器只有一个地址：问一次 `/v1/me`（按用量计费的平台上第一下要把实例叫醒，等得久一点）
+        if let Some(s) = &self.server {
+            let r = self.http.get(format!("{}/v1/me", s.origin)).timeout(Duration::from_secs(20)).bearer_auth(self.token()).send().await.map_err(|e| self.err(e))?;
+            return self.json(r).await;
+        }
         let (hosts, port) = {
             let c = self.creds.lock().unwrap();
             (c.hosts.clone(), c.port)
@@ -298,7 +311,7 @@ impl Client {
             match r {
                 Ok(r) => {
                     // 401（被撤销）等服务端的回答直接交出去：地址是对的
-                    let v = json_of(r).await;
+                    let v = self.json(r).await;
                     *self.host.lock().unwrap() = h.clone();
                     let mut c = self.creds.lock().unwrap();
                     c.hosts.retain(|x| *x != h);
@@ -306,7 +319,7 @@ impl Client {
                     return v;
                 }
                 Err(e) => {
-                    last = send_err(&self.tls, e);
+                    last = self.err(e);
                     if error_code(&last) == Some(code::CERT_MISMATCH) {
                         break;
                     }
@@ -338,17 +351,37 @@ impl Client {
     }
 
     fn base(&self) -> String {
+        if let Some(s) = &self.server {
+            return s.origin.clone();
+        }
         proto::base_url(&self.host.lock().unwrap(), self.creds.lock().unwrap().port)
     }
 
+    /// 发请求出错 → 带代码的错误（两种连法各有各的认法）
+    fn err(&self, e: reqwest::Error) -> anyhow::Error {
+        match &self.server {
+            Some(_) => server_err(e),
+            None => send_err(&self.tls, e),
+        }
+    }
+
+    /// 回应 → JSON（[`json_of`]）。连服务器时中间那层（反向代理、平台）回的 502 / 503 / 504 当成连不上
+    async fn json(&self, r: reqwest::Response) -> Result<Value> {
+        let v = json_of(r).await;
+        if self.server.is_some() {
+            return v.map_err(gateway_as_unreachable);
+        }
+        v
+    }
+
     async fn get(&self, path: &str) -> Result<Value> {
-        let r = self.http.get(format!("{}{path}", self.base())).bearer_auth(self.token()).send().await.map_err(|e| send_err(&self.tls, e))?;
-        json_of(r).await
+        let r = self.http.get(format!("{}{path}", self.base())).bearer_auth(self.token()).send().await.map_err(|e| self.err(e))?;
+        self.json(r).await
     }
 
     async fn post(&self, path: &str, body: &Value) -> Result<Value> {
-        let r = self.http.post(format!("{}{path}", self.base())).bearer_auth(self.token()).json(body).send().await.map_err(|e| send_err(&self.tls, e))?;
-        json_of(r).await
+        let r = self.http.post(format!("{}{path}", self.base())).bearer_auth(self.token()).json(body).send().await.map_err(|e| self.err(e))?;
+        self.json(r).await
     }
 
     /// `{device, name, computer, version}`
@@ -367,8 +400,8 @@ impl Client {
     }
 
     async fn put(&self, path: &str, body: &Value) -> Result<Value> {
-        let r = self.http.put(format!("{}{path}", self.base())).bearer_auth(self.token()).json(body).send().await.map_err(|e| send_err(&self.tls, e))?;
-        json_of(r).await
+        let r = self.http.put(format!("{}{path}", self.base())).bearer_auth(self.token()).json(body).send().await.map_err(|e| self.err(e))?;
+        self.json(r).await
     }
 
     // ---- 1.0 第 4 阶段：剪辑方案、时间轴、导出、能不能放。都要电脑报了对应的能力才调
@@ -391,9 +424,9 @@ impl Client {
     /// 时间轴的一张小图（JPEG）：`tier_ms` 是哪一级（相邻两张隔多少毫秒），`idx` 是这一级里的第几张
     pub async fn frame(&self, id: i64, tier_ms: u64, idx: u64) -> Result<Vec<u8>> {
         let url = format!("{}/v1/library/{id}/frame?tier={tier_ms}&idx={idx}", self.base());
-        let r = self.http.get(url).bearer_auth(self.token()).send().await.map_err(|e| send_err(&self.tls, e))?;
+        let r = self.http.get(url).bearer_auth(self.token()).send().await.map_err(|e| self.err(e))?;
         if !r.status().is_success() {
-            return Err(json_of(r).await.err().unwrap_or_else(|| anyhow!("no frame")));
+            return Err(self.json(r).await.err().unwrap_or_else(|| anyhow!("no frame")));
         }
         Ok(r.bytes().await?.to_vec())
     }
@@ -485,8 +518,8 @@ impl Client {
                 }
             }
         }
-        let r = self.http.get(u).bearer_auth(self.token()).send().await.map_err(|e| send_err(&self.tls, e))?;
-        json_of(r).await
+        let r = self.http.get(u).bearer_auth(self.token()).send().await.map_err(|e| self.err(e))?;
+        self.json(r).await
     }
 
     /// 素材库：`{items: [...], total}`
@@ -515,9 +548,9 @@ impl Client {
 
     /// 素材的封面（JPEG）
     pub async fn thumb(&self, id: i64) -> Result<Vec<u8>> {
-        let r = self.http.get(format!("{}/v1/library/{id}/thumb", self.base())).bearer_auth(self.token()).send().await.map_err(|e| send_err(&self.tls, e))?;
+        let r = self.http.get(format!("{}/v1/library/{id}/thumb", self.base())).bearer_auth(self.token()).send().await.map_err(|e| self.err(e))?;
         if !r.status().is_success() {
-            return Err(json_of(r).await.unwrap_err());
+            return Err(self.json(r).await.unwrap_err());
         }
         Ok(r.bytes().await?.to_vec())
     }
@@ -535,9 +568,9 @@ impl Client {
             .header("range", format!("bytes={start}-{end}"))
             .send()
             .await
-            .map_err(|e| send_err(&self.tls, e))?;
+            .map_err(|e| self.err(e))?;
         if r.status().as_u16() != 206 {
-            return Err(json_of(r).await.err().unwrap_or_else(|| anyhow!("server ignored Range")));
+            return Err(self.json(r).await.err().unwrap_or_else(|| anyhow!("server ignored Range")));
         }
         let total = total_of(r.headers()).unwrap_or(0);
         Ok((r.bytes().await?.to_vec(), total))
@@ -559,7 +592,7 @@ impl Client {
                 req = req.header("range", format!("bytes={have}-")).header("if-range", t.trim());
             }
         }
-        let mut r = req.send().await.map_err(|e| send_err(&self.tls, e))?;
+        let mut r = req.send().await.map_err(|e| self.err(e))?;
         let st = r.status().as_u16();
         if st == 416 && have > 0 {
             // 已经下完了
@@ -567,7 +600,7 @@ impl Client {
             return Ok(have);
         }
         if st != 200 && st != 206 {
-            return Err(json_of(r).await.unwrap_err());
+            return Err(self.json(r).await.unwrap_err());
         }
         if let Some(t) = r.headers().get("etag").and_then(|v| v.to_str().ok()) {
             tokio::fs::write(&tag_file, t).await?;
@@ -586,7 +619,7 @@ impl Client {
             (f, 0, r.content_length().unwrap_or(0))
         };
         progress(got, total);
-        while let Some(chunk) = r.chunk().await.map_err(|e| send_err(&self.tls, e))? {
+        while let Some(chunk) = r.chunk().await.map_err(|e| self.err(e))? {
             f.write_all(&chunk).await?;
             got += chunk.len() as u64;
             progress(got, total);
@@ -615,49 +648,33 @@ impl Client {
     }
 
     async fn event_loop(self: Arc<Self>, tx: mpsc::Sender<RemoteEvent>, max_wait: Duration) {
-        use futures_util::StreamExt;
-        use tokio_tungstenite::tungstenite::Message;
         let mut wait = Duration::from_secs(1);
         loop {
-            let reason = match self.ws_connect().await {
-                Ok(mut ws) => {
-                    wait = Duration::from_secs(1);
-                    if tx.send(RemoteEvent::Connected).await.is_err() {
-                        return;
-                    }
-                    loop {
-                        // 电脑每 20 秒 ping 一次：60 秒什么都没收到就当断了
-                        match tokio::time::timeout(Duration::from_secs(60), ws.next()).await {
-                            Err(_) => break "no message for 60s".to_string(),
-                            Ok(None) => break "closed".to_string(),
-                            Ok(Some(Err(e))) => break e.to_string(),
-                            Ok(Some(Ok(Message::Close(f)))) => {
-                                let c = f.as_ref().map(|f| u16::from(f.code)).unwrap_or(0);
-                                if c == proto::CLOSE_REVOKED {
-                                    let _ = tx.send(RemoteEvent::Revoked).await;
-                                    return;
-                                }
-                                break if c == proto::CLOSE_STOPPED { "the computer stopped accepting phones".into() } else { format!("closed ({c})") };
-                            }
-                            Ok(Some(Ok(Message::Text(t)))) => {
-                                if let Some(ev) = parse_event(t.as_str()) {
-                                    if tx.send(ev).await.is_err() {
-                                        return;
-                                    }
-                                }
-                            }
-                            Ok(Some(Ok(_))) => {}
-                        }
-                    }
-                }
+            // 两种连法连上以后是同一段（`pump`）：局域网的自己接 TLS（钉证书），服务器的走 reqwest 的升级
+            let opened = match &self.server {
+                Some(s) => match self.ws_upgrade(s).await {
+                    Ok(ws) => Ok(pump(ws, &tx, &mut wait).await),
+                    Err(e) => Err(e),
+                },
+                None => match self.ws_connect().await {
+                    Ok(ws) => Ok(pump(ws, &tx, &mut wait).await),
+                    Err(e) => Err(e),
+                },
+            };
+            let reason = match opened {
+                Ok(Some(reason)) => reason,
+                // 订阅丢掉了，或者被撤销了：不再连
+                Ok(None) => return,
                 Err(e) => {
                     // 升级时就被拒（401）：被撤销了
                     if error_code(&e) == Some(proto::code::UNAUTHORIZED) {
                         let _ = tx.send(RemoteEvent::Revoked).await;
                         return;
                     }
-                    // 连不上当前地址：换着地址再找
-                    let _ = self.reconnect().await;
+                    // 连不上当前地址：换着地址再找（服务器只有一个地址，不用换）
+                    if self.server.is_none() {
+                        let _ = self.reconnect().await;
+                    }
                     format!("{e:#}")
                 }
             };
@@ -733,5 +750,245 @@ impl Subscription {
 impl Drop for Subscription {
     fn drop(&mut self) {
         self.task.abort();
+    }
+}
+
+/// 一条连上的实时事件连接：先报「连上了」，再一条条往外交。回 None = 不用再连了（订阅丢掉了、被撤销了）；
+/// 回 Some(原因) = 断了，等一会儿再连。局域网的电脑和自己部署的服务器用的是同一段
+async fn pump<S>(mut ws: tokio_tungstenite::WebSocketStream<S>, tx: &mpsc::Sender<RemoteEvent>, wait: &mut Duration) -> Option<String>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    use futures_util::StreamExt;
+    use tokio_tungstenite::tungstenite::Message;
+    *wait = Duration::from_secs(1);
+    if tx.send(RemoteEvent::Connected).await.is_err() {
+        return None;
+    }
+    loop {
+        // 对面每 20 秒 ping 一次：60 秒什么都没收到就当断了
+        match tokio::time::timeout(Duration::from_secs(60), ws.next()).await {
+            Err(_) => return Some("no message for 60s".to_string()),
+            Ok(None) => return Some("closed".to_string()),
+            Ok(Some(Err(e))) => return Some(e.to_string()),
+            Ok(Some(Ok(Message::Close(f)))) => {
+                let c = f.as_ref().map(|f| u16::from(f.code)).unwrap_or(0);
+                if c == proto::CLOSE_REVOKED {
+                    let _ = tx.send(RemoteEvent::Revoked).await;
+                    return None;
+                }
+                return Some(if c == proto::CLOSE_STOPPED { "the computer stopped accepting phones".into() } else { format!("closed ({c})") });
+            }
+            Ok(Some(Ok(Message::Text(t)))) => {
+                if let Some(ev) = parse_event(t.as_str()) {
+                    if tx.send(ev).await.is_err() {
+                        return None;
+                    }
+                }
+            }
+            Ok(Some(Ok(_))) => {}
+        }
+    }
+}
+
+// ------------------------------------------------------------------ 自己部署的服务器（1.0 第 3 阶段）
+
+/// 手机记住的一台服务器：配对时拿到。令牌是秘密（钥匙串 / Keystore），其余可以放普通存储
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerCredentials {
+    /// 显示的名字（服务器的主机名）
+    pub name: String,
+    /// 服务器自己的编号：地址可以换，它不变。只有字母、数字、`-`、`_`（手机拿它当设备编号、缓存目录名的一部分）
+    pub id: String,
+    /// 对外地址，`https://主机[:端口]`
+    pub origin: String,
+    /// 设备令牌
+    pub token: String,
+    /// 服务器给这台手机编的号
+    pub device: String,
+}
+
+/// 连服务器时的几样设置（都由 App 那头定）
+#[derive(Debug, Clone, Default)]
+pub struct ServerOptions {
+    /// 手机上设的代理（`http://…`、`socks5://…`）。服务器在公网上，和下载走同一条路；局域网的电脑不走代理
+    pub proxy: Option<String>,
+    /// iOS / Android：用系统的证书校验（Android 上要 App 先把它初始化好）。false 时用编进程序的那份根证书。
+    /// 别的系统上没有这一项的事，一律是编进程序的根证书
+    pub platform_tls: bool,
+}
+
+struct ServerSide {
+    origin: String,
+    /// 实时事件用：只说 HTTP/1.1（升级成 WebSocket 要它），没有读超时（连接要一直开着）
+    ws: reqwest::Client,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Use {
+    /// 调接口：一次请求最多 60 秒
+    Api,
+    /// 下文件：没有总时长限制
+    Download,
+    /// 实时事件
+    Events,
+}
+
+/// 连服务器的 HTTP 客户端。和连电脑的不一样的地方：只发 https（跟着跳转时也是：对象存储的限时地址）、
+/// 证书走系统的校验、走手机上设的代理、连接等得久一点（公网，按用量计费的平台上第一下还要把实例叫醒）。
+/// 跟着跳转到别的主机时 reqwest 不带 `Authorization`：设备令牌只给服务器自己
+fn server_http(o: &ServerOptions, usage: Use) -> Result<reqwest::Client> {
+    let mut b = reqwest::Client::builder().https_only(true).connect_timeout(Duration::from_secs(12)).user_agent(concat!("Captae-Remote/", env!("CARGO_PKG_VERSION")));
+    b = match o.proxy.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+        Some(p) => b.proxy(reqwest::Proxy::all(p).map_err(|e| anyhow!("bad proxy: {e}"))?),
+        None => b.no_proxy(),
+    };
+    b = match usage {
+        Use::Api => b.read_timeout(Duration::from_secs(30)).timeout(Duration::from_secs(60)),
+        Use::Download => b.read_timeout(Duration::from_secs(30)),
+        Use::Events => b.http1_only(),
+    };
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    if o.platform_tls {
+        match platform_tls() {
+            Some(tls) => b = b.use_preconfigured_tls(tls),
+            None => tracing::warn!("系统的证书校验用不了，连服务器时退回编进程序的根证书"),
+        }
+    }
+    #[cfg(feature = "test-roots")]
+    for der in TEST_ROOTS.lock().unwrap().iter() {
+        b = b.add_root_certificate(reqwest::Certificate::from_der(der)?);
+    }
+    Ok(b.build()?)
+}
+
+/// 用系统证书校验的 rustls 配置（和核心库下载时用的是同一种）：用户在系统里装的、撤掉的根证书都跟着系统走。
+/// Android 上 App 自己的网络安全配置也管得到（正式版不认用户装的证书）
+#[cfg(any(target_os = "ios", target_os = "android"))]
+fn platform_tls() -> Option<rustls::ClientConfig> {
+    use rustls_platform_verifier::BuilderVerifierExt;
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let b = rustls::ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions().ok()?.with_platform_verifier().ok()?;
+    let mut c = b.with_no_client_auth();
+    c.alpn_protocols = vec![b"http/1.1".to_vec()];
+    Some(c)
+}
+
+/// 测试用的根证书（DER）。只在开了 `test-roots` 的构建里有
+#[cfg(feature = "test-roots")]
+static TEST_ROOTS: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
+
+/// 让这个进程里之后建的、连服务器的客户端另外信这张根证书（DER）。只给测试用
+#[cfg(feature = "test-roots")]
+pub fn trust_test_root(der: &[u8]) {
+    let mut g = TEST_ROOTS.lock().unwrap();
+    if !g.iter().any(|x| x == der) {
+        g.push(der.to_vec());
+    }
+}
+
+/// 连服务器时发请求出错：证书不认说证书不认，连不上、超时是连不上
+fn server_err(e: reqwest::Error) -> anyhow::Error {
+    // 证书的错在错误链的里面（reqwest → hyper → io → rustls），按调试输出里的字样认
+    let text = format!("{e:?}");
+    if text.contains("InvalidCertificate") || text.contains("certificate") || text.contains("UnknownIssuer") {
+        return local_err(code::CERT_UNTRUSTED, "this phone does not trust the server's certificate");
+    }
+    if e.is_connect() || e.is_timeout() {
+        return local_err(code::UNREACHABLE, &format!("cannot reach the server: {e}"));
+    }
+    anyhow::Error::new(e)
+}
+
+/// 中间那一层（反向代理、Cloudflare、平台）说后面的服务器不在：当成连不上，不当成服务器拒绝了这个请求。
+/// 服务器自己在「让手机连接」关着时回的也是 503
+fn gateway_status(st: u16) -> bool {
+    matches!(st, 502 | 503 | 504 | 520..=524)
+}
+
+fn gateway_as_unreachable(e: anyhow::Error) -> anyhow::Error {
+    match remote_error(&e) {
+        Some(r) if gateway_status(r.status) => local_err(code::UNREACHABLE, &format!("the server is not answering ({})", r.status)),
+        _ => e,
+    }
+}
+
+/// 服务器给的编号能不能当设备编号用（它会进文件路径：封面缓存的目录）：只许字母、数字、`-`、`_`，8 到 64 个
+fn id_ok(id: &str) -> bool {
+    (8..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// 和服务器配对：拿网页上「设置 › 手机」二维码里的一次性配对值换设备令牌
+pub async fn pair_server(link: &ServerLink, phone: &PhoneHello, opts: &ServerOptions) -> Result<ServerCredentials> {
+    let origin = proto::server_origin(&link.origin).ok_or_else(|| local_err(code::BAD_LINK, "the server address must be https"))?;
+    let http = server_http(opts, Use::Api)?;
+    let body = json!({"code": link.code, "name": phone.name, "platform": phone.platform});
+    let r = http.post(format!("{origin}/v1/pair")).json(&body).send().await.map_err(server_err)?;
+    let st = r.status();
+    let v: Value = r.json().await.unwrap_or(Value::Null);
+    let not_captae = || local_err(code::NOT_CAPTAE, "this address does not answer like a Captae server that phones can pair with");
+    if !st.is_success() {
+        // 服务器自己拒绝的带着代码；没有代码的是别的东西在回话（太旧的 Captae 回的是登录页，别的网站回的是它自己的 404）
+        let Some(c) = v["code"].as_str() else {
+            return Err(if gateway_status(st.as_u16()) { local_err(code::UNREACHABLE, &format!("the server is not answering ({st})")) } else { not_captae() });
+        };
+        let e = RemoteError { status: st.as_u16(), code: c.to_string(), message: v["error"].as_str().unwrap_or("request failed").to_string(), fail: None, left: v["left"].as_u64().map(|n| n as u32) };
+        return Err(gateway_as_unreachable(anyhow::Error::new(e)));
+    }
+    let p: ServerPaired = serde_json::from_value(v).map_err(|_| not_captae())?;
+    if p.token.is_empty() || !id_ok(&p.id) {
+        return Err(not_captae());
+    }
+    let name = if p.name.trim().is_empty() { link.name.clone() } else { p.name.chars().filter(|c| !c.is_control()).take(80).collect() };
+    Ok(ServerCredentials { name, id: p.id, origin, token: p.token, device: p.device })
+}
+
+impl Client {
+    /// 连一台配对过的服务器（不联网）。之后的用法和连电脑一样
+    pub fn for_server(creds: ServerCredentials, opts: &ServerOptions) -> Result<Client> {
+        let origin = proto::server_origin(&creds.origin).ok_or_else(|| local_err(code::BAD_LINK, "the server address must be https"))?;
+        let u = url::Url::parse(&origin)?;
+        let host = u.host_str().unwrap_or_default().to_string();
+        let port = u.port().unwrap_or(443);
+        let (http, dl, ws) = (server_http(opts, Use::Api)?, server_http(opts, Use::Download)?, server_http(opts, Use::Events)?);
+        // 里面沿用连电脑时那一份配对信息的样子：`fp` 的位置放服务器的编号，地址只有一个
+        let lan = Credentials { name: creds.name, fp: creds.id, hosts: vec![host.clone()], port, token: creds.token, device: creds.device };
+        Ok(Client { creds: Mutex::new(lan), host: Mutex::new(host), tls: tls(None), http, dl, server: Some(ServerSide { origin, ws }) })
+    }
+
+    /// 连的是自己部署的服务器（不是局域网里的电脑）
+    pub fn is_server(&self) -> bool {
+        self.server.is_some()
+    }
+
+    /// 服务器的实时事件：用同一个 HTTP 客户端发升级请求（证书校验、代理都是它那一套），升级好的连接交给 tungstenite
+    async fn ws_upgrade(&self, s: &ServerSide) -> Result<tokio_tungstenite::WebSocketStream<reqwest::Upgraded>> {
+        use tokio_tungstenite::tungstenite::handshake::{client::generate_key, derive_accept_key};
+        use tokio_tungstenite::tungstenite::protocol::Role;
+        let key = generate_key();
+        let r = s
+            .ws
+            .get(format!("{}/v1/events", s.origin))
+            .bearer_auth(self.token())
+            .header("connection", "Upgrade")
+            .header("upgrade", "websocket")
+            .header("sec-websocket-version", "13")
+            .header("sec-websocket-key", &key)
+            .send()
+            .await
+            .map_err(server_err)?;
+        let st = r.status().as_u16();
+        if st != 101 {
+            // 只有服务器自己说「没配对 / 被断开了」才算被撤销；中间那层回的 401、5xx 都只是这次没连上
+            let v: Value = r.json().await.unwrap_or(Value::Null);
+            let code = v["code"].as_str().unwrap_or("FAILED").to_string();
+            return Err(anyhow::Error::new(RemoteError { status: st, code, message: format!("events refused ({st})"), fail: None, left: None }));
+        }
+        let accept = r.headers().get("sec-websocket-accept").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+        if accept != derive_accept_key(key.as_bytes()) {
+            return Err(anyhow!("bad websocket accept key"));
+        }
+        let up = r.upgrade().await.map_err(server_err)?;
+        Ok(tokio_tungstenite::WebSocketStream::from_raw_socket(up, Role::Client, None).await)
     }
 }

@@ -118,8 +118,13 @@ fn read_probe(v: &Value, bytes: u64) -> Playable {
     Playable { play, reason, container, video: vc, video_tag: vt, pix_fmt: pf, audio: ac, bytes }
 }
 
-fn stamp(p: &Path) -> u64 {
-    std::fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0)
+/// 文件的修改时间（秒）。对象存储下（自己部署的服务器）本地那一份传上去以后就删了：用库里记着的修改时间。
+/// 取回临时盘时修改时间会放回原来的，所以本地有没有这一份，算出来的是同一个数（换封装的缓存按它起名）
+fn stamp_of(core: &Core, p: &Path) -> u64 {
+    match std::fs::metadata(p) {
+        Ok(m) => m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0),
+        Err(_) => core.stored(p).map(|s| (s.mtime.max(0) / 1000) as u64).unwrap_or(0),
+    }
 }
 
 /// 最近判断过的（按文件和它的修改时间）：播放、拖进度条时不用每次再读一遍文件头
@@ -128,14 +133,19 @@ static JUDGED: Mutex<Option<HashMap<(PathBuf, u64), Playable>>> = Mutex::new(Non
 /// 手机的系统播放器能不能放这条素材
 pub async fn playable(core: &Core, id: i64) -> Result<Playable> {
     let (_, p) = asset_path(core, id)?;
-    let key = (p.clone(), stamp(&p));
+    let key = (p.clone(), stamp_of(core, &p));
     if let Some(hit) = JUDGED.lock().unwrap().as_ref().and_then(|m| m.get(&key).cloned()) {
         return Ok(hit);
     }
     let mut c = core.toolbox().command(Tool::Ffprobe)?;
-    c.args(["-v", "error", "-print_format", "json", "-show_entries", "format=format_name:stream=codec_type,codec_name,codec_tag_string,pix_fmt:stream_disposition=attached_pic"]).arg(&p);
+    c.args(["-v", "error", "-print_format", "json", "-show_entries", "format=format_name:stream=codec_type,codec_name,codec_tag_string,pix_fmt:stream_disposition=attached_pic"]);
+    // 文件在对象存储里、本地没有：让 ffprobe 直接读那边（它只读文件头那几段），不为了看一眼编码把整个文件取回来
+    match core.tool_url(&p).filter(|_| !p.is_file()) {
+        Some(url) => c.arg(url),
+        None => c.arg(&p),
+    };
     let out = crate::tools::run_ok(c).await.map_err(|_| anyhow!(tr!("读取文件信息失败")))?;
-    let bytes = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+    let bytes = core.file_len(&p).unwrap_or(0);
     let r = read_probe(&serde_json::from_slice(&out)?, bytes);
     let mut g = JUDGED.lock().unwrap();
     let m = g.get_or_insert_with(HashMap::new);
@@ -170,7 +180,7 @@ struct Prep {
 static RUNNING: Mutex<Option<HashMap<PathBuf, Arc<Mutex<Prep>>>>> = Mutex::new(None);
 
 fn cache_of(core: &Core, id: i64, src: &Path) -> PathBuf {
-    core.paths.thumbs.join("play").join(format!("{id}-{}.mp4", stamp(src)))
+    core.paths.thumbs.join("play").join(format!("{id}-{}.mp4", stamp_of(core, src)))
 }
 
 /// 太久没人放的删掉
@@ -225,6 +235,11 @@ pub async fn prepare(core: &Core, id: i64) -> Result<Prepared> {
     let (core, hevc, duration) = (core.clone(), info.video.as_deref() == Some("hevc"), a.duration);
     tokio::spawn(async move {
         let tools = core.toolbox();
+        // 对象存储下先把原文件取回临时盘，换完才放手（本地卷什么都不做）。取不回来就照下面「没换成」的路走
+        let held = core.hold(&src).await;
+        if let Err(e) = &held {
+            tracing::warn!("换封装给手机放：素材 {id} 的文件没取回来：{e:#}");
+        }
         // 先写到旁边、写完再改名：换到一半 Captae 退出时不会留下半份被当成换好的
         let tmp = out.with_extension("part.mp4");
         let pre: Vec<String> = vec!["-i".into(), src.display().to_string()];
@@ -255,6 +270,7 @@ pub async fn prepare(core: &Core, id: i64) -> Result<Prepared> {
                 state.lock().unwrap().err = Some(tr!("这条素材没能换成手机能放的封装"));
             }
         }
+        drop(held);
     });
     Ok(Prepared { state: "running", pct: 0.0, bytes: None })
 }

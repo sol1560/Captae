@@ -34,6 +34,8 @@ pub enum Gate {
     Passkey,
     Recovery,
     Password,
+    /// 手机拿配对值来换令牌（`phone.rs`）
+    Pair,
 }
 
 impl Gate {
@@ -43,6 +45,7 @@ impl Gate {
             Gate::Passkey => "passkey",
             Gate::Recovery => "recovery",
             Gate::Password => "password",
+            Gate::Pair => "pair",
         }
     }
     /// 进不进全局那一道

@@ -8,18 +8,22 @@ publish = false
 
 [features]
 default = ["server", "client"]
+# 只有给手机的那套白名单路由（`/v1/*`），寄在别的程序里用：自己部署的服务器（crates/captae-server）把它挂进自己的路由，
+# 认人、配对、https 都由那个程序管（`Remote::hosted`）。不带自签证书、Bonjour、局域网地址这几样
+host = ["dep:captae-core", "dep:axum", "dep:tokio-util"]
 # 桌面端：局域网 HTTPS 服务、自签证书、配对、Bonjour 广播（交给系统的 mDNSResponder，不用 mdns-sd，见 server/bonjour.rs）。依赖 captae-core（不开它的 desktop 特性，桌面端自己会开）
 server = [
-  "dep:captae-core",
-  "dep:axum",
+  "host",
   "dep:tokio-rustls",
   "dep:rustls",
   "dep:rcgen",
   "dep:if-addrs",
-  "dep:tokio-util",
 ]
-# 手机端（crates/captae-mobile 用）：按指纹钉死证书连接、调接口、订阅事件、断线重连。不依赖 captae-core
+# 手机端（crates/captae-mobile 用）：按指纹钉死证书连接、调接口、订阅事件、断线重连。不依赖 captae-core。
+# 连自己部署的服务器时走系统的证书校验（iOS / Android 上是 rustls-platform-verifier，见下面）
 client = ["dep:reqwest", "dep:tokio-rustls", "dep:rustls", "dep:tokio-tungstenite", "dep:futures-util"]
+# 只给测试用：连服务器时另外信一张测试的根证书，外加一个在本机起 https 的小帮手（`testing`）。正式的构建不开
+test-roots = ["client", "server"]
 # 用 Rust 做 Bonjour 发现（mdns-sd 自己收发组播）。iOS 上要 Apple 特批的组播权限，所以 iOS 不开它，改用系统的 NWBrowser；
 # Android、电脑上的测试可以开。见 CLIENT.md
 discover = ["client", "dep:mdns-sd"]
@@ -59,6 +63,11 @@ futures-util = { version = "0.3", optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"], optional = true }
 # WebSocket（MIT）。TLS 自己接好再交给它（client_async），它不用带 TLS 特性
 tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"], optional = true }
+
+# 连自己部署的服务器：系统的证书校验（MIT OR Apache-2.0），和核心库用的是同一个版本。只在手机上用；
+# 别的系统上（电脑上跑的测试）用 reqwest 自带的那份根证书
+[target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
+rustls-platform-verifier = "0.7.1"
 
 [dev-dependencies]
 tempfile = "3"

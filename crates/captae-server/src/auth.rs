@@ -268,7 +268,8 @@ impl Auth {
             db.execute("DELETE FROM server_sessions WHERE expires_at <= ?1", [t])?;
             let mut st = db.prepare("SELECT hash, via, passkey_id, expires_at, last_seen FROM server_sessions")?;
             let sessions: HashMap<String, Session> = st.query_map([], |r| Ok((r.get(0)?, Session { via: r.get(1)?, passkey_id: r.get(2)?, expires_at: r.get(3)?, last_seen: r.get(4)? })))?.filter_map(Result::ok).collect();
-            let mut st = db.prepare("SELECT hash, id, scope, browser, os, version, created_at, last_seen FROM server_devices")?;
+            // 范围 phone 的是手机，归 `phone.rs` 管（它们到不了 `/ext/`，也不出现在插件的列表里）
+            let mut st = db.prepare("SELECT hash, id, scope, browser, os, version, created_at, last_seen FROM server_devices WHERE scope <> 'phone'")?;
             let devices: HashMap<String, Device> = st
                 .query_map([], |r| Ok((r.get(0)?, Device { id: r.get(1)?, scope: r.get(2)?, browser: r.get(3)?, os: r.get(4)?, version: r.get(5)?, added_at: r.get(6)?, last_seen: r.get(7)? })))?
                 .filter_map(Result::ok)

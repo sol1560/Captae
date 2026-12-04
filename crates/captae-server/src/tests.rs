@@ -475,7 +475,7 @@ async fn everything_needs_a_session_except_the_allow_list() {
         // 不管是哪种回应，里面都没有主界面的东西
         assert!(!r.text.contains("MAIN-APP"), "{m} {p}");
     }
-    // 白名单就是这几个：健康检查、登录页要问的状态、登录的八个地址；另外是 /_login/ 下面的文件（只读）
+    // 白名单就是这几个：健康检查、登录页要问的状态、登录的八个地址、手机拿配对值换令牌的那一个；另外是 /_login/ 下面的文件（只读）
     public.sort();
     assert_eq!(
         public,
@@ -491,6 +491,7 @@ async fn everything_needs_a_session_except_the_allow_list() {
             "POST /auth/password/login",
             "POST /auth/password/setup",
             "POST /auth/recovery",
+            "POST /v1/pair",
         ]
     );
     // /_login/ 下面想绕出去的写法落不到主界面的文件上。客户端会把 .. 规整掉，所以直接往连接里写原始的请求行
@@ -1674,4 +1675,467 @@ async fn busy_is_only_for_the_one_holding_the_key() {
     let t2 = start(PW).await;
     assert_eq!(t2.client().send("GET", "/internal/busy", None, &[("x-captae-internal", KEY)]).await.status, 401);
     assert_eq!(t2.client().send("GET", "/internal/busy", None, &[("x-captae-internal", "")]).await.status, 401);
+}
+
+// ------------------------------------------------------------------ 手机（phone.rs）
+
+/// 手机这一段用的服务器：不写死对外地址，前面「有一层自己的反向代理」（`CAPTAE_TRUST_PROXY=1`）。
+/// 对外地址按请求的 Host 和 `X-Forwarded-Proto` 认、来源地址按 `X-Forwarded-For` 认，
+/// 测试里用这几个头装成从 https 的域名、从不同的来源进来的
+async fn start_phone(extra: &[(&str, &str)]) -> T {
+    let mut vars = PW.to_vec();
+    vars.push(("CAPTAE_TRUST_PROXY", "1"));
+    vars.extend_from_slice(extra);
+    start_at(tempfile::tempdir().unwrap(), &vars, |c| c.origin = None).await
+}
+
+/// 从 `https://captae.test` 进来的请求带的头
+const HTTPS: &[(&str, &str)] = &[("host", "captae.test"), ("x-forwarded-proto", "https")];
+
+/// 主人在 https 的页面上调一条命令
+async fn web_cmd(owner: &C, cmd: &str, args: Value) -> R {
+    owner.send("POST", &format!("/api/{cmd}"), Some(args), HTTPS).await
+}
+
+/// 手机拿配对值来换令牌，来源地址是第 `from` 个
+async fn phone_pair(c: &C, code: &str, from: u32) -> R {
+    let ip = ip(from).to_string();
+    c.send("POST", "/v1/pair", Some(json!({"code": code, "name": "Sol 的 iPhone", "platform": "ios"})), &[("host", "captae.test"), ("x-forwarded-proto", "https"), ("x-forwarded-for", &ip)]).await
+}
+
+/// 二维码里的内容 → 配对链接
+fn server_link(v: &Value) -> captae_remote::proto::ServerLink {
+    captae_remote::proto::ServerLink::parse(v["uri"].as_str().unwrap()).unwrap_or_else(|| panic!("不是服务器的配对二维码：{v}"))
+}
+
+/// 配对值的几种回应（没开、猜错、限速、用过、过期）；手机的令牌只到得了 `/v1/*`，白名单以外的一律 403；
+/// 加任务带了不许带的字段整个拒掉；开关关着是 503；断开以后 401；重启以后还在
+#[tokio::test]
+async fn phones_pair_with_a_one_time_value_and_stay_in_their_lane() {
+    let t = start_phone(&[]).await;
+    let owner = t.owner().await;
+    let phone = t.client();
+
+    // ---- 默认关着：不出二维码，配对回「没有在显示」；没登录的调不了这几条命令
+    let st = web_cmd(&owner, "phone_status", json!({})).await.ok();
+    assert_eq!((st["enabled"].as_bool(), st["available"].as_bool(), st["running"].as_bool(), st["origin"].as_str(), st["name"].as_str()), (Some(false), Some(true), Some(false), Some("https://captae.test"), Some("captae.test")));
+    assert_eq!(st["devices"], json!([]));
+    assert_eq!(web_cmd(&owner, "phone_pairing", json!({})).await.status, 400);
+    let r = phone_pair(&phone, "whatever", 1).await;
+    assert_eq!((r.status, r.code()), (409, "PAIR_CLOSED".into()));
+    for cmd in ["phone_status", "phone_enable", "phone_pairing", "phone_revoke"] {
+        assert_eq!(web_cmd(&t.client(), cmd, json!({"on": true})).await.status, 401, "{cmd}");
+    }
+
+    // ---- 对外地址不是 https：说明原因，开关打不开，不出二维码
+    let st = owner.cmd("phone_status", json!({})).await.ok();
+    assert_eq!((st["available"].as_bool(), st["reason"].as_str(), st["running"].as_bool()), (Some(false), Some("http"), Some(false)));
+    assert_eq!(owner.cmd("phone_enable", json!({"on": true})).await.status, 400);
+    assert_eq!(owner.cmd("phone_pairing", json!({})).await.status, 400);
+    assert!(!t.srv.phones.enabled());
+
+    // ---- 打开，出二维码：对外地址和一个一次性的配对值，十分钟有效；再问还是同一个，「换一个」才换
+    let st = web_cmd(&owner, "phone_enable", json!({"on": true})).await.ok();
+    assert_eq!((st["enabled"].as_bool(), st["running"].as_bool()), (Some(true), Some(true)));
+    assert_eq!(web_cmd(&owner, "phone_enable", json!({})).await.status, 400, "要说清楚是开还是关");
+    let p1 = web_cmd(&owner, "phone_pairing", json!({})).await.ok();
+    let l1 = server_link(&p1);
+    assert_eq!((l1.origin.as_str(), l1.name.as_str(), l1.code.len()), ("https://captae.test", "captae.test", 22));
+    let left = p1["expiresAt"].as_i64().unwrap() - captae_core::util::now_ms();
+    assert!((9 * 60_000..=10 * 60_000).contains(&left), "{left}");
+    assert_eq!(server_link(&web_cmd(&owner, "phone_pairing", json!({})).await.ok()).code, l1.code);
+    let l2 = server_link(&web_cmd(&owner, "phone_pairing", json!({"refresh": true})).await.ok());
+    assert_ne!(l2.code, l1.code);
+
+    // ---- 猜错：403，同一个来源错到上限就锁；锁着时拿对的来也不验。换一个来源、拿对的：成
+    let r = phone_pair(&phone, &l1.code, 1).await;
+    assert_eq!((r.status, r.code()), (403, "PAIR_WRONG".into()), "换掉的那个不认了");
+    let mut last = None;
+    for _ in 1..IP_FAILS {
+        last = Some(phone_pair(&phone, "definitely-not-the-code", 1).await);
+    }
+    let last = last.unwrap();
+    assert_eq!((last.status, last.code(), last.json()["wait"].as_i64()), (403, "PAIR_WRONG".into(), Some(LOCK_BASE)));
+    let r = phone_pair(&phone, &l2.code, 1).await;
+    assert_eq!((r.status, r.code()), (429, "LOCKED".into()));
+    assert!(r.header("retry-after").parse::<i64>().unwrap() > 0);
+    // 格式不对的：多了字段、没有配对值
+    for bad in [json!({"code": l2.code, "name": "x", "platform": "ios", "scope": "extension"}), json!({"name": "x"}), json!([1, 2])] {
+        let r = phone.send("POST", "/v1/pair", Some(bad), HTTPS).await;
+        assert_eq!((r.status, r.code()), (400, "BAD_REQUEST".into()));
+    }
+    let got = phone_pair(&phone, &l2.code, 2).await.ok();
+    let token = got["token"].as_str().unwrap().to_string();
+    assert!(token.starts_with("cpp_") && token.len() == 68);
+    assert_eq!(got["name"], "captae.test");
+    let server_id = got["id"].as_str().unwrap().to_string();
+    assert!(server_id.len() >= 8 && server_id.bytes().all(|b| b.is_ascii_alphanumeric()));
+    assert!(!t.db_text().contains(&token), "库里只有令牌的哈希");
+    assert!(!logs().contains(&token) && !logs().contains(&l2.code), "令牌和配对值不进日志");
+
+    // ---- 用过的：作废了（页面这时还没要新的，回「没有在显示」）
+    let r = phone_pair(&phone, &l2.code, 3).await;
+    assert_eq!((r.status, r.code()), (409, "PAIR_CLOSED".into()));
+    // ---- 过期的：410
+    let l3 = server_link(&web_cmd(&owner, "phone_pairing", json!({})).await.ok());
+    assert_ne!(l3.code, l2.code, "用过以后页面再要，是一个新的");
+    t.srv.phones.expire_pairing();
+    let r = phone_pair(&phone, &l3.code, 3).await;
+    assert_eq!((r.status, r.code()), (410, "PAIR_EXPIRED".into()));
+
+    // ---- 配对过的手机列得出来；它不是浏览器插件
+    let st = web_cmd(&owner, "phone_status", json!({})).await.ok();
+    let d = &st["devices"][0];
+    assert_eq!((d["name"].as_str(), d["platform"].as_str(), d["online"].as_bool(), st["devices"].as_array().unwrap().len()), (Some("Sol 的 iPhone"), Some("ios"), Some(false), 1));
+    assert_eq!(d["id"], got["device"]);
+    assert!(!st.to_string().contains(&token));
+    assert_eq!(owner.cmd("ext_devices", json!({})).await.ok(), json!([]));
+    assert_eq!(owner.cmd("extension_status", json!({})).await.ok()["connected"], false);
+
+    // ---- 手机的令牌到得了的：`/v1/*` 白名单里的
+    let bearer = format!("Bearer {token}");
+    let tok: &[(&str, &str)] = &[("authorization", &bearer)];
+    let me = phone.send("GET", "/v1/me", None, tok).await.ok();
+    assert_eq!((me["name"].as_str(), me["version"].as_str(), me["device"].as_str()), (Some("Sol 的 iPhone"), Some(crate::VERSION), d["id"].as_str()));
+    let info = phone.send("GET", "/v1/info", None, tok).await.ok();
+    assert_eq!((info["app"].as_str(), info["v"].as_u64()), (Some("captae"), Some(1)));
+    let caps: Vec<&str> = info["caps"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    for c in ["categories", "cues", "cues_search", "section", "edl", "timeline", "export", "playable"] {
+        assert!(caps.contains(&c), "{c}");
+    }
+    // 搜画面只在这台服务器现在真的搜得了时才报（测试里没有模型）
+    assert!(!caps.contains(&"frames_search"));
+    assert_eq!(phone.send("GET", "/v1/library", None, tok).await.ok(), json!({"items": [], "total": 0}));
+    assert_eq!(phone.send("GET", "/v1/jobs", None, tok).await.ok(), json!([]));
+    assert_eq!(phone.send("GET", "/v1/categories", None, tok).await.status, 200);
+    // 不带令牌、编的令牌：401（连这台服务器是哪一版都不说）
+    for h in [&[][..], &[("authorization", "Bearer cpp_nothing")]] {
+        for p in ["/v1/info", "/v1/me", "/v1/library", "/v1/events", "/v1/whatever"] {
+            let r = phone.send("GET", p, None, h).await;
+            assert_eq!((r.status, r.code()), (401, "UNAUTHORIZED".into()), "{p}");
+        }
+    }
+
+    // ---- 到不了的：主人的命令、文件、事件、上传、界面、给插件的地址、内部入口。拿手机的令牌去都是 401
+    for (m, p) in [
+        ("POST", "/api/boot"),
+        ("POST", "/api/set_settings"),
+        ("POST", "/api/phone_status"),
+        ("POST", "/api/phone_pairing"),
+        ("POST", "/api/library_query"),
+        ("POST", "/api/library_delete"),
+        ("GET", "/files?p=/etc/passwd"),
+        ("GET", "/events"),
+        ("POST", "/upload?name=a.mp4"),
+        ("GET", "/"),
+        ("GET", "/index.html"),
+        ("GET", "/v1"),
+        ("GET", "/ext/v1/me"),
+        ("POST", "/ext/v1/add"),
+        ("POST", "/ext/v1/cookies"),
+        ("GET", "/internal/busy"),
+        ("POST", "/auth/logout"),
+    ] {
+        let r = phone.send(m, p, (m == "POST").then(|| json!({"patch": {"blockInternal": false}, "url": "https://example.com/a.mp4"})), tok).await;
+        assert_eq!(r.status, 401, "{m} {p} → {} {}", r.status, r.text);
+        assert!(!r.text.contains("MAIN-APP"), "{m} {p}");
+    }
+    assert!(t.srv.core.block_internal());
+    // 反过来：会话 Cookie、插件的令牌到不了 `/v1/*`
+    assert_eq!(owner.get("/v1/me").await.status, 401);
+    assert_eq!(owner.get("/v1/library").await.status, 401);
+    {
+        use base64::Engine;
+        use sha2::Digest;
+        let verifier = "p".repeat(43);
+        let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(verifier.as_bytes()));
+        assert_eq!(owner.cmd("ext_approve", json!({"challenge": challenge, "browser": "Chrome", "os": "Mac", "version": "1.0.0"})).await.status, 200);
+        let ext_token = phone.post("/ext/v1/token", json!({"verifier": verifier})).await.ok()["token"].as_str().unwrap().to_string();
+        let ext_bearer = format!("Bearer {ext_token}");
+        assert_eq!(phone.send("GET", "/v1/me", None, &[("authorization", &ext_bearer)]).await.status, 401);
+        assert_eq!(phone.send("GET", "/ext/v1/me", None, &[("authorization", &ext_bearer)]).await.status, 200);
+        // 插件的列表里只有插件，手机的列表里只有手机
+        assert_eq!(owner.cmd("ext_devices", json!({})).await.ok().as_array().unwrap().len(), 1);
+        assert_eq!(web_cmd(&owner, "phone_status", json!({})).await.ok()["devices"].as_array().unwrap().len(), 1);
+    }
+
+    // ---- 白名单以外的一律 403（这份白名单和 captae-api 的 Lan 那张表是同一批事：手机在局域网和公网上能做的一样）
+    for (m, p) in [
+        ("GET", "/v1/settings"),
+        ("POST", "/v1/settings"),
+        ("GET", "/v1/cookies"),
+        ("GET", "/v1/logins"),
+        ("POST", "/v1/presets"),
+        ("DELETE", "/v1/library/1"),
+        ("POST", "/v1/library/1/remove"),
+        ("POST", "/v1/library/1/trash"),
+        ("POST", "/v1/library/import"),
+        ("POST", "/v1/tasks/convert"),
+        ("POST", "/v1/categories"),
+        ("POST", "/v1/subs"),
+        ("PUT", "/v1/jobs"),
+        ("GET", "/v1/files"),
+        ("GET", "/v1/"),
+        ("GET", "/v1/pair"),
+        ("POST", "/v1/pair/start"),
+        ("POST", "/v1/pair/finish"),
+        ("POST", "/v1/api/boot"),
+    ] {
+        let r = phone.send(m, p, (m != "GET").then(|| json!({})), tok).await;
+        assert_eq!((r.status, r.code()), (403, "NOT_ALLOWED".into()), "{m} {p} → {} {}", r.status, r.text);
+    }
+    // Lan 那张表里手机不能调的命令，在这里都没有对应的地址；手机能调的每一条都有
+    let lan: Vec<&str> = captae_api::COMMANDS.iter().filter(|c| c.entries.contains(&captae_api::Entry::Lan)).map(|c| c.name).collect();
+    assert_eq!(lan.len(), 14, "表变了的话，手机这头的地址要跟着对一遍");
+    for (cmd, m, p) in [("add_job", "POST", "/v1/jobs"), ("library_query", "GET", "/v1/library"), ("library_categories", "GET", "/v1/categories"), ("library_cues_search", "GET", "/v1/cues/search?q=x")] {
+        assert!(lan.contains(&cmd));
+        let r = phone.send(m, p, (m == "POST").then(|| json!({"url": "https://example.com/v.mp4"})), tok).await;
+        assert_ne!(r.status, 403, "{cmd}");
+    }
+
+    // ---- 加任务：只认那几个字段；带了保存位置、原始参数这类的整个拒掉（和局域网入口一样）
+    let before = t.srv.core.jobs().len();
+    for extra in [json!({"output_dir": "/etc"}), json!({"raw_args": ["--exec", "id"]}), json!({"headers": {"cookie": "x"}}), json!({"cookies": []}), json!({"origin": "ui"}), json!({"section": {"start": 1, "end": 2, "extra": true}})] {
+        let mut b = json!({"url": "https://example.com/a.mp4"});
+        b.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        let r = phone.send("POST", "/v1/jobs", Some(b), tok).await;
+        assert_eq!((r.status, r.code()), (400, "BAD_REQUEST".into()));
+    }
+    assert_eq!(phone.send("POST", "/v1/jobs", Some(json!({"url": "file:///etc/passwd"})), tok).await.status, 400);
+    assert_eq!(t.srv.core.jobs().len(), before, "被拒掉的一条都没加进去");
+    // 带「只下一段」的：任务带着起止时间，来源记成这台手机，回去的任务里没有服务器上的路径
+    let job = phone.send("POST", "/v1/jobs", Some(json!({"url": "http://127.0.0.1:9/clip.mp4", "quality": "720p", "section": {"start": 10, "end": 25}})), tok).await.ok();
+    assert!(job.get("path").is_none());
+    let j = t.srv.core.job(job["id"].as_u64().unwrap()).unwrap();
+    assert_eq!((j.req.origin.as_deref(), j.req.section.as_ref().map(|s| (s.start, s.end)), j.req.quality.as_deref()), (Some("remote:Sol 的 iPhone"), Some((10.0, Some(25.0))), Some("720p")));
+    assert!(j.req.output_dir.is_none());
+
+    // ---- 开关关着：配对还在，手机拿到的是 503（它那边是「离线」）；不出二维码；再打开又连得上
+    assert_eq!(web_cmd(&owner, "phone_enable", json!({"on": false})).await.ok()["devices"].as_array().unwrap().len(), 1);
+    let r = phone.send("GET", "/v1/me", None, tok).await;
+    assert_eq!((r.status, r.code()), (503, "OFF".into()));
+    assert_eq!(phone.send("GET", "/v1/me", None, &[]).await.status, 401);
+    assert_eq!(web_cmd(&owner, "phone_pairing", json!({})).await.status, 400);
+    web_cmd(&owner, "phone_enable", json!({"on": true})).await.ok();
+    assert_eq!(phone.send("GET", "/v1/me", None, tok).await.status, 200);
+
+    // ---- 再配一台，断开第一台：它马上是 401，另一台不受影响
+    let l4 = server_link(&web_cmd(&owner, "phone_pairing", json!({})).await.ok());
+    let second = phone.send("POST", "/v1/pair", Some(json!({"code": l4.code, "name": "", "platform": "android"})), HTTPS).await.ok();
+    assert_eq!(second["id"], server_id.as_str(), "服务器自己的编号不变");
+    let bearer2 = format!("Bearer {}", second["token"].as_str().unwrap());
+    let tok2: &[(&str, &str)] = &[("authorization", &bearer2)];
+    assert_eq!(web_cmd(&owner, "phone_revoke", json!({"id": "nothing"})).await.status, 400);
+    let st = web_cmd(&owner, "phone_revoke", json!({"id": d["id"]})).await.ok();
+    assert_eq!(st["devices"].as_array().unwrap().len(), 1);
+    assert_eq!(st["devices"][0]["platform"], "android");
+    let r = phone.send("GET", "/v1/me", None, tok).await;
+    assert_eq!((r.status, r.code()), (401, "UNAUTHORIZED".into()));
+    assert_eq!(phone.send("POST", "/v1/jobs", Some(json!({"url": "https://example.com/a.mp4"})), tok).await.status, 401);
+    assert_eq!(phone.send("GET", "/v1/me", None, tok2).await.status, 200);
+
+    // ---- 重启：开关、配对过的手机、服务器的编号都在；断开的那台还是断开的
+    let t = t.restart(PW).await;
+    let phone = t.client();
+    assert!(t.srv.phones.enabled());
+    assert_eq!(t.srv.phones.server_id().unwrap(), server_id);
+    assert_eq!(phone.send("GET", "/v1/me", None, tok2).await.status, 200);
+    assert_eq!(phone.send("GET", "/v1/me", None, tok).await.status, 401);
+    assert_eq!(t.srv.phones.list().len(), 1);
+}
+
+/// 实时事件的下一条（十秒里没有就算测试没过）
+async fn next_event(sub: &mut captae_remote::client::Subscription) -> captae_remote::client::RemoteEvent {
+    tokio::time::timeout(Duration::from_secs(10), sub.recv()).await.expect("十秒里应该有事件").expect("订阅还在")
+}
+
+/// 用手机那头真的客户端（`captae-remote` 的 `Client::for_server`）连：走 https、系统的证书校验（这里是测试现造的根证书）、
+/// 调接口、取文件、实时事件；在网页上断开以后事件连接收到「被断开」。证书不认的、不是 Captae 的地址、开关关着各自的错误代码
+#[tokio::test]
+async fn a_phone_client_talks_to_the_server_over_https() {
+    use captae_remote::client::{self as rc, Client, RemoteEvent, ServerOptions};
+    use captae_remote::proto::{AddJob, ClipSection, LibQuery, PhoneHello};
+    let t = start_phone(&[]).await;
+    let owner = t.owner().await;
+    // 前面那层「反向代理」：收 https，转进来时带上 X-Forwarded-Proto
+    let behind = |app: axum::Router| {
+        app.layer(axum::middleware::from_fn(|mut req: axum::extract::Request, next: axum::middleware::Next| async move {
+            req.headers_mut().insert("x-forwarded-proto", axum::http::HeaderValue::from_static("https"));
+            next.run(req).await
+        }))
+    };
+    let https = captae_remote::testing::https(behind(t.srv.router())).await;
+    let host = https.origin.trim_start_matches("https://").to_string();
+    let web: &[(&str, &str)] = &[("host", &host), ("x-forwarded-proto", "https")];
+    let cmd = |name: &'static str, args: Value| {
+        let owner = &owner;
+        async move { owner.send("POST", &format!("/api/{name}"), Some(args), web).await }
+    };
+    let opts = ServerOptions::default();
+    let hello = PhoneHello { name: "Pixel 9".into(), platform: "android".into() };
+
+    // 开关关着时去配对：服务器说没有在显示二维码
+    let closed = captae_remote::proto::ServerLink { origin: https.origin.clone(), code: "x".into(), name: host.clone() };
+    assert_eq!(rc::error_code(&rc::pair_server(&closed, &hello, &opts).await.unwrap_err()), Some("PAIR_CLOSED"));
+
+    cmd("phone_enable", json!({"on": true})).await.ok();
+    let link = server_link(&cmd("phone_pairing", json!({})).await.ok());
+    assert_eq!(link.origin, https.origin);
+    let creds = rc::pair_server(&link, &hello, &opts).await.unwrap();
+    assert_eq!((creds.origin.as_str(), creds.name.as_str()), (https.origin.as_str(), host.as_str()));
+    assert_eq!(creds.id, t.srv.phones.server_id().unwrap());
+    // 配对值只能用一次
+    assert_eq!(rc::error_code(&rc::pair_server(&link, &hello, &opts).await.unwrap_err()), Some("PAIR_CLOSED"));
+
+    let cl = std::sync::Arc::new(Client::for_server(creds.clone(), &opts).unwrap());
+    assert!(cl.is_server());
+    let me = cl.reconnect().await.unwrap();
+    assert_eq!((me["name"].as_str(), me["computer"].as_str()), (Some("Pixel 9"), Some("Captae")));
+    let caps = cl.caps().await.unwrap();
+    assert!(caps.iter().any(|c| c == "playable") && caps.iter().any(|c| c == "section"));
+
+    // 素材库、按素材编号取文件的一段（没有服务器上的路径）
+    let file = t.home().join("Movies/a.mp4");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "0123456789").unwrap();
+    let id = t.srv.core.lib.add(&NewAsset { kind: "video".into(), title: "片头".into(), path: file.clone(), format: "MP4".into(), size: 10, ..Default::default() }).unwrap();
+    let lib = cl.library(&LibQuery::default()).await.unwrap();
+    assert_eq!((lib["total"].as_u64(), lib["items"][0]["title"].as_str()), (Some(1), Some("片头")));
+    assert!(lib["items"][0].get("path").is_none() && !lib.to_string().contains("Movies"));
+    assert_eq!(cl.file_range(id, 2, 5).await.unwrap(), (b"2345".to_vec(), 10));
+    let dest = t.dir.path().join("saved.mp4");
+    assert_eq!(cl.download_to(id, &dest, |_, _| {}).await.unwrap(), 10);
+    assert_eq!(std::fs::read(&dest).unwrap(), b"0123456789");
+
+    // 实时事件：连上先收到一份任务快照；页面上这台手机是「连着」
+    let mut sub = cl.subscribe();
+    assert_eq!(next_event(&mut sub).await, RemoteEvent::Connected);
+    assert_eq!(next_event(&mut sub).await, RemoteEvent::Jobs(vec![]));
+    let mut online = false;
+    for _ in 0..50 {
+        online = cmd("phone_status", json!({})).await.ok()["devices"][0]["online"] == true;
+        if online {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(online, "连着实时事件的手机在页面上是「连着」");
+
+    // 发一条带「只下一段」的任务：服务器上的任务带着起止时间；事件推过来
+    let job = cl.add(&AddJob { url: "http://127.0.0.1:9/clip.mp4".into(), section: Some(ClipSection { start: 10.0, end: Some(25.0), precise: false }), ..Default::default() }).await.unwrap();
+    let jid = job["id"].as_u64().unwrap();
+    assert_eq!(t.srv.core.job(jid).unwrap().req.section.map(|s| (s.start, s.end)), Some((10.0, Some(25.0))));
+    let mut seen = false;
+    for _ in 0..20 {
+        if matches!(next_event(&mut sub).await, RemoteEvent::Job(v) if v["id"].as_u64() == Some(jid)) {
+            seen = true;
+            break;
+        }
+    }
+    assert!(seen, "任务的变化推到了手机");
+
+    // 开关关掉：事件连接断开，请求是「连不上」（不是被断开：令牌留着）；再打开照常
+    cmd("phone_enable", json!({"on": false})).await.ok();
+    let mut dropped = false;
+    for _ in 0..20 {
+        if matches!(next_event(&mut sub).await, RemoteEvent::Disconnected { .. }) {
+            dropped = true;
+            break;
+        }
+    }
+    assert!(dropped);
+    assert_eq!(rc::error_code(&cl.me().await.unwrap_err()), Some("UNREACHABLE"));
+    cmd("phone_enable", json!({"on": true})).await.ok();
+    let mut back = false;
+    for _ in 0..20 {
+        if next_event(&mut sub).await == RemoteEvent::Connected {
+            back = true;
+            break;
+        }
+    }
+    assert!(back, "再打开以后自己连回来");
+
+    // 在网页上断开这台手机：事件连接收到「被断开」，之后的请求是 UNAUTHORIZED
+    let did = cmd("phone_status", json!({})).await.ok()["devices"][0]["id"].as_str().unwrap().to_string();
+    cmd("phone_revoke", json!({"id": did})).await.ok();
+    let mut revoked = false;
+    for _ in 0..20 {
+        if next_event(&mut sub).await == RemoteEvent::Revoked {
+            revoked = true;
+            break;
+        }
+    }
+    assert!(revoked);
+    assert_eq!(rc::error_code(&cl.me().await.unwrap_err()), Some("UNAUTHORIZED"));
+
+    // 证书这台手机不认（另一张没人信的根证书签的）
+    let untrusted = captae_remote::testing::https_with(behind(t.srv.router()), false).await;
+    let l = captae_remote::proto::ServerLink { origin: untrusted.origin.clone(), code: "x".into(), name: String::new() };
+    assert_eq!(rc::error_code(&rc::pair_server(&l, &hello, &opts).await.unwrap_err()), Some("CERT_UNTRUSTED"));
+    // 那个地址上不是能和手机说话的 Captae（别的网站；太旧的 Captae 没有这个入口，回的是不带代码的 401）
+    let other = captae_remote::testing::https(axum::Router::new()).await;
+    let l = captae_remote::proto::ServerLink { origin: other.origin.clone(), code: "x".into(), name: String::new() };
+    assert_eq!(rc::error_code(&rc::pair_server(&l, &hello, &opts).await.unwrap_err()), Some("NOT_CAPTAE"));
+    // 没人在听的地址：连不上
+    let l = captae_remote::proto::ServerLink { origin: "https://localhost:9".into(), code: "x".into(), name: String::new() };
+    assert_eq!(rc::error_code(&rc::pair_server(&l, &hello, &opts).await.unwrap_err()), Some("UNREACHABLE"));
+}
+
+/// 保存位置是对象存储时：手机按素材编号取文件、取封面，服务器回 302 指到限时地址（按下载给），素材还算「有封面」
+#[tokio::test]
+async fn phones_are_sent_to_the_timed_url_when_files_live_in_object_storage() {
+    let (t, _f) = start_s3(false, &[]).await;
+    let core = &t.srv.core;
+    let home = t.home();
+    let file = home.join("Movies/片 头.mp4");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "0123456789").unwrap();
+    let thumb = home.join("data/thumbs/1.jpg");
+    std::fs::create_dir_all(thumb.parent().unwrap()).unwrap();
+    std::fs::write(&thumb, "JPEG").unwrap();
+    let id = core.lib.add(&NewAsset { kind: "video".into(), title: "片头".into(), path: file.clone(), format: "MP4".into(), size: 10, thumb: Some(thumb.clone()), ..Default::default() }).unwrap();
+    assert!(core.stash(id, None).await.unwrap());
+    assert!(!file.exists(), "传上去、本地删掉了");
+    // 封面本地留着当缓存；磁盘是临时的平台上它也会没有
+    std::fs::remove_file(&thumb).unwrap();
+
+    // 这一条只看服务器回什么：配对走程序里的入口（对外地址在这个测试里是 http）
+    t.srv.phones.set_enabled(true).unwrap();
+    let (code, _) = t.srv.phones.pairing(false).unwrap();
+    let c = t.client();
+    let token = c.post("/v1/pair", json!({"code": code, "name": "iPhone", "platform": "ios"})).await.ok()["token"].as_str().unwrap().to_string();
+    let http = reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+    let get = |path: String| {
+        let r = http.get(format!("{}{path}", t.base)).bearer_auth(&token).header("range", "bytes=2-5");
+        async move { r.send().await.unwrap() }
+    };
+    let h = |r: &reqwest::Response, k: &str| r.headers().get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+
+    let a: Value = get(format!("/v1/library/{id}")).await.json().await.unwrap();
+    assert_eq!((a["exists"].as_bool(), a["hasThumb"].as_bool()), (Some(true), Some(true)));
+    assert!(a.get("path").is_none());
+    let r = get(format!("/v1/library/{id}/file")).await;
+    let loc = h(&r, "location");
+    assert_eq!((r.status().as_u16(), h(&r, "cache-control").as_str()), (302, "private, no-store"));
+    assert!(loc.starts_with("https://media.example.com/captae-test/files/Movies/") && loc.contains("X-Amz-Signature=") && loc.contains("response-content-disposition=attachment"), "{loc}");
+    let r = get(format!("/v1/library/{id}/thumb")).await;
+    assert!(r.status().as_u16() == 302 && h(&r, "location").contains("/thumbs/") && !h(&r, "location").contains("response-content-disposition"), "{}", h(&r, "location"));
+    // 没有这条素材、素材的文件哪都没有：404
+    assert_eq!(get("/v1/library/999/file".into()).await.status().as_u16(), 404);
+    // 不带令牌拿不到限时地址
+    let r = http.get(format!("{}/v1/library/{id}/file", t.base)).send().await.unwrap();
+    assert!(r.status().as_u16() == 401 && h(&r, "location").is_empty());
+
+    // 能不能放：文件在对象存储里时不取回来，让 ffprobe 直接读那边（有 ffmpeg 的机器上才测）
+    if have("ffmpeg") && have("ffprobe") {
+        let clip = home.join("Movies/clip.mkv");
+        make_clip(&clip, &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]);
+        let size = std::fs::metadata(&clip).unwrap().len();
+        let cid = core.lib.add(&NewAsset { kind: "video".into(), title: "clip".into(), path: clip.clone(), format: "MKV".into(), size, ..Default::default() }).unwrap();
+        assert!(core.stash(cid, None).await.unwrap());
+        assert!(!clip.exists());
+        let p: Value = get(format!("/v1/library/{cid}/playable")).await.json().await.unwrap();
+        assert_eq!((p["play"].as_str(), p["video"].as_str(), p["audio"].as_str(), p["bytes"].as_u64()), (Some("remux"), Some("h264"), Some("aac"), Some(size)), "{p}");
+        assert!(!clip.exists(), "看一眼编码不把整个文件取回来");
+    }
 }

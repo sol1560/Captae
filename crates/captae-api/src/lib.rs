@@ -214,8 +214,8 @@ impl Api {
         Router::new().route("/events", get(events::serve)).route("/files", get(files::serve)).with_state(self.clone())
     }
 
-    /// 推一条不是核心库发的事件给连着 `/events` 的页面
-    pub(crate) fn push(&self, v: Value) {
+    /// 推一条不是核心库发的事件给连着 `/events` 的页面（服务器程序也用：手机配对了、连上了，「设置 › 手机」跟着变）
+    pub fn push(&self, v: Value) {
         let _ = self.0.extra.send(v);
     }
 }

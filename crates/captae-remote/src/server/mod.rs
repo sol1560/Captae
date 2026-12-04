@@ -7,11 +7,22 @@
 //! - 开关和已配对的手机存在 `<数据目录>/remote/state.json`，不进 settings.json（AI 助手、命令行改设置时动不到它）。
 //! - 能做的事只有白名单里那些（routes.rs），其余一律 403。
 //! - Bonjour 广播 `_captae._tcp`：交给系统的 mDNSResponder（bonjour.rs，不自己收发组播），TXT 里有协议版本、证书指纹、电脑名，手机据此在换了地址以后找回这台电脑。
+//!
+//! **寄在自己部署的服务器里**（特性 `host`，1.0 第 3 阶段）：[`Remote::hosted`] 建一个不监听、不存 `state.json` 的实例，
+//! 只出白名单接口和实时事件（[`Remote::hosted_router`]）。认人（设备令牌）、配对、https、哪台手机被断开了都由服务器程序管，
+//! 它把认出来的手机（[`Phone`]）放进请求里再交过来。这样手机对电脑、对服务器说的是同一套话，用的是同一份路由。
 
+// 只开 `host`（不带局域网那一套）时，配对码、自签证书、监听这些都用不上：不为它们报「没用到」
+#![cfg_attr(not(feature = "server"), allow(dead_code, unused_imports))]
+
+#[cfg(feature = "server")]
 mod bonjour;
 mod routes;
 mod store;
+#[cfg(feature = "server")]
 mod tls;
+
+pub use routes::Phone;
 
 use crate::proto::{self, code, PairLink, PhoneHello};
 use anyhow::{anyhow, Context, Result};
@@ -112,7 +123,27 @@ struct Running {
     hosts: Vec<String>,
     cancel: CancellationToken,
     /// Bonjour 广播；丢掉就撤回
+    #[cfg(feature = "server")]
     advert: Option<bonjour::Advert>,
+}
+
+/// 这台手机还在不在名单上（寄在服务器里时由服务器程序答：它管着设备令牌）
+pub type HasDevice = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
+/// [`Remote::hosted`] 的参数
+pub struct Hosted {
+    /// `/v1/info`、`/v1/me` 里报的名字（服务器的主机名）
+    pub name: String,
+    /// 手机连上、断开实时事件时叫一声（网页上「设置 › 手机」里的「连着」跟着变）
+    pub on_change: Option<OnChange>,
+    pub has_device: HasDevice,
+}
+
+/// 寄在别的程序里时多出来的状态
+struct Host {
+    has_device: HasDevice,
+    /// 现在这一批实时事件连接的开关：[`Remote::drop_connections`] 把它们都断开，换一个新的给后来的
+    cancel: Mutex<CancellationToken>,
 }
 
 pub(crate) struct Shared {
@@ -136,6 +167,8 @@ pub(crate) struct Shared {
     exports: Mutex<std::collections::VecDeque<(u64, Option<Vec<i64>>)>>,
     /// 不是核心库发的、要推给手机的事件（导出好了以后新素材的编号）
     push: tokio::sync::broadcast::Sender<serde_json::Value>,
+    /// 寄在别的程序里（[`Remote::hosted`]）；局域网的那一种是 None
+    host: Option<Host>,
 }
 
 /// 电脑端的远程控制服务。克隆出来的是同一个
@@ -151,6 +184,43 @@ impl Remote {
     pub fn new(core: Core, opts: Opts) -> Remote {
         let dir = core.paths.data.join("remote");
         let store = Store::load(&dir);
+        Remote::build(core, dir, opts, store, None)
+    }
+
+    /// 寄在自己部署的服务器里：只出白名单接口和实时事件（[`Remote::hosted_router`]）。不监听端口、不生成证书、不广播，
+    /// 也不读写 `<数据目录>/remote/`（服务器的状态都在库里）。谁是配对过的手机由那个程序管
+    pub fn hosted(core: Core, h: Hosted) -> Remote {
+        let dir = core.paths.data.join("remote");
+        let opts = Opts { name: h.name, on_change: h.on_change, bind: None, bonjour: false };
+        let host = Host { has_device: h.has_device, cancel: Mutex::new(CancellationToken::new()) };
+        Remote::build(core, dir, opts, Store::default(), Some(host))
+    }
+
+    /// 给手机的白名单路由（`/v1/info` 和要认过人的那些；没列的一律 403）。**不认人**：调用方先核对设备令牌，
+    /// 把 [`Phone`] 放进请求的 extensions 再交过来；没放的请求一律 401。没有配对那几条（服务器有自己的配对）
+    pub fn hosted_router(&self) -> axum::Router {
+        routes::hosted_router(self.clone())
+    }
+
+    /// 有手机被断开了（服务器程序改完自己的名单以后叫）：连着的实时事件各自看一眼自己还在不在，不在的马上断开
+    pub fn devices_changed(&self) {
+        self.0.revoked.send_modify(|g| *g += 1);
+    }
+
+    /// 把连着的实时事件都断开（关掉「让手机连接」、程序要退出）。之后再连进来的照常
+    pub fn drop_connections(&self) {
+        if let Some(h) = &self.0.host {
+            let old = std::mem::replace(&mut *h.cancel.lock().unwrap(), CancellationToken::new());
+            old.cancel();
+        }
+    }
+
+    /// 现在连着实时事件的手机（设备编号）
+    pub fn online_devices(&self) -> Vec<String> {
+        self.0.online.lock().unwrap().iter().filter(|(_, n)| **n > 0).map(|(id, _)| id.clone()).collect()
+    }
+
+    fn build(core: Core, dir: PathBuf, opts: Opts, store: Store, host: Option<Host>) -> Remote {
         let (revoked, _) = watch::channel(0);
         Remote(Arc::new(Shared {
             core,
@@ -167,10 +237,12 @@ impl Remote {
             next_gen: std::sync::atomic::AtomicU64::new(1),
             exports: Mutex::new(Default::default()),
             push: tokio::sync::broadcast::channel(64).0,
+            host,
         }))
     }
 
     /// 桌面端启动时：上次开着就接着开。出错只记下（「设置 › 手机」里显示），不挡启动
+    #[cfg(feature = "server")]
     pub async fn start_if_enabled(&self) {
         if !self.0.store.lock().unwrap().enabled {
             return;
@@ -182,6 +254,7 @@ impl Remote {
     }
 
     /// 「让手机连接这台电脑」开关
+    #[cfg(feature = "server")]
     pub async fn set_enabled(&self, on: bool) -> Result<Status> {
         if on {
             self.listen().await?;
@@ -220,6 +293,7 @@ impl Remote {
     }
 
     /// 现在的配对码；没有、过期了、`refresh` 时换一轮新的。服务没开时报错
+    #[cfg(feature = "server")]
     pub fn pairing(&self, refresh: bool) -> Result<PairingView> {
         let s = &self.0;
         let (port, hosts) = {
@@ -270,6 +344,7 @@ impl Remote {
         if let Some(r) = s.run.lock().unwrap().take() {
             r.cancel.cancel();
             // 撤回 Bonjour 广播
+            #[cfg(feature = "server")]
             drop(r.advert);
             tracing::info!("远程控制已关闭（端口 {}）", r.port);
         }
@@ -278,10 +353,12 @@ impl Remote {
     }
 
     /// 证书指纹（第一次调用时生成证书）
+    #[cfg(feature = "server")]
     pub fn fingerprint(&self) -> Result<String> {
         tls::fingerprint_of(&self.0.dir)
     }
 
+    #[cfg(feature = "server")]
     async fn listen(&self) -> Result<()> {
         let s = self.0.clone();
         if s.run.lock().unwrap().is_some() {
@@ -370,6 +447,9 @@ impl Shared {
     }
 
     fn has_device(&self, id: &str) -> bool {
+        if let Some(h) = &self.host {
+            return (h.has_device)(id);
+        }
         self.store.lock().unwrap().devices.iter().any(|d| d.id == id)
     }
 
@@ -417,6 +497,9 @@ impl Shared {
     }
 
     fn cancel_token(&self) -> Option<CancellationToken> {
+        if let Some(h) = &self.host {
+            return Some(h.cancel.lock().unwrap().clone());
+        }
         self.run.lock().unwrap().as_ref().map(|r| r.cancel.clone())
     }
 
@@ -459,6 +542,7 @@ fn six_digits() -> String {
 }
 
 /// 二维码里写的局域网地址：IPv4、不是本机回环和 169.254 的；私有网段排前面
+#[cfg(feature = "server")]
 fn lan_hosts() -> Vec<String> {
     let mut v: Vec<(bool, String)> = if_addrs::get_if_addrs()
         .unwrap_or_default()
@@ -490,5 +574,14 @@ pub fn computer_name() -> String {
         .unwrap_or_else(|| "Captae".into())
 }
 
-#[cfg(test)]
+/// 测试用的 https 监听（`crate::testing`）：和局域网服务用的是同一个
+#[cfg(feature = "test-roots")]
+pub(crate) type TestListener = tls::Listener;
+
+#[cfg(feature = "test-roots")]
+pub(crate) fn test_listener(tcp: tokio::net::TcpListener, config: Arc<rustls::ServerConfig>, cancel: CancellationToken) -> tls::Listener {
+    tls::Listener::spawn(tcp, config, cancel)
+}
+
+#[cfg(all(test, feature = "server"))]
 mod tests;
