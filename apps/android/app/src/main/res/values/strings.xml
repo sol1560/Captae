@@ -74,6 +74,8 @@
   <string name="ctx_on_mac">在电脑上下</string>
   <string name="ctx_on_phone">在手机上下</string>
   <string name="ctx_copy_link">复制链接</string>
+  <string name="ctx_on_server">在服务器上下</string>
+  <string name="ctx_copy_error">复制错误信息</string>
   <string name="ctx_share">分享</string>
   <string name="ctx_save_phone">存到手机</string>
   <string name="ctx_send_mac">发到电脑</string>
@@ -123,17 +125,33 @@
   <!-- 出错（桌面端 failInfo） -->
   <string name="fail_generic">下载失败</string>
   <string name="fail_login_on_mac_hint">电脑上登录过%1$s，交给%2$s下</string>
-  <string name="fail_login_hint">在电脑上的 Captae 里登录一次%1$s，以后会自动带上</string>
-  <string name="fail_login_action">登录%1$s</string>
   <string name="fail_drm_hint">受版权保护的视频，所有下载工具都下不了</string>
   <string name="fail_geo_hint">换个网络或者打开代理再试</string>
   <string name="fail_network_hint">网络恢复以后重试，会从停下的地方继续</string>
   <string name="fail_rate_hint">过几分钟会自动再试，也可以现在重试</string>
-  <string name="fail_disk_hint">换一个保存位置，或者清出一些空间</string>
-  <string name="fail_disk_action">换保存位置</string>
+  <string name="fail_disk_hint">清出一些空间再试</string>
   <string name="fail_tool_hint">Captae Engine 的组件出了问题，到设置里检查一下</string>
   <string name="fail_tool_action">打开设置</string>
-  <string name="fail_unknown_hint">可以复制错误信息，再试一次</string>
+  <string name="fail_unknown_hint">可以再试一次；长按这一条能复制错误信息</string>
+  <string name="fail_pair_action">去配对</string>
+  <string name="fail_login_there">在电脑上的 Captae 里登录一次%1$s，再重试</string>
+  <string name="fail_verify_there">在电脑上的 Captae 里完成验证，再重试</string>
+  <string name="fail_login_there_server">到服务器网页的「设置 › 已登录的网站」把登录状态交上去，再重试</string>
+  <string name="fail_login_hand_server">这里登录不了，交给服务器下</string>
+  <string name="fail_login_pair_hint">配对一台电脑，在电脑上登录%1$s以后就能下</string>
+  <string name="fail_blocked_hint">连接被网络拦住了，检查一下代理再试</string>
+  <string name="fail_disk_there">电脑上存不进去了，在电脑上清出空间或者换个保存位置，再重试</string>
+  <string name="fail_disk_there_server">服务器上存不进去了，清出空间以后再重试</string>
+  <string name="fail_unsupported_hint">可以在电脑的浏览器里打开这个页面，用 Captae 插件下</string>
+  <string name="fail_live_upcoming_hint">直播开始以后再下载</string>
+  <string name="fail_live_upcoming_at">直播在 %1$s 开始，开始以后再下载</string>
+  <string name="fail_live_there">要录下来，在电脑上的 Captae 里点「从现在开始录」</string>
+  <string name="fail_live_there_server">要录下来，在服务器的网页上点「从现在开始录」</string>
+  <string name="fail_live_hand">这里录不了直播，交给电脑以后在电脑上点「从现在开始录」</string>
+  <string name="fail_live_hand_server">这里录不了直播，交给服务器以后在网页上点「从现在开始录」</string>
+  <string name="fail_live_pair_hint">这里录不了直播。配对一台电脑，可以在电脑上录</string>
+  <string name="fail_tool_there">电脑上的下载组件出了问题，在电脑上打开 Captae 的设置检查一下，再重试</string>
+  <string name="fail_tool_there_server">服务器上的下载组件出了问题，看一下服务器的日志，再重试</string>
 
   <!-- 剩余时间（桌面端 format.ts dur） -->
   <string name="dur_hm">%1$d 小时 %2$d 分</string>
@@ -249,6 +267,7 @@
   <string name="server_unreachable_hint">服务器现在连不上，检查一下它是不是开着、网址有没有变</string>
   <string name="computers_server_needs_pairing">要重新配对：在服务器的网页上打开 设置 › 手机，再扫一次</string>
   <string name="computers_server_footer">在服务器的网页上，这台手机叫「%1$s」，配对过的手机可以在那里的「设置 › 手机」里撤销</string>
+  <string name="computers_both_footer">在电脑和服务器上，这台手机都叫「%1$s」，配对过的手机可以在电脑的「设置 › 手机」、服务器网页的「设置 › 手机」里各自撤销</string>
   <string name="computers_waiting_server">等服务器上线</string>
   <string name="computers_waiting_server_footer">服务器连上以后自动发过去。急着要的话，可以改成在这台手机上下</string>
   <string name="computers_remove_server">删除这台服务器</string>
@@ -281,8 +300,8 @@
   <string name="set_format">格式</string>
   <string name="set_concurrency">同时下载</string>
   <string name="set_concurrency_value">%1$d 个</string>
-  <string name="set_computers">电脑</string>
-  <string name="set_paired">已配对的电脑</string>
+  <string name="set_computers">电脑和服务器</string>
+  <string name="set_paired">已配对的电脑和服务器</string>
   <string name="set_paired_value">%1$d 台</string>
   <string name="set_network">网络</string>
   <string name="set_proxy">代理</string>
@@ -296,6 +315,8 @@
   <string name="proxy_none">不用代理</string>
   <string name="proxy_manual_footer">用下面填的地址</string>
   <string name="proxy_none_footer">不经过代理，直接连接</string>
+  <string name="proxy_none_footer_server">不经过代理，直接连接，连服务器也是。交给服务器下的用服务器自己的网络</string>
+  <string name="proxy_manual_footer_server">用下面填的地址，连服务器也走这个代理。交给服务器下的用服务器自己的网络</string>
   <string name="proxy_addr">代理地址</string>
   <string name="proxy_addr_footer">写成 地址:端口，比如 127.0.0.1:7890。SOCKS 代理前面加 socks5://</string>
   <string name="about_version">版本 %1$s</string>

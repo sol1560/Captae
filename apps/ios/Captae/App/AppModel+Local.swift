@@ -307,7 +307,8 @@ extension AppModel {
       switch action {
       case .cancel: dropPending(item)
       case .copyLink: UIPasteboard.general.string = item.job.url
-      case .note: openPairing()
+      // 只能在电脑上下的那一条：配对着就发过去，没配对去配对
+      case .note: if note(for: item)?.act == .handOver { perform(.moveToComputer, on: item) } else { openPairing() }
       default: break
       }
       return
@@ -334,11 +335,15 @@ extension AppModel {
         break
       case .copyLink:
         UIPasteboard.general.string = j.url
+      case .copyError:
+        UIPasteboard.general.string = j.fail?.raw.isEmpty == false ? j.fail?.raw : j.fail?.message
       case .note:
-        switch j.failAction {
-        case .login, .verify, .useComputer, .useExtension: openPairing()
-        case .copyError: UIPasteboard.general.string = j.fail?.raw.isEmpty == false ? j.fail?.raw : j.fail?.message
-        default: try core.action(id: j.id, action: .retry)
+        // 按钮上写的是什么就做什么：说明、按钮、动作都出自 JobText.note
+        switch note(for: item)?.act {
+        case .retry: try core.action(id: j.id, action: .retry)
+        case .handOver: perform(.moveToComputer, on: item)
+        case .pair: openPairing()
+        case nil: break
         }
       }
     } catch {

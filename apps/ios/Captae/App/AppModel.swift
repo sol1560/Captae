@@ -322,7 +322,7 @@ final class AppModel {
   var isDemo: Bool { core == nil && demo }
 
   /// 「这台 iPhone」「这台 iPad」
-  var phoneLabel: String { cjk("这台", phoneName) }
+  var phoneLabel: String { named(phoneName) { String(localized: "这台\($0)") } }
   /// 这台设备的图标
   var deviceIcon: String { ThisDevice.icon }
   /// 句子里说这台设备的那个词：「手机」或者「iPad」（「存到手机」「存到 iPad」）

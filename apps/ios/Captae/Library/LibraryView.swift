@@ -128,7 +128,7 @@ private struct LibraryGrid: View {
     // 电脑的素材库：每次看这一页时向电脑要一次（不联网的部分在 RemoteHub 里缓存着封面）
     .task(id: model.effectiveScope) { if !model.isDemo { model.reloadComputerLibrary() } }
     .confirmationDialog(
-      cjk("从这台", model.deviceNoun, "上删掉？"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible,
+      ThisDevice.line { String(localized: "从这台\($0)上删掉？") }, isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible,
       presenting: deleting
     ) { a in
       Button("删除", role: .destructive) { model.deleteAsset(a) }
@@ -184,7 +184,7 @@ private struct LibraryGrid: View {
         SectionLabel(verbatim: c.name, detail: String(localized: "\(shelf.total) 项"))
       }
       if off {
-        StatusRow(tone: .plain, icon: c.needsPairing ? "exclamationmark.circle" : "wifi.slash", title: cjk("", c.name, String(localized: "现在连不上")), hint: c.offlineHint)
+        StatusRow(tone: .plain, icon: c.needsPairing ? "exclamationmark.circle" : "wifi.slash", title: named(c.name) { String(localized: "\($0)现在连不上") }, hint: c.offlineHint)
       }
       // 全部设备时电脑这段只放最新的几个（一行或两行），下面一行「查看全部」切到电脑
       let all = sorted(shelf.assets.filter(shown))
@@ -230,7 +230,7 @@ private struct LibraryGrid: View {
           .padding(.top, 10)
       }
       if model.phoneAssets.isEmpty {
-        Text(verbatim: cjk("这台", model.deviceNoun, String(localized: "上还没有下载完成的")))
+        Text(verbatim: ThisDevice.line { String(localized: "这台\($0)上还没有下载完成的") })
           .font(.cpMeta)
           .foregroundStyle(Palette.ink3)
           .padding(.horizontal, 4)
@@ -320,7 +320,7 @@ private struct AssetMenuItems: View {
       ShareLink(item: URL(filePath: asset.path)) { Label("分享", systemImage: "square.and.arrow.up") }
     }
     if source == .computer {
-      Button(cjk("存到", model.deviceNoun), systemImage: "arrow.down.to.line") { model.saveToPhone(asset, from: device) }
+      Button(ThisDevice.line { String(localized: "存到\($0)") }, systemImage: "arrow.down.to.line") { model.saveToPhone(asset, from: device) }
     } else {
       Button("发到电脑", systemImage: "laptopcomputer.and.arrow.down") { model.openPairing() }
       if let url = model.saver.filesURL(asset.id) {

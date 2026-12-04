@@ -246,7 +246,7 @@ extension AppModel {
     // 没配对时存下的（分享进来的、只能在电脑上下的）现在发过去
     sendOutboxToComputer()
     notice = AppNotice(
-      title: cjk(String(localized: "连上了"), d.name),
+      title: named(d.name) { String(localized: "连上了\($0)") },
       text: d.server
         ? String(localized: "以后打开 Captae 会自动连上，在哪都行。链接可以直接发给这台服务器下")
         : String(localized: "以后打开 Captae 会自动连上。链接可以直接发给这台电脑下"))
@@ -306,7 +306,7 @@ extension AppModel {
         let r = hub.moveToPhone(ids: [j.id])
         for m in r.moved { apply(.job(m)) }
         if !r.kept.isEmpty {
-          notice = AppNotice(title: cjk("", j.siteName, String(localized: "的视频在电脑上下")), text: ThisDevice.line { String(localized: "这台\($0)只下直链和 M3U8，这一条留着等电脑") })
+          notice = AppNotice(title: named(j.siteName) { String(localized: "\($0)的视频在电脑上下") }, text: ThisDevice.line { String(localized: "这台\($0)只下直链和 M3U8，这一条留着等电脑") })
         }
       default: break
       }
@@ -320,9 +320,12 @@ extension AppModel {
     case .pickNow: mapped = .pickGo
     case .startNow: mapped = .now
     case .stop: mapped = .stop
-    case .note: mapped = j.failAction == .retry || j.failAction == .autoRetry ? .retry : nil
+    case .note: mapped = note(for: item)?.act == .retry ? .retry : nil
     case .copyLink:
       UIPasteboard.general.string = j.url
+      mapped = nil
+    case .copyError:
+      UIPasteboard.general.string = j.fail?.raw.isEmpty == false ? j.fail?.raw : j.fail?.message
       mapped = nil
     default: mapped = nil
     }

@@ -515,7 +515,7 @@ private fun Shell(s: AppState) {
           demo = s.demo,
           pairedCount = s.macs.size,
         )
-        Screen.SettingsProxy -> ProxyScreen(onBack = { s.pop() }, initialManual = s.proxyManual, demo = s.demo)
+        Screen.SettingsProxy -> ProxyScreen(onBack = { s.pop() }, initialManual = s.proxyManual, demo = s.demo, hasServer = s.macs.any { it.server })
         Screen.SettingsAbout -> AboutScreen(onBack = { s.pop() })
         Screen.PairScan -> {
           var status by remember { mutableStateOf<String?>(null) }
@@ -557,7 +557,9 @@ private fun Shell(s: AppState) {
     // 详情 sheet 跟着任务实时变（快照里的那条换成最新的）；任务被取消、移除了就收起
     val detail = (sheet as? Sheet.JobDetail)?.item?.let { snap -> if (s.demo) snap else s.items.firstOrNull { it.job.id == snap.job.id && it.where == snap.where } }
     LaunchedEffect(sheet, detail == null) { if (sheet is Sheet.JobDetail && detail == null && !s.demo) s.sheet = null }
-    JobDetailSheet(item = detail, macName = s.macs.firstOrNull { it.id == detail?.device }?.name ?: s.mac?.name, onDismiss = close)
+    // 这一条要用到的那台：电脑 / 服务器上的任务是它所在的那台，这台手机上的是现在选的那台
+    val peer = s.macs.firstOrNull { it.id == detail?.device } ?: s.mac
+    JobDetailSheet(item = detail, macName = peer?.name, onDismiss = close, server = peer?.server == true)
     ShareSheet(
       sheet = sheet as? Sheet.Share,
       mac = s.mac,

@@ -31,8 +31,10 @@ interface JobActions {
   fun pickVariant(item: DownloadItem, index: Int) {}
   fun chooseEntries(item: DownloadItem, ids: List<String>) {}
   fun copyLink(item: DownloadItem) {}
-  /** 出错状态行右边的按钮（重试、打开设置、在电脑上下、复制错误信息） */
-  fun failAction(item: DownloadItem) {}
+  /** 出错状态行右边的按钮：做什么由 failInfo 定（重试、交给电脑、去配对、打开设置） */
+  fun failAction(item: DownloadItem, act: app.captae.app.ui.downloads.FailAct?) {}
+  /** 长按菜单「复制错误信息」（原文；没有原文时是那一句话） */
+  fun copyError(item: DownloadItem) {}
   /** 长按菜单「在电脑上下 / 在手机上下」 */
   fun moveTo(item: DownloadItem) {}
 }
@@ -97,16 +99,20 @@ class AppJobActions(
 
   override fun copyLink(item: DownloadItem) = copy(context, item.job.url)
 
-  override fun failAction(item: DownloadItem) {
-    val f = item.job.fail ?: return act(item, JobOp.Retry)
-    when (f.code.action) {
-      // 要登录、要验证：手机上没有登录状态，交给电脑下（没配对就去配一台）
-      app.captae.app.model.FailAction.Login, app.captae.app.model.FailAction.Verify -> if (item.where == Where.Phone && computer() != null) moveTo(item) else onOpenComputers()
-      app.captae.app.model.FailAction.Repair, app.captae.app.model.FailAction.ChangeDir -> onOpenSettings()
-      app.captae.app.model.FailAction.CopyError -> copy(context, f.raw.ifEmpty { f.message })
-      app.captae.app.model.FailAction.None -> {}
-      else -> act(item, JobOp.Retry)
+  // 按钮上写的是什么就做什么：说明、按钮、动作都出自 failInfo
+  override fun failAction(item: DownloadItem, act: app.captae.app.ui.downloads.FailAct?) {
+    when (act) {
+      app.captae.app.ui.downloads.FailAct.Retry -> act(item, JobOp.Retry)
+      app.captae.app.ui.downloads.FailAct.HandOver -> moveTo(item)
+      app.captae.app.ui.downloads.FailAct.Pair -> onOpenComputers()
+      app.captae.app.ui.downloads.FailAct.Settings -> onOpenSettings()
+      null -> {}
     }
+  }
+
+  override fun copyError(item: DownloadItem) {
+    val f = item.job.fail ?: return
+    copy(context, f.raw.ifEmpty { f.message })
   }
 
   /** 长按菜单「在电脑上下 / 在手机上下」：在另一边加上，这边的取消 */

@@ -2,6 +2,7 @@
 # 把代码里的界面文字同步进 Captae/Resources/Localizable.xcstrings（源语言 zh-Hans）。
 # 先编译一遍（SWIFT_EMIT_LOC_STRINGS 让编译器导出 .stringsdata），再用 xcstringstool 合并：
 # 新的字符串加进来，代码里没有了的标成 stale，已有的翻译不动。
+# 同步完补上英文、删掉 stale 的，再跑 python3 scripts/check-strings.py 核对（每条要翻的都有英文、占位符对得上）。
 set -euo pipefail
 cd "${0:A:h}/.."
 DD=../../target/ios-dd

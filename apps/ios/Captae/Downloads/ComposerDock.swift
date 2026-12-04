@@ -190,7 +190,7 @@ struct DropHint: View {
           Text("松手开始下载")
             .font(.cpTitle)
             .foregroundStyle(Palette.ink)
-          Text(verbatim: model.computer?.online == true ? cjk("发到", model.computerName ?? "") : cjk("在", model.phoneLabel, "上下"))
+          Text(verbatim: model.computer?.online == true ? named(model.computerName ?? "") { String(localized: "发到\($0)") } : named(model.phoneName) { String(localized: "在这台\($0)上下") })
             .font(.cpMeta)
             .foregroundStyle(Palette.ink2)
         }

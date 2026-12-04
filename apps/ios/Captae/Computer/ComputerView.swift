@@ -291,9 +291,14 @@ struct ComputerView: View {
     waitingServers.all ? "等服务器上线" : waitingServers.any ? "等它们上线" : "等电脑上线"
   }
 
-  /// 最下面那句：在那一头这台手机叫什么、去哪撤销。配的都是服务器时说服务器的
+  /// 最下面那句：在那一头这台手机叫什么、去哪撤销。配了哪种说哪种，两种都配了就都说
   private var pairedFooter: String {
-    if model.computers.allSatisfy({ $0.kind == .server }) {
+    let servers = model.computers.contains { $0.kind == .server }
+    let computers = model.computers.contains { $0.kind == .computer }
+    if servers && computers {
+      return ThisDevice.line { String(localized: "在电脑和服务器上，这台\($0)都叫「\(model.phoneName)」，可以在电脑的「设置 › 手机」、服务器网页的「设置 › 手机」里各自撤销") }
+    }
+    if servers {
       return ThisDevice.line { String(localized: "在服务器的网页上，这台\($0)叫「\(model.phoneName)」，可以在那里的「设置 › 手机」里撤销") }
     }
     return ThisDevice.line { String(localized: "在电脑上，这台\($0)叫「\(model.phoneName)」，可以在电脑的「设置 › 手机」里撤销配对") }
@@ -454,7 +459,7 @@ struct ComputerDetailView: View {
     .pageBackground()
     .navigationTitle(computer.name)
     .navigationBarTitleDisplayMode(.inline)
-    .confirmationDialog(Text(verbatim: cjk("撤销和", computer.name, "的配对？")), isPresented: $confirming, titleVisibility: .visible) {
+    .confirmationDialog(Text(verbatim: named(computer.name) { String(localized: "撤销和\($0)的配对？") }), isPresented: $confirming, titleVisibility: .visible) {
       Button("撤销配对", role: .destructive) { model.removeComputer(computer.id) }
     }
   }

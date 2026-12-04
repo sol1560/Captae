@@ -136,11 +136,11 @@ fun DownloadsScreen(
         val onMac = shown.filter { it.where == Where.Computer && devOf(it) == m.id }
         if (onMac.isEmpty()) continue
         if (grouped) item(key = "h-mac-" + m.id) { GroupHeader(m.name, status = macStatus(m), online = m.online) }
-        items(onMac, key = { cardKey(it, m.id) }) { JobCard(it, m.name, onOpen = { onOpen(it) }, modifier = Modifier.animateItem(fadeInSpec = enter, placementSpec = if (many) null else place, fadeOutSpec = exit).enterFromAbove(seen, cardKey(it, m.id), reduced).padding(horizontal = 16.dp, vertical = 5.dp)) }
+        items(onMac, key = { cardKey(it, m.id) }) { JobCard(it, m.name, onOpen = { onOpen(it) }, modifier = Modifier.animateItem(fadeInSpec = enter, placementSpec = if (many) null else place, fadeOutSpec = exit).enterFromAbove(seen, cardKey(it, m.id), reduced).padding(horizontal = 16.dp, vertical = 5.dp), server = m.server) }
       }
       if (onPhone.isNotEmpty()) {
         if (grouped) item(key = "h-phone") { GroupHeader(str(R.string.device_phone), status = null, online = null) }
-        items(onPhone, key = { cardKey(it, null) }) { JobCard(it, mac?.name, onOpen = { onOpen(it) }, modifier = Modifier.animateItem(fadeInSpec = enter, placementSpec = if (many) null else place, fadeOutSpec = exit).enterFromAbove(seen, cardKey(it, null), reduced).padding(horizontal = 16.dp, vertical = 5.dp)) }
+        items(onPhone, key = { cardKey(it, null) }) { JobCard(it, mac?.name, onOpen = { onOpen(it) }, modifier = Modifier.animateItem(fadeInSpec = enter, placementSpec = if (many) null else place, fadeOutSpec = exit).enterFromAbove(seen, cardKey(it, null), reduced).padding(horizontal = 16.dp, vertical = 5.dp), server = mac?.server == true) }
       }
     }
     }

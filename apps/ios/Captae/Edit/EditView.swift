@@ -908,7 +908,7 @@ private struct EditScript: View {
   private var exportTitle: String {
     guard ref.source == .computer else { return String(localized: "导出") }
     let name = model.computers.first { $0.id == model.deviceID(of: ref) }?.name ?? model.computerName ?? String(localized: "电脑")
-    return cjk("在", name, String(localized: "上导出"))
+    return named(name) { String(localized: "在\($0)上导出") }
   }
 
   var body: some View {

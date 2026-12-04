@@ -150,7 +150,7 @@ fun SettingsScreen(onBack: () -> Unit, onProxy: () -> Unit, onAbout: () -> Unit,
 
 /** 07-proxy：不用代理 / 手动填写（手机上没有「跟随系统」：安卓的系统代理 App 读不到也用不上，PLAN 1 只做手动）。离开这页时存 */
 @Composable
-fun ProxyScreen(onBack: () -> Unit, initialManual: Boolean, demo: Boolean = true) {
+fun ProxyScreen(onBack: () -> Unit, initialManual: Boolean, demo: Boolean = true, hasServer: Boolean = false) {
   val st = if (demo) null else CaptaeRuntime.settings.value
   var manual by rememberSaveable { mutableStateOf(st?.let { it.proxyMode == "manual" } ?: initialManual) }
   var addr by rememberSaveable { mutableStateOf(st?.proxyUrl ?: if (initialManual) "127.0.0.1:7890" else "") }
@@ -168,7 +168,12 @@ fun ProxyScreen(onBack: () -> Unit, initialManual: Boolean, demo: Boolean = true
     }
   }
   SettingsPage(str(R.string.set_proxy), onBack) {
-    GroupedSection(footer = str(if (manual) R.string.proxy_manual_footer else R.string.proxy_none_footer)) {
+    // 这里的代理管的是这台手机自己发出去的请求：自己下载、连自己部署的服务器（经公网）。配了服务器就把这一点说出来
+    val footer = when {
+      hasServer -> if (manual) R.string.proxy_manual_footer_server else R.string.proxy_none_footer_server
+      else -> if (manual) R.string.proxy_manual_footer else R.string.proxy_none_footer
+    }
+    GroupedSection(footer = str(footer)) {
       ChoiceRow(str(R.string.proxy_none), selected = !manual) { manual = false }
       GroupedDivider(52.dp)
       ChoiceRow(str(R.string.set_proxy_manual), selected = manual) { manual = true }

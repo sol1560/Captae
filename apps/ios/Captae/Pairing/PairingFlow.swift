@@ -28,7 +28,7 @@ struct PairingFlow: View {
     .preferredColorScheme(.dark)
     // 扫到配对二维码：先问一句连哪台（parsePairLink 不联网）
     .alert(
-      Text(verbatim: cjk(String(localized: "连接"), model.pairLink?.name ?? "") + String(localized: "？")),
+      Text(verbatim: named(model.pairLink?.name ?? "") { String(localized: "连接\($0)？") }),
       isPresented: Binding(get: { model.pairLink != nil }, set: { if !$0 { model.pairLink = nil } }),
       presenting: model.pairLink
     ) { _ in
