@@ -2,6 +2,7 @@ package app.captae.app.play
 
 import android.content.Context
 import android.media.MediaCodecList
+import android.util.Log
 import android.view.SurfaceView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -10,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
@@ -17,7 +19,9 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.mediacodec.MediaCodecRenderer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.extractor.DefaultExtractorsFactory
@@ -56,6 +60,11 @@ object Decoders {
    电脑端太旧（问不了）时按扩展名试。
  状态是 Compose 的状态，只在主线程上改；界面读它来画。播到哪每 250 毫秒记一次（给时间和字幕高亮用），进度条自己在绘制时问播放器。
  离开详情页就停（[stop]）；App 到后台时暂停（没有后台播放、没有通知栏的控制，这一版不做）。
+
+ 解码器卡住时的兜底（[watch]）：拖动以后数据已经到了、解码器却一直不出东西，就把这一条换成系统的软解重新起一次。
+ 来由（2026-12-04 在 Android 17 的模拟器上查到的，证据在 work/1.0/p4/c/RESULT.md）：ffmpeg 封出来的 MKV 会把「非 IDR 的 I 帧」也标成关键帧、写进索引
+ （MP4 的同步帧表里只有 IDR），Media3 拖动时会从这种帧起解；模拟器的硬解（c2.goldfish.h264.decoder）从它起解时收下十几帧就不吐也不收，一直转圈。
+ 同一个落点换成软解（c2.android.avc.decoder）一秒多就出画面。真机的硬解多半没有这个毛病，这一层只是保证遇到了不会卡死。
  */
 @UnstableApi
 object Stage {
@@ -112,6 +121,11 @@ object Stage {
   private val scope = MainScope()
   private var task: Job? = null
   private var ticker: Job? = null
+  /** 这一条已经换成软解了（硬解卡住过，见 [watch]）。解码器是在播放线程上挑的，所以标成 Volatile */
+  @Volatile private var softwareVideo = false
+  /** 连着多少次（250 毫秒一次）看到「数据到了、解码器没出东西」；上一次看到解码器一共出了多少帧 */
+  private var stallTicks = 0
+  private var stallOutput = -1
   /** 当前这条的扩展名（放不了、又说不出是哪一样时显示它） */
   private var currentFmt = ""
 
@@ -120,7 +134,12 @@ object Stage {
 
   private fun ensure(context: Context): ExoPlayer {
     player?.let { return it }
-    val p = ExoPlayer.Builder(context.applicationContext)
+    // 挑解码器：平常照系统给的顺序（硬解在前）；这一条的硬解卡住过，就把只用软件的排到前面
+    val renderers = DefaultRenderersFactory(context.applicationContext).setMediaCodecSelector { mime, secure, tunneling ->
+      val all = MediaCodecUtil.getDecoderInfos(mime, secure, tunneling)
+      if (softwareVideo && MimeTypes.isVideo(mime)) all.sortedBy { if (it.softwareOnly) 0 else 1 } else all
+    }
+    val p = ExoPlayer.Builder(context.applicationContext, renderers)
       // 声音：照「看片」的用法占音频焦点（来电话、别的 App 出声时让开）；拔耳机就暂停
       .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
       .setHandleAudioBecomingNoisy(true)
@@ -194,6 +213,33 @@ object Stage {
     playing = p.playWhenReady && !ended
   }
 
+  /**
+   解码器卡住了没有（每 250 毫秒看一次）。算卡住：在等画面（BUFFERING、没暂停）、后面至少 1.5 秒的数据已经在手里（不是网络慢），
+   而解码器连着 [STALL_TICKS] 次一帧都没出（画出来的、跳过的、丢掉的都算出了）。这时把这一条换成软解，从现在的位置重新起（位置和播放状态都留着）。
+   一条只换一次；这台手机没有这种编码的软解就不换。慢但在出帧的解码器不算卡住
+   */
+  private fun watch(p: ExoPlayer) {
+    val waiting = p.playbackState == Player.STATE_BUFFERING && p.playWhenReady && hasVideo && !softwareVideo && p.bufferedPosition - p.currentPosition >= 1500
+    val output = p.videoDecoderCounters?.let { it.ensureUpdated(); it.renderedOutputBufferCount + it.skippedOutputBufferCount + it.droppedBufferCount } ?: 0
+    if (!waiting || output != stallOutput) {
+      stallTicks = 0
+      stallOutput = output
+      return
+    }
+    if (++stallTicks < STALL_TICKS) return
+    stallTicks = 0
+    val mime = p.videoFormat?.sampleMimeType ?: return
+    val hasSoftware = runCatching { MediaCodecUtil.getDecoderInfos(mime, false, false).any { it.softwareOnly } }.getOrDefault(false)
+    if (!hasSoftware) return
+    Log.w("Captae", "解码器 ${STALL_TICKS / 4} 秒没出画面（$mime，播到 ${p.currentPosition} 毫秒），这一条换成软解重新起")
+    softwareVideo = true
+    p.stop()
+    p.prepare()
+  }
+
+  /** 连着这么多次（× 250 毫秒 = 5 秒）没出帧算卡住。在缓冲里拖动、要从前一个关键帧解过来，慢的机器上也就一两秒 */
+  private const val STALL_TICKS = 20
+
   /** 放不成：播放器清掉，把原因挂在这条素材上 */
   private fun giveUp(why: Prep) {
     val key = current ?: prepFor ?: return
@@ -224,6 +270,8 @@ object Stage {
     val p = ensure(context)
     clear()
     currentFmt = asset.fmt.uppercase()
+    softwareVideo = false
+    stallTicks = 0
     // 没有索引的 MP3、ADTS AAC：按固定码率估位置，不然拖不了
     val extractors = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
     p.setMediaSource(ProgressiveMediaSource.Factory(source, extractors).createMediaSource(item))
@@ -240,7 +288,10 @@ object Stage {
     ticker = scope.launch {
       while (isActive) {
         delay(250)
-        player?.let { positionMs = it.currentPosition.coerceAtLeast(0) }
+        player?.let {
+          positionMs = it.currentPosition.coerceAtLeast(0)
+          watch(it)
+        }
       }
     }
   }
