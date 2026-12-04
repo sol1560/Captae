@@ -1,9 +1,11 @@
 package app.captae.app.ui.parts
 
 import android.content.res.Resources
+import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 
 // 给人看的字从 res/values*/strings.xml 取（8 种语言，默认资源是英文，原文简体中文在 values-b+zh+Hans/）。界面里用 str()；不在界面里的逻辑（任务状态、出错说明、步骤）用 Str。
@@ -43,6 +45,15 @@ fun cjkFormat(template: String, vararg args: Any): String {
 fun str(@StringRes id: Int, vararg args: Any): String = cjkFormat(stringResource(id), *args)
 
 /**
+ 带数量的句子（res 里的 plurals：英、德、西、法分单复数，中、日、韩只有一种写法）：按 count 选写法，再照模板填值。
+ args 不写就是只有数量这一个占位（%1$d）；模板里还有别的占位、或者数量不在第一位时，把全部的值按序号写出来（数量自己也要写）。
+ */
+@Composable
+@ReadOnlyComposable
+fun plural(@PluralsRes id: Int, count: Int, vararg args: Any): String =
+  cjkFormat(pluralStringResource(id, count), *(if (args.isEmpty()) arrayOf<Any>(count) else args))
+
+/**
  不在界面里的逻辑取字。MainActivity 一启动就设好 res（配置变了 Activity 重建，跟着换）。
  */
 object Str {
@@ -53,4 +64,8 @@ object Str {
   fun get(@StringRes id: Int): String = res.getString(id)
 
   fun fmt(@StringRes id: Int, vararg args: Any): String = cjkFormat(res.getString(id), *args)
+
+  /** 带数量的句子，见界面里的 [plural] */
+  fun plural(@PluralsRes id: Int, count: Int, vararg args: Any): String =
+    cjkFormat(res.getQuantityString(id, count), *(if (args.isEmpty()) arrayOf<Any>(count) else args))
 }

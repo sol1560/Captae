@@ -59,6 +59,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.ui.unit.IntOffset
 import app.captae.app.ui.nav.macStatus
 import app.captae.glass.controls.Dot
+import app.captae.glass.controls.pressScale
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.shape.RoundedCornerShape
 import app.captae.glass.icons.Icon
 import app.captae.glass.nav.GlassScaffold
 import app.captae.glass.nav.rememberScrollPosition
@@ -218,18 +221,21 @@ private fun EmptyDownloads(macs: List<Computer>, padding: PaddingValues, onConne
 /** 「试试这些链接」的一个（桌面端 .cp-try、iOS 同款：灰色凹面胶囊、不描边不投影，站点图标或类型图标 + 名字） */
 @Composable
 private fun TryChip(t: Try, onClick: () -> Unit) {
+  // 实心的小胶囊：按下缩到 .97（MOTION 1.2）
+  val source = remember { MutableInteractionSource() }
   Row(
     Modifier
+      .pressScale(source, 0.97f)
       .heightIn(min = 36.dp)
-      .clip(CircleShape)
+      .clip(RoundedCornerShape(18.dp))
       .background(Palette.well)
-      .clickable(role = Role.Button, onClick = onClick)
+      .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick)
       .padding(horizontal = 13.dp, vertical = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(6.dp),
   ) {
     if (t.site != null) SiteMark(t.site, size = 14.dp) else if (t.sf != null) Icon(t.sf, size = 15.dp, tint = Palette.ink2)
-    Text(str(t.label), style = CaptaeType.footnote.weight(FontWeight.Medium), color = Palette.ink, maxLines = 1)
+    Text(str(t.label), style = CaptaeType.footnote.weight(FontWeight.Medium), color = Palette.ink, maxLines = 2, modifier = Modifier.weight(1f, fill = false))
   }
 }
 

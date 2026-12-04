@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +44,7 @@ import app.captae.app.demo.DemoData
 import app.captae.app.model.Computer
 import app.captae.app.ui.parts.dotJoin
 import app.captae.glass.controls.Dot
+import app.captae.glass.theme.PressFill
 import app.captae.glass.controls.GroupedDivider
 import app.captae.glass.controls.GroupedRow
 import app.captae.glass.controls.GroupedSection
@@ -55,6 +57,7 @@ import app.captae.glass.icons.Sym
 import app.captae.glass.overlay.GlassSheet
 import app.captae.glass.overlay.SheetDetent
 import app.captae.glass.overlay.SheetHeader
+import app.captae.app.ui.parts.plural
 import app.captae.app.ui.parts.str
 import app.captae.glass.theme.CaptaeType
 import app.captae.glass.theme.Palette
@@ -92,10 +95,16 @@ fun ComputersSheet(
   val waiting = if (demo) DemoData.waitingForMac else pendingLive.map { (it.title ?: short(it.url)) to short(it.url) }
   // 点了哪一台：改个在手机上显示的名字（几台电脑同名时分得清；空 = 用电脑自己报的名字，REMOTE.md 第 4 节），或者删掉它
   var confirmRemove by remember { mutableStateOf<Computer?>(null) }
-  confirmRemove?.let { mac ->
+  // 关上以后还留着最后点的那一台：提醒框退场的那一小段要接着画它。原来写成 confirmRemove?.let { … isPresented = true }，
+  // 一关整个提醒框当帧拆掉，退场没有机会播（1.0 第 5 阶段 E2 放慢 10 倍录屏量出来：关上只有一帧）
+  val lastRemove = remember { arrayOfNulls<Computer>(1) }
+  confirmRemove?.let { lastRemove[0] = it }
+  (confirmRemove ?: lastRemove[0])?.let { mac ->
     var name by remember(mac.id) { mutableStateOf(mac.name) }
+    // 每次打开，输入框里是这台电脑现在的名字（上一次改到一半又取消的不留着）
+    LaunchedEffect(confirmRemove) { if (confirmRemove != null) name = mac.name }
     GlassAlert(
-      isPresented = true,
+      isPresented = confirmRemove != null,
       onDismiss = { confirmRemove = null },
       title = mac.name,
       message = str(if (mac.server) R.string.computers_remove_server_text else R.string.computers_remove_text),
@@ -122,7 +131,7 @@ fun ComputersSheet(
     ) {
       // 「都改成在这台手机上下」：RemoteHub.moveToPhone（空 = 全部）调本机的 add
       val allToPhone = { if (!demo) RemoteRuntime.hub?.moveToPhone(emptyList()) }
-      if (macs.isEmpty()) NotPaired(nearby, onScan, onCode) else Paired(macs, waiting, onScan, onAllToPhone = { allToPhone() }, onOpen = { if (!demo) confirmRemove = it })
+      if (macs.isEmpty()) NotPaired(nearby, onScan, onCode) else Paired(macs, waiting, onScan, onAllToPhone = { allToPhone() }, onOpen = { confirmRemove = it })
     }
   }
 }
@@ -159,7 +168,7 @@ private fun NotPaired(nearby: List<Pair<String, NearbyComputer?>>, onScan: () ->
   GroupedSection {
     GroupedRow(str(R.string.computers_add_server), sf = Sym.serverRack, subtitle = str(R.string.computers_add_server_sub), onClick = onScan)
   }
-  GroupedSection(header = dotJoin(str(R.string.computers_nearby), if (nearby.isEmpty()) str(R.string.computers_nearby_searching) else str(R.string.computers_nearby_found, nearby.size))) {
+  GroupedSection(header = dotJoin(str(R.string.computers_nearby), if (nearby.isEmpty()) str(R.string.computers_nearby_searching) else plural(R.plurals.computers_nearby_found, nearby.size))) {
     if (nearby.isEmpty()) {
       // 还没发现：说一句为什么可能找不到，还能直接输 6 位数
       ComputerRow(name = str(R.string.computers_nearby_none), sub = str(R.string.computers_nearby_footer), online = null, onClick = { onCode(null) })
@@ -252,7 +261,7 @@ private fun ComputerRow(name: String, sub: String, online: Boolean?, onClick: ()
     Modifier
       .fillMaxWidth()
       .heightIn(min = 68.dp)
-      .clickable(role = Role.Button, onClick = onClick)
+      .clickable(interactionSource = null, indication = PressFill, role = Role.Button, onClick = onClick)
       .padding(horizontal = 16.dp, vertical = 12.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(12.dp),

@@ -206,9 +206,11 @@ internal fun MenuPanel(sections: List<MenuSection>, onPick: (MenuAction) -> Unit
   val hasCheck = sections.any { s -> s.items.any { it.checked } }
   val hasIcon = sections.any { s -> s.items.any { it.sf != null } }
   val sep = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.1f)
+  // 系统字号调大时菜单跟着宽一些（最多 1.4 倍，350；再宽就出屏幕了），字才不会一行只放得下一个词
+  val width = MenuMetrics.width * LocalDensity.current.fontScale.coerceIn(1f, 1.4f)
   Column(
     modifier
-      .width(MenuMetrics.width)
+      .width(width)
       .glassEffect(GlassEffect.Panel, GlassShapes.rect(MenuMetrics.corner))
       .verticalScroll(rememberScrollState())
       .padding(vertical = MenuMetrics.verticalPadding),
@@ -260,7 +262,8 @@ private fun MenuRow(item: MenuAction, hasCheck: Boolean, hasIcon: Boolean, onPic
       }
     }
     Column(Modifier.align(Alignment.CenterStart).padding(start = textStart - 8.dp, end = 16.dp, top = 9.dp, bottom = 9.dp)) {
-      Text(item.title, style = CaptaeType.body, color = color, maxLines = 2)
+      // 三行：德文「Computer oder Server hinzufügen…」在 250 宽的菜单里要折三行，两行会被截
+      Text(item.title, style = CaptaeType.body, color = color, maxLines = 3)
       if (item.subtitle != null) Text(item.subtitle, style = CaptaeType.footnote, color = Palette.ink2, maxLines = 3)
     }
   }

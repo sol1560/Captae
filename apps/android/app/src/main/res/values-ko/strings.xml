@@ -16,13 +16,15 @@
   <!-- ───── 设备（BRIEF 2.1：标题即设备菜单） ───── -->
   <string name="device_all">모든 기기</string>
   <string name="device_phone">이 휴대폰</string>
-  <string name="device_count">기기 %1$d대</string>
+  <plurals name="device_count">
+    <item quantity="other">기기 %1$d대</item>
+  </plurals>
   <string name="device_online">온라인</string>
   <string name="device_offline">오프라인</string>
   <string name="device_needs_pairing">다시 페어링 필요</string>
   <string name="device_running">%1$d개 다운로드 중</string>
   <string name="device_last_seen">마지막 접속: %1$s</string>
-  <string name="device_add">컴퓨터/서버 추가…</string>
+  <string name="device_add">컴퓨터 또는 서버 추가…</string>
   <string name="device_manage">기기 관리…</string>
   <string name="device_menu_a11y">%1$s, 기기 전환</string>
 
@@ -34,11 +36,16 @@
   <string name="settings">설정</string>
 
   <!-- ───── 下载条（BRIEF 2.3） ───── -->
-  <string name="bar_running">%1$d개 다운로드 중 · %2$s</string>
+  <plurals name="bar_running">
+    <item quantity="other">%1$d개 다운로드 중 · %2$s</item>
+  </plurals>
   <!-- 收起成一行时：个数 + 总进度（同 iOS） -->
-  <string name="bar_running_short">%1$d개 다운로드 중 · %2$d%%</string>
+  <plurals name="bar_running_short">
+    <item quantity="other">%1$d개 다운로드 중 · %2$d%%</item>
+  </plurals>
   <string name="bar_paused">모두 일시 정지됨 · %1$d개</string>
   <string name="bar_idle">링크를 붙여넣어 다운로드</string>
+  <string name="bar_idle_short">링크 붙여넣기</string>
   <string name="bar_paste">붙여넣기</string>
   <!-- 下载条右边一直在的「+」（BRIEF 2.3 末尾：开始下载的入口必须一直看得见） -->
   <string name="bar_new">새 다운로드</string>
@@ -150,9 +157,8 @@
   <string name="fail_live_hand">여기서는 라이브 방송을 녹화할 수 없습니다. 컴퓨터에 보낸 다음 컴퓨터에서 ‘지금부터 녹화’를 클릭하세요</string>
   <string name="fail_live_hand_server">여기서는 라이브 방송을 녹화할 수 없습니다. 서버에 보낸 다음 웹 페이지에서 ‘지금부터 녹화’를 클릭하세요</string>
   <string name="fail_live_pair_hint">여기서는 라이브 방송을 녹화할 수 없습니다. 컴퓨터를 페어링하면 컴퓨터에서 녹화할 수 있습니다</string>
-  <string name="fail_tool_there">컴퓨터의 다운로드 구성 요소에 문제가 있습니다. 컴퓨터에서 Captae 설정을 열어 확인한 다음 다시 시도하세요</string>
-  <string name="fail_tool_there_server">서버의 다운로드 구성 요소에 문제가 있습니다. 서버 로그를 확인한 다음 다시 시도하세요</string>
-
+  <string name="fail_tool_there">컴퓨터의 Captae Engine 구성 요소에 문제가 있습니다. 컴퓨터에서 Captae 설정을 열어 확인한 다음 다시 시도하세요</string>
+  <string name="fail_tool_there_server">서버의 Captae Engine 구성 요소에 문제가 있습니다. 서버 로그를 확인한 다음 다시 시도하세요</string>
   <!-- 剩余时间（桌面端 format.ts dur） -->
   <string name="dur_hm">%1$d시간 %2$d분</string>
   <string name="dur_ms">%1$d분 %2$d초</string>
@@ -196,10 +202,18 @@
   <string name="kind_video">동영상</string>
   <string name="kind_audio">오디오</string>
   <string name="kind_image">이미지</string>
-  <string name="library_count">%1$d개 항목</string>
-  <string name="library_section">%1$s · %2$d개</string>
-  <string name="library_last_seen">마지막으로 확인한 %1$d개 · %2$s</string>
-  <string name="library_see_all">%1$d개 항목 모두 보기</string>
+  <plurals name="library_count">
+    <item quantity="other">%1$d개 항목</item>
+  </plurals>
+  <plurals name="library_section">
+    <item quantity="other">%1$s · %2$d개</item>
+  </plurals>
+  <plurals name="library_last_seen">
+    <item quantity="other">마지막으로 확인한 %1$d개 · %2$s</item>
+  </plurals>
+  <plurals name="library_see_all">
+    <item quantity="other">%1$d개 항목 모두 보기</item>
+  </plurals>
   <string name="library_empty_title">라이브러리가 비어 있습니다</string>
   <string name="library_empty_sub">다운로드가 완료된 항목이 여기에 표시됩니다</string>
   <string name="library_go_downloads">다운로드 페이지로 이동</string>
@@ -234,7 +248,9 @@
   <string name="search_library">라이브러리</string>
   <string name="search_title">검색</string>
   <string name="search_count_jobs">%1$d개</string>
-  <string name="search_count_assets">%1$d개 항목</string>
+  <plurals name="search_count_assets">
+    <item quantity="other">%1$d개 항목</item>
+  </plurals>
   <string name="search_none">‘%1$s’에 대한 결과가 없습니다</string>
 
   <!-- ───── 管理电脑（原来的「电脑」标签，BRIEF 2.1） ───── -->
@@ -286,8 +302,9 @@
   <string name="pair_expired">페어링 코드가 만료되었습니다. 컴퓨터에서 QR 코드를 다시 여세요</string>
   <string name="pair_expired_sub">페어링 코드는 5분 동안 유효하며 한 번만 쓸 수 있습니다</string>
   <string name="pair_rescan">다시 스캔</string>
-  <string name="pair_code_a11y">페어링 코드, %1$d자리 입력됨</string>
-
+  <plurals name="pair_code_a11y">
+    <item quantity="other">페어링 코드, %1$d자리 입력됨</item>
+  </plurals>
   <!-- ───── 设置（BRIEF 07） ───── -->
   <string name="set_downloads">다운로드</string>
   <string name="set_downloads_footer">동영상과 이미지는 포토의 Captae에, 오디오는 음악의 Captae 폴더에 저장됩니다</string>
@@ -299,7 +316,9 @@
   <string name="set_concurrency_value">%1$d개</string>
   <string name="set_computers">컴퓨터와 서버</string>
   <string name="set_paired">페어링된 컴퓨터와 서버</string>
-  <string name="set_paired_value">%1$d대</string>
+  <plurals name="set_paired_value">
+    <item quantity="other">%1$d대</item>
+  </plurals>
   <string name="set_network">네트워크</string>
   <string name="set_proxy">프록시</string>
   <string name="set_proxy_manual">수동 입력</string>
@@ -343,18 +362,24 @@
 
   <!-- M3：接上真数据以后加的 -->
   <string name="job_auto_retry">네트워크가 불안정하여 자동으로 다시 시도하는 중</string>
-  <string name="job_choose">재생목록 · %1$d개, 다운로드할 항목 선택</string>
+  <plurals name="job_choose">
+    <item quantity="other">재생목록 · %1$d개, 다운로드할 항목 선택</item>
+  </plurals>
   <string name="job_choose_action">항목 선택</string>
   <string name="job_merging">동영상 파일 만드는 중 · %1$d%%</string>
   <string name="job_stop_record">중지 후 저장</string>
   <string name="search_state_choose">항목 선택 대기 중</string>
   <string name="detail_quality">화질</string>
-  <string name="detail_entries">재생목록 · %1$d개</string>
+  <plurals name="detail_entries">
+    <item quantity="other">재생목록 · %1$d개</item>
+  </plurals>
   <string name="detail_entries_go">선택한 %1$d개 다운로드</string>
   <string name="library_none_kind">이 종류는 아직 없습니다</string>
   <string name="time_today">오늘 %1$s</string>
   <string name="time_yesterday">어제 %1$s</string>
-  <string name="computers_nearby_found">%1$d대 찾음</string>
+  <plurals name="computers_nearby_found">
+    <item quantity="other">%1$d대 찾음</item>
+  </plurals>
   <string name="computers_nearby_searching">찾는 중</string>
   <string name="computers_nearby_none">아직 컴퓨터를 찾지 못했습니다</string>
   <string name="set_paired_none">아직 없음</string>
@@ -397,7 +422,9 @@
   <string name="play_progress">재생 위치</string>
   <string name="play_buffering">버퍼링 중</string>
   <string name="cue_title">자막</string>
-  <string name="cue_detail">%1$d줄 · 줄을 탭하면 그 위치로 이동</string>
+  <plurals name="cue_detail">
+    <item quantity="other">%1$d줄 · 줄을 탭하면 그 위치로 이동</item>
+  </plurals>
   <string name="asset_category">카테고리</string>
   <!-- 1.0：搜索（标题、台词、画面相近的） -->
   <string name="search_prompt_cues">제목, 대사 검색</string>
@@ -410,7 +437,9 @@
   <string name="search_hint_remote_all">대사와 화면 검색은 %1$s에서 합니다. 오프라인일 때는 제목만 검색합니다</string>
   <string name="search_hint_pair">대사와 화면은 컴퓨터를 페어링해야 검색할 수 있습니다</string>
   <string name="search_cues">대사</string>
-  <string name="search_count_cues">%1$d줄</string>
+  <plurals name="search_count_cues">
+    <item quantity="other">%1$d줄</item>
+  </plurals>
   <string name="search_frames">화면이 비슷한 장면</string>
   <string name="search_frames_note">화면 내용으로 찾은 결과라 맞지 않는 것이 섞여 있을 수 있습니다</string>
   <string name="search_note_cues">대사는 %1$s에서 검색했습니다</string>

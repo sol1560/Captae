@@ -122,7 +122,7 @@ class DownloadService : Service() {
     val speedMb = running.sumOf { it.speed.toDouble() } / 1_000_000
     val cur = running.firstOrNull { it.phase == "dl" && it.totalBytes > 0u } ?: running.firstOrNull() ?: list.firstOrNull { it.state == MobileJobState.QUEUED }
     val title = if (running.isEmpty()) getString(R.string.notify_queued, list.count { it.state == MobileJobState.QUEUED })
-    else getString(R.string.bar_running, running.size, speed(speedMb))
+    else resources.getQuantityString(R.plurals.bar_running, running.size, running.size, speed(speedMb))
     val text = cur?.let { if (it.untitled) getString(R.string.job_reading_a11y) else it.title }.orEmpty()
     val pause = PendingIntent.getService(this, 1, Intent(this, DownloadService::class.java).setAction(ACTION_PAUSE), PendingIntent.FLAG_IMMUTABLE)
     return NotificationCompat.Builder(this, CHANNEL)

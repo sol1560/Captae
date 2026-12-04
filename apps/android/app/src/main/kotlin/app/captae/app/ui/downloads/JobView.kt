@@ -47,6 +47,17 @@ fun viewOf(j: Job): JobView = if (j.choose && j.state != JobState.Failed && j.st
   }
 }
 
+/**
+ 别处给的站点名换成这边界面语言里的叫法。素材的来源、出错说明里的站点名是核心给的字，电脑上的素材和任务是那台电脑（或服务器）按它自己的语言给的：
+ 中文的电脑给「哔哩哔哩」，英文的手机上该显示 Bilibili（繁體是「嗶哩嗶哩」）。只有哔哩哔哩、抖音两家各语言叫法不一样，认它们的几种写法；别的原样。
+ 和 iOS 的 Site.known(named:) 同一个做法（1.0 第 5 阶段 E2，协调人转 E1 的提醒）。
+ */
+fun localSiteName(name: String): String = when (name.trim().lowercase()) {
+  "哔哩哔哩", "嗶哩嗶哩", "bilibili", "b站", "b 站" -> Str.get(R.string.site_bilibili)
+  "抖音", "douyin" -> Str.get(R.string.site_douyin)
+  else -> name
+}
+
 /** 网站名字（桌面端 lib/detect.ts siteLabel 的手机版：认得的写名字，认不出写主机名） */
 fun siteLabel(j: Job): String = when (j.plat?.lowercase()) {
   "youtube" -> "YouTube"
@@ -80,7 +91,7 @@ fun saveDirOf(item: DownloadItem): String = when (item.where) {
 fun formatTo(j: Job): String = when {
   j.eng == app.captae.app.model.Engine.Hls -> "MP4"
   "→" in j.fmt -> j.fmt.substringAfter("→").substringBefore(" · ").trim()
-  else -> j.fmt.substringBefore(" · ").removeSuffix(" 文件").ifEmpty { "MP4" }
+  else -> j.fmt.substringBefore(" · ").ifEmpty { "MP4" }
 }
 
 private class Flow(val names: List<String>, val subs: List<String?>, val at: Map<Phase, Int>)
@@ -174,7 +185,7 @@ fun failInfo(item: DownloadItem, macName: String?, server: Boolean = false): Fai
   val j = item.job
   val f = j.fail
   val title = f?.message ?: j.err ?: Str.get(R.string.fail_generic)
-  val site = f?.site ?: siteLabel(j)
+  val site = f?.site?.let(::localSiteName) ?: siteLabel(j)
   val here = item.where == Where.Phone
   val retry = Str.get(R.string.job_retry)
   val err = Sym.exclamationmarkCircle

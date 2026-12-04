@@ -32,6 +32,7 @@ import androidx.compose.ui.layout.layout
 import app.captae.app.R
 import app.captae.app.model.DownloadItem
 import app.captae.app.model.Where
+import app.captae.app.ui.parts.plural
 import app.captae.app.ui.parts.str
 import app.captae.app.ui.JobOp
 import app.captae.app.ui.LocalJobActions
@@ -44,6 +45,11 @@ import app.captae.app.ui.parts.rememberShimmerPhase
 import app.captae.app.ui.parts.shimmer
 import app.captae.app.ui.parts.springOf
 import app.captae.app.ui.parts.swapBlur
+import app.captae.app.ui.parts.swapSpec
+import app.captae.app.ui.parts.iconSwapSpec
+import app.captae.app.ui.parts.ElapsedText
+import app.captae.glass.controls.EqualGrid
+import app.captae.glass.theme.PressFill
 import app.captae.app.ui.parts.progressStepMillis
 import app.captae.app.core.CaptaeRuntime
 import androidx.compose.animation.AnimatedContent
@@ -81,6 +87,7 @@ import app.captae.app.ui.parts.dotJoin
 import app.captae.glass.controls.Card
 import app.captae.glass.controls.CountdownRing
 import app.captae.glass.controls.LinkButton
+import app.captae.glass.controls.TrailingAction
 import app.captae.glass.controls.PlainIconButton
 import app.captae.glass.controls.Radius
 import app.captae.glass.icons.Sym
@@ -124,15 +131,7 @@ fun JobCard(item: DownloadItem, macName: String?, onOpen: () -> Unit, modifier: 
         val canToggle = item.pendingId == null && !j.recording && view in setOf(JobView.Dl, JobView.Probe, JobView.Pick, JobView.Queue, JobView.Merge, JobView.Pause, JobView.Choose)
         if (canToggle) {
           val reduced = LocalReducedMotion.current
-          AnimatedContent(
-            targetState = view == JobView.Pause,
-            transitionSpec = {
-              val t = tween<Float>(100, easing = Ease.OutQuint)
-              if (reduced) fadeIn(t) togetherWith fadeOut(t)
-              else (fadeIn(t) + scaleIn(t, initialScale = 0.5f)) togetherWith (fadeOut(t) + scaleOut(t, targetScale = 0.5f))
-            },
-            label = "toggle",
-          ) { paused ->
+          AnimatedContent(targetState = view == JobView.Pause, transitionSpec = { iconSwapSpec(reduced) }, label = "toggle") { paused ->
             // 和状态块一样带 4dp 模糊（两端对齐）；减少动效时不糊
             Box(if (reduced) Modifier else swapBlur(100)) {
               if (paused) PlainIconButton(Sym.playFill, str(R.string.job_resume), onClick = { actions.act(item, JobOp.Resume) }, size = 30.dp, iconSize = 15.dp, tint = Palette.ink)
@@ -150,18 +149,7 @@ fun JobCard(item: DownloadItem, macName: String?, onOpen: () -> Unit, modifier: 
     // 带进度条的几种之间（下载中、暂停、排队、处理中）不播。减少动效时只交叉淡化，高度直接到位
     val reduced = LocalReducedMotion.current
     val shift = with(LocalDensity.current) { 8.dp.roundToPx() }
-    AnimatedContent(
-      targetState = view,
-      contentKey = { it.group() },
-      transitionSpec = {
-        val fade = springOf<Float>(0.3f)
-        val move = springOf(0.3f, IntOffset.VisibilityThreshold)
-        if (reduced) (fadeIn(fade) togetherWith fadeOut(fade)).using(SizeTransform(clip = false) { _, _ -> snap() })
-        else ((fadeIn(fade) + slideIn(move) { IntOffset(0, -shift) }) togetherWith (fadeOut(fade) + slideOut(move) { IntOffset(0, shift) }))
-          .using(SizeTransform(clip = false) { _, _ -> springOf(0.3f, IntSize.VisibilityThreshold) })
-      },
-      label = "jobBlock",
-    ) { v ->
+    AnimatedContent(targetState = view, contentKey = { it.group() }, transitionSpec = { swapSpec(reduced, shift) }, label = "jobBlock") { v ->
       // AnimatedContent 的内容放在 Box 里：状态块自己是一列，要包一层 Column，不然几行叠在一起
       Column(Modifier.fillMaxWidth().then(if (reduced) Modifier else swapBlur())) { JobBlock(item, if (v.group() == view.group()) view else v, macName, server, onOpen) }
     }
@@ -176,13 +164,12 @@ private fun JobBlock(item: DownloadItem, view: JobView, macName: String?, server
   val actions = LocalJobActions.current
   when (view) {
     JobView.Probe -> {
-      val now = rememberNow(100)
       LiveProgressBar(0f, indeterminate = true, label = str(R.string.job_reading_a11y))
       Spacer(Modifier.height(8.dp))
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         // 这一行的状态字一开始就在，扫光照配方 m
         Text(str(R.string.job_reading), style = CaptaeType.footnote, color = Palette.ink2, modifier = Modifier.shimmer(LocalReducedMotion.current, rememberShimmerPhase()))
-        elapsedOf(item, now)?.let { Text(it, style = num, color = Palette.ink4) }
+        ElapsedText(item.job.probeAt, fallback = item.elapsed)
       }
     }
     JobView.Pick -> {
@@ -190,18 +177,18 @@ private fun JobBlock(item: DownloadItem, view: JobView, macName: String?, server
       val left = pickLeftOf(item, now)
       VariantStrip(item, onPick = { actions.pickVariant(item, it) })
       Spacer(Modifier.height(10.dp))
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        val until = j.pickUntil
-        if (until != null) LiveCountdownRing(until, pickSecondsTotal()) else CountdownRing(item.pickLeft / 5f)
-        Text(str(R.string.job_auto_pick, left, j.variantName()), style = num, color = Palette.ink2, modifier = Modifier.weight(1f, fill = false))
-        Spacer(Modifier.width(4.dp))
-        LinkButton(str(R.string.job_start_now), onClick = { actions.act(item, JobOp.PickGo) })
+      // 一句话加右边的文字按钮：平时并排（和原来一样隔 16），那一句被挤到三行以上时按钮换到下面一行（TrailingAction）
+      TrailingAction(gap = 16.dp, stackedGap = 2.dp, action = { LinkButton(str(R.string.job_start_now), onClick = { actions.act(item, JobOp.PickGo) }) }) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          val until = j.pickUntil
+          if (until != null) LiveCountdownRing(until, pickSecondsTotal()) else CountdownRing(item.pickLeft / 5f)
+          Text(str(R.string.job_auto_pick, left, j.variantName()), style = num, color = Palette.ink2, modifier = Modifier.weight(1f, fill = false))
+        }
       }
     }
     JobView.Choose -> {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(str(R.string.job_choose, j.entries.size), style = CaptaeType.footnote, color = Palette.ink2, modifier = Modifier.weight(1f))
-        LinkButton(str(R.string.job_choose_action), onClick = onOpen)
+      TrailingAction(Modifier.fillMaxWidth(), gap = 8.dp, stackedGap = 2.dp, maxLines = 3, actionAtEnd = true, action = { LinkButton(str(R.string.job_choose_action), onClick = onOpen) }) {
+        Text(plural(R.plurals.job_choose, j.entries.size), style = CaptaeType.footnote, color = Palette.ink2)
       }
     }
     JobView.Dl, JobView.Merge -> {
@@ -237,12 +224,11 @@ private fun JobBlock(item: DownloadItem, view: JobView, macName: String?, server
     } else {
       LiveProgressBar(0f, label = str(R.string.job_queued))
       Spacer(Modifier.height(4.dp))
-      Row(verticalAlignment = Alignment.CenterVertically) {
+      TrailingAction(Modifier.fillMaxWidth(), gap = 8.dp, stackedGap = 2.dp, actionAtEnd = true, action = { if (view == JobView.Queue) LinkButton(str(R.string.job_start_now), onClick = { actions.act(item, JobOp.Now) }) }) {
         Text(
           if (view == JobView.Starting) str(R.string.job_starting) else if (item.queueAhead > 0) str(R.string.job_queued_ahead, item.queueAhead) else str(R.string.job_queued),
-          style = num, color = Palette.ink2, modifier = Modifier.weight(1f),
+          style = num, color = Palette.ink2,
         )
-        if (view == JobView.Queue) LinkButton(str(R.string.job_start_now), onClick = { actions.act(item, JobOp.Now) })
       }
     }
     JobView.Login, JobView.Verify, JobView.Fail -> {
@@ -302,24 +288,24 @@ private fun jobMenu(item: DownloadItem, view: JobView, server: Boolean): List<Me
 @Composable
 fun VariantStrip(item: DownloadItem, modifier: Modifier = Modifier, onPick: (Int) -> Unit = {}) {
   val j = item.job
-  Row(
+  // 四档一排；系统字号调大到「1.40 GB」在一格里放不下时折成两排（EqualGrid），分辨率和大小都不截
+  EqualGrid(
     modifier
       .fillMaxWidth()
       .clip(RoundedCornerShape(Radius.md))
       .background(Palette.well)
       .padding(3.dp),
-    horizontalArrangement = Arrangement.spacedBy(2.dp),
+    gap = 2.dp,
   ) {
     j.vars.forEachIndexed { i, v ->
       val on = i == j.vIdx
       Box(
         Modifier
-          .weight(1f)
           .heightIn(min = 44.dp)
           .clip(RoundedCornerShape(Radius.sm))
           .then(if (on) Modifier.background(Palette.card) else Modifier)
-          .clickable(role = Role.RadioButton, onClick = { onPick(i) })
-          .padding(vertical = 5.dp),
+          .clickable(interactionSource = null, indication = PressFill, role = Role.RadioButton, onClick = { onPick(i) })
+          .padding(horizontal = 4.dp, vertical = 5.dp),
         contentAlignment = Alignment.Center,
       ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {

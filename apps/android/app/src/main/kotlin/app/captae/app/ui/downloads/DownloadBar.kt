@@ -1,6 +1,10 @@
 package app.captae.app.ui.downloads
 
 import app.captae.glass.controls.pressScale
+import app.captae.glass.controls.FitText
+import app.captae.glass.controls.cappedDensity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.foundation.Canvas
@@ -45,6 +49,7 @@ import app.captae.app.model.Phase
 import app.captae.app.model.percent
 import app.captae.app.model.speed
 import app.captae.app.ui.parts.Thumb
+import app.captae.app.ui.parts.plural
 import app.captae.app.ui.parts.str
 import app.captae.glass.icons.Icon
 import app.captae.glass.icons.Sym
@@ -92,14 +97,17 @@ fun BoxScope.DownloadBar(
   // 读屏：整条是一个按钮，名字就是条上写的那一句（点按区是垫在字下面的一层，字自己不再各算一个落点）
   val spoken = when {
     state.running > 0 -> listOfNotNull(
-      str(R.string.bar_running, state.running, speed(state.speed)),
+      plural(R.plurals.bar_running, state.running, state.running, speed(state.speed)),
       state.current?.let { str(R.string.bar_current, it.job.title, it.job.percent()) },
-    ).joinToString("，")
+    ).joinToString(", ")  // 只给读屏念：半角逗号，各语言都认
     state.allPaused -> str(R.string.bar_paused, state.paused)
     else -> str(R.string.bar_idle)
   }
-  val open = Modifier.matchParentSize().clip(CircleShape).clickable(role = Role.Button, onClick = onOpen).semantics { contentDescription = spoken }
+  val open = Modifier.matchParentSize().clip(CircleShape).clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onOpen).semantics { contentDescription = spoken }
   Box(open)
+  // 收起成一行时条定死 48 高：里面的字不跟着系统字号一直放大（和栏里的标题同一条规矩，FitText.kt）
+  val density = if (collapsed) cappedDensity() else LocalDensity.current
+  CompositionLocalProvider(LocalDensity provides density) {
   Row(
     Modifier.fillMaxWidth().padding(start = if (state.running > 0 || state.allPaused) 8.dp else 16.dp, end = 7.dp, top = 5.dp, bottom = if (state.running > 0) 7.dp else 5.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -112,6 +120,7 @@ fun BoxScope.DownloadBar(
     }
     NewButton(onNew)
   }
+  }
   if (state.running > 0 && !collapsed) ProgressLine(state.progress)
 }
 
@@ -119,11 +128,15 @@ fun BoxScope.DownloadBar(
 @Composable
 private fun RowScope.Running(state: BarState, collapsed: Boolean) {
   val cur = state.current
-  val line1 = if (collapsed) str(R.string.bar_running_short, state.running, (state.progress * 100).toInt()) else str(R.string.bar_running, state.running, speed(state.speed))
+  val pct = (state.progress * 100).toInt()
   val thumb: Dp = if (collapsed) 28.dp else 32.dp
   Thumb(cur?.job?.thumb, Modifier.size(thumb), plat = cur?.job?.plat, corner = 6.dp)
   Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-    Text(line1, style = CaptaeType.footnote.weight(FontWeight.SemiBold).monospacedDigit(), maxLines = 1, modifier = Modifier.clearAndSetSemantics {})
+    val style = CaptaeType.footnote.weight(FontWeight.SemiBold).monospacedDigit()
+    // 状态这一句不截断。展开时放不下就换行（条自己会长高）；收起成一行时条只有 48 高：放不下换成只有「个数 · 百分比」
+    if (collapsed) FitText(listOf(plural(R.plurals.bar_running_short, state.running, state.running, pct), str(R.string.bar_running_compact, state.running, pct)), Modifier.clearAndSetSemantics {}, style = style, lastMaxLines = 1)
+    // 折成两行时速度不从中间断开（「6.4 MB/」「s」）：数字和单位之间换成不换行空格，斜杠后面加一个不许断的零宽连接符。读屏读的是外面那一句，不受影响
+    else Text(plural(R.plurals.bar_running, state.running, state.running, speed(state.speed).replace(' ', '\u00A0').replace("/", "/\u2060")), style = style, maxLines = 2, modifier = Modifier.clearAndSetSemantics {})
     if (!collapsed && cur != null) {
       Text(str(R.string.bar_current, cur.job.title, cur.job.percent()), style = CaptaeType.caption.monospacedDigit(), color = Palette.ink3, maxLines = 1, modifier = Modifier.clearAndSetSemantics {})
     }
@@ -135,20 +148,31 @@ private fun RowScope.Running(state: BarState, collapsed: Boolean) {
 private fun RowScope.Paused(state: BarState, collapsed: Boolean) {
   val p = state.firstPaused
   Thumb(p?.job?.thumb, Modifier.size(if (collapsed) 28.dp else 32.dp), plat = p?.job?.plat, corner = 6.dp)
-  Text(str(R.string.bar_paused, state.paused), style = CaptaeType.footnote.weight(FontWeight.SemiBold).monospacedDigit(), maxLines = 1, modifier = Modifier.weight(1f).clearAndSetSemantics {})
+  // 收起成一行、放不下时只写「已暂停」；展开时放不下换行
+  FitText(
+    listOf(str(R.string.bar_paused, state.paused), str(R.string.job_paused)), Modifier.weight(1f).clearAndSetSemantics {},
+    style = CaptaeType.footnote.weight(FontWeight.SemiBold).monospacedDigit(), lastMaxLines = if (collapsed) 1 else 2,
+  )
 }
 
 /** 没有任务：链接图标 +「粘贴链接下载」+ 近黑「粘贴」胶囊（同 iOS 系统的 PasteButton） */
 @Composable
 private fun RowScope.Idle(collapsed: Boolean, onPaste: () -> Unit) {
   Icon(Sym.link, size = 20.dp, tint = Palette.ink2)
-  Text(str(R.string.bar_idle), style = (if (collapsed) CaptaeType.footnote else CaptaeType.subheadline).weight(FontWeight.Medium), maxLines = 1, modifier = Modifier.weight(1f).clearAndSetSemantics {})
+  // 一行放得下就写全（「粘贴链接下载」），放不下写短的（「粘贴链接」），短的也放不下才换行。读屏念的一直是全的那一句
+  FitText(
+    listOf(str(R.string.bar_idle), str(R.string.bar_idle_short)), Modifier.weight(1f).clearAndSetSemantics {},
+    style = (if (collapsed) CaptaeType.footnote else CaptaeType.subheadline).weight(FontWeight.Medium), lastMaxLines = if (collapsed) 1 else 2,
+  )
+  // 按下缩到 .97（实心按钮，MOTION 1.2）
+  val source = remember { MutableInteractionSource() }
   Box(
     Modifier
+      .pressScale(source, 0.97f)
       .heightIn(min = 32.dp)
-      .clip(CircleShape)
+      .clip(RoundedCornerShape(16.dp))
       .background(Palette.ink)
-      .clickable(role = Role.Button, onClick = onPaste)
+      .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onPaste)
       .padding(horizontal = 14.dp, vertical = 6.dp),
     contentAlignment = Alignment.Center,
   ) {

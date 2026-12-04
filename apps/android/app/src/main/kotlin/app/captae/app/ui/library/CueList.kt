@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import app.captae.app.core.clock
 import app.captae.app.model.Cue
 import app.captae.glass.controls.Radius
+import app.captae.glass.theme.PressFill
 import app.captae.glass.theme.CaptaeType
 import app.captae.glass.theme.Palette
 import app.captae.glass.theme.Text
@@ -78,7 +79,7 @@ private fun CueRow(cue: Cue, now: Boolean, first: Boolean, last: Boolean, long: 
         // 正在说的这一句：左边一条强调色的小竖条
         if (now) drawRoundRect(accent, topLeft = Offset(3.dp.toPx(), 9.dp.toPx()), size = Size(3.dp.toPx(), (size.height - 18.dp.toPx()).coerceAtLeast(0f)), cornerRadius = CornerRadius(1.5.dp.toPx()))
       }
-      .clickable(role = Role.Button, onClick = onTap)
+      .clickable(interactionSource = null, indication = PressFill, role = Role.Button, onClick = onTap)
       // 只有一行字的句子画出来 40 高：点按区补到 44
       .heightIn(min = 44.dp)
       .semantics { selected = now },

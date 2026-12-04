@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package app.captae.app.ui.downloads
 
 import app.captae.app.ui.parts.swapBlur
@@ -21,6 +23,16 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
+import app.captae.app.ui.parts.ElapsedText
+import app.captae.app.ui.parts.swapSpec
+import app.captae.glass.controls.pressScale
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -176,11 +188,12 @@ fun ComposerSheet(
       mode = s.mode,
       startedAt = s.startedAt,
       error = s.error,
-      autoFocus = s.mode == ComposerMode.Edit,
+      autoFocus = s.mode == ComposerMode.Edit && !s.section,
       onConnect = onConnect,
       onSubmit = onSubmit,
       onStop = onStop,
-      sectionAllowed = sectionAllowed,
+      sectionAllowed = { id -> s.section || sectionAllowed(id) },
+      initialSection = s.section,
     )
   }
 }
@@ -212,6 +225,8 @@ fun ComposerCard(
   onStop: () -> Unit = {},
   /** 发到这台电脑时能不能只下一段（它会不会）；去向是这台手机（null）时没有 */
   sectionAllowed: (macId: String?) -> Boolean = { false },
+  /** 一打开「只下这一段」那一行就是开着的（只有调试版的演示入口用） */
+  initialSection: Boolean = false,
 ) {
   // 去向：哪台电脑（id），空 = 这台手机。默认最近用过的那台（macs 按最近用过排）
   val mac = macs.firstOrNull()
@@ -220,7 +235,7 @@ fun ComposerCard(
   val destMac = macs.firstOrNull { it.id == destId }
   var fmt by remember { mutableStateOf(FmtChoice.Best) }
   // 只下一段：开没开、起止时间（写成 1:30 这样）、写得不对时的一句话
-  var sectionOn by remember { mutableStateOf(false) }
+  var sectionOn by remember { mutableStateOf(initialSection) }
   var sectionFrom by remember { mutableStateOf("") }
   var sectionTo by remember { mutableStateOf("") }
   var sectionBad by remember { mutableStateOf(false) }
@@ -274,16 +289,7 @@ fun ComposerCard(
     // 动效评审第 12 条：编辑 ↔ 读取中是状态互换（同任务卡的状态块，MOTION 配方 c）：新的从上方 8dp + 4dp 模糊进来、旧的往下出，
     // 弹簧 0.3s，卡片高度跟着走；减少动效时照系统走（「移除动画」时直接到位）
     val shift = with(LocalDensity.current) { 8.dp.roundToPx() }
-    AnimatedContent(
-      targetState = reading,
-      transitionSpec = {
-        val fade = springOf<Float>(0.3f)
-        val move = springOf(0.3f, IntOffset.VisibilityThreshold)
-        ((fadeIn(fade) + slideIn(move) { IntOffset(0, -shift) }) togetherWith (fadeOut(fade) + slideOut(move) { IntOffset(0, shift) }))
-          .using(SizeTransform(clip = false) { _, _ -> springOf(0.3f, IntSize.VisibilityThreshold) })
-      },
-      label = "composerReading",
-    ) { r ->
+    AnimatedContent(targetState = reading, transitionSpec = { swapSpec(reduced, shift) }, label = "composerReading") { r ->
     Column(Modifier.fillMaxWidth().then(if (reduced) Modifier else swapBlur())) {
     if (r) {
       ReadingContent(value.text, plat, if (destMac != null) str(R.string.composer_to_mac, destMac.name) else str(R.string.composer_to_phone), startedAt, onStop)
@@ -309,7 +315,8 @@ fun ComposerCard(
           modifier = Modifier.weight(1f).focusRequester(focus).semantics { contentDescription = placeholder },
           decorationBox = { inner ->
             Box(contentAlignment = Alignment.CenterStart) {
-              if (value.text.isEmpty()) Text(placeholder, style = CaptaeType.body, color = Palette.ink3, maxLines = 1)
+              // 提示放不下时折成两行（系统字号调大、译文长），不截成「…or im…」
+              if (value.text.isEmpty()) Text(placeholder, style = CaptaeType.body, color = Palette.ink3, maxLines = 2)
               inner()
             }
           },
@@ -321,15 +328,19 @@ fun ComposerCard(
         enter = expandVertically(tween(270, easing = Ease.Height)) + fadeIn(tween(270, easing = Ease.Height)),
         exit = shrinkVertically(tween(200, easing = Ease.Height)) + fadeOut(tween(200, easing = Ease.Height)),
       ) {
-        Row(
+        // 标签和两个时间框一行放不下（系统字号调大、「Nur diesen Abschnitt」这样的长标签）时，标签自己占一行，
+        // 两个时间框和「到」留在一起换到下一行；时间框不被挤窄
+        FlowRow(
           Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp),
-          verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
+          itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-          Text(str(R.string.composer_section_label), style = CaptaeType.footnote, color = Palette.ink3, maxLines = 1)
-          SectionField(sectionFrom, { sectionFrom = it; sectionBad = false }, str(R.string.composer_section_from), str(R.string.composer_section_from_a11y))
-          Text(str(R.string.composer_section_join), style = CaptaeType.footnote, color = Palette.ink3, maxLines = 1)
-          SectionField(sectionTo, { sectionTo = it; sectionBad = false }, str(R.string.composer_section_to), str(R.string.composer_section_to_a11y))
+          Text(str(R.string.composer_section_label), style = CaptaeType.footnote, color = Palette.ink3)
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionField(sectionFrom, { sectionFrom = it; sectionBad = false }, str(R.string.composer_section_from), str(R.string.composer_section_from_a11y))
+            Text(str(R.string.composer_section_join), style = CaptaeType.footnote, color = Palette.ink3, maxLines = 1)
+            SectionField(sectionTo, { sectionTo = it; sectionBad = false }, str(R.string.composer_section_to), str(R.string.composer_section_to_a11y))
+          }
         }
       }
       // 第二行：粘贴、去向、格式、发送
@@ -356,8 +367,10 @@ fun ComposerCard(
         ) + if (mac == null) listOf(MenuSection(listOf(MenuAction(str(R.string.composer_connect), Sym.plus, onClick = onConnect)))) else emptyList()
         val fmtLabel = str(fmt.label)
         // 去向胶囊让格式胶囊先量好，剩下的宽度都给它（太长时它截断，格式和发送钮不动）
-        Row(Modifier.weight(1f).padding(start = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          MenuButton(destSections, modifier = Modifier.weight(1f, fill = false), contentDescription = str(R.string.composer_dest_a11y), order = MenuOrder.Fixed) {
+        // 两颗一行放得下就一行；放不下时：去向是电脑的名字（名字可以省略）就把它截短、格式和发送钮不动；
+        // 去向是「这台手机」这种固定的说法、或者截到只剩一点点了，就上下两行，谁都不截（1.0 第 5 阶段 E2）
+        ChipPair(Modifier.weight(1f).padding(start = 2.dp), firstElidable = destMac != null) {
+          MenuButton(destSections, contentDescription = str(R.string.composer_dest_a11y), order = MenuOrder.Fixed) {
             Chip(if (destMac != null) toMacLabels.getValue(destMac.id) else toPhone)
           }
           MenuButton(
@@ -369,7 +382,7 @@ fun ComposerCard(
             contentDescription = str(R.string.composer_fmt_a11y),
             order = MenuOrder.Fixed,
           ) {
-            Chip(fmtLabel)
+            Chip(fmtLabel, lines = 2)
           }
         }
         SendButton(enabled = value.text.isNotBlank(), label = str(R.string.composer_send), onClick = {
@@ -423,9 +436,6 @@ private fun label(@StringRes id: Int): String = Str.get(id)
 private fun ReadingContent(url: String, plat: String?, dest: String, startedAt: Long, onStop: () -> Unit) {
   val stop = str(R.string.composer_stop)
   val reduced = LocalReducedMotion.current
-  // 已经用了几秒：每 100 毫秒一跳（等宽数字，不做动画；配方 c6）
-  val now = rememberNow(100)
-  val elapsed = if (startedAt > 0) String.format(Locale.ROOT, "%.1fs", ((now - startedAt).coerceAtLeast(0)) / 1000.0) else "1.8s"
   val phase = rememberShimmerPhase()
   Row(
     Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 16.dp),
@@ -450,19 +460,21 @@ private fun ReadingContent(url: String, plat: String?, dest: String, startedAt: 
       ) {
         // 扫光文字（配方 m，同桌面端 cp-wait、Gemini「正在搜索网络」）：2.7 秒一次，减少动效时不扫
         Text(str(R.string.composer_reading) + "…", style = CaptaeType.footnote, color = Palette.ink3, maxLines = 1, modifier = Modifier.shimmer(reduced, phase))
-        Text(elapsed, style = CaptaeType.footnote.monospacedDigit(), color = Palette.ink4, maxLines = 1)
+        ElapsedText(startedAt, fallback = "1.8s")
         // 去向靠右：先量左边两段，剩下的宽度给它，太长时它自己截断
         Spacer(Modifier.weight(1f))
         Text(dest, style = CaptaeType.footnote, color = Palette.ink3, maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
       LiveProgressBar(0f, indeterminate = true, label = str(R.string.job_reading_a11y), modifier = Modifier.padding(top = 12.dp))
     }
+    val stopSource = remember { MutableInteractionSource() }
     Box(
       Modifier
+        .pressScale(stopSource, 0.95f)
         .size(40.dp)
         .clip(CircleShape)
         .background(Palette.ink)
-        .clickable(role = Role.Button, onClick = onStop)
+        .clickable(interactionSource = stopSource, indication = null, role = Role.Button, onClick = onStop)
         .semantics { contentDescription = stop },
       contentAlignment = Alignment.Center,
     ) {
@@ -473,17 +485,19 @@ private fun ReadingContent(url: String, plat: String?, dest: String, startedAt: 
 
 /** 胶囊菜单的样子：浅灰胶囊「发到 Sol 的 MacBook Pro ⌄」（字太长时截断，箭头一直在；Perplexity 的「模型」胶囊） */
 @Composable
-private fun Chip(title: String) {
+private fun Chip(title: String, lines: Int = 1) {
   Row(
     Modifier
       .heightIn(min = 34.dp)
-      .clip(CircleShape)
+      // 圆角定在 17（一行时就是胶囊）：格式那一颗在窄卡片、大字号下会折成两行，不跟着高度变成一个大圆
+      .clip(RoundedCornerShape(17.dp))
       .background(Palette.select)
       .padding(start = 11.dp, end = 9.dp, top = 6.dp, bottom = 6.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(3.dp),
   ) {
-    Text(title, style = CaptaeType.footnote.weight(FontWeight.Medium), color = Palette.ink, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+    // 去向那一颗是电脑的名字，一行、可以省略；格式那一颗是选项的名字，放不下时折成两行，不截（lines = 2）
+    Text(title, style = CaptaeType.footnote.weight(FontWeight.Medium), color = Palette.ink, maxLines = lines, modifier = Modifier.weight(1f, fill = false))
     Icon(Sym.chevronDown, size = 13.dp, weight = FontWeight.SemiBold, tint = Palette.ink3)
   }
 }
@@ -491,6 +505,18 @@ private fun Chip(title: String) {
 /** 只下一段的一个时间：浅灰凹面里的等宽数字，空着时灰字写「从头」「结尾」。凹面画出来 34 高，点按区 44 高（上下各多出来 5） */
 @Composable
 private fun SectionField(value: String, onChange: (String) -> Unit, placeholder: String, label: String) {
+  // 框的宽度：平常 72；系统字号调大、「Anfang」这样的长占位字时，按最宽的写法量（「1:02:03」或者占位字），不把字截掉
+  val measurer = rememberTextMeasurer()
+  val density = LocalDensity.current
+  val boxW = remember(placeholder, density.density, density.fontScale) {
+    with(density) {
+      val widest = maxOf(
+        measurer.measure("1:02:03", CaptaeType.footnote.monospaced(), maxLines = 1).size.width,
+        measurer.measure(placeholder, CaptaeType.footnote, maxLines = 1).size.width,
+      )
+      maxOf(72.dp, widest.toDp() + 16.dp)
+    }
+  }
   BasicTextField(
     value = value,
     // 只收数字、冒号、小数点（1:30、90、1:02:03）
@@ -500,10 +526,10 @@ private fun SectionField(value: String, onChange: (String) -> Unit, placeholder:
     cursorBrush = SolidColor(Palette.accent),
     // 数字键盘上没有冒号，用普通的英文键盘
     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done),
-    modifier = Modifier.size(width = 72.dp, height = 44.dp).semantics { contentDescription = label },
+    modifier = Modifier.width(boxW).heightIn(min = 44.dp).semantics { contentDescription = label },
     decorationBox = { inner ->
       Box(contentAlignment = Alignment.Center) {
-        Box(Modifier.size(width = 72.dp, height = 34.dp).clip(RoundedCornerShape(Radius.sm)).background(Palette.well).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.width(boxW).heightIn(min = 34.dp).clip(RoundedCornerShape(Radius.sm)).background(Palette.well).padding(horizontal = 6.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
           if (value.isEmpty()) Text(placeholder, style = CaptaeType.footnote, color = Palette.ink4, maxLines = 1)
           inner()
         }
@@ -530,16 +556,51 @@ private fun IconButton(sf: String, label: String, onClick: () -> Unit) {
 /** 圆形发送钮：近黑、白色向上箭头；没输入时灰（桌面端输入框右下角） */
 @Composable
 private fun SendButton(enabled: Boolean, label: String, onClick: () -> Unit) {
+  val source = remember { MutableInteractionSource() }
   Box(
     Modifier
       .padding(start = 6.dp)
+      .pressScale(source, 0.95f)
       .size(34.dp)
       .clip(CircleShape)
       .background(if (enabled) Palette.ink else Color(0xFFD4D4D4))
-      .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+      .clickable(interactionSource = source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
       .semantics { contentDescription = label },
     contentAlignment = Alignment.Center,
   ) {
     Icon(Sym.arrowUp, size = 18.dp, weight = FontWeight.SemiBold, tint = Color.White)
+  }
+}
+
+/**
+ 输入卡第二行的两颗胶囊（去向、格式）怎么摆：
+ - 一行放得下：一行，各用自己的宽度；
+ - 放不下、第一颗可以省略（[firstElidable]：去向是电脑的名字）：还是一行，第一颗截短，但至少留这一行的 45%；
+ - 再不然：上下两行，各自最宽到这一行（还放不下的才省略）。
+ */
+@Composable
+private fun ChipPair(modifier: Modifier = Modifier, firstElidable: Boolean, content: @Composable () -> Unit) {
+  Layout(content, modifier) { measurables, constraints ->
+    val gap = 6.dp.roundToPx()
+    val max = constraints.maxWidth
+    val a = measurables[0].maxIntrinsicWidth(Constraints.Infinity)
+    val b = measurables[1].maxIntrinsicWidth(Constraints.Infinity)
+    val oneLine = a + gap + b <= max || (firstElidable && max - gap - b >= minOf(a, max * 45 / 100))
+    if (oneLine) {
+      val pb = measurables[1].measure(Constraints(maxWidth = b.coerceAtMost(max)))
+      val pa = measurables[0].measure(Constraints(maxWidth = (max - gap - pb.width).coerceAtLeast(0)))
+      val h = maxOf(pa.height, pb.height)
+      layout(max, h) {
+        pa.place(0, (h - pa.height) / 2)
+        pb.place(pa.width + gap, (h - pb.height) / 2)
+      }
+    } else {
+      val pa = measurables[0].measure(Constraints(maxWidth = max))
+      val pb = measurables[1].measure(Constraints(maxWidth = max))
+      layout(max, pa.height + gap + pb.height) {
+        pa.place(0, 0)
+        pb.place(0, pa.height + gap)
+      }
+    }
   }
 }

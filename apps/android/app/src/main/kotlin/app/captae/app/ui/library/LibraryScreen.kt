@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package app.captae.app.ui.library
 
 import androidx.annotation.StringRes
@@ -5,17 +7,23 @@ import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.RowScope
 import app.captae.app.R
+import app.captae.app.ui.downloads.localSiteName
 import app.captae.app.ui.LocalAssetActions
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import app.captae.app.demo.DeviceScope
 import app.captae.app.ui.parts.Str
+import app.captae.app.ui.parts.plural
 import app.captae.app.ui.parts.str
 import app.captae.glass.controls.Dot
 import app.captae.glass.overlay.MenuAction
 import app.captae.glass.overlay.MenuSection
 import app.captae.glass.overlay.contextMenu
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -153,9 +161,11 @@ fun LibraryScreen(
   // 只看一台、它又不在线：上面一张说明卡，类型分段点不了
   val singleOffline = scope == DeviceScope.Mac && sel != null && !sel.mac.online
   fun filter(l: List<Asset>) = l.filter { kind.wire == null || it.kind == kind.wire }
+  // 系统字号调到 1.5 倍以上：两列里一张卡的标题只放得下五六个字母，改成一列、标题两行（和 iOS 大字号时一列是同一种解法）
+  val columns = if (LocalDensity.current.fontScale >= 1.5f) 1 else 2
   GlassScaffold(scroll = rememberGridScroll(state), navigation = navigation, trailing = trailing) { padding ->
     LazyVerticalGrid(
-      columns = GridCells.Fixed(2),
+      columns = GridCells.Fixed(columns),
       state = state,
       modifier = Modifier.fillMaxSize(),
       contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 16.dp),
@@ -179,9 +189,9 @@ fun LibraryScreen(
           val count = sec.total
           SectionHeader(
             when {
-              offline && sec.total > 0 -> if (grouped) dotJoinOf(mac.name, str(R.string.library_last_seen, count, mac.lastSeen)) else str(R.string.library_last_seen, count, mac.lastSeen)
-              grouped -> str(R.string.library_section, mac.name, count)
-              else -> str(R.string.library_count, count)
+              offline && sec.total > 0 -> if (grouped) dotJoinOf(mac.name, plural(R.plurals.library_last_seen, count, count, mac.lastSeen)) else plural(R.plurals.library_last_seen, count, count, mac.lastSeen)
+              grouped -> plural(R.plurals.library_section, count, mac.name, count)
+              else -> plural(R.plurals.library_count, count)
             },
             online = if (grouped) mac.online else null,
           )
@@ -190,15 +200,15 @@ fun LibraryScreen(
         if (offline && !singleOffline) full("off-" + mac.id) { OfflineNotice(mac) }
         val list = sortAssets(filter(sec.assets), sort).let { if (grouped) it.take(4) else it }
         items(list, key = { "m" + mac.id + ":" + it.id }) { a ->
-          AssetTile(a, remote = true, macName = mac.name, dim = offline, onClick = if (offline) null else ({ onOpen(a, true, mac.id) }))
+          AssetTile(a, remote = true, macName = mac.name, dim = offline, titleLines = 3 - columns, onClick = if (offline) null else ({ onOpen(a, true, mac.id) }))
         }
         if (grouped && sec.total > 4) full("see-all-" + mac.id) { SeeAll(sec.total) { onShowMac(mac.id) } }
       }
       if (showPhone) {
         full("h-phone") {
-          SectionHeader(if (grouped) str(R.string.library_section, str(R.string.device_phone), phoneTotal) else str(R.string.library_count, phoneTotal), online = null)
+          SectionHeader(if (grouped) plural(R.plurals.library_section, phoneTotal, str(R.string.device_phone), phoneTotal) else plural(R.plurals.library_count, phoneTotal), online = null)
         }
-        items(sortAssets(phone, sort), key = { "p" + it.id }) { a -> AssetTile(a, remote = false, macName = macs.firstOrNull()?.mac?.name, onClick = { onOpen(a, false, null) }) }
+        items(sortAssets(phone, sort), key = { "p" + it.id }) { a -> AssetTile(a, remote = false, macName = macs.firstOrNull()?.mac?.name, titleLines = 3 - columns, onClick = { onOpen(a, false, null) }) }
         if (phone.isEmpty() && kind != Kind.All) full("none") {
           Text(str(R.string.library_none_kind), style = CaptaeType.subheadline, color = Palette.ink3, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
         }
@@ -213,7 +223,8 @@ fun LibraryScreen(
  */
 @Composable
 private fun Filters(categories: List<Category>, category: Long?, onCategory: (Long?) -> Unit, sort: LibSort, onSort: (LibSort) -> Unit) {
-  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+  // 分类在左、排序在右；两颗一行放不下（系统字号调大、「Zuletzt heruntergeladen」）时上下排，各自不截
+  FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
     if (categories.isNotEmpty()) {
       val all = str(R.string.library_all_categories)
       val current = categories.firstOrNull { it.id == category }
@@ -226,7 +237,8 @@ private fun Filters(categories: List<Category>, category: Long?, onCategory: (Lo
         FilterChip(Sym.folder, current?.name ?: all, on = current != null)
       }
     }
-    Spacer(Modifier.weight(1f))
+    // 没有分类那一颗时排序也靠右：前面垫一个不占地方的东西，SpaceBetween 把排序推到右边
+    if (categories.isEmpty()) Spacer(Modifier.width(0.dp))
     MenuButton(
       listOf(menuPicker(LibSort.entries, sort, title = { Str.get(it.label) }) { onSort(it) }),
       modifier = Modifier.heightIn(min = 44.dp),
@@ -271,7 +283,7 @@ private fun SeeAll(count: Int, onClick: () -> Unit) {
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(3.dp),
   ) {
-    Text(str(R.string.library_see_all, count), style = CaptaeType.footnote.weight(FontWeight.Medium), color = Palette.accentInk)
+    Text(plural(R.plurals.library_see_all, count), style = CaptaeType.footnote.weight(FontWeight.Medium), color = Palette.accentInk)
     Icon(Sym.chevronRight, size = 13.dp, weight = FontWeight.SemiBold, tint = Palette.accentInk)
   }
 }
@@ -304,16 +316,16 @@ private fun rememberGridScroll(state: LazyGridState): ScrollPosition =
  长按是上下文菜单（BRIEF 2.5）：分享、存到手机 / 发到电脑、在「文件」中查看、删除（红字）。
  */
 @Composable
-fun AssetTile(a: Asset, remote: Boolean, macName: String?, dim: Boolean = false, onClick: (() -> Unit)?) {
+fun AssetTile(a: Asset, remote: Boolean, macName: String?, dim: Boolean = false, titleLines: Int = 1, onClick: (() -> Unit)?) {
   Card(Modifier.fillMaxWidth().alpha(if (dim) 0.55f else 1f).contextMenu(assetMenu(a, remote), enabled = !dim), onClick = onClick, padding = 6.dp) {
     val cover = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
     if (a.kind == "audio") WaveformCover(cover, dur = a.dur, corner = Radius.md, dim = dim)
     else Thumb(a.thumb, cover, dur = a.dur, plat = a.plat, corner = Radius.md, dim = dim)
     Column(Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-      Text(a.title, style = CaptaeType.subheadline.weight(FontWeight.SemiBold), maxLines = 1)
+      Text(a.title, style = CaptaeType.subheadline.weight(FontWeight.SemiBold), maxLines = titleLines)
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         SiteMark(a.plat, size = 12.dp)
-        Text(dotJoin(a.src, a.fmt), style = CaptaeType.caption, color = Palette.ink3, maxLines = 1)
+        Text(dotJoin(localSiteName(a.src), a.fmt), style = CaptaeType.caption, color = Palette.ink3, maxLines = 1)
       }
       Text(a.`when`, style = CaptaeType.caption, color = Palette.ink3, maxLines = 1)
     }

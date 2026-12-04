@@ -11,6 +11,7 @@ import app.captae.glass.icons.Icon
 import app.captae.glass.overlay.MenuButton
 import app.captae.glass.overlay.MenuOrder
 import app.captae.glass.overlay.menuPicker
+import app.captae.app.ui.parts.plural
 import app.captae.app.ui.parts.str
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -57,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import app.captae.app.BuildConfig
 import app.captae.app.ui.parts.CaptaeLogo
 import app.captae.glass.controls.GroupedDivider
+import app.captae.glass.theme.PressFill
 import app.captae.glass.controls.GroupedRow
 import app.captae.glass.controls.GroupedSection
 import app.captae.glass.controls.RadioDot
@@ -139,7 +141,7 @@ fun SettingsScreen(onBack: () -> Unit, onProxy: () -> Unit, onAbout: () -> Unit,
       }
     }
     GroupedSection(header = str(R.string.set_computers)) {
-      GroupedRow(str(R.string.set_paired), value = if (pairedCount > 0) str(R.string.set_paired_value, pairedCount) else str(R.string.set_paired_none), chevron = true, onClick = onComputers)
+      GroupedRow(str(R.string.set_paired), value = if (pairedCount > 0) plural(R.plurals.set_paired_value, pairedCount) else str(R.string.set_paired_none), chevron = true, onClick = onComputers)
     }
     GroupedSection(header = str(R.string.set_network)) {
       GroupedRow(str(R.string.set_proxy), value = str(if (manual) R.string.set_proxy_manual else R.string.set_proxy_off), chevron = true, onClick = onProxy)
@@ -215,7 +217,7 @@ fun ProxyScreen(onBack: () -> Unit, initialManual: Boolean, demo: Boolean = true
 @Composable
 private fun ChoiceRow(title: String, selected: Boolean, onClick: () -> Unit) {
   Row(
-    Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.RadioButton, onClick = onClick).padding(horizontal = 16.dp),
+    Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(interactionSource = null, indication = PressFill, role = Role.RadioButton, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(14.dp),
   ) {

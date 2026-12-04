@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.captae.glass.controls.BarTitle
 import app.captae.glass.controls.GlassNavButton
 import app.captae.glass.core.GlassBox
 import app.captae.glass.icons.Sym
@@ -145,11 +146,12 @@ fun GlassScaffold(
       }
       // 小标题居中（iOS 27 实测：大标题收起后、inline 都是居中）；大标题模式下滚过大标题才淡入
       if (title.isNotEmpty()) {
-        Text(
-          title, style = CaptaeType.headline, maxLines = 1, textAlign = TextAlign.Center,
+        // 两边各让出一颗 44 的按钮（返回钮；右边没有按钮的页也留着，标题才在正中）加 8 的空
+        BarTitle(
+          title,
           modifier = Modifier
             .align(Alignment.Center)
-            .padding(horizontal = 110.dp)
+            .padding(horizontal = 52.dp)
             .then(
               if (titleMode == TitleMode.Large) {
                 Modifier.graphicsLayer {

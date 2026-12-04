@@ -1,6 +1,7 @@
 package app.captae.app.ui.computer
 
 import app.captae.app.R
+import app.captae.app.ui.parts.plural
 import app.captae.app.ui.parts.str
 import android.Manifest
 import android.app.Activity
@@ -71,6 +72,11 @@ import app.captae.app.demo.DemoData
 import app.captae.app.ui.parts.StatusLine
 import app.captae.app.ui.parts.Tone
 import app.captae.glass.controls.Radius
+import app.captae.glass.controls.cappedDensity
+import app.captae.glass.controls.pressScale
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import app.captae.glass.controls.cardShadow
 import app.captae.glass.icons.Icon
 import app.captae.glass.icons.Sym
@@ -107,12 +113,14 @@ fun ScanScreen(onBack: () -> Unit, onCode: () -> Unit, demo: Boolean = true, onS
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp).height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+        val backSource = remember { MutableInteractionSource() }
         Box(
           Modifier
+            .pressScale(backSource, 0.95f)
             .size(44.dp)
             .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.16f))
-            .clickable(role = Role.Button, onClick = onBack)
+            .clickable(interactionSource = backSource, indication = null, role = Role.Button, onClick = onBack)
             .semantics { contentDescription = back },
           contentAlignment = Alignment.Center,
         ) {
@@ -120,7 +128,8 @@ fun ScanScreen(onBack: () -> Unit, onCode: () -> Unit, demo: Boolean = true, onS
         }
       }
       Spacer(Modifier.weight(1f))
-      Viewfinder(Modifier.fillMaxWidth(0.68f).aspectRatio(1f))
+      // 系统字号调大时取景框小一圈，把地方让给下面两段说明（整页不滚动；真扫码时认的是整个画面，框只是个示意）
+      Viewfinder(Modifier.fillMaxWidth(if (LocalDensity.current.fontScale > 1.3f) 0.5f else 0.68f).aspectRatio(1f))
       Spacer(Modifier.height(28.dp))
       Text(
         str(R.string.pair_scan_hint),
@@ -130,7 +139,8 @@ fun ScanScreen(onBack: () -> Unit, onCode: () -> Unit, demo: Boolean = true, onS
         modifier = Modifier.padding(horizontal = 32.dp),
       )
       Spacer(Modifier.height(6.dp))
-      Text(str(R.string.pair_same_wifi), style = CaptaeType.footnote, color = Color.White.copy(alpha = 0.6f), textAlign = TextAlign.Center)
+      // 两边留白和上面那一句一样（原来没留：系统字号调大、译文长时字贴到屏幕边）
+      Text(str(R.string.pair_same_wifi), style = CaptaeType.footnote, color = Color.White.copy(alpha = 0.6f), textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp))
       if (!demo && !granted) {
         Spacer(Modifier.height(10.dp))
         Text(str(R.string.pair_no_camera), style = CaptaeType.footnote, color = Color.White.copy(alpha = 0.8f), textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp))
@@ -152,19 +162,21 @@ fun ScanScreen(onBack: () -> Unit, onCode: () -> Unit, demo: Boolean = true, onS
             .padding(horizontal = 16.dp, vertical = 10.dp),
         )
       }
+      val codeSource = remember { MutableInteractionSource() }
       Row(
         Modifier
-          .padding(bottom = 24.dp)
+          .padding(start = 24.dp, end = 24.dp, bottom = 24.dp)
+          .pressScale(codeSource, 0.97f)
           .heightIn(min = 48.dp)
-          .clip(CircleShape)
+          .clip(RoundedCornerShape(24.dp))
           .background(Color.White.copy(alpha = 0.16f))
-          .clickable(role = Role.Button, onClick = onCode)
+          .clickable(interactionSource = codeSource, indication = null, role = Role.Button, onClick = onCode)
           .padding(horizontal = 22.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         Icon(Sym.keyboard, size = 18.dp, tint = Color.White)
-        Text(str(R.string.pair_enter_code), style = CaptaeType.subheadline.weight(FontWeight.SemiBold), color = Color.White)
+        Text(str(R.string.pair_enter_code), style = CaptaeType.subheadline.weight(FontWeight.SemiBold), color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.weight(1f, fill = false))
       }
     }
   }
@@ -297,7 +309,9 @@ fun PairCodeSheet(sheet: Sheet.PairCode?, onDismiss: () -> Unit, onRescan: () ->
 /** 六个格子一样宽、一样的间距（照 iOS），整排最宽 336，窄屏时跟着缩 */
 @Composable
 private fun CodeBoxes(digits: String, failed: Boolean, modifier: Modifier = Modifier) {
-  val a11y = str(R.string.pair_code_a11y, digits.length)
+  val a11y = plural(R.plurals.pair_code_a11y, digits.length)
+  // 六个格子的大小是定死的（一排六个）：里面的数字不跟着系统字号一直放大（和栏里的标题同一条规矩，26 的字最多到 35）
+  CompositionLocalProvider(LocalDensity provides cappedDensity()) {
   Row(
     modifier.widthIn(max = 336.dp).fillMaxWidth().semantics { contentDescription = a11y },
     horizontalArrangement = Arrangement.spacedBy(9.dp),
@@ -321,5 +335,6 @@ private fun CodeBoxes(digits: String, failed: Boolean, modifier: Modifier = Modi
         }
       }
     }
+  }
   }
 }

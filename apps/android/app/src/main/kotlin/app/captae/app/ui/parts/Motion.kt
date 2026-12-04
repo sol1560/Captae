@@ -3,6 +3,20 @@ package app.captae.app.ui.parts
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideIn
+import androidx.compose.animation.slideOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.animation.AnimatedVisibilityScope
 import android.os.Build
 import android.database.ContentObserver
@@ -121,6 +135,30 @@ fun AnimatedVisibilityScope.swapBlur(millis: Int? = null): Modifier {
     val r = b.value.dp.toPx()
     renderEffect = if (r > 0.05f) BlurEffect(r, r, TileMode.Decal) else null
   }
+}
+
+/**
+ 状态互换的规格（MOTION 配方 c「状态块」，1.2「状态互换」）：新的从上方 8dp 进来、旧的往下出，带淡入淡出，弹簧 0.3s 不回弹，
+ 容器的高度用同一条弹簧跟着走（课程 Family Drawer：一个部件里的几样动效同一组时间，读起来是一个东西）。
+ 任务卡的状态块、任务详情里随状态变的那一块、输入卡的「填链接 ↔ 读取中」都用这一份；内容那一层另外加 [swapBlur]。
+ 减少动效：只交叉淡化，高度直接到位。
+ */
+fun AnimatedContentTransitionScope<*>.swapSpec(reduced: Boolean, shiftPx: Int): ContentTransform {
+  val fade = springOf<Float>(0.3f)
+  if (reduced) return (fadeIn(fade) togetherWith fadeOut(fade)).using(SizeTransform(clip = false) { _, _ -> snap() })
+  val move = springOf(0.3f, IntOffset.VisibilityThreshold)
+  return ((fadeIn(fade) + slideIn(move) { IntOffset(0, -shiftPx) }) togetherWith (fadeOut(fade) + slideOut(move) { IntOffset(0, shiftPx) }))
+    .using(SizeTransform(clip = false) { _, _ -> springOf(0.3f, IntSize.VisibilityThreshold) })
+}
+
+/**
+ 图标互换的规格（MOTION 配方 c7：暂停 ↔ 继续、播放 ↔ 暂停）：缩到 .5 + 淡入淡出，100ms ease-out-quint，进出同时
+ （和 iOS 一样；文档写的「先出后进」见 MOTION 4.1 保留的偏差）。内容那一层另外加 swapBlur(100)。减少动效：只淡入淡出。
+ */
+fun iconSwapSpec(reduced: Boolean): ContentTransform {
+  val t = tween<Float>(100, easing = Ease.OutQuint)
+  return if (reduced) fadeIn(t) togetherWith fadeOut(t)
+  else (fadeIn(t) + scaleIn(t, initialScale = 0.5f)) togetherWith (fadeOut(t) + scaleOut(t, targetScale = 0.5f))
 }
 
 /** 进度条往前走的时长 = 核心推进度的间隔（MOTION c5，动效评审第 9 条）：yt-dlp 250ms、M3U8 400ms、直链（aria2 / Rust 直链）1s */
@@ -250,4 +288,18 @@ fun rememberShimmerPhase(): () -> Float {
     label = "waitPhase",
   )
   return { v.value }
+}
+
+/**
+ 「已经用了几秒」（读取视频信息时的 6.3s）：每 100 毫秒一跳，等宽数字，不做动画（配方 c6）。
+ 单独一个小部件：只有它自己每 100 毫秒重组一次，旁边的进度条、扫光字不跟着重组（动效评审第 33 条）。
+ startedAt 是开始的时刻（毫秒）；没有（演示数据）时写 [fallback]，fallback 也没有就不画。
+ */
+@Composable
+fun ElapsedText(startedAt: Long?, fallback: String? = null, color: Color = Palette.ink4) {
+  val text = if (startedAt != null && startedAt > 0) {
+    val now = rememberNow(100)
+    String.format(java.util.Locale.ROOT, "%.1fs", (now - startedAt).coerceAtLeast(0) / 1000.0)
+  } else fallback ?: return
+  app.captae.glass.theme.Text(text, style = app.captae.glass.theme.CaptaeType.footnote.copy(fontFeatureSettings = "tnum"), color = color, maxLines = 1)
 }

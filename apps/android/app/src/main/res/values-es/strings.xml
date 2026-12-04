@@ -16,7 +16,11 @@
   <!-- ───── 设备（BRIEF 2.1：标题即设备菜单） ───── -->
   <string name="device_all">Todos los dispositivos</string>
   <string name="device_phone">Este teléfono</string>
-  <string name="device_count">%1$d dispositivos</string>
+  <plurals name="device_count">
+    <item quantity="one">%1$d dispositivo</item>
+    <item quantity="many">%1$d dispositivos</item>
+    <item quantity="other">%1$d dispositivos</item>
+  </plurals>
   <string name="device_online">En línea</string>
   <string name="device_offline">Sin conexión</string>
   <string name="device_needs_pairing">Hay que volver a vincular</string>
@@ -34,11 +38,20 @@
   <string name="settings">Ajustes</string>
 
   <!-- ───── 下载条（BRIEF 2.3） ───── -->
-  <string name="bar_running">Descargando %1$d · %2$s</string>
+  <plurals name="bar_running">
+    <item quantity="one">Descargando %1$d · %2$s</item>
+    <item quantity="many">Descargando %1$d · %2$s</item>
+    <item quantity="other">Descargando %1$d · %2$s</item>
+  </plurals>
   <!-- 收起成一行时：个数 + 总进度（同 iOS） -->
-  <string name="bar_running_short">Descargando %1$d · %2$d%%</string>
+  <plurals name="bar_running_short">
+    <item quantity="one">Descargando %1$d · %2$d%%</item>
+    <item quantity="many">Descargando %1$d · %2$d%%</item>
+    <item quantity="other">Descargando %1$d · %2$d%%</item>
+  </plurals>
   <string name="bar_paused">Todo en pausa · %1$d</string>
-  <string name="bar_idle">Pegar un enlace</string>
+  <string name="bar_idle">Pegar enlace para descargar</string>
+  <string name="bar_idle_short">Pegar un enlace</string>
   <string name="bar_paste">Pegar</string>
   <!-- 下载条右边一直在的「+」（BRIEF 2.3 末尾：开始下载的入口必须一直看得见） -->
   <string name="bar_new">Nueva descarga</string>
@@ -72,7 +85,7 @@
 
   <!-- 长按菜单（BRIEF 2.5：和左滑操作一致） -->
   <string name="ctx_on_mac">Descargar en el equipo</string>
-  <string name="ctx_on_phone">Descargar en el teléfono</string>
+  <string name="ctx_on_phone">Descargar en este teléfono</string>
   <string name="ctx_copy_link">Copiar enlace</string>
   <string name="ctx_on_server">Descargar en el servidor</string>
   <string name="ctx_copy_error">Copiar detalles del error</string>
@@ -150,16 +163,15 @@
   <string name="fail_live_hand">Aquí no se pueden grabar directos. Envíalo al equipo y luego haz clic allí en “Grabar desde ahora”</string>
   <string name="fail_live_hand_server">Aquí no se pueden grabar directos. Envíalo al servidor y luego haz clic en “Grabar desde ahora” en su página web</string>
   <string name="fail_live_pair_hint">Aquí no se pueden grabar directos. Vincula un equipo para grabar en él</string>
-  <string name="fail_tool_there">Hay un problema con un componente de descarga del equipo. Abre los ajustes de Captae en el equipo para revisarlo y vuelve a intentarlo</string>
-  <string name="fail_tool_there_server">Hay un problema con un componente de descarga del servidor. Revisa los registros del servidor y vuelve a intentarlo</string>
-
+  <string name="fail_tool_there">Hay un problema con un componente de Captae Engine en el equipo. Abre los ajustes de Captae en el equipo para revisarlo y vuelve a intentarlo</string>
+  <string name="fail_tool_there_server">Hay un problema con un componente de Captae Engine en el servidor. Revisa los registros del servidor y vuelve a intentarlo</string>
   <!-- 剩余时间（桌面端 format.ts dur） -->
   <string name="dur_hm">%1$d h %2$d min</string>
   <string name="dur_ms">%1$d min %2$d s</string>
   <string name="dur_s">%1$d s</string>
 
   <!-- ───── 任务详情（BRIEF 02） ───── -->
-  <string name="detail_title">Detalles</string>
+  <string name="detail_title">Detalles de la descarga</string>
   <string name="detail_untitled">Aún sin título</string>
   <string name="detail_on_mac">En el equipo</string>
   <string name="detail_steps">Progreso</string>
@@ -196,10 +208,26 @@
   <string name="kind_video">Vídeos</string>
   <string name="kind_audio">Audio</string>
   <string name="kind_image">Imágenes</string>
-  <string name="library_count">Elementos: %1$d</string>
-  <string name="library_section">%1$s · Elementos: %2$d</string>
-  <string name="library_last_seen">Vistos la última vez: %1$d · %2$s</string>
-  <string name="library_see_all">Ver todo (%1$d)</string>
+  <plurals name="library_count">
+    <item quantity="one">%1$d elemento</item>
+    <item quantity="many">%1$d elementos</item>
+    <item quantity="other">%1$d elementos</item>
+  </plurals>
+  <plurals name="library_section">
+    <item quantity="one">%1$s · %2$d elemento</item>
+    <item quantity="many">%1$s · %2$d elementos</item>
+    <item quantity="other">%1$s · %2$d elementos</item>
+  </plurals>
+  <plurals name="library_last_seen">
+    <item quantity="one">Visto la última vez: %1$d elemento · %2$s</item>
+    <item quantity="many">Vistos la última vez: %1$d elementos · %2$s</item>
+    <item quantity="other">Vistos la última vez: %1$d elementos · %2$s</item>
+  </plurals>
+  <plurals name="library_see_all">
+    <item quantity="one">Ver %1$d elemento</item>
+    <item quantity="many">Ver los %1$d elementos</item>
+    <item quantity="other">Ver los %1$d elementos</item>
+  </plurals>
   <string name="library_empty_title">La Biblioteca está vacía</string>
   <string name="library_empty_sub">Las descargas terminadas aparecen aquí</string>
   <string name="library_go_downloads">Ir a Descargas</string>
@@ -234,7 +262,11 @@
   <string name="search_library">Biblioteca</string>
   <string name="search_title">Buscar</string>
   <string name="search_count_jobs">%1$d</string>
-  <string name="search_count_assets">%1$d</string>
+  <plurals name="search_count_assets">
+    <item quantity="one">%1$d elemento</item>
+    <item quantity="many">%1$d elementos</item>
+    <item quantity="other">%1$d elementos</item>
+  </plurals>
   <string name="search_none">No hay resultados para “%1$s”</string>
 
   <!-- ───── 管理电脑（原来的「电脑」标签，BRIEF 2.1） ───── -->
@@ -278,7 +310,7 @@
   <string name="pair_back">Atrás</string>
   <string name="pair_scan_hint">Escanea el código QR de Captae › Ajustes › Teléfonos en el equipo, o el de Ajustes › Teléfonos en la página web de tu servidor</string>
   <string name="pair_same_wifi">Para vincular un equipo, el teléfono y el equipo deben estar en la misma red Wi-Fi. Un servidor funciona desde cualquier lugar</string>
-  <string name="pair_enter_code">Escribir código</string>
+  <string name="pair_enter_code">Vincular con el código de 6 dígitos</string>
   <!-- 输入配对码 sheet（BRIEF 2.8 第 6 条，照 iOS）：导航标题是电脑名 -->
   <string name="pair_code_title">Introducir código de vinculación</string>
   <string name="pair_code_sub">Los 6 dígitos que aparecen en el equipo</string>
@@ -286,8 +318,11 @@
   <string name="pair_expired">El código de vinculación ha caducado. Vuelve a abrir el código QR en el equipo</string>
   <string name="pair_expired_sub">El código de vinculación vale 5 minutos y solo se puede usar una vez</string>
   <string name="pair_rescan">Escanear de nuevo</string>
-  <string name="pair_code_a11y">Código de vinculación, dígitos introducidos: %1$d</string>
-
+  <plurals name="pair_code_a11y">
+    <item quantity="one">Código de vinculación, %1$d dígito introducido</item>
+    <item quantity="many">Código de vinculación, %1$d dígitos introducidos</item>
+    <item quantity="other">Código de vinculación, %1$d dígitos introducidos</item>
+  </plurals>
   <!-- ───── 设置（BRIEF 07） ───── -->
   <string name="set_downloads">Descargas</string>
   <string name="set_downloads_footer">Los vídeos y las imágenes se guardan en Captae dentro de Fotos; el audio, en la carpeta Captae de Música</string>
@@ -299,7 +334,11 @@
   <string name="set_concurrency_value">%1$d</string>
   <string name="set_computers">Equipos y servidores</string>
   <string name="set_paired">Equipos y servidores vinculados</string>
-  <string name="set_paired_value">%1$d</string>
+  <plurals name="set_paired_value">
+    <item quantity="one">%1$d</item>
+    <item quantity="many">%1$d</item>
+    <item quantity="other">%1$d</item>
+  </plurals>
   <string name="set_network">Red</string>
   <string name="set_proxy">Proxy</string>
   <string name="set_proxy_manual">Manual</string>
@@ -343,18 +382,30 @@
 
   <!-- M3：接上真数据以后加的 -->
   <string name="job_auto_retry">La red está inestable; reintentando automáticamente</string>
-  <string name="job_choose">Lista de reproducción · elementos: %1$d, elige cuáles descargar</string>
+  <plurals name="job_choose">
+    <item quantity="one">Lista de reproducción · %1$d elemento, elige qué descargar</item>
+    <item quantity="many">Lista de reproducción · %1$d elementos, elige cuáles descargar</item>
+    <item quantity="other">Lista de reproducción · %1$d elementos, elige cuáles descargar</item>
+  </plurals>
   <string name="job_choose_action">Elegir</string>
   <string name="job_merging">Creando el archivo de vídeo · %1$d%%</string>
   <string name="job_stop_record">Detener y guardar</string>
   <string name="search_state_choose">Esperando a que elijas elementos</string>
   <string name="detail_quality">Calidad</string>
-  <string name="detail_entries">Lista de reproducción · elementos: %1$d</string>
+  <plurals name="detail_entries">
+    <item quantity="one">Lista de reproducción · %1$d elemento</item>
+    <item quantity="many">Lista de reproducción · %1$d elementos</item>
+    <item quantity="other">Lista de reproducción · %1$d elementos</item>
+  </plurals>
   <string name="detail_entries_go">Descargar selección (%1$d)</string>
   <string name="library_none_kind">Aún no hay nada de este tipo</string>
   <string name="time_today">Hoy, %1$s</string>
   <string name="time_yesterday">Ayer, %1$s</string>
-  <string name="computers_nearby_found">Encontrados: %1$d</string>
+  <plurals name="computers_nearby_found">
+    <item quantity="one">%1$d encontrado</item>
+    <item quantity="many">%1$d encontrados</item>
+    <item quantity="other">%1$d encontrados</item>
+  </plurals>
   <string name="computers_nearby_searching">Buscando</string>
   <string name="computers_nearby_none">Aún no se ha encontrado ningún equipo</string>
   <string name="set_paired_none">Ninguno</string>
@@ -397,7 +448,11 @@
   <string name="play_progress">Posición de reproducción</string>
   <string name="play_buffering">Almacenando en búfer</string>
   <string name="cue_title">Subtítulos</string>
-  <string name="cue_detail">Líneas: %1$d · toca una para ir a ese punto</string>
+  <plurals name="cue_detail">
+    <item quantity="one">%1$d línea · tócala para ir a ese punto</item>
+    <item quantity="many">%1$d líneas · toca una para ir a ese punto</item>
+    <item quantity="other">%1$d líneas · toca una para ir a ese punto</item>
+  </plurals>
   <string name="asset_category">Categoría</string>
   <!-- 1.0：搜索（标题、台词、画面相近的） -->
   <string name="search_prompt_cues">Títulos, diálogos</string>
@@ -410,7 +465,11 @@
   <string name="search_hint_remote_all">%1$s busca en los diálogos y los fotogramas. Si no está en línea, solo se buscan los títulos</string>
   <string name="search_hint_pair">Vincula un equipo para buscar en diálogos y fotogramas</string>
   <string name="search_cues">Diálogos</string>
-  <string name="search_count_cues">%1$d</string>
+  <plurals name="search_count_cues">
+    <item quantity="one">%1$d línea</item>
+    <item quantity="many">%1$d líneas</item>
+    <item quantity="other">%1$d líneas</item>
+  </plurals>
   <string name="search_frames">Fotogramas parecidos</string>
   <string name="search_frames_note">Encontrados por el contenido de la imagen; puede haber errores</string>
   <string name="search_note_cues">%1$s hizo la búsqueda de diálogos</string>
