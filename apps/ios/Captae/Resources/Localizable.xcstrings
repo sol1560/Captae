@@ -11568,7 +11568,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search downloads and assets on all devices"
+            "value" : "Search downloads and items on all devices"
           }
         },
         "es" : {
@@ -18601,7 +18601,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Video"
+            "value" : "Videos"
           }
         },
         "es" : {
@@ -19015,7 +19015,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enter the pairing code"
+            "value" : "Enter the 6-digit code"
           }
         },
         "es" : {

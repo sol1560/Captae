@@ -36,7 +36,8 @@ enum Site {
     case "bilibili": return .bilibili
     case "x", "twitter": return .x
     case "douyin": return .douyin
-    case "tiktok": return .tiktok
+    // 核心给抖音和 TikTok 的 plat 都是 tiktok（两家共用一个图标，crates/captae-core/src/detect.rs 的 PLAT）：是哪一家再看链接
+    case "tiktok": return host(url).contains("douyin") ? .douyin : .tiktok
     case "instagram": return .instagram
     default: break
     }

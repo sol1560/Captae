@@ -65,7 +65,8 @@ fun siteLabel(j: Job): String = when (j.plat?.lowercase()) {
   "x" -> "X"
   "vimeo" -> "Vimeo"
   "douyin" -> Str.get(R.string.site_douyin)
-  "tiktok" -> "TikTok"
+  // 核心给抖音和 TikTok 的 plat 都是 tiktok（两家共用一个图标，crates/captae-core/src/detect.rs 的 PLAT）：是哪一家再看链接
+  "tiktok" -> if ("douyin.com" in j.url.lowercase()) Str.get(R.string.site_douyin) else "TikTok"
   "instagram" -> "Instagram"
   else -> j.src.substringBefore('/').removePrefix("www.")
 }
