@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
@@ -12,6 +13,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -77,7 +79,10 @@ private fun CueRow(cue: Cue, now: Boolean, first: Boolean, last: Boolean, long: 
         if (now) drawRoundRect(accent, topLeft = Offset(3.dp.toPx(), 9.dp.toPx()), size = Size(3.dp.toPx(), (size.height - 18.dp.toPx()).coerceAtLeast(0f)), cornerRadius = CornerRadius(1.5.dp.toPx()))
       }
       .clickable(role = Role.Button, onClick = onTap)
+      // 只有一行字的句子画出来 40 高：点按区补到 44
+      .heightIn(min = 44.dp)
       .semantics { selected = now },
+    contentAlignment = Alignment.CenterStart,
   ) {
     Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
       Text(

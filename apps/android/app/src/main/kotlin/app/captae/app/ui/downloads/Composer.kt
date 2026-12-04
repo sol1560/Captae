@@ -322,7 +322,7 @@ fun ComposerCard(
         exit = shrinkVertically(tween(200, easing = Ease.Height)) + fadeOut(tween(200, easing = Ease.Height)),
       ) {
         Row(
-          Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 4.dp),
+          Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -487,7 +487,7 @@ private fun Chip(title: String) {
   }
 }
 
-/** 只下一段的一个时间：浅灰凹面里的等宽数字，空着时灰字写「从头」「结尾」。画出来 34 高，上下各多 5 的点按区 */
+/** 只下一段的一个时间：浅灰凹面里的等宽数字，空着时灰字写「从头」「结尾」。凹面画出来 34 高，点按区 44 高（上下各多出来 5） */
 @Composable
 private fun SectionField(value: String, onChange: (String) -> Unit, placeholder: String, label: String) {
   BasicTextField(
@@ -499,11 +499,13 @@ private fun SectionField(value: String, onChange: (String) -> Unit, placeholder:
     cursorBrush = SolidColor(Palette.accent),
     // 数字键盘上没有冒号，用普通的英文键盘
     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done),
-    modifier = Modifier.padding(vertical = 5.dp).size(width = 72.dp, height = 34.dp).semantics { contentDescription = label },
+    modifier = Modifier.size(width = 72.dp, height = 44.dp).semantics { contentDescription = label },
     decorationBox = { inner ->
-      Box(Modifier.clip(RoundedCornerShape(Radius.sm)).background(Palette.well).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
-        if (value.isEmpty()) Text(placeholder, style = CaptaeType.footnote, color = Palette.ink4, maxLines = 1)
-        inner()
+      Box(contentAlignment = Alignment.Center) {
+        Box(Modifier.size(width = 72.dp, height = 34.dp).clip(RoundedCornerShape(Radius.sm)).background(Palette.well).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+          if (value.isEmpty()) Text(placeholder, style = CaptaeType.footnote, color = Palette.ink4, maxLines = 1)
+          inner()
+        }
       }
     },
   )

@@ -345,7 +345,6 @@ private fun Scrubber(scrub: androidx.compose.runtime.MutableFloatState, enabled:
   val dragging = scrub.floatValue >= 0f
   LaunchedEffect(dragging) { grow.animateTo(if (dragging) 1f else 0f, tween(160, easing = Ease.OutQuad)) }
   val label = str(R.string.play_progress)
-  val state = "${clock(Stage.positionMs / 1000.0)} / ${clock(Stage.durationMs / 1000.0)}"
   Canvas(
     modifier
       .height(44.dp)
@@ -375,7 +374,7 @@ private fun Scrubber(scrub: androidx.compose.runtime.MutableFloatState, enabled:
       }
       .semantics {
         contentDescription = label
-        stateDescription = state
+        stateDescription = "${clock(Stage.positionMs / 1000.0)} / ${clock(Stage.durationMs / 1000.0)}"
         progressBarRangeInfo = ProgressBarRangeInfo(if (Stage.durationMs > 0) Stage.positionMs.toFloat() / Stage.durationMs else 0f, 0f..1f)
         setProgress { v -> Stage.seekMs((v.coerceIn(0f, 1f) * Stage.durationMs).toLong()); true }
       },
