@@ -163,7 +163,7 @@ static CVReturn cap_on_display_link(CVDisplayLinkRef l, const CVTimeStamp *now, 
     }
     fns.set_update_callback(rc, cap_on_mpv_update, (__bridge void *)self);
 
-    // CVDisplayLink 从 macOS 15 起标为弃用（建议 NSView.displayLink，那个要 macOS 14），Captae 最低 12.0，照 IINA 先用它
+    // CVDisplayLink 从 macOS 15 起标为弃用（建议 NSView.displayLink，那个要 macOS 14），Captae 最低 12.3，照 IINA 先用它
     CVDisplayLinkCreateWithActiveCGDisplays(&link);
     if (link) {
         CVDisplayLinkSetOutputCallback(link, cap_on_display_link, (__bridge void *)self);

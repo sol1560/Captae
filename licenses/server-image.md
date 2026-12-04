@@ -1,7 +1,7 @@
 # 服务器镜像里带了什么
 
 Captae 服务器（自己部署的网页版）的镜像由 `deploy/docker/Dockerfile` 构建，有 `default` 和 `full` 两种变体、amd64 和 arm64 两个架构。
-Captae 自己的代码（`/opt/captae/captae-server`、`/opt/captae/web/`）是 AGPL-3.0-or-later，源码就是本仓库。
+Captae 自己的代码（`/opt/captae/captae-server`、`/opt/captae/web/`）是 AGPL-3.0-or-later，源码就是本仓库；许可证全文和第三方声明在镜像里的 `/opt/captae/LICENSE`、`/opt/captae/THIRD_PARTY_NOTICES.md`。
 下面是镜像里别人的东西。许可证全文：这个目录（镜像里是 `/opt/captae/licenses/`）、Debian 包各自的 `/usr/share/doc/<包>/copyright`、
 Python 包各自的 `dist-info/`。
 

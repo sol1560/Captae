@@ -152,6 +152,8 @@ COPY --from=build /captae-server /opt/captae/captae-server
 COPY --from=web /src/apps/desktop/dist-web /opt/captae/web
 # 各个附带程序和依赖的许可证全文
 COPY licenses /opt/captae/licenses
+# Captae 自己的许可证全文（AGPL-3.0-or-later）和第三方声明：和桌面端的安装包带的是同样两份
+COPY LICENSE THIRD_PARTY_NOTICES.md /opt/captae/
 
 FROM run-base AS run-default
 
