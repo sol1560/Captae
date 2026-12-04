@@ -2507,6 +2507,10 @@ iPhone Duo 上灵动岛沿侧边竖着放，compact 的两半一上一下；模�
 `CaptaeTls`（原生方法 `init`，和 Rust 按名字回调的 `appTrusts`）、`rustls-platform-verifier` 的 Kotlin 部分（它的 AAR 没有自带规则）。
 裁坏了是运行时才崩，所以加了新的 JNI 入口、新的反射用法要回来补，改完装 release 包把主路走一遍（配对、播放、存到手机、连服务器）。
 
+**不进系统备份**（`allowBackup="false"`）：App 自己的数据里有配对过的电脑和服务器的记录，令牌在 Keystore 里不会跟着备份走；开着的话这些记录会进云备份，换手机恢复出来的是一批连不上的配对。下到的文件在相册和音乐里（MediaStore），不靠这份备份。
+
+**iOS 上架版没配对时不摆 YouTube 那颗试用链接**（`DownloadsView.swift` 的 `shownTries`）：这时点了它只会得到一句「要交给电脑下」，而第一次打开第一眼看到的是 YouTube 的图标。配对了电脑或服务器以后照常出现。
+
 **权限只留真的在用的**：Media3 的清单带着 `WAKE_LOCK`（设了「播放时不让设备睡」才用得上），这里到后台就暂停，用 `tools:node="remove"` 从合并出来的清单里去掉。
 
 **连服务器时照网络安全配置的那一道（18.9）在低版本上**：`engine/src/androidTest/…/AppTrustTest.kt` 直接调 `CaptaeTls.appTrusts`，

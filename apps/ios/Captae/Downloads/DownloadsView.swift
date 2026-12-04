@@ -195,6 +195,12 @@ private struct EmptyDownloads: View {
     ("M3U8 测试流", "list.and.film", nil, "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"),
   ]
 
+  /// 页面上真的摆出来的那几颗。上架版还没配对电脑或服务器时不摆 YouTube 那一颗：这时点了它只会得到一句「要交给电脑下」，
+  /// 第一次打开（App Store 的审核员也是）第一眼看到的却是 YouTube 的图标。配对以后它是真能用的（交给电脑或服务器下），照常出现
+  private var shownTries: [(label: LocalizedStringKey, icon: String?, site: String?, url: String)] {
+    model.appStoreBuild && model.computers.isEmpty ? tries.filter { $0.site == nil } : tries
+  }
+
   /// 副标题照桌面端写法，按版本说清楚能下什么：上架版 YouTube 这类网站只能交给电脑（计划 2）。
   /// 现在选的那台是自己部署的服务器时说服务器（只配了服务器的人没有「电脑」）
   private var subtitle: String {
@@ -234,7 +240,7 @@ private struct EmptyDownloads: View {
             .foregroundStyle(Palette.ink3)
             .accessibilityAddTraits(.isHeader)
           CenteredFlow(spacing: 8, lineSpacing: 8) {
-            ForEach(Array(tries.enumerated()), id: \.offset) { _, t in
+            ForEach(Array(shownTries.enumerated()), id: \.offset) { _, t in
               Button {
                 text = t.url
               } label: {
