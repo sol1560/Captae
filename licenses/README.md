@@ -36,9 +36,9 @@ FFmpeg 静态链接的各个库的源码地址见 `ffmpeg/SOURCE.md` 里的构�
 | Hugeicons Free 图标（界面、插件网页部件、affectUI 组件里内嵌的） | MIT | `hugeicons/LICENSE.md` |
 | Geist、Geist Mono 字体（桌面端、插件） | SIL Open Font License 1.1 | `geist/OFL.txt` |
 | 上手引导和安装包窗口用的 Blender 开放电影剧照 | CC BY 3.0 / CC BY 2.5 | `blender-stills/README.md` |
-| ONNX Runtime（搜画面在本机算向量用；macOS 静态链接，Windows、Linux 是程序旁边的动态库） | MIT，另见它自己的第三方声明 | `onnxruntime/` |
+| ONNX Runtime（搜画面在本机算向量用；macOS 静态链接，Linux 是 `/usr/lib/Captae/` 里的动态库，Windows 是安装目录 `lib\` 里的） | MIT，另见它自己的第三方声明 | `onnxruntime/` |
 | Oniguruma（搜画面的分词器用的正则库） | BSD-2-Clause | `oniguruma/` |
-| npm 依赖（React、Motion、Sonner、@tauri-apps/api……共 12 个包） | MIT、0BSD | `npm-packages.md` |
+| npm 依赖（React、Motion、Sonner、@tauri-apps/api、uqr……共 14 个包） | MIT、0BSD | `npm-packages.md` |
 | Rust 依赖（Tauri 和其余 crate，三个平台合在一张表里，注明只在哪个平台编进去的） | 大多是 MIT / Apache-2.0，另有 BSD、ISC、Zlib、MPL-2.0、Unicode-3.0、CDLA-Permissive-2.0 等 | `rust-crates.md` |
 
 `npm-packages.md` 和 `rust-crates.md` 由 `scripts/gen-licenses.py` 生成（离线读 `cargo tree`、`cargo metadata`、`package-lock.json`），依赖变了以后重新跑。

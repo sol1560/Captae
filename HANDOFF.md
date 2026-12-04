@@ -1,7 +1,8 @@
 # Captae 交接文档
 
-2026-11-24 第三轮交接（含收尾修补和最后一轮，版本 0.2.0），2026-11-26 补了公开发布前的改动。2026-11-28 发了 0.3.0、2026-11-30 发了 0.4.0、2026-12-03 发了 0.5.0（见下面「公开发布」「0.4.0 发版前的测试和修复」「0.5.0 发版前的测试和修复」）。下面是真实状态：做了什么、怎么构建和测试、测到什么程度、还有什么没做。
-设计和架构看 `docs/DESIGN.md`，界面规范看 `docs/design/README.md`，动效看 `docs/MOTION.md`，多语言看 `docs/I18N.md`，许可证看 `docs/LICENSING.md` 和 `THIRD_PARTY_NOTICES.md`。
+2026-11-24 第三轮交接（含收尾修补和最后一轮，版本 0.2.0），2026-11-26 补了公开发布前的改动。2026-11-28 发了 0.3.0、2026-11-30 发了 0.4.0、2026-12-03 发了 0.5.0（见下面「公开发布」「0.4.0 发版前的测试和修复」「0.5.0 发版前的测试和修复」）。
+2026-12-05 补了 1.0 这一轮：七块的开发都合在本地分支 `rc/1.0` 上，**还没发版、没推送**，见「1.0（2026-12-03 — 12-05…）」那一节。下面是真实状态：做了什么、怎么构建和测试、测到什么程度、还有什么没做。
+设计和架构看 `docs/DESIGN.md`，界面规范看 `docs/design/README.md`，动效看 `docs/MOTION.md`，多语言看 `docs/I18N.md`，自己部署看 `docs/DEPLOY.md`，许可证看 `docs/LICENSING.md` 和 `THIRD_PARTY_NOTICES.md`。
 
 ## 现在是什么
 
@@ -11,6 +12,11 @@ macOS、Windows、Linux 上的开源下载器（AGPL-3.0-or-later），四块共
 - 浏览器插件（Chrome 系，MV3）：网页上的下载按钮和清晰度菜单、进度卡片、右键菜单、工具栏面板，可以带上浏览器里的登录状态。
 - 命令行 `captae`：浏览器插件的 Native Messaging 宿主、AI 助手用的 MCP 服务器，以及 probe / download / update / engine / status 等命令。
 - `skills/captae/SKILL.md`：写给 AI 助手的工具说明。
+
+1.0（在 `rc/1.0` 上，还没发）另外加了两块，也用同一个核心库：
+
+- 自己部署的网页版 `captae-server`：同一套界面在浏览器里用，Docker、Railway、Cloudflare 三种部署办法。
+- 手机 App：iOS（iPhone、iPhone Duo、iPad，SwiftUI）和 Android（Compose），能自己下载，也能配对电脑或自己的服务器。
 
 ## 第三轮（2026-11-23 — 11-24）做了什么
 
@@ -295,18 +301,177 @@ macOS、Windows、Linux 上的开源下载器（AGPL-3.0-or-later），四块共
   - 下到一半退出再继续，保存位置里有同名文件时另起新名字从头下（dfb1f09）；同名的两个直链任务同时在列表里时第二个接着写第一个的半截文件（9bea488）。DESIGN 4.1。
   - 下完写的大小是下载中偏大的预估（YouTube 743 MB 实际 173 MB，dfb1f09）；同一个链接再下一次时 yt-dlp 直接用已有的文件、记录里什么都没写（b40abfa）；重开后暂停的任务写「已下载的 0 MB 会保留」（a14fdee）。
 
+## 1.0（2026-12-03 — 12-05，本地分支 `rc/1.0`，还没发版）
+
+用户给了七块：A 自己部署的网页版、B 手机和 iPad（含 iPhone Duo）、C 搜索（台词和画面合在一个框里）、D 预览和简单剪辑、E Captae Engine、F 安全、G 动效。
+用户定的（2026-12-03）：全部做完一次发 1.0，中间不发版；Cloudflare Containers 的原生一键 1.0 就做；iOS 先 TestFlight 再交 App Store，Android 在 GitHub 发 APK 并交 F-Droid，iOS 完整版（带 yt-dlp）不做；
+可以用 Railway 的测试项目、Devin 三台真机、Claude Security 的全仓库扫描。每一次真的对外（推送、发镜像、发 Release、传 TestFlight、交审核、交 F-Droid）到那一步再单独问用户。
+计划、进度、各块的说明和结果都在维护者本机 `work/1.0/`（`PLAN.md`、`PROGRESS.md`、`briefs/`、`spikes/s*/RESULT.md` 六项验证、`design/` 三组设计稿 210 张、`p1/`–`p5/` 下各块的 `RESULT.md`），不进仓库。做法写在 `docs/DESIGN.md` 对口的节里，下面只记状态。
+
+### 分支和状态
+
+- **`rc/1.0` 是本地的长期分支，从 `public-main` 的 8da32cc 开出来，比它多 172 个提交（第 5 阶段开工时的头是 604391e）。从来没有推送过，也没有发布过任何东西**：没有公开镜像、没有 Release、没有传过 TestFlight、没有交过商店。
+  `public-main` = 公开仓库的 `main`，还是 0.5.0 的样子，万一要给 0.5.x 出修复从它上面做。
+- **版本号还是 0.5.0**（四处都是），发版时才改，见下面「1.0 发版的顺序」。
+- 做法：每块一个工作区和一份说明，做完由协调人核对、合进 `rc/1.0`，合完把整套检查重跑一遍。第 1 到第 4 阶段都合完了；第 5 阶段（收尾）第一批 2026-12-05 开工，同时在做的是
+  另外 6 种语言的翻译（桌面端、核心库、插件；iOS；Android）、文档（这一节就是）、桌面端和网页版的动效全量评审。还没开的：手机端的动效和大字号、候选版上的全仓库安全扫描、Devin 三台真机、发版。
+- 最近一次全套检查（合完手机端发布准备以后，2026-12-05）：七个 crate 的测试全过（核心库 511、接口 10、桌面端 17、手机端 25、遥控库 22、服务器 31 + 1 + 1），编译 0 警告，Windows 交叉检查、`cargo deny check`、
+  `gen-licenses.py`（重新生成没有差别）、`tsc`、正式 / 演示 / 网页版 / 面板四种前端构建、插件测试 17 条、`events.test.mjs` 16 条、`edl.test.mjs` 6 条、`i18n.py check`（英文齐）都过；手机用的 Rust 核心和两个 App 在主目录里重编过（只编译）。
+  Docker 的 Ubuntu 22.04 里核心库还是只剩 `engine::remux` 那两条老问题。
+
+### 七块各自做成了什么
+
+- **地基：后端接口只做一份**（DESIGN 第 16 节）。Tauri 命令里的逻辑搬进核心库的 `ops/`，上面一份 HTTP + WebSocket 接口 `crates/captae-api`，三个入口共用：桌面端（进程内）、局域网的手机（`captae-remote`）、公网的服务器（`captae-server`）。
+  权限表里进接口的 68 条、不进接口的 49 条，合起来等于桌面端全部 117 条命令（测试会数）；手机能调的 14 条。订阅的定时检查、补归类、补逐句字幕三个后台循环也搬进了核心库。
+- **A 自己部署的网页版**（DESIGN 第 17 节，`docs/DEPLOY.md`）。`crates/captae-server`：认领码、通行密钥、恢复码、可选的访问密码、会话、限速、给插件和手机的设备令牌；界面是同一套 React，换成 HTTP 的 bridge（`npm run build:web`）。
+  镜像 `default` 和 `full`（带语音转文字和搜画面）两种、amd64 和 arm64 两个架构，带中日韩字体；`deploy/docker/`（compose 和四份示例）、`deploy/railway/`、`deploy/cloudflare/`（一个 Worker 加容器，素材库用 Litestream 经 Worker 复制到 R2，不用建任何令牌）。
+  下完的文件可以存到 S3 兼容的对象存储（自己写的客户端）；服务器模式下设置、队列、登录状态都收进素材库那一个 SQLite。浏览器插件能连自己的服务器（两边核对配对码）、把某个网站的登录状态交上去；手机能配服务器（只认 https）。
+  实测：本机容器里端到端本地卷 76 步、MinIO 88 步、本机 `wrangler dev` 86 步、插件连接全过程 49 步、网页版每页点一遍 937 处没有被拒的命令；Railway 测试项目上整条走通；真的 Cloudflare 账号上三轮（休眠再唤醒 20 次数据一致，唤醒 1.4–9.7 秒），每轮都删干净。
+  和计划不一样的：登录状态和 cookies 从一开始就存在库里（不是文件）；界面放目录里、不编进程序；存下的网页用 `Content-Security-Policy: sandbox` 给；网页版放开了放大后的预览和剪辑页（设计稿里网页版没有「放大」）；Railway 用的是 `railway.ts`（`railway.json` 那一套 Railway 已经弃用）。
+  没做的：复刻整站在服务器上的回放（要另起一个源才安全）、截一帧、多用户、网页版的「AI 助手」页（藏掉了，服务器不开远程 MCP）、Deploy 按钮（要先有公开镜像；Railway 的模板只能在它的控制台里建）。
+- **B 手机、iPhone Duo、iPad**（DESIGN 第 18 节）。iOS：iPhone、iPhone Duo（合上、展开、半折各自的版式，开合不丢状态）、iPad 的大屏布局；电脑上的素材边下边播、逐句字幕、搜台词和画面、分类、只下一段、剪辑页（电脑上的素材交给电脑导出，本地素材用 AVFoundation 无损导出）、
+  笔画识别（划一道删一句、圈住几句选中）、Live Activity、配对自己的服务器。Android 跟上同一套协议（手机竖屏）：播放器用 Media3，MKV 直接放；配对服务器。新 App 连真的 0.5.0 电脑端实测过（老功能照常、1.0 的入口不出现）。
+  发布准备：两个 App 的版本号跟着仓库根 `Cargo.toml`、iOS 隐私清单和许可页、Android 发布签名从仓库外面读、release 开 R8、F-Droid 元数据、15 个错误码的说法。
+  和计划不一样的：主从页不用系统的 `ArrangementView`（外屏横放时它只显示第一格），用自己读折痕区域的排布，`ArrangementView` 只用在剪辑页；系统播放器放不了的封装由电脑先照搬成一份 MP4 再边下边播（不是边读边换）；手机靠电脑报的能力清单决定出不出入口（不比版本号）。
+  没做的：Android 的剪辑页和大屏布局（计划里 Android 这一版只保证手机版式）；Live Activity 的推送（要服务器，是花钱和范围的事）；iOS 完整版；外屏当副屏；**签名的 iOS 归档**（本机的描述文件不含 App Group、没有发行证书，要维护者用账号生成）；
+  **F-Droid 官方仓库照现在的样子进不去**（卡在 python.org 的 Android 预编译包和一个从 GitHub 分支取的 AAR），走哪条路要用户定。真机一次没测过。
+- **C 搜索**（DESIGN 6.3）。一个框三组：标题和标签、字幕里说到的、画面相近的。画面用本机的 SigLIP 2 base（`ort` 在 CPU 上算，向量 int8 存进素材库），模型用到时才下载；后台空闲时建索引；MCP 加了 `search_frames`；两个字的中文词也能搜到字幕了。
+  和计划不一样的：**int8 的模型只在 macOS 上算得对**，Linux、Windows 改用 fp16（约 785 MB，macOS 是 412 MB），另加模型自检（算不对就明说、不建索引）；**macOS 最低系统从 12.0 提到 12.3**（`ort` 的静态库硬引用了 12.3 才有的 libc++ 符号）；
+  不用 CoreML；Linux、Windows 的安装包带 ONNX Runtime 的动态库；模型现在从 Hugging Face 上 `onnx-community` 的转换版下（钉了提交号和 SHA-256），计划里写的「自己导出、放自己的下载地址」没做，发版前问用户。
+  没做的：计划里「维护者真素材库的副本上 30 条查询」的验收；中英以外 6 种语言各自的平均向量；批量截帧。
+- **D 预览和简单剪辑**（DESIGN 9.4、6.2）。macOS 上播放器是 libmpv（自己从源码编进 `fetch-sidecars.sh`，一个 20.3 MB 的文件，原生画面层放在 webview 下面）：小预览、放大后的预览、剪辑页是同一个播放器，倍速、逐帧、字幕轨和音轨、音量、全屏、截一帧。
+  剪辑方案（EDL）存素材库、不动原文件，桌面端、网页版、iPhone / iPad 用同一份；时间轴标很多段、按字幕删句子（核心库和界面各一份换算，共用 21 个例子）；导出无损 / 精确 × 拼成一条 / 各自导出。
+  和计划不一样的：libmpv 是一个文件（依赖都静态链在里面），里面的 FFmpeg 是 LGPL 配置，整体按 mpv 的 GPL-2.0-or-later；**Windows、Linux 这一版照旧用 `<video>`**（套同一套控制条，原生层留到 1.0 以后）；右栏详情卡改成预览固定、下面的信息自己滚。
+  没做的：画中画（libmpv 的画面是自己的 OpenGL 层，系统的画中画不认；做不做要用户定，建议 1.0 不做）；词级的剪辑、「只重新编码头尾」的智能剪切、「连停顿一起删」、MCP 的按方案导出。
+- **E Captae Engine**（DESIGN 4.0、4.8）。站点解析有了统一接口（`crates/captae-core/src/sites/`），视频号、小红书、抖音、B 站分 P 各一个模块，yt-dlp 排最后；「下载引擎」改名 Captae Engine，设置里一张卡列出五个组成部分的版本和许可证。
+  抖音离开桌面端也能读：命令行用附带的 deno 运行抖音网页自己的签名脚本（不给任何权限），macOS 和 Ubuntu 容器里各 10/10；无界面浏览器是退路（只认环境变量 `CAPTAE_BROWSER`）。
+  查实并修了一个 0.5.0 就有的毛病：抖音图集在桌面端读不到（`/note/` 的网页不请求详情，改成 `/video/`）。没做的：站点解析的单独热更新、新站点。
+- **F 安全**（DESIGN 第 3、4.4、8 节，`SECURITY.md`，`docs/DEPLOY.md` 第 12 节的威胁模型）。2026-10 那次扫描里还在的 10 条都修了，各有改之前不过的测试；内网地址检查（`net.rs`：服务器模式默认拦、桌面端默认不拦、插件交来的一律拦）；
+  socks 代理下直链改用自带下载器（原来 aria2 和 ffmpeg 悄悄直连），要靠 ffmpeg 读网络的三步明确报错；代理密码不进状态、记录和报错；CI 加了 `cargo deny`、`npm audit`、Ubuntu 上的测试，Actions 钉了提交号。
+  **还没做的：候选版上的全仓库扫描**（排在第 5 阶段第三批，开始前有一道必须用户当面点的确认）。这 10 条和抖音图集的修正 0.5.0 的用户现在也受影响，要不要给 0.5.x 单发要用户定。
+- **G 动效**。各块新加的动效做的时候各自照 `docs/MOTION.md` 自查过；全应用的评审（桌面端、网页版、插件）第 5 阶段正在做，手机端的排在翻译回来以后。真窗口里那几项和 `/review-animations` 要用户在场。
+
+### 1.0 发版的顺序
+
+**对外的每一步做之前都要问用户，这一次的批准不带到下一次。** 「维护者」指要用他的账号、证书、密钥才做得了的。
+
+| # | 做什么 | 谁 |
+|---|---|---|
+| 1 | 下面「还欠的验证」里发版前的几项做完，「要用户定的」定下来 | 协调人、用户 |
+| 2 | 改版本号：仓库根 `Cargo.toml` 的 `[workspace.package] version`（各个 crate、命令行和 MCP 报的版本、服务器镜像、两个手机 App 都读它），加上桌面端另外三处 `apps/desktop/src-tauri/tauri.conf.json`、`apps/desktop/package.json`（`package-lock.json` 跟着）、`extension/manifest.json`。`apps/desktop/release-notes/1.0.0.json` 已经写好（8 种语言）；F-Droid 的更新说明已经按 100001 / 100002 备好 | 协调人 |
+| 3 | `python3 scripts/i18n.py check --strict`、整套检查；在主目录里跑 `python3 scripts/gen-licenses.py` 看有没有差别 | 协调人 |
+| 4 | macOS：`scripts/build-release.sh`（签名、公证、`check-bundle.sh`）。推标签，建草稿 Release，传 dmg 和源码包。**源码包除了 FFmpeg、aria2、yt-dlp，1.0 起还要附 mpv 0.42.0（`licenses/libmpv/SOURCE.md` 里那一份；它静态链进去的各个库的源码地址也在那里），和服务器 `full` 镜像里 PyAV 自带的那份 FFmpeg（含 x264、x265，来源见 `licenses/server-full-python.md`）** | 维护者（证书、推送） |
+| 5 | **先发服务器镜像**：手动运行 `.github/workflows/server-image.yml`（填标签、勾 latest），发到 `ghcr.io/sol1560/captae-server`，再到包的设置里改成公开。**一定在第 7 步之前**：服务器查新版读的是桌面端的 `latest.json`，镜像还没发就会提示一个拉不到的新版 | 维护者，对外 |
+| 6 | 公开镜像有了以后补验：拉公开镜像、Railway 用镜像部署（镜像里有 `VOLUME /data`，Railway 拒不拒没试过）、在 Railway 控制台里建模板并发布、试 Cloudflare 的 Deploy 按钮。然后把 README 里的占位（`README-4` 到 `README-6`）补上 | 协调人；建模板是对外 |
+| 7 | 手动运行 `release-winlinux.yml`（填标签、勾上传）→ `scripts/release-sign-updates.sh <标签>`（先 `--no-upload` 演练）→ 点「发布」。这一刻装着 0.3.0 以后版本的用户收到更新。Release 说明里写最低系统改成 macOS 12.3 | 维护者，对外 |
+| 8 | 发布以后 Devin 三台从 0.5.0 真的走一次应用内更新到 1.0 | 协调人 |
+| 9 | 手机端，见下面 | 维护者，对外 |
+
+手机端发布那一天（全文在维护者本机 `work/1.0/p4/d/RESULT.md` 第 8 节，对外的文字草稿在 `work/1.0/p4/d/store/` 和 `fdroid/`；要紧的抄在这里）：
+
+- **先做**：真机检查前三组（下一小节）；定下首页的试用链接、隐私政策网址、上不上法国区、F-Droid 走哪条路。
+- **iOS**（都要维护者的 Apple 账号）：① 开发者后台确认三个标识 `app.captae.mobile`、`.share`、`.live` 都开了 App Groups（组是 `group.app.captae.mobile`），有一张 Apple Distribution 证书；② 让 Xcode 生成描述文件（三个目标勾自动管理签名），或者归档时带 `-allowProvisioningUpdates`；
+  ③ App Store Connect 里建 App 记录；④ `scripts/mobile/build-rust-ios.sh`，再 `xcodebuild archive`；⑤ 归档以后 `python3 apps/ios/scripts/check-privacy.py <归档里的 Captae.app>` 要说「都对得上」；⑥ 上传，上传时照当时的上架地区回答出口合规
+  （Captae 自己带 TLS 和 SPAKE2，上法国区要交加密申报，所以 `Info.plist` 里故意没写死那一项）；⑦ TestFlight 内部测试，用这个构建把真机检查再过一遍；⑧ 外部测试、填商店信息和隐私问卷（答「不收集数据」）、交审核；⑨ 过审以后手动发布。
+  同一个版本再传一次时构建号加一：`CAPTAE_BUILD_NUMBER=2 scripts/mobile/version.sh ios`。
+- **Android 的发布密钥只由维护者建、自己保管**（`keytool -genkeypair … -storetype PKCS12 -keyalg RSA -keysize 4096 -validity 10000`），放仓库外面，写 `~/.config/captae/android-signing.properties` 或者给四个 `CAPTAE_ANDROID_*` 环境变量（DESIGN 18.10）。
+  **丢了或者忘了密码，就再也发不了能覆盖安装的更新。** 不进仓库、不进 CI，至少两处离线备份；建好记下证书的 SHA-256 指纹，写进 README 和 Release 说明。
+- **Android 出包**：`scripts/mobile/build-rust-android.sh`、`scripts/mobile/android-engine/build.sh`，`cd apps/android && ./gradlew :app:assembleRelease`（出 arm64-v8a、x86_64 两个包）；`apksigner verify --print-certs` 对指纹、`aapt2 dump badging` 看 `versionCode` 是 100001 / 100002；
+  **装到真机上把主路走一遍（release 开着 R8，裁坏了只在运行时才崩），没过不要发**；算 SHA-256，传到 Release。
+- **F-Droid**：自己的仓库（另一把签索引的密钥，`fdroid update`，传到一处静态文件服务）还是改到能进官方仓库（估 1 到 2 周，放到 1.0 之后），等用户定。IzzyOnDroid 明文不收用生成式 AI 写的应用，不该瞒着去交。
+- 发布以后把 README 里的占位 `README-2`、`README-3` 补上。
+
+### 发版前还欠的验证，和要人用手做的检查
+
+| 什么 | 要什么 | 步骤、脚本在哪（维护者本机 `work/1.0/` 下） |
+|---|---|---|
+| **用户在场的一次，约一小时** | 屏幕开着、用户在 | |
+| 真窗口里看动效：玻璃底下有东西在动、120Hz 下的模糊互换、提示条浮在设置上、真文件缩略图淡入；1.0 新加的播放器、时间轴、搜索结果 | | 第 5 阶段动效那一块出步骤（`p5/d/hands-on/`）；评审记录要用户自己执行 `/review-animations` |
+| 剪辑页按一次真的 ⌘Z / ⇧⌘Z（macOS 的菜单会先拿走带 ⌘ 的键，已改成菜单转给页面，验证时用的不是真键盘） | | `p2/f/RESULT.md` |
+| 进出全屏系统过渡的那一秒；出全屏有 2–4 帧画面大小不对；拖窗口边时画面边上的缝 | | 同上，用眼睛看 |
+| 浏览器插件：点工具栏图标弹面板；把「网站访问权限」收紧以后申请权限；「这台电脑 / 我的服务器」来回切、服务器停掉时退回本机 | 真的 Chrome | `p3/d/RESULT.md` 第 9 节 |
+| 全仓库安全扫描开始前的确认 | | 不许替用户默认 |
+| **候选版上，协调人做** | | |
+| 全仓库安全扫描（high 档）、修、再扫改动；摘要写进 `SECURITY.md`（留了占位）和 Release 说明 | 用户先确认 | |
+| 真素材库的副本上 30 条查询（中英各半，带夜景和暗场）：定英文的下限（现在 0.165，量化以后漏一条）、看 Mac 上 int8 在暗画面上够不够好（不够就 Mac 也换 fp16） | 用户的素材库副本 | `p2/c/RESULT.md`、`p2/merge/int8check/` |
+| 4K HEVC 10bit 60fps 连播 60 秒，在别的活都不跑的时候连做 5 遍（之前 8 遍里 2 遍成阵掉帧，原因没确定） | 安静的机器 | `p2/a/real/run-visual.sh perf` |
+| macOS 12.3 – 13.x 的老系统上起一次、搜一次画面（最低系统是推出来的，没有老系统可试） | 一台老系统的 Mac | `p2/d/RESULT.md` 第 4 节 |
+| 合并以后的代码在真的 Cloudflare 账号上再走一遍（那三轮是在合并之前的分支上做的） | 先问用户；部署前先起到点自己删的保险 | `p3/b/cf-plan.md`、`p3/b/scripts/` |
+| amd64 的 `full` 镜像里搜画面（只在 arm64 上验过） | Docker | `p3/c/scripts/` 的 `misc.mjs F` |
+| `i18n.py check --strict`；手机端另外 6 种语言翻齐（没翻齐时这些语言的用户看到的是中文不是英文，不能这样发） | 翻译那几块回来 | |
+| Railway 上两个测试项目 2026-12-06 以后列一次，确认彻底删掉了 | | `p3/c/logs/` |
+| **Devin 三台真机** | 候选包 | |
+| Windows、Linux 的打包（Windows 的打包脚本带 ONNX Runtime 那一段还没在任何地方执行过；Linux 打包镜像里的 tauri-cli 要先升到 2.12 以上）；搜画面（fp16、模型自检、Windows 缺 VC++ 运行库时的提示）；`<video>` 壳的预览和剪辑；从 0.5.0 应用内更新到 1.0（用本机的测试更新地址） | | `p2/a/RESULT.md` 第 6 节、`p2/b` 第 7 节、`p2/c` 第 7 节、`p2/d` 第 6 节、`p2/e` 第 9 节、`p2/f` 第 9 节 |
+| **真机和要用手拖的模拟器**（全文 `p4/d/HANDS-ON.md`，6 组；前三组发 TestFlight、发 APK 之前做） | | |
+| 一台 iPhone（40 分钟）：后台下载、Live Activity、相机扫码配对、本地网络权限、边下边播、换封装再放、分享菜单、旁白、大字号 | 真 iPhone | 第 1 组 |
+| 一台 iPad 加 Apple Pencil（20 分钟）：划一道、圈住、Pencil Pro 的三样、分屏拖链接。**这一组全部没验过**，过了商店描述里才能留 Pencil 那几句 | 真 iPad 和笔 | 第 2 组 |
+| 一台 Android 手机（50 分钟）：相机扫码、各种封装拖进度条（看有没有触发换软解）、TalkBack、**用发布密钥签的 release 包把主路走一遍** | 真 Android 手机 | 第 3 组 |
+| 一台真域名、公开证书的服务器加两台手机（30 分钟）：扫码、蜂窝网络、自己造的根证书（Android 应连不上、iPhone 装了并信任以后连得上）、撤销 | **要花钱，先问用户** | 第 4 组 |
+| iPhone Duo 模拟器用手拖：分屏左右两半、分屏里的滑回、从 Safari 拖链接（自动化进不了分屏） | 人手 | 第 5 组 |
+| iPad 模拟器 27.2 和 26.5 各看一遍 | | 第 6 组 |
+| **发布公开镜像以后才能做的** | | 见「1.0 发版的顺序」第 6 步；另外 `ci.yml` 新加的几个任务和 `server-image.yml` 都还没在 GitHub 上跑过，第一次推送、第一次发镜像时要盯着 |
+| **还是要维护者自己做的**（0.4.0 起就欠着）：真账号在浏览器里登录一次再下要登录的视频 | 真账号 | |
+
+### 要用户定的（攒着的）
+
+- 要不要先发 0.5.1：1.0 把 macOS 最低系统提到 12.3，12.0–12.2 上装着 0.5.0 的人收到应用内更新以后会打不开（0.5.0 装更新前不看系统版本）；抖音图集读不到的修正和那 10 条安全修复也可以一起挑过去。建议发。
+- 画中画做不做（建议 1.0 不做）；Android 要不要剪辑页（建议 1.0 不做）。
+- 手机端：F-Droid 走哪条路；上不上法国区；隐私政策网址（App Store 必填，现在没有这一页）、支持网址、版权栏写谁；审核员怎么看配对以后的功能（建议先录一段真机视频）；商店文字、审核备注、F-Droid 描述（已经在仓库 `apps/android/app/fastlane/` 里）过目；
+  上架版的程序文件里搜得到「yt-dlp」两百多处（共用的核心库里调用它的那一层，走不到），要不要加编译开关拿掉（建议不加，审核备注里照实说明）；Android 正式版不认用户自己装的根证书、只有局域网 http 地址的服务器配不了手机，这两样现在是有意的。
+- 三个端首页的「Sintel 预告片」试用直链（`download.blender.org`）对机房的出口地址回人机验证（403）：部署在机房的网页版点它多半失败，iOS 的审核备注草稿也叫审核员点它。换成哪里的文件要对外放东西，没动。
+- 搜画面模型的正式下载地址（现在是 Hugging Face 上别人转换的那一份）。
+- 服务器镜像发到 `ghcr.io/sol1560/captae-server` 并改成公开；在 Railway 控制台里建模板。再上 Cloudflare 真账号验证时怎么登录（上次是把命令行的登录令牌经环境变量交给 `wrangler`，没有新建令牌）。
+- 许可证的新说法（`docs/LICENSING.md`、`CONTRIBUTING.md` 和本文最后一节那几句）：草稿在 `work/1.0/p5/c/licensing/`，用户看过再合。README 是对外的文字，推送前过目。
+- 清理：本机 Docker 里各块留下的镜像和卷、钥匙串里 `registry.cloudflare.com` 的登录项、`work/1.0/` 下几十 GB 的验证数据。
+
+### 已知的毛病和限制
+
+- **播放器（macOS）**：4K HEVC 10bit 60fps 连播偶尔成阵掉帧（8 遍里 2 遍，原因没确定）；拖窗口边时画面边上有 2–5 点的缝（右栏小预览 5–7 点），停手就对齐；出全屏有 2–4 帧画面大小不对；关键帧很稀的 TS 精确跳转以后逐帧不准（Homebrew 的 libmpv 也一样）；
+  菜单里的「撤销」「重做」换成自己的项以后不会变灰；窗口不在最前面时鼠标移上去控制条不出来。以后给页面加 ⌘ 开头的快捷键要先看和菜单项撞不撞（DESIGN 9.4）。没验证到：HDR、外接屏和多块屏幕、长时间播放的内存、一小时的长片、AV1 软解。
+- **Windows、Linux 的预览**还是 `<video>`，只在 Mac 的 WebKit 里强行打开冒烟过，真机上没看。
+- **剪辑**：无损把几段拼成一条时每个接缝多出 0.1 秒左右（画面定住两三帧），是照搬包的性质，导出栏里写明了；留白默认 0.3 秒没有拿真素材调过；手机和桌面同时改同一条的方案，后写的算数。
+- **搜画面**：中文查询显示的结果大约一半是对的（英文基本不凑数），界面上标着「不一定都对」；命中率是在一个小测试集上量的（498 帧，标注没人复核）；Mac 上 int8 在压暗的画面上偏得多一些，Linux arm64 上 fp16 有的图会偏（只有服务器的 `full` 镜像用到）；
+  每帧起一次 ffmpeg，建索引时大头的时间在它；手机连着的时候电脑才下好模型，要重连才出现「画面」那一组；AppImage 版拷到数据目录的那份命令行旁边没有 ONNX Runtime，桌面端没开时它搜不了画面；macOS 编译时要从 `cdn.pyke.io` 下 `ort` 预编译的静态库（有校验和）。
+- **抖音**：deno 签名那条路靠的是抖音今天的校验方式；只在印尼这一个出口上读过，机房和大陆出口没测；访客 cookie 和签名能用多久、一天读很多次会不会被限没测；桌面端「隐藏网页没拿到就退到直接请求」这条退路没在真的抖音上触发过；deno 签名在 Windows 上没执行过。
+- **内网地址检查拦不住的**：yt-dlp、ffmpeg 自己跟的跳转（靠部署兜，`docs/DEPLOY.md` 2.4）；走 http 代理、`socks5h` 时域名在代理那头解析，只拦得到写明的内网地址。插件的后台再读列表时「同一个网站」从严以后，页面和列表不在同一个域名的网站在面板里读不到清晰度（下载不受影响），没拿真网站量过影响面。
+- **服务器**：没有登录记录、没有列出所有登录着的设备的地方；256 MB 内存下有子进程被系统杀过一次（文档写留 512 MB 以上）；连着的插件能取消「任何一个插件加的任务」，不分是哪个浏览器加的；改之前恢复过的旧任务会被当成网页给的地址拦下，重新加一次就好；
+  Railway 上重新部署的几秒里页面是 502，界面没有专门的提示。Cloudflare 上：不打招呼的硬停最多丢最后一秒写进库的东西；下到一半被停的任务从头下；`full` 镜像没试过；字幕和文字稿的导出文件不传 R2。对象存储：直接用访问密钥连 R2、B2、AWS S3 没试过；从对象存储改回本地卷没做。
+  没验证到：真的 NAS、真的 arm64 和 x86 机器、真的认证器（用的是浏览器的虚拟认证器）、Safari、Firefox、手机浏览器；Cloudflare Tunnel、Tailscale、Caddy 对真域名只核对了配置的写法。
+- **手机端**：真机一次没测过；大字号下几处被截（Android 的面板标题、下载条、分段控件；iOS 输入卡的两颗、剪辑页的导出条）；iOS 设置里「已配对的电脑和服务器」那一行旁白把名字读两遍；Live Activity 只在 App 活着时更新；
+  Android 模拟器的硬解从「不是 IDR 的 I 帧」起解会卡死，加了 5 秒不出帧就换软解的兜底，真机上会不会触发不知道；服务器的地址换了要重新扫码；相册里没加白边的配对二维码有一次没认出来，原因没查；iPad 只有 26.5 的模拟器截过图。
+- **别的**：桌面端预设步骤写「移动到「参考」文件夹」时建出来的文件夹名多一个引号（改了会换掉老用户已有的文件夹名，留着）；Ubuntu 22.04 上 `engine::remux` 的两条测试照旧不过（apt 的 ffmpeg 4.4，CI 里跳过）；
+  这台开发机的系统代理不肯转发到本机地址时，测试里连本机假服务的地方会成片地挂，所以加了 `.cargo/config.toml` 给 `cargo` 起的进程设 `NO_PROXY`。
+
+### 工具和脚本放在哪
+
+- `cargo deny` 没装进 PATH，在维护者本机 `work/1.0/p1/c/tools/cargo/bin/cargo-deny`（0.21.0），配置是仓库根的 `deny.toml`。
+- `python3 scripts/gen-licenses.py` **只在主目录（装了 Android 依赖的那个工作区）里跑才准**，别的工作区里 `licenses/android-libraries.md` 会少一行（`rustls-platform-verifier`）。
+- 藏着窗口的开发版真后端：外壳、换标识的配置、往页面里送 JS 的脚本在 `work/1.0/p1/merge/real/`、`p2/merge/real/`；两套界面检查（下载页 34 项、素材库 47 项）在 `p1/merge/ui-check/`。
+- 播放器要看画面的测试 `p2/a/real/run-visual.sh`；搜画面各平台各精度的对比 `p2/merge/int8check/`；「换一段声音」那条 ffmpeg 命令空转的复现 `p5/apad/`。
+- 服务器：端到端主脚本和容器里的浏览器 `p3/a/scripts/`（`e2e.mjs`、`extras.mjs`）、`p3/b/scripts/`（对象存储、Cloudflare，上真账号的规矩和删除脚本在 `p3/b/cf-plan.md`）、`p3/c/scripts/`（镜像里的补验、Railway）、
+  `p3/d/scripts/`（`walk.mjs` 每页点一遍看有没有被拒的命令、插件连接全过程）、`p3/merge/tools/`（Ubuntu 里的测试 `linux-test.sh`、预设搬文件、对象存储下搜画面、恢复任务的语言）。
+- 手机端：合并以后重编两边的脚本 `p4/merge/tools/rebuild-mobile.sh`；发布准备的验收和归档核对 `p4/d/tools/`（`final-checks.sh`、`archive-check.sh`）；真机步骤 `p4/d/HANDS-ON.md`。
+- 文档里引用的路径、节号、命令核对：`p5/c/tools/check_docs.py`。
+- 上外面的平台测试出过一次事（Railway 的测试项目留了 26 小时，子任务断在删之前）：之后的规矩是部署前先把删除写成脚本、在本机起一个到点自己删的后台保险，写进了 `AGENTS.md`。
+
 ## 目录
 
 ```
 crates/captae-core        核心库
 crates/captae-cli         命令行 captae
+crates/captae-api         后端接口（HTTP + WebSocket）和入口权限表，桌面端、手机、服务器共用（1.0）
+crates/captae-server      自己部署的网页版的服务器程序（1.0）
+crates/captae-remote      电脑和手机之间的协议：电脑上的服务、手机上的客户端
+crates/captae-mobile      手机 App 里的 Rust 核心（UniFFI 绑定）
 apps/desktop/src-tauri    桌面端 Rust 外壳（Tauri 2）
-apps/desktop/src          桌面端界面（React）和插件工具栏面板的源码
+apps/desktop/src          桌面端界面（React）、网页版的界面（src/web/）和插件工具栏面板的源码
+apps/ios、apps/android    手机 App（SwiftUI、Compose）
+deploy                    网页版的部署：docker/（镜像、compose、示例）、railway/、cloudflare/（1.0）
 extension                 Chrome 插件（工具栏面板是构建产物，提交进仓库，不用构建就能加载）
 skills/captae             AI 助手的 Skill
 scripts                   build-release.sh（打正式安装包）、fetch-sidecars.sh（准备附带程序）、check-bundle.sh（检查安装包）、gen-licenses.py（汇总依赖许可证）、captae_whisper.py（语音识别）
 licenses                  附带程序和第三方组件的许可证、源码地址（打进安装包）
-docs                      DESIGN.md、MOTION.md、LICENSING.md，design/（界面规范）
+docs                      DESIGN.md、MOTION.md、I18N.md、LICENSING.md、DEPLOY.md（中英两份），design/（界面规范）
 screenshots               新界面的演示版截图
 keys                      插件 ID 私钥（不进仓库，见下文）
 ```
@@ -367,7 +532,7 @@ scripts/render-dmg-background.sh              # 改了安装包窗口的背景�
   公证凭据是 `~/.appstoreconnect/private_keys/AuthKey_*.p8` 加 `keys/notary.env` 里的 Issuer ID（`keys/` 不进仓库）。没有证书就照旧只做本地签名，下载的人第一次打开会被系统拦。做法见 DESIGN 第 12 节。
 - 安装包窗口（11-24 用户提的）：不再用 Tauri 的 dmg 脚本（AppleScript 排版、要人看着屏幕，0.2.0 第一次打的是默认白窗口），改用 dmgbuild 直接写 `.DS_Store`；
   窗口是轻玻璃加一条开放电影剧照的「胶片」，做法见 DESIGN 第 12 节，`check-bundle.sh` 第 8 项核对。
-- 版本号在四处，一起改：`Cargo.toml`（`[workspace.package]`，三个 crate 跟着走，命令行和 MCP 报的版本也是它）、`apps/desktop/src-tauri/tauri.conf.json`（安装包和 Info.plist 的版本）、
+- 版本号在四处，一起改（1.0 起手机 App 和服务器镜像也读第一处，不用另改，见 DESIGN 18.10）：`Cargo.toml`（`[workspace.package]`，各个 crate 跟着走，命令行和 MCP 报的版本也是它）、`apps/desktop/src-tauri/tauri.conf.json`（安装包和 Info.plist 的版本）、
   `apps/desktop/package.json`（`package-lock.json` 跟着 npm 更新）、`extension/manifest.json`。
 
 ## 测试状态（2026-11-24，macOS / Apple Silicon）
@@ -405,7 +570,7 @@ scripts/render-dmg-background.sh              # 改了安装包窗口的背景�
   macOS 菜单栏里系统自己加的几项（开始听写、表情与符号）跟系统给 Captae 选的语言，在 Captae 里另选语言时不跟着换。手机端（`apps/ios`、`apps/android`）的界面文字不在这次范围里。
 - 自己从源码打、没有 Developer ID 证书的包没有公证：第一次打开要到「系统设置 › 隐私与安全性」点「仍要打开」。正式发布的包签名、公证见上面「打包」。
 - macOS 只打了 Apple Silicon 的包，Intel Mac 没做。Windows、Linux 见上面「Windows / Linux 版」。Firefox 不做。
-- 附带的 aria2c 由 `scripts/fetch-sidecars.sh` 从官方源码包编（和 Linux 版同一组源码包，按 macOS 12.0 编，需要 `brew install pkg-config`）；0.3.0 及以前拷的是 Homebrew 版，只能在 macOS 26 以上运行（issue #3）。ffmpeg 来自 ffmpeg.martin-riedl.de（带 libass；Homebrew 的 ffmpeg 没有 libass）。
+- 附带的 aria2c 由 `scripts/fetch-sidecars.sh` 从官方源码包编（和 Linux 版同一组源码包，按 `fetch-sidecars.sh` 的 `MACOS_MIN` 编：0.4.0、0.5.0 是 macOS 12.0，1.0 起是 12.3；需要 `brew install pkg-config`）；0.3.0 及以前拷的是 Homebrew 版，只能在 macOS 26 以上运行（issue #3）。ffmpeg 来自 ffmpeg.martin-riedl.de（带 libass；Homebrew 的 ffmpeg 没有 libass）。
 - GPL 源码（2026-11-26 定）：每个版本的 Release 页附上 FFmpeg、aria2、yt-dlp 对应版本的源码包，`licenses/README.md` 里「三年内可索取」的书面承诺也保留，兜底 FFmpeg 静态链接的各个库。
 - 打赏入口没加。CI 在 `.github/workflows/`：`ci.yml`（核心库测试、界面类型检查、词表、插件面板产物）、`release-winlinux.yml`（手动运行，打 Windows / Linux 包并挂到 Release）、`cla.yml`（贡献者协议）。
 - 直播还没开始时（`live_upcoming`）只给出开始时间，没有「开始后自动下载」。
@@ -413,6 +578,7 @@ scripts/render-dmg-background.sh              # 改了安装包窗口的背景�
   测试者遇到的「去验证」点「完成」以后照样失败就是这个原因。现在桌面端静音打开视频页、接住网页自己请求到的详情，再交给 yt-dlp 下。macOS 上实测：测试者那条短链、另一个视频，
   同时加、指定和不指定清晰度、本机控制接口读清晰度都通（1080p h264 + aac）。抖音有时拦下网页自己的请求（「Sign Invalid」），会自动重开，3 次都不行才报「要验证」。
   没有桌面端的地方还是读不了：命令行 `captae probe` / `download --sample`、桌面端没开时 MCP 和插件宿主自己读。Windows、Linux 只过了编译，没在真系统上跑。
+  （1.0 改了：没有桌面端时用附带的 deno 运行抖音自己的签名脚本再直接请求，命令行读得了，见上面 1.0 一节的 E 和 DESIGN 4.8。）
   以后 yt-dlp 自己修好了抖音，可以去掉 `ytdlp::probe_url` 开头那一句，回到 yt-dlp。
 - 微信视频号暂不支持（yt-dlp 没有，视频还有加密）；图片帖（小红书图文、抖音图集、Flickr……）桌面端不下，提示用插件在网页里下。Archive.org 借阅制条目、X 敏感内容推文报「没有视频」（分不清）。
 - 插件里「电脑上还没有 Captae」的卡片和面板有「下载 Captae」按钮，打开 GitHub 上最新的 Release。插件没上架商店（Chrome 网上应用店不允许能下载 YouTube 的插件）。
@@ -431,7 +597,7 @@ scripts/render-dmg-background.sh              # 改了安装包窗口的背景�
   2026-11-26 定：第一次就成功 95% 不拦公开发布，作为以后的目标。
 - 图片帖要不要加下载引擎支持（gallery-dl 是 GPL，要单独核对能不能随包分发），还是一直靠插件。
 - 下一轮网站回归在什么网络下测（这一轮用的海外移动网络，Vimeo 等被运营商劫持、不少网站有地区限制）。
-- 安全扫描：2026-10 那次扫的是 9 月版代码（ba4b70e），现在的代码还没重扫（维护者说以后再跑）。
+- 安全扫描：2026-10 那次扫的是 9 月版代码（ba4b70e），现在的代码还没重扫（维护者说以后再跑）。1.0 把那次还在的 10 条修了；全仓库重扫排在 1.0 的候选版上，还没做。
 
 ## 公开发布（2026-11-26 定）
 
@@ -463,8 +629,8 @@ scripts/render-dmg-background.sh              # 改了安装包窗口的背景�
   Windows 安装程序静默装完，没有文件占用。更新时在下的任务接着下：Windows（16% 时更新，没点继续就接着下完）、macOS（41%）测到，Linux 那次更新前就快下完了，没测到（Linux 重开接着下在发版前测过）。
   插件跟着换：Windows 约 2 分钟扩展页就是 0.5.0；macOS、Linux 那两台 Chrome 加不上解压的插件（Linux 连最小的测试插件都加不上），只核到插件文件换成了 0.5.0。
   看到但不改的小地方（以前就这样）：`captae --version` 不认（`captae help` 第一行是版本）；超过 1 GiB 的直链下载中总大小按 aria2 的读数算，aria2 只给一位小数（1.1GiB），比真实大小少几个百分点，下完写真实大小。
-- 以后在本地分支 `public-main` 上开发（跟踪公开仓库的 `main`）。旧历史在本地 `round3` 等分支和远端 `archive`（`Captae-archive`），不要推到公开仓库。
-- 发新版：先写这一版的更新说明 `apps/desktop/release-notes/<版本>.json`（8 种语言，应用里更新前后都显示它，发版脚本没有它就停）→ 改四处版本号 → macOS 用 `scripts/build-release.sh`（也打出应用内更新用的 `.app.tar.gz` 和签名）→ 推标签、建草稿 Release 传 dmg 和源码包 → 手动运行 `release-winlinux.yml`（填标签、勾上传）
+- 以后在本地分支 `public-main` 上开发（跟踪公开仓库的 `main`）。1.0 这一轮在从它开出来的 `rc/1.0` 上，发版时才合回来、推送。旧历史在本地 `round3` 等分支和远端 `archive`（`Captae-archive`），不要推到公开仓库。
+- 发新版（1.0 多出来的步骤和先后见「1.0 发版的顺序」）：先写这一版的更新说明 `apps/desktop/release-notes/<版本>.json`（8 种语言，应用里更新前后都显示它，发版脚本没有它就停）→ 改四处版本号 → macOS 用 `scripts/build-release.sh`（也打出应用内更新用的 `.app.tar.gz` 和签名）→ 推标签、建草稿 Release 传 dmg 和源码包 → 手动运行 `release-winlinux.yml`（填标签、勾上传）
   → `scripts/release-sign-updates.sh <标签>`（签 Windows / Linux 的更新签名、生成 `latest.json`、补 `SHA256SUMS.txt`，见 DESIGN 15.6）→ 发布。点「发布」那一刻，装着 0.3.0 以后版本的用户就会收到更新。
 
 ## 应用内更新（2026-11-28，0.3.0 起）
