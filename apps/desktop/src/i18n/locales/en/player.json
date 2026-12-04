@@ -174,5 +174,13 @@
   "撤销、重做": "Undo, redo",
   "剪辑方案没有存上": "Your cuts weren't saved",
   "剪辑方案没有读出来": "Couldn't load your cuts",
-  "从最近的关键帧开始，不重新编码，很快；接起来的地方会顿一下": "Starts at the nearest keyframe, no re-encoding, very fast; there may be a brief pause where the segments meet"
+  "从最近的关键帧开始，不重新编码，很快；接起来的地方会顿一下": "Starts at the nearest keyframe, no re-encoding, very fast; there may be a brief pause where the segments meet",
+  "音量": "Volume",
+  "静音": "Mute",
+  "取消静音": "Unmute",
+  "静音§画面上闪一下的音量": "Muted",
+  "音量 {n}%": "Volume {n}%",
+  "音量大一点、小一点": "Volume up, down",
+  "全屏": "Full Screen",
+  "退出全屏": "Exit Full Screen"
 }

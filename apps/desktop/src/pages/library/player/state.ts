@@ -25,6 +25,8 @@ export type Player = {
   /** 0–100 */
   volume: number;
   muted: boolean;
+  /** 用键盘改了几次音量、静音：每变一次，画面上闪一下现在的音量 */
+  volKey: number;
   sid: number | null;
   aid: number | null;
   subs: SubTrack[];
@@ -44,6 +46,10 @@ export type Player = {
   setSpeed: (v: number) => void;
   setVolume: (v: number) => void;
   setMuted: (on: boolean) => void;
+  /** 键盘 ↑ ↓：音量调一档（正数往上） */
+  nudgeVolume: (d: number) => void;
+  /** 键盘 M：静音 / 恢复 */
+  toggleMute: () => void;
   setSid: (id: number | null) => void;
   setAid: (id: number) => void;
   /** 截一帧存进素材库 */
@@ -79,6 +85,7 @@ function useRealPlayer(a: Asset, start?: { at?: number; play?: boolean }): Playe
       speed: live.speed,
       volume: live.volume,
       muted: live.muted,
+      volKey: live.volKey,
       sid: mine ? live.sid : null,
       aid: mine ? live.aid : null,
       subs: mine ? live.subs : [],
@@ -93,6 +100,8 @@ function useRealPlayer(a: Asset, start?: { at?: number; play?: boolean }): Playe
       setSpeed: engine.setSpeed,
       setVolume: engine.setVolume,
       setMuted: engine.setMuted,
+      nudgeVolume: engine.nudgeVolume,
+      toggleMute: engine.toggleMute,
       setSid: engine.setSid,
       setAid: engine.setAid,
       shot,
@@ -107,8 +116,23 @@ function useMockPlayer(a: Asset, start?: { at?: number; play?: boolean }): Playe
   const [pos, setPos] = useState(start?.at ?? 0);
   const [playing, setPlaying] = useState(start?.play ?? false);
   const [speed, setSpeed] = useState(1);
-  const [volume, setVolume] = useState(100);
-  const [muted, setMuted] = useState(false);
+  // 音量、静音和正式版一样记着（同一份界面偏好），演示构建里刷新页面也还在
+  const [vol, setVol] = useState(engine.savedVolume);
+  const [volKey, setVolKey] = useState(0);
+  const { volume, muted } = vol;
+  const change = useCallback((f: (v: { volume: number; muted: boolean }) => { volume: number; muted: boolean }, key = false) => {
+    setVol((v) => {
+      const n = f(v);
+      engine.saveVolume(n.volume, n.muted);
+      return n;
+    });
+    if (key) setVolKey((k) => k + 1);
+  }, []);
+  const clampVol = (v: number) => Math.max(0, Math.min(100, Math.round(v)));
+  const setVolume = useCallback((v: number) => change((cur) => ({ volume: clampVol(v), muted: clampVol(v) > 0 ? false : cur.muted })), [change]);
+  const setMuted = useCallback((on: boolean) => change((v) => (!on && v.volume === 0 ? { volume: 50, muted: false } : { ...v, muted: on })), [change]);
+  const nudgeVolume = useCallback((d: number) => change((v) => ({ volume: clampVol(v.volume + d), muted: d > 0 && clampVol(v.volume + d) > 0 ? false : v.muted }), true), [change]);
+  const toggleMute = useCallback(() => change((v) => (v.muted && v.volume === 0 ? { volume: 50, muted: false } : { ...v, muted: !v.muted }), true), [change]);
   const [sid, setSid] = useState<number | null>(null);
   const [aid, setAid] = useState<number | null>(null);
   const d = info?.dur || a.durS || 0;
@@ -147,6 +171,7 @@ function useMockPlayer(a: Asset, start?: { at?: number; play?: boolean }): Playe
     speed,
     volume,
     muted,
+    volKey,
     sid,
     aid,
     subs: info?.subs ?? [],
@@ -162,6 +187,8 @@ function useMockPlayer(a: Asset, start?: { at?: number; play?: boolean }): Playe
     setSpeed,
     setVolume,
     setMuted,
+    nudgeVolume,
+    toggleMute,
     setSid,
     setAid,
     shot,

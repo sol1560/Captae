@@ -9,9 +9,17 @@
 //
 // 跳转：拖的过程中按关键帧跳（快），一帧最多发一次；松手、点一下、键盘是精确跳。「跳完了」认后端的 restarts 加一（mpv 的 playback-restart），
 // 不认位置（S1：命令发出去不到 3 毫秒位置就变成目标值了，那时一帧都还没解）。本地刚跳过以后，后端这之前推来的旧位置不认，不然进度条会往回跳一下。
+//
+// 音量、静音跟着播放器走，不跟着素材走，并且记下来（界面偏好 playerVol，存法同侧栏收没收起）：下次打开 Captae 还是这个数。
+// native 后端在 player_open 里把它带过去，文件加载之前就设好，不会先按 100 响一下再降下来。
+//
+// 全屏（放大后的预览里）：窗口进系统的全屏（macOS 是全屏空间），这里只管发命令、听窗口现在是不是全屏（事件 captae://player-fs）；
+// 版式怎么换在 Workspace.tsx。
+import { listen } from "@tauri-apps/api/event";
 import { t } from "@/i18n";
 import { errText, fileSrc, http, invoke, listenPlayer, native, platform } from "@/lib/bridge";
 import { notify } from "@/lib/notify";
+import { getPref, setPref } from "@/lib/prefs";
 import { showAsset } from "../act";
 import type { Asset } from "../model";
 import type { AudioTrack, PlayerCmd, PlayerInfo, PlayerPush, SubTrack } from "./model";
@@ -34,6 +42,8 @@ export type Live = {
   /** 0–100 */
   volume: number;
   muted: boolean;
+  /** 用键盘改了几次音量、静音（↑ ↓ M）：画面上跟着闪一下现在的音量（控制条收着的时候也看得到按了有没有用） */
+  volKey: number;
   sid: number | null;
   aid: number | null;
   subs: SubTrack[];
@@ -45,9 +55,31 @@ export type Live = {
   src: string;
 };
 
-const IDLE: Live = { id: null, status: "idle", info: null, dur: 0, pos: 0, playing: false, speed: 1, volume: 100, muted: false, sid: null, aid: null, subs: [], audio: [], seeking: false, ended: false, restarts: 0, src: "" };
+/* ---------------- 音量：记住上次的数 ---------------- */
 
-let live: Live = IDLE;
+const clampVol = (v: number) => Math.max(0, Math.min(100, Math.round(v)));
+/** 上次的音量和静音。存的东西不对（被改坏、老版本没有）就按 100、不静音 */
+export function savedVolume(): { volume: number; muted: boolean } {
+  const s = getPref<{ v?: unknown; m?: unknown } | null>("playerVol", null);
+  const v = Number(s?.v);
+  return { volume: s && Number.isFinite(v) ? clampVol(v) : 100, muted: s?.m === true };
+}
+let saveTimer = 0;
+/** 记下来。拖滑块时一路在变，停手 250 毫秒才写一次 */
+export function saveVolume(volume: number, muted: boolean) {
+  window.clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => setPref("playerVol", { v: clampVol(volume), m: muted }), 250);
+}
+/** 每按一次 ↑ ↓ 调多少（照 mpv / IINA） */
+export const VOL_STEP = 5;
+
+const IDLE: Live = { id: null, status: "idle", info: null, dur: 0, pos: 0, playing: false, speed: 1, volume: 100, muted: false, volKey: 0, sid: null, aid: null, subs: [], audio: [], seeking: false, ended: false, restarts: 0, src: "" };
+
+let live: Live = { ...IDLE, ...savedVolume() };
+/** 上一次不是 0 的音量：拖到 0 以后点「恢复」回到它 */
+let lastLoud = live.volume || 50;
+/** 本地刚改过音量、静音：这个时刻之前后端推来的不认（拖滑块时一路在发，回来的是前几次的值，滑块会往回跳） */
+let volHold = 0;
 const subs = new Set<() => void>();
 function set(patch: Partial<Live>) {
   live = { ...live, ...patch };
@@ -77,13 +109,14 @@ if (BACKEND === "native") {
     if (live.id !== p.id || live.status !== "ready") return;
     const held = performance.now() < hold.until && !(hold.restarts >= 0 && p.restarts > hold.restarts && !p.seeking);
     if (!held) hold.until = 0;
+    const volHeld = performance.now() < volHold;
     set({
       pos: held ? live.pos : p.pos,
       dur: p.dur || live.dur,
       playing: !p.paused,
       speed: p.speed,
-      volume: p.volume,
-      muted: p.muted,
+      volume: volHeld ? live.volume : clampVol(p.volume),
+      muted: volHeld ? live.muted : p.muted,
       sid: p.sid,
       aid: p.aid,
       subs: p.subs,
@@ -128,9 +161,11 @@ function open(a: Asset, start?: Start) {
   hold = { until: 0, restarts: -1 };
   const at = Math.max(0, start?.at ?? 0);
   // 倍速、音量跟着播放器走，不跟着素材走
-  set({ ...IDLE, speed: live.speed, volume: live.volume, muted: live.muted, id: a.id, status: "loading", dur: a.durS ?? 0, pos: at, playing: !!start?.play });
+  set({ ...IDLE, speed: live.speed, volume: live.volume, muted: live.muted, volKey: live.volKey, id: a.id, status: "loading", dur: a.durS ?? 0, pos: at, playing: !!start?.play });
   if (BACKEND === "native") {
-    invoke<PlayerInfo>("player_open", { id: a.id, at, play: !!start?.play })
+    // 音量、静音跟着带过去：后端在加载文件之前设好（第一次打开时 mpv 还是默认的 100）
+    volHold = performance.now() + 400;
+    invoke<PlayerInfo>("player_open", { id: a.id, at, play: !!start?.play, volume: live.volume, muted: live.muted })
       .then((info) => {
         if (g !== gen) return;
         if (info.status !== "ready") set({ status: "cant", info });
@@ -146,7 +181,7 @@ function close() {
   gen++;
   window.clearTimeout(stall);
   const was = live.id;
-  set({ ...IDLE, speed: live.speed, volume: live.volume, muted: live.muted });
+  set({ ...IDLE, speed: live.speed, volume: live.volume, muted: live.muted, volKey: live.volKey });
   if (BACKEND === "native" && was != null) invoke("player_close").catch(() => undefined);
 }
 
@@ -221,21 +256,40 @@ export function setSpeed(v: number) {
   if (BACKEND === "native") void cmd({ op: "speed", v });
   else if (media) media.playbackRate = v;
 }
-export function setVolume(v: number) {
-  const x = Math.max(0, Math.min(100, Math.round(v)));
-  set({ volume: x, muted: x === 0 ? live.muted : false });
+/** 改音量（0–100）。调到 0 以上顺带取消静音；keepMute = 静着音往下调时不取消 */
+export function setVolume(v: number, keepMute = false) {
+  const x = clampVol(v);
+  const muted = x > 0 && !keepMute ? false : live.muted;
+  if (x > 0) lastLoud = x;
+  volHold = performance.now() + 400;
+  set({ volume: x, muted });
+  saveVolume(x, muted);
   if (BACKEND === "native") {
     void cmd({ op: "volume", v: x });
-    if (live.muted && x > 0) void cmd({ op: "mute", on: false });
+    void cmd({ op: "mute", on: muted });
   } else if (media) {
     media.volume = x / 100;
-    media.muted = false;
+    media.muted = muted;
   }
 }
 export function setMuted(on: boolean) {
+  // 音量是 0 时点「恢复」：光取消静音还是没声，回到上一次不是 0 的音量
+  if (!on && live.volume === 0) return setVolume(lastLoud || 50);
+  volHold = performance.now() + 400;
   set({ muted: on });
+  saveVolume(live.volume, on);
   if (BACKEND === "native") void cmd({ op: "mute", on });
   else if (media) media.muted = on;
+}
+/** 键盘 ↑ ↓：调一档。往上调顺带取消静音，往下调不取消（静着音按 ↓ 不该突然出声） */
+export function nudgeVolume(d: number) {
+  setVolume(live.volume + d, d < 0);
+  set({ volKey: live.volKey + 1 });
+}
+/** 键盘 M：静音 / 恢复 */
+export function toggleMute() {
+  setMuted(!live.muted);
+  set({ volKey: live.volKey + 1 });
 }
 export function setSid(id: number | null) {
   set({ sid: id });
@@ -260,6 +314,59 @@ export function shot(a: Asset) {
 
 /** 给时间轴这类不走 React 的地方用：现在播到哪 */
 export const now = () => live.pos;
+
+/* ---------------- 全屏（主窗口） ---------------- */
+
+/** 主窗口现在的样子：off 平常的窗口；entering / exiting 正在进、出全屏（macOS 的全屏过渡有半秒左右）；on 全屏 */
+export type FsState = "off" | "entering" | "on" | "exiting";
+let fsState: FsState = "off";
+const fsSubs = new Set<(s: FsState) => void>();
+const fsSet = (s: unknown) => {
+  if ((s !== "off" && s !== "entering" && s !== "on" && s !== "exiting") || s === fsState) return;
+  fsState = s;
+  fsSubs.forEach((f) => f(s));
+};
+if (native) {
+  // 窗口进出全屏不一定是这里发起的（macOS 的绿色按钮、菜单「进入全屏幕」、调度中心）：后端每次变化都说一声
+  void listen<{ state: FsState }>("captae://player-fs", (e) => fsSet(e.payload?.state)).catch(() => undefined);
+  void invoke<FsState>("player_cmd", { cmd: { op: "fsState" } })
+    .then(fsSet)
+    .catch(() => undefined);
+}
+export const fullscreenState = () => fsState;
+/** 窗口进出全屏时调 f。返回取消订阅的函数 */
+export const onFullscreen = (f: (s: FsState) => void) => {
+  fsSubs.add(f);
+  return () => {
+    fsSubs.delete(f);
+  };
+};
+/** 让主窗口进、出全屏（macOS：系统的全屏空间；Windows、Linux：窗口铺满屏幕）。演示构建里没有窗口可言，直接当成做完了 */
+export function setFullscreen(on: boolean) {
+  if (!native) return fsSet(on ? "on" : "off");
+  void cmd({ op: "fullscreen", on });
+}
+
+/* ---------------- 菜单栏转过来的「撤销 / 重做」（macOS） ---------------- */
+
+/** macOS 上 ⌘Z、⇧⌘Z 先到菜单栏的「撤销」「重做」，页面收不到 keydown（原因见 src-tauri/src/player/mod.rs 的 menu_undo）。
+ *  剪辑页开着时告诉后端「这两个键归我」，菜单就把它们转成事件 captae://player-undo 发过来。Windows、Linux 没有这层菜单，照旧是 keydown。
+ *  f(redo)：true = 重做。返回收尾的函数（不再要了） */
+export function claimUndoKeys(f: (redo: boolean) => void): () => void {
+  if (!native || platform !== "mac") return () => undefined;
+  let off: (() => void) | null = null;
+  let dead = false;
+  void listen<{ redo: boolean }>("captae://player-undo", (e) => f(!!e.payload?.redo)).then((u) => {
+    if (dead) u();
+    else off = u;
+  });
+  void cmd({ op: "undoKeys", on: true });
+  return () => {
+    dead = true;
+    off?.();
+    void cmd({ op: "undoKeys", on: false });
+  };
+}
 
 /* ---------------- video 后端（Windows、Linux）：系统的 <video> ---------------- */
 

@@ -8,11 +8,21 @@
 // 3. 沿用窗口骨架：侧栏不动，主区还是「左边内容 + 右边 356px 一栏」，右边那一栏从「详情」换成「字幕 / 片段」，位置和大小都不变，
 //    主区不到 900px 时照样变成点开才出来的浮卡。回素材库是左上角的返回，或者 Esc。
 //
-// 键盘（照 mpv / IINA）：空格、←→、, .、[ ]、S 截一帧，剪辑里 I / O 标起止；? 弹出快捷键小抄；Esc 回素材库。
+// 键盘（照 mpv / IINA）：空格、←→、↑↓ 音量、M 静音、, .、[ ]、S 截一帧、F 全屏，剪辑里 I / O 标起止；? 弹出快捷键小抄；Esc 回素材库。
+//
+// 全屏（F、控制条上的按钮、双击画面；Esc 或者再按一次 F 退出，再按一次 Esc 才是回素材库）：只剩画面和控制条，四周是黑的。
+// - 两件事分开：这一页的版式（full，<html> 上的 data-pfull，样式在 player.css）和窗口本身是不是全屏（engine.ts 的 setFullscreen，
+//   macOS 上是系统的全屏空间）。进：版式先换、同时让窗口进全屏；出：窗口先退出全屏，等它退完（系统的过渡有半秒）版式才换回来。
+//   这样窗口大小在变的那半秒里，页面上始终是「只有画面」的版式，原生画面层钉在整个窗口上（hole.ts 的 fill），不会露出窗口的底色。
+// - 窗口本来就全屏着（用户自己点了绿色按钮、菜单里的「进入全屏幕」）：只换版式，退出时窗口照旧全屏。
+// - 全屏期间窗口被别的办法退出了全屏（绿色按钮、菜单、调度中心）：版式跟着换回来。
+// - 剪辑时也能全屏：剪到一半想放大看一眼是常事，不该先切回「预览」。全屏时只是看，I / O、撤销重做这些不响应
+//   （时间轴看不见，改了也看不到）；退出全屏回到剪辑，段都还在。
+// - 只有视频能全屏，纯音频没有画面可铺。
 // 动效（docs/MOTION.md）：进出这一页将来照 e「右侧详情」的做法只做 120ms 透明度（键盘进来的不动）；窄窗口的浮卡照 e1 从右边滑进来。静态设计稿里都没加。
 // 撤销、重做是键盘触发的，剪辑方案直接换成上一步的样子，不做动画。
 import { ArrowLeft01Icon, HelpCircleIcon, SubtitleIcon } from "@hugeicons/core-free-icons";
-import { useDeferredValue, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -21,6 +31,8 @@ import { Icon, SiteIcon, TipIcon } from "@/parts";
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
 import { secs, siteKey, siteName, type Asset } from "../model";
 import { exportEdl, useEdl, useKeyframes } from "./edit";
+import { claimUndoKeys, fullscreenState, onFullscreen, setFullscreen } from "./engine";
+import { refitHole } from "./hole";
 import { nextId, snapTo, subLabel, total, type Edl } from "./model";
 import { playerKey, PlayerView } from "./Player";
 import { Shortcuts } from "./Shortcuts";
@@ -68,6 +80,64 @@ export function Workspace({ a, mode, onMode, tab, onTab, at, wide, onClose }: Wo
     else if (at != null) p.seek(at);
   }, [at]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /* ---------------- 全屏 ---------------- */
+  const [full, setFull] = useState(false);
+  /** 窗口的全屏是这里弄出来的（本来就全屏着的，退出时不动窗口） */
+  const ownFs = useRef(false);
+  /** 已经让窗口退出全屏了，在等它退完 */
+  const leaving = useRef(0);
+  const fullNow = useRef(false);
+  fullNow.current = full;
+  const leftFull = useCallback(() => {
+    window.clearTimeout(leaving.current);
+    leaving.current = 0;
+    ownFs.current = false;
+    setFull(false);
+  }, []);
+  const enterFull = useCallback(() => {
+    if (fullNow.current || leaving.current) return;
+    setHelp(false);
+    setPanel(false);
+    ownFs.current = fullscreenState() === "off";
+    setFull(true);
+    if (ownFs.current) setFullscreen(true);
+  }, []);
+  const exitFull = useCallback(() => {
+    if (!fullNow.current || leaving.current) return;
+    if (!ownFs.current || fullscreenState() === "off") return leftFull();
+    setFullscreen(false);
+    // 等窗口退完（听到 off）再换版式；万一一直没等到（系统没让退），2.5 秒后照样换回来
+    leaving.current = window.setTimeout(leftFull, 2500);
+  }, [leftFull]);
+  // 窗口退出了全屏（这里让它退的，或者用户用绿色按钮、菜单退的）：版式换回来
+  // 窗口进完了全屏（on）：让画面那一块马上再报一次（原生层这时该钉上了；平常每帧都报，这是给窗口没在画的时候兜底）
+  useEffect(
+    () =>
+      onFullscreen((s) => {
+        refitHole();
+        if (s === "off" && fullNow.current) leftFull();
+      }),
+    [leftFull],
+  );
+  // 版式的开关挂在 <html> 上（要管到这一页外面的侧栏、窗口骨架）。和这次渲染同一帧生效
+  useLayoutEffect(() => {
+    if (!full) return;
+    document.documentElement.dataset.pfull = "";
+    refitHole();
+    return () => {
+      delete document.documentElement.dataset.pfull;
+      refitHole();
+    };
+  }, [full]);
+  // 全屏着就离开了这一页（素材被删、从别处跳走）：窗口放回去
+  useEffect(
+    () => () => {
+      window.clearTimeout(leaving.current);
+      if (fullNow.current && ownFs.current) setFullscreen(false);
+    },
+    [],
+  );
+
   const doMarkIn = () => setMarkIn(lossless && video ? snapTo(keys, p.pos) : p.pos);
   const doMarkOut = () => {
     if (markIn == null || p.pos - markIn < 0.2) return;
@@ -78,13 +148,27 @@ export function Workspace({ a, mode, onMode, tab, onTab, at, wide, onClose }: Wo
   };
 
   // 整页的快捷键
-  const live = useRef({ p, edit, doMarkIn, doMarkOut, help, panel, wide, undo, redo });
-  live.current = { p, edit, doMarkIn, doMarkOut, help, panel, wide, undo, redo };
+  const live = useRef({ p, edit, doMarkIn, doMarkOut, help, panel, wide, undo, redo, full, video, enterFull, exitFull });
+  live.current = { p, edit, doMarkIn, doMarkOut, help, panel, wide, undo, redo, full, video, enterFull, exitFull };
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       if (el?.closest("input:not([type=range]):not([type=checkbox]), textarea, select, [contenteditable], dialog, [role=menu], [role=listbox]")) return;
       const L = live.current;
+      const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
+      // 全屏：只是看。Esc、F 退出全屏（再按一次 Esc 才是回素材库），其余只认播放器的键；剪辑的键、小抄都不响应
+      if (L.full) {
+        if (e.key === "Escape" || (plain && (e.key === "f" || e.key === "F"))) {
+          e.preventDefault();
+          L.exitFull();
+        } else if (playerKey(e, L.p)) e.preventDefault();
+        return;
+      }
+      if (plain && L.video && (e.key === "f" || e.key === "F")) {
+        e.preventDefault();
+        L.enterFull();
+        return;
+      }
       // 撤销 / 重做（⌘Z / ⇧⌘Z，Windows、Linux 上是 Ctrl，Ctrl+Y 也认）：只在剪辑里，管这次打开期间对剪辑方案的改动
       if (L.edit && (e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "z" || e.key === "Z" || e.key === "y" || e.key === "Y")) {
         e.preventDefault();
@@ -110,6 +194,23 @@ export function Workspace({ a, mode, onMode, tab, onTab, at, wide, onClose }: Wo
     addEventListener("keydown", f);
     return () => removeEventListener("keydown", f);
   }, [onClose]);
+
+  // macOS：⌘Z、⇧⌘Z 先到菜单栏的「撤销」「重做」，页面收不到 keydown（上面那一段只在 Windows、Linux、演示构建里轮得到）。
+  // 剪辑时把这两个键要过来：菜单把它们转成事件发到这里。输入框里有焦点、弹窗开着时撤销的还是文字（和 keydown 那边的规矩一样）；全屏时不响应
+  useEffect(() => {
+    if (!edit) return;
+    return claimUndoKeys((redo) => {
+      const el = document.activeElement as HTMLElement | null;
+      if (el?.closest("input:not([type=range]):not([type=checkbox]), textarea, select, [contenteditable]") || document.querySelector("dialog[open]")) {
+        document.execCommand(redo ? "redo" : "undo");
+        return;
+      }
+      const L = live.current;
+      if (L.full) return;
+      if (redo) L.redo();
+      else L.undo();
+    });
+  }, [edit]);
 
   const n = edl.segments.length;
   const track = p.info?.subs.find((s) => s.id === p.sid) ?? p.info?.subs.find((s) => s.source === "captae") ?? null;
@@ -191,7 +292,7 @@ export function Workspace({ a, mode, onMode, tab, onTab, at, wide, onClose }: Wo
                   <Icon icon={HelpCircleIcon} size={16} />
                 </button>
               </Tooltip>
-              <Shortcuts open={help} onClose={() => setHelp(false)} anchor={helpBtn} edit={edit} />
+              <Shortcuts open={help} onClose={() => setHelp(false)} anchor={helpBtn} edit={edit} video={video} />
             </div>
           </header>
 
@@ -199,7 +300,7 @@ export function Workspace({ a, mode, onMode, tab, onTab, at, wide, onClose }: Wo
               正式版里原生画面层的位置就是 .ws-screen 这一块（S1 第 6 节：网页量好位置报给原生视图），圆角由网页在四个角上补 */}
           <div className="ws-stage">
             <div className="ws-screen" style={{ "--ar": ratio } as CSSProperties}>
-              <PlayerView a={a} p={p} size="big" cues={cues} onShrink={onClose} />
+              <PlayerView a={a} p={p} size="big" cues={cues} onShrink={onClose} full={full} onFull={video ? (full ? exitFull : enterFull) : undefined} />
             </div>
           </div>
 

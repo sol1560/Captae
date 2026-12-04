@@ -16,7 +16,18 @@
 //    - body 和窗口骨架（.cp-window）：它们的底色和窗口本身的背景色是同一个（tauri.conf.json 的 backgroundColor = theme.css 的 --side），
 //      这一块挂着的时候不画（:root[data-under]），露出来的还是那个颜色
 //    样式都在 player.css 的「原生画面层」一段。
+// 3. 全屏（这一块带 data-fill）：原生层不再跟着这一块走，直接钉在整个窗口上、跟着窗口变大小（player_rect 带 fill），
+//    黑边由 mpv 自己画。窗口进出系统全屏有半秒的过渡，这段时间里窗口大小由系统一路在改；位置要是还靠网页量了再报，
+//    每一步都晚一拍（就是拖窗口边时画面边上那条缝）。钉住以后这段时间和网页无关，不会露出窗口的底色。
+//    钉上、放开的先后（和上面「换地方」是同一个道理：原生层比网页快）：
+//    - 钉上：窗口已经是全屏的（用户自己点过绿色按钮）马上钉；窗口正要进全屏时带 wait，原生那头等系统开始进全屏、
+//      把窗口的内容区变成全屏那么大了才钉（实测是 willEnter 以后几毫秒的事，这条请求多半到得比它还晚一点，那就是马上钉）。
+//      不等的话，窗口还是原来大小、还看得见的时候原生层先变大了，旧版式的洞里露出来的是放大了一圈的画面。
+//      等到窗口进完（didEnter）才钉又太晚：系统把窗口亮出来比 didEnter 早 50–360 毫秒（2026-12-04 逐帧量的）。
+//    - 放开（变小）：先等网页把普通版式画出来（WAIT 帧）再让原生层缩回去。反过来的话，网页还是全屏版式（整个窗口都不画底）的那几帧里
+//      原生层已经缩回去了，四周露出窗口的底色，整个窗口闪一下。
 import { invoke } from "@/lib/bridge";
+import { fullscreenState } from "./engine";
 
 /** 底由 ::before 画、要开洞的祖先 */
 const HOLED = ".cp-dcard, .cp-main";
@@ -30,7 +41,7 @@ let frame: HTMLElement | null = null;
 let raf = 0;
 let ro: ResizeObserver | null = null;
 
-type Rect = { x: number; y: number; w: number; h: number; vh: number };
+type Rect = { x: number; y: number; w: number; h: number; vh: number; fill: boolean; wait: boolean };
 /** 上一次量到的（连同要开洞的几层在哪）：没变就不重算洞的路径 */
 let lastClip = "";
 /** 上一次发给原生层的 */
@@ -39,6 +50,10 @@ let sent = "";
 let started = false;
 /** 这一块撤了、原生层还没藏（等网页先把那一块盖回去） */
 let hiding = false;
+/** 原生层现在钉在整个窗口上（上一次发的是 fill） */
+let pinned = false;
+/** 正在从钉着换回跟着这一块走：等网页先画出普通版式，这期间不发位置 */
+let unpinning = false;
 /** 换地方、藏起来的那一次算第几次：等的过程中又变了，老的那次就作废 */
 let epoch = 0;
 /** 换地方、藏起来之前等网页几帧。实测等 1 帧老地方还会空 2 帧，等 2 帧就不空了，多留一帧 */
@@ -92,13 +107,17 @@ function measure(): Rect | null {
       a.style.setProperty("--hole-clip", holePath(ab.width, ab.height, x - ab.left, y - ab.top, w, h, r));
     });
   }
-  return { x, y, w, h, vh: window.innerHeight };
+  const fill = el.dataset.fill != null;
+  // 窗口这会儿还不是全屏（正要进）：让原生那头等窗口变了大小再钉。窗口进完了（on）这里的 wait 变成假，会再发一次「现在就钉」，原生那头已经钉了就什么都不做
+  return { x, y, w, h, vh: window.innerHeight, fill, wait: fill && fullscreenState() !== "on" };
 }
 
 function send(r: Rect): Promise<unknown> | null {
-  const key = `${r.x},${r.y},${r.w},${r.h},${r.vh}`;
+  // 钉在整个窗口上的时候位置由原生那头自己跟，窗口怎么变都不用再报
+  const key = r.fill ? (r.wait ? "fill-wait" : "fill") : `${r.x},${r.y},${r.w},${r.h},${r.vh}`;
   if (key === sent) return null;
   sent = key;
+  pinned = r.fill;
   return invoke("player_rect", { ...r }).catch(() => undefined);
 }
 
@@ -111,8 +130,32 @@ function tick() {
 /** 量一次；原生层已经可以跟着走了就把新位置发过去 */
 const follow = () => {
   const r = measure();
-  if (r && started) void send(r);
+  if (!r || !started) return;
+  if (pinned && !r.fill) {
+    // 出全屏：版式刚换回来。原生层先留着钉在窗口上，等网页画完再缩回这一块
+    if (unpinning) return;
+    unpinning = true;
+    // 钉着时窗口的底色是黑的：趁网页还没把普通版式画出来（这会儿整个窗口还被原生层盖着，底色看不见）先换回去，
+    // 不然普通版式画出来到原生层缩回去的那几帧里，主区面板四周那一圈露出来的是黑的
+    void invoke("player_rect", { ...r, fill: true, wait: false, bg: false }).catch(() => undefined);
+    // 这以后不管发什么都要真的发出去（等的过程中又进了全屏的话，要重新钉一次把底色换回黑的）
+    sent = "";
+    const at = epoch;
+    afterFrames(WAIT, () => {
+      unpinning = false;
+      if (at !== epoch || !el) return;
+      const now = measure();
+      // 等的过程中又进了全屏：照旧钉着
+      if (now && !now.fill) void send(now);
+    });
+    return;
+  }
+  void send(r);
 };
+
+/** 版式刚换（进、出全屏）：马上量一次、报一次，不等下一帧。看得见的窗口里每帧本来就量，这是给窗口没在画的时候兜底
+ *  （被完全挡住、在别的桌面上：那时没有帧，原生层会一直停在老地方） */
+export const refitHole = () => follow();
 
 /** 画面那一块挂上了。placed 在原生层第一次摆到位以后调（这之前页面还盖着封面，免得中间露一下别的）。返回摘掉时要调的函数 */
 export function mountHole(node: HTMLElement, placed: () => void): () => void {
@@ -170,7 +213,8 @@ export function mountHole(node: HTMLElement, placed: () => void): () => void {
       if (at !== epoch || !hiding) return;
       hiding = false;
       sent = "";
-      invoke("player_rect", { x: 0, y: 0, w: 0, h: 0, vh: window.innerHeight }).catch(() => undefined);
+      pinned = false;
+      invoke("player_rect", { x: 0, y: 0, w: 0, h: 0, vh: window.innerHeight, fill: false }).catch(() => undefined);
     });
   };
 }
@@ -180,6 +224,7 @@ function detach() {
   if (!el) return;
   el = null;
   started = false;
+  unpinning = false;
   lastClip = "";
   cancelAnimationFrame(raf);
   raf = 0;

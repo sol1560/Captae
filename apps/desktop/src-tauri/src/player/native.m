@@ -291,7 +291,20 @@ static CVReturn cap_on_display_link(CVDisplayLinkRef l, const CVTimeStamp *now, 
 @property(nonatomic) CapVisibleFn onVisible;
 @property(nonatomic) void *onVisibleData;
 @property(nonatomic) int lastVisible;
+/// 全屏：钉在父视图上、跟着窗口变大小，不听网页报的位置（见 cap_player_set_rect）
+@property(nonatomic) BOOL fill;
+/// 说了要钉、在等窗口开始进全屏并且变了大小
+@property(nonatomic) BOOL fillPending;
+@property(nonatomic) int fillGen;
+/// 窗口正在进全屏（willEnter 到 didEnter 之间），和开始进的那一刻父视图多大
+@property(nonatomic) BOOL fsEntering;
+@property(nonatomic) NSSize sizeAtWillEnter;
+/// 钉着的时候窗口的底色换成黑的，这里记着原来的；keepBg = 不换（调试版量位置同步时要留着洋红）
+@property(nonatomic, strong) NSColor *savedBg;
+@property(nonatomic) BOOL keepBg;
 @end
+
+static void cap_pin(CapVideoView *v);
 
 @implementation CapVideoView
 - (BOOL)isOpaque { return YES; }
@@ -308,7 +321,37 @@ static CVReturn cap_on_display_link(CVDisplayLinkRef l, const CVTimeStamp *now, 
     self.lastVisible = v;
     if (self.onVisible) self.onVisible(v, self.onVisibleData);
 }
+- (void)fsWillEnter:(NSNotification *)n {
+    self.fsEntering = YES;
+    self.sizeAtWillEnter = self.superview.bounds.size;
+}
+/// 父视图变了大小、窗口进完了全屏：在等的话现在钉上
+- (void)parentResized:(NSNotification *)n {
+    if ([n.name isEqualToString:NSWindowDidEnterFullScreenNotification]) self.fsEntering = NO;
+    if (self.fillPending) cap_pin(self);
+}
 @end
+
+/// 钉在整个父视图上，之后跟着窗口自己变大小；窗口的底色换成黑的。
+/// 换底色是因为钉着的时候网页在整个窗口里都不画底，原生层有哪一帧没盖住（系统退出全屏的过渡一开头先把内容区缩回去，窗口还是全屏那么大），
+/// 露出来的就是窗口的底色：全屏时四周本来是黑的，露黑看不出来，露浅灰是闪一下
+static void cap_pin(CapVideoView *v) {
+    NSView *parent = v.superview;
+    if (!parent) return;
+    v.fillPending = NO;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    v.fill = YES;
+    v.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    v.frame = parent.bounds;
+    v.hidden = NO;
+    [CATransaction commit];
+    NSWindow *w = v.window;
+    if (w && !v.savedBg && !v.keepBg) {
+        v.savedBg = w.backgroundColor ?: NSColor.windowBackgroundColor;
+        w.backgroundColor = NSColor.blackColor;
+    }
+}
 
 /// 网页给的是视口左上角为原点的坐标；AppKit 的视图默认左下角为原点。
 /// 还要加上标题栏那一段：tao 建的窗口不管标题栏什么样式都是 fullSizeContentView，标题栏是普通样式时 WebKit 自己把网页内容往下让出标题栏的高度，
@@ -347,8 +390,11 @@ void *cap_player_attach(void *wk, void *mpv, const CapRenderFns *fns, CapVisible
     [parent addSubview:v positioned:NSWindowBelow relativeTo:web];
     NSWindow *win = web.window;
     v.lastVisible = win ? ((win.occlusionState & NSWindowOcclusionStateVisible) != 0 && !win.isMiniaturized) : 0;
+    [NSNotificationCenter.defaultCenter addObserver:v selector:@selector(parentResized:) name:NSViewFrameDidChangeNotification object:parent];
     if (win) {
         NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
+        [nc addObserver:v selector:@selector(fsWillEnter:) name:NSWindowWillEnterFullScreenNotification object:win];
+        [nc addObserver:v selector:@selector(parentResized:) name:NSWindowDidEnterFullScreenNotification object:win];
         [nc addObserver:v selector:@selector(occlusionChanged:) name:NSWindowDidChangeOcclusionStateNotification object:win];
         [nc addObserver:v selector:@selector(occlusionChanged:) name:NSWindowDidMiniaturizeNotification object:win];
         [nc addObserver:v selector:@selector(occlusionChanged:) name:NSWindowDidDeminiaturizeNotification object:win];
@@ -356,13 +402,53 @@ void *cap_player_attach(void *wk, void *mpv, const CapRenderFns *fns, CapVisible
     return (__bridge_retained void *)v;
 }
 
-/// 在主线程调用。坐标是网页里的（左上角原点，CSS 像素 = 点）；宽或高不到 1 就藏起来
-void cap_player_set_rect(void *view, double x, double y, double w, double h, double viewportH) {
+/// 在主线程调用。坐标是网页里的（左上角原点，CSS 像素 = 点）；宽或高不到 1 就藏起来。
+/// fill 是几个标记：1 = 钉在整个父视图上（放大后的预览进了全屏），不看坐标，之后跟着窗口自己变大小（autoresizing），黑边由 mpv 画；
+/// 2 = 窗口这会儿还不是全屏、正要进：等系统开始进全屏、把内容区变成全屏那么大了才钉（已经变了就马上钉；2 秒没等到也钉）。
+///     不能在窗口还是原来大小、还看得见的时候钉：那样旧版式的那一块里露出来的是放大了一圈的画面。
+///     也不能等到 didEnter 才钉：系统的过渡做完、把窗口亮出来的那一刻比 didEnter 早（2026-12-04 逐帧量：早 50–360 毫秒，机器越忙越早），
+///     这段时间整个窗口里只有老地方的一小块画面；
+/// 4 = 钉着时窗口底色不换成黑的、已经换了的换回来（页面在放开之前先发一次；调试版量位置同步时也用它留着洋红）。
+/// 为什么要钉：窗口进出系统全屏时大小由系统在改，这时要是还等网页量了再报，每一步都晚一拍、边上露出窗口的底色；钉住以后和网页无关
+void cap_player_set_rect(void *view, double x, double y, double w, double h, double viewportH, int fill) {
     CapVideoView *v = (__bridge CapVideoView *)view;
     NSView *parent = v.superview;
     if (!parent) return;
+    if (fill & 1) {
+        v.keepBg = (fill & 4) != 0;
+        if (v.keepBg && v.savedBg) {
+            v.window.backgroundColor = v.savedBg;
+            v.savedBg = nil;
+        }
+        if ((fill & 2) && !v.fill) {
+            // 系统已经开始把窗口弄进全屏、内容区也已经变成全屏那么大了：现在就钉（实测 willEnter 以后 4 毫秒内容区就变了，页面的这条请求再晚 2 毫秒到）
+            if (v.fsEntering && !NSEqualSizes(parent.bounds.size, v.sizeAtWillEnter)) {
+                cap_pin(v);
+                return;
+            }
+            if (v.fillPending) return;
+            v.fillPending = YES;
+            int gen = ++v.fillGen;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                if (v.fillPending && v.fillGen == gen) cap_pin(v);
+            });
+            return;
+        }
+        cap_pin(v);
+        return;
+    }
+    v.fillPending = NO;
+    v.fillGen++;
+    if (v.savedBg) {
+        v.window.backgroundColor = v.savedBg;
+        v.savedBg = nil;
+    }
     [CATransaction begin];
     [CATransaction setDisableActions:YES];   // 不要隐式动画，不然会慢慢滑过去
+    if (v.fill) {
+        v.fill = NO;
+        v.autoresizingMask = parent.isFlipped ? NSViewNotSizable : NSViewMinYMargin;
+    }
     if (w < 1 || h < 1) {
         v.hidden = YES;
     } else {
@@ -431,6 +517,54 @@ void cap_activity_end(void *token) {
     [NSProcessInfo.processInfo endActivity:t];
 }
 
+// ───────────────────────── 主窗口进出全屏 ─────────────────────────
+
+/// 主窗口的全屏状态变了：0 平常的窗口，1 正在进全屏，2 全屏，3 正在退出。在主线程上调
+typedef void (*CapFsFn)(int state);
+
+@interface CapFsWatcher : NSObject
+@property(nonatomic) CapFsFn fn;
+@end
+@implementation CapFsWatcher
+- (void)willEnter:(NSNotification *)n { if (self.fn) self.fn(1); }
+- (void)didEnter:(NSNotification *)n { if (self.fn) self.fn(2); }
+- (void)willExit:(NSNotification *)n { if (self.fn) self.fn(3); }
+- (void)didExit:(NSNotification *)n { if (self.fn) self.fn(0); }
+@end
+
+/// 在主线程调用，启动时一次：听主窗口进出全屏（不管是页面让它进的，还是用户点了绿色按钮、菜单里的「进入全屏幕」）。
+/// 返回现在的状态（0 或 2）
+int cap_fs_observe(void *wk, CapFsFn fn) {
+    static CapFsWatcher *watcher;
+    WKWebView *web = (__bridge WKWebView *)wk;
+    NSWindow *w = web.window;
+    if (!w) return 0;
+    if (!watcher) {
+        watcher = [CapFsWatcher new];
+        NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
+        [nc addObserver:watcher selector:@selector(willEnter:) name:NSWindowWillEnterFullScreenNotification object:w];
+        [nc addObserver:watcher selector:@selector(didEnter:) name:NSWindowDidEnterFullScreenNotification object:w];
+        [nc addObserver:watcher selector:@selector(willExit:) name:NSWindowWillExitFullScreenNotification object:w];
+        [nc addObserver:watcher selector:@selector(didExit:) name:NSWindowDidExitFullScreenNotification object:w];
+    }
+    watcher.fn = fn;
+    return (w.styleMask & NSWindowStyleMaskFullScreen) ? 2 : 0;
+}
+
+// ───────────────────────── 菜单栏的「撤销 / 重做」（src/menu.rs） ─────────────────────────
+
+/// 这个 webview 所在的窗口是不是应用现在的键窗口（用户正在里面打字的那个）。在主线程调用
+int cap_window_is_key(void *wk) {
+    WKWebView *web = (__bridge WKWebView *)wk;
+    NSWindow *w = web.window;
+    return (w && NSApp.keyWindow == w) ? 1 : 0;
+}
+
+/// 照系统「撤销 / 重做」菜单项的老办法做：把 undo: / redo: 发给第一响应者（输入框、登录窗口里的网页自己撤销文字）。在主线程调用
+void cap_send_undo(int redo) {
+    [NSApp sendAction:(redo ? @selector(redo:) : @selector(undo:)) to:nil from:nil];
+}
+
 // ───────────────────────── 下面几个只在调试版里调（别人正用着的电脑上验证画面，docs/DESIGN.md 第 11 节） ─────────────────────────
 
 /// 窗口显示出来但不抢焦点：tao 在应用启动完成时固定调 -[NSApplication activateIgnoringOtherApps:]，Tauri 没把它的开关露出来，
@@ -467,18 +601,23 @@ void cap_debug_window_resize(void *wk, double w, double h) {
     [nw setFrame:f display:YES animate:NO];
 }
 
-/// 合成一次鼠标事件直接交给 webview（不经过系统，不动真的鼠标指针，不激活窗口）。kind：0 按下，1 抬起。坐标是网页里的（左上角原点）。
-/// 用来验证「控制条浮在画面上能点」：事件走的是 webview 自己的命中和分发，原生画面层在它下面
+/// 合成一次鼠标事件直接交给 webview（不经过系统，不动真的鼠标指针，不激活窗口）。kind：0 按下，1 抬起，2 移动（没按着），3 拖动（按着移动）。
+/// 坐标是网页里的（左上角原点）。用来验证「控制条浮在画面上能点」、悬停时的样子、拖进度条和时间轴上的段：
+/// 事件走的是 webview 自己的命中和分发，原生画面层在它下面
 void cap_debug_mouse(void *wk, int kind, double x, double y) {
     WKWebView *web = (__bridge WKWebView *)wk;
     NSWindow *w = web.window;
     if (!w) return;
     NSPoint inView = web.isFlipped ? NSMakePoint(x, y) : NSMakePoint(x, web.bounds.size.height - y);
     NSPoint inWin = [web convertPoint:inView toView:nil];
-    NSEvent *e = [NSEvent mouseEventWithType:(kind == 0 ? NSEventTypeLeftMouseDown : NSEventTypeLeftMouseUp) location:inWin modifierFlags:0
+    NSEventType ty = kind == 0 ? NSEventTypeLeftMouseDown : kind == 1 ? NSEventTypeLeftMouseUp : kind == 2 ? NSEventTypeMouseMoved : NSEventTypeLeftMouseDragged;
+    NSEvent *e = [NSEvent mouseEventWithType:ty location:inWin modifierFlags:0
                                    timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:w.windowNumber context:nil eventNumber:0
-                                  clickCount:1 pressure:(kind == 0 ? 1 : 0)];
-    if (kind == 0) [web mouseDown:e]; else [web mouseUp:e];
+                                  clickCount:(kind == 2 ? 0 : 1) pressure:((kind == 0 || kind == 3) ? 1 : 0)];
+    if (kind == 0) [web mouseDown:e];
+    else if (kind == 1) [web mouseUp:e];
+    else if (kind == 2) [web mouseMoved:e];
+    else [web mouseDragged:e];
 }
 
 /// 这个点（网页坐标）上最上面的原生视图是哪个类，用来确认鼠标归网页
@@ -488,4 +627,140 @@ void cap_debug_hit_class(void *wk, double x, double y, char *buf, size_t n) {
     NSPoint p = parent.isFlipped ? NSMakePoint(x, y) : NSMakePoint(x, parent.bounds.size.height - y);
     NSView *hit = [parent hitTest:[parent convertPoint:p toView:parent.superview]];
     strlcpy(buf, hit ? NSStringFromClass(hit.class).UTF8String : "nil", n);
+}
+
+/// 菜单栏里的菜单项真的发出了动作（不管是点的还是快捷键触发的）就记一笔：验证「⌘Z 有没有被系统菜单的撤销抢走」用
+static atomic_int cap_menu_actions;
+static char cap_menu_last[96];
+/// 往测试窗口自己发一次按键（按下再抬起），不经过系统、不动真键盘。合成的 DOM 事件不经过菜单，说明不了「菜单会不会抢走 ⌘Z」，所以要有这个。
+///
+/// 真按键的路（Apple《Cocoa Event Handling Guide》的「Handling Key Equivalents」）：带 ⌘ 的按下，NSApplication 先问键窗口里的视图
+/// （performKeyEquivalent:，WKWebView 在这一步把按键交给页面），没人要才问菜单栏；页面没拦的，WebKit 把同一个事件再发一遍，这一遍才走到菜单栏。
+/// 难处：测试窗口不激活（别人正用着电脑），应用没激活时系统里没有键窗口，NSApplication 会跳过第一步直接问菜单栏、菜单发的动作也找不到第一响应者，
+/// 和用户真的在用时不是一回事（实测过：把事件放进队列让它自己分发，页面一次 ⌘Z 都收不到）。所以带 ⌘ 的按键这里替它走第一步：
+/// 1. 直接问 webview 要不要（[webview performKeyEquivalent:]，真的键窗口里轮到的就是它）；它不要，再问菜单栏；都不要，当普通按键发给窗口。
+/// 2. 发按键后的一秒里 -[NSApplication keyWindow] / mainWindow 回答测试窗口：WebKit 再发的那一遍走 NSApplication 原来的路到菜单栏，
+///    菜单发的动作（undo:）靠这个找到 webview（输入框里的 ⌘Z 就是这么撤销文字的）。
+/// 不带 ⌘ 的按键放进本进程自己的事件队列，照普通按键分发（它本来就不经过菜单）。都不激活应用、不抢用户的键盘焦点。
+/// keyCode 是 macOS 的虚拟键码（Z = 6）；flags：1 = ⌘，2 = ⇧，4 = 不发按键、直接点菜单栏里快捷键是这个的那一项。chars / raw 照真键盘的给法：按着 ⌘ 时 chars 是小写，raw（不算修饰键的那个字）带上 ⇧ 的大小写
+static __weak NSWindow *cap_fake_key_window;
+/// 最近一次带 ⌘ 的按键：1 webview 要了（交给页面）；2 webview 不要，菜单栏要了；3 都没要；5 直接点的菜单项；6 要点的菜单项没找到
+static atomic_int cap_key_path;
+/// 我们发的按键被 WebKit 再发了几遍（页面没拦）
+static atomic_int cap_key_resent;
+static double cap_key_ts;
+void cap_debug_key(void *wk, int keyCode, const char *chars, const char *raw, int flags) {
+    // 用块来听、来换，不另写一个类：这一段只有调试版调得到，正式版链接时连同这个函数一起去掉
+    static id spy;
+    if (!spy) {
+        spy = [NSNotificationCenter.defaultCenter addObserverForName:NSMenuDidSendActionNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
+            NSMenuItem *it = n.userInfo[@"MenuItem"];
+            atomic_fetch_add(&cap_menu_actions, 1);
+            strlcpy(cap_menu_last, (it.action ? NSStringFromSelector(it.action).UTF8String : "?"), sizeof(cap_menu_last));
+        }];
+        for (NSString *name in @[@"keyWindow", @"mainWindow"]) {
+            Method m = class_getInstanceMethod([NSApplication class], NSSelectorFromString(name));
+            if (!m) continue;
+            NSWindow *(*orig)(id, SEL) = (NSWindow *(*)(id, SEL))method_getImplementation(m);
+            SEL sel = NSSelectorFromString(name);
+            method_setImplementation(m, imp_implementationWithBlock(^NSWindow *(id me) {
+                NSWindow *fake = cap_fake_key_window;
+                return fake ?: orig(me, sel);
+            }));
+        }
+        // 数一数 WebKit 把我们的按键再发了几遍（它调的是应用对象的 sendEvent:；tao 自己有一个子类）
+        Method sm = class_getInstanceMethod(object_getClass(NSApp), @selector(sendEvent:));
+        if (sm) {
+            void (*orig)(id, SEL, NSEvent *) = (void (*)(id, SEL, NSEvent *))method_getImplementation(sm);
+            method_setImplementation(sm, imp_implementationWithBlock(^(id me, NSEvent *e) {
+                if (e.type == NSEventTypeKeyDown && cap_key_ts != 0 && e.timestamp == cap_key_ts) atomic_fetch_add(&cap_key_resent, 1);
+                orig(me, @selector(sendEvent:), e);
+            }));
+        }
+    }
+    WKWebView *web = (__bridge WKWebView *)wk;
+    NSWindow *w = web.window;
+    if (!w) return;
+    if (w.firstResponder != web) [w makeFirstResponder:web];
+    cap_fake_key_window = w;
+    atomic_store(&cap_key_path, 0);
+    NSEventModifierFlags mods = 0;
+    if (flags & 1) mods |= NSEventModifierFlagCommand;
+    if (flags & 2) mods |= NSEventModifierFlagShift;
+    NSString *c = [NSString stringWithUTF8String:chars ?: ""];
+    NSString *r = [NSString stringWithUTF8String:raw ?: ""];
+    NSTimeInterval t = NSProcessInfo.processInfo.systemUptime;
+    NSEvent *down = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:mods timestamp:t
+                                 windowNumber:w.windowNumber context:nil characters:c charactersIgnoringModifiers:r isARepeat:NO keyCode:(unsigned short)keyCode];
+    NSEvent *up = [NSEvent keyEventWithType:NSEventTypeKeyUp location:NSZeroPoint modifierFlags:mods timestamp:t + 0.03
+                               windowNumber:w.windowNumber context:nil characters:c charactersIgnoringModifiers:r isARepeat:NO keyCode:(unsigned short)keyCode];
+    if (!down || !up) return;
+    if (flags & 4) {
+        // 不发按键，直接「点」菜单栏里快捷键是这个的那一项（和用户用鼠标点、或者菜单认了快捷键以后做的是同一件事）。
+        // 合成的 ⇧⌘Z 菜单栏认不出来（实测；真键盘没这个问题），「重做」那一项就靠这个来验
+        NSEventModifierFlags want = mods & (NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption | NSEventModifierFlagControl);
+        for (NSMenuItem *top in NSApp.mainMenu.itemArray) {
+            NSMenu *sub = top.submenu;
+            for (NSInteger i = 0; i < sub.numberOfItems; i++) {
+                NSMenuItem *it = [sub itemAtIndex:i];
+                if ([it.keyEquivalent caseInsensitiveCompare:r] == NSOrderedSame && it.keyEquivalentModifierMask == want) {
+                    atomic_store(&cap_key_path, 5);
+                    [sub performActionForItemAtIndex:i];
+                    goto done;
+                }
+            }
+        }
+        atomic_store(&cap_key_path, 6);   // 菜单栏里没有这个快捷键
+    } else if (mods & NSEventModifierFlagCommand) {
+        cap_key_ts = down.timestamp;
+        if ([web performKeyEquivalent:down]) atomic_store(&cap_key_path, 1);
+        else if ([NSApp.mainMenu performKeyEquivalent:down]) atomic_store(&cap_key_path, 2);
+        else {
+            atomic_store(&cap_key_path, 3);
+            [w sendEvent:down];
+        }
+        [w sendEvent:up];
+    } else {
+        [NSApp postEvent:down atStart:NO];
+        [NSApp postEvent:up atStart:NO];
+    }
+done:;
+    // 页面处理按键是异步的（WebKit 要问一圈网页进程，没拦的再发一遍给菜单）：留一秒再把键窗口还回去
+    static int gen;
+    int mine = ++gen;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (mine == gen) cap_fake_key_window = nil;   // 这一秒里又发了一次按键的话，由后面那一次来还
+    });
+}
+
+/// out：菜单项发过几次动作、测试窗口是不是键窗口、焦点是不是在 webview 上、应用是不是激活着；last 里是最近一次菜单动作的名字
+void cap_debug_key_stat(void *wk, double *out, char *last, size_t n) {
+    WKWebView *web = (__bridge WKWebView *)wk;
+    NSWindow *w = web.window;
+    out[0] = atomic_load(&cap_menu_actions);
+    out[1] = (NSApp.keyWindow == w) ? 1 : 0;
+    out[2] = (w.firstResponder == web) ? 1 : 0;
+    out[3] = NSApp.isActive ? 1 : 0;
+    out[4] = atomic_load(&cap_key_path);
+    out[5] = atomic_load(&cap_key_resent);
+    strlcpy(last, cap_menu_last, n);
+}
+
+/// out：是不是全屏、在不在当前的桌面（空间）上、看不看得见、窗口的 x y 宽 高（屏幕坐标，左下角原点）、所在屏幕的宽 高、屏幕的缩放、内容区的宽 高
+void cap_debug_window_info(void *wk, double *out) {
+    WKWebView *web = (__bridge WKWebView *)wk;
+    NSWindow *w = web.window;
+    if (!w) return;
+    out[0] = (w.styleMask & NSWindowStyleMaskFullScreen) ? 1 : 0;
+    out[1] = w.isOnActiveSpace ? 1 : 0;
+    out[2] = (w.occlusionState & NSWindowOcclusionStateVisible) ? 1 : 0;
+    out[3] = w.frame.origin.x;
+    out[4] = w.frame.origin.y;
+    out[5] = w.frame.size.width;
+    out[6] = w.frame.size.height;
+    out[7] = w.screen.frame.size.width;
+    out[8] = w.screen.frame.size.height;
+    out[9] = w.backingScaleFactor;
+    out[10] = w.contentView.bounds.size.width;
+    out[11] = w.contentView.bounds.size.height;
 }

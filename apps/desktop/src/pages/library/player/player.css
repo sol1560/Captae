@@ -255,6 +255,203 @@
 }
 /* 减少动态效果：控制条只动透明度，没有位移和缩放，照常淡入淡出（骨架里原来把退场改成了 1ms，进场还是 150ms，两头不一样，去掉了） */
 
+/* 音量：按钮 + 滑块（原生 range，和进度条一套：细轨、小圆把手；样子参考 BoardUI Slider）。填充用近黑，不用蓝（蓝只给进度和选中）。
+ * 控制条不够宽时（右栏的小预览、竖屏的片子）滑块收着：鼠标停到按钮上 100ms、或者键盘焦点走到这里才出来，贴在按钮右边、盖在时间上面，
+ * 时间同时让开。只动透明度：进 150ms、退 120ms，ease（docs/MOTION.md 的 o；和控制条自己同一组数，读起来是一个东西）。
+ * 用过渡不用关键帧，鼠标来回晃时从当时的透明度接着走。键盘走到的（:focus-visible）直接出现，不过渡（键盘操作不加动效）。
+ * 滑块是绝对定位的，出不出来都不挤别的按钮。只有透明度在变，减少动态效果时照常 */
+.pl-bar {
+  container: plbar / inline-size;
+}
+.pl-vol {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.pl-volbar {
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  width: 72px;
+  height: 24px;
+  margin: -12px 0 0;
+  padding: 0 0 0 4px;
+  /* 压在时间上面：时间让开时透明度不是 1，自成一层，不抬高的话它（排在后面）会盖住滑块、把鼠标截走 */
+  z-index: 1;
+  box-sizing: content-box;
+  background: none;
+  -webkit-appearance: none;
+  appearance: none;
+  outline: none;
+  cursor: default;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.pl-volbar::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 99px;
+  background: linear-gradient(to right, var(--ink) var(--pl-vol, 0%), rgba(0, 0, 0, 0.16) var(--pl-vol, 0%));
+}
+.pl-volbar::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 11px;
+  height: 11px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.22), 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+.pl-volbar::-moz-range-track {
+  height: 3px;
+  border-radius: 99px;
+  background: rgba(0, 0, 0, 0.16);
+}
+.pl-volbar::-moz-range-progress {
+  height: 3px;
+  border-radius: 99px;
+  background: var(--ink);
+}
+.pl-volbar::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.22), 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+.pl-volbar:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 2px var(--accent), 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+.pl-time {
+  transition: opacity 120ms ease;
+}
+/* 收着的时候出来：正在拖（鼠标拖出去了也留着）、键盘焦点在里面、鼠标停在上面 */
+.pl-vol[data-drag] .pl-volbar,
+.pl-vol:has(:focus-visible) .pl-volbar {
+  opacity: 1;
+  pointer-events: auto;
+  transition-duration: 0s;
+}
+.pl-vol[data-drag] ~ .pl-time,
+.pl-vol:has(:focus-visible) ~ .pl-time {
+  opacity: 0;
+  transition-duration: 0s;
+}
+@media (hover: hover) and (pointer: fine) {
+  .pl-vol:hover .pl-volbar {
+    opacity: 1;
+    pointer-events: auto;
+    transition-duration: 150ms;
+    transition-delay: 100ms;
+  }
+  .pl-vol:hover ~ .pl-time {
+    opacity: 0;
+    transition-duration: 150ms;
+    transition-delay: 100ms;
+  }
+  /* 已经在拖、键盘已经在里面：不等那 100ms */
+  .pl-vol[data-drag]:hover .pl-volbar,
+  .pl-vol:has(:focus-visible):hover .pl-volbar,
+  .pl-vol[data-drag]:hover ~ .pl-time,
+  .pl-vol:has(:focus-visible):hover ~ .pl-time {
+    transition-delay: 0s;
+  }
+}
+/* 一小时以上的片子，时间那一串很长：控制条不够宽时只写现在播到哪 */
+.pl-time[data-long] i {
+  display: none;
+}
+/* 控制条够宽：滑块一直在按钮右边，排进这一行里，时间不用让 */
+@container plbar (min-width: 520px) {
+  .pl-volbar {
+    position: static;
+    width: 68px;
+    margin: 0 4px 0 0;
+    padding-left: 2px;
+    opacity: 1;
+    pointer-events: auto;
+    transition: none;
+  }
+  .pl-vol ~ .pl-time,
+  .pl-vol:hover ~ .pl-time,
+  .pl-vol[data-drag] ~ .pl-time,
+  .pl-vol:has(:focus-visible) ~ .pl-time {
+    opacity: 1;
+  }
+  .pl-time[data-long] i {
+    display: inline;
+  }
+}
+/* 很窄（竖屏的片子放大以后）：时间整个让出来，按钮才排得下 */
+@container plbar (max-width: 300px) {
+  .pl-time {
+    display: none;
+  }
+}
+
+/* 键盘调音量、静音时画面上方闪一下的那一小块（控制条多半收着，不然按了看不出有没有用）。和控制条同一种玻璃。
+ * 出现不做动画（键盘触发的操作不加动效，课程 Practical Animation Tips）；过一秒淡掉 150ms，只动透明度，减少动态效果时照常 */
+.pl-osd {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px 0 9px;
+  border-radius: 99px;
+  background: var(--glass-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-edge), 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 6px 18px -8px rgba(0, 0, 0, 0.4);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 560;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+.pl-osd[data-on] {
+  opacity: 1;
+  transition-duration: 0s;
+}
+.pl[data-size="big"] .pl-osd {
+  top: 16px;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .pl-osd {
+    background: #ffffff;
+  }
+}
+
+/* 全屏：鼠标动过就显示（不看它在不在画面上：它总在窗口里，除非在另一块屏幕上）。好一会儿没动（Player.tsx 的 idle）：控制条收起，指针也藏 */
+.pl[data-full] .pl-bar {
+  opacity: 1;
+  pointer-events: auto;
+  transition-duration: 150ms;
+}
+.pl[data-full] .pl-cap {
+  bottom: 74px;
+}
+.pl[data-idle] {
+  cursor: none;
+}
+.pl[data-idle] .pl-bar,
+.pl[data-idle]:hover .pl-bar {
+  opacity: 0;
+  pointer-events: none;
+  transition-duration: 120ms;
+}
+.pl[data-idle] .pl-cap,
+.pl[data-idle]:hover .pl-cap {
+  bottom: 14px;
+}
+
 /* 右栏小预览：还没点播放时是封面 + 播放按钮（原来的样子）；点了以后换成播放器 */
 .lib-preview .pl {
   border-radius: 0;
@@ -325,6 +522,61 @@
   .ws-top .sub {
     display: none;
   }
+}
+
+/* ---------------- 全屏（放大后的预览里按 F、点「全屏」、双击画面；Workspace.tsx 在 <html> 上挂 data-pfull） ----------------
+ * 只剩画面和控制条：侧栏、顶栏、时间轴、右边一栏都收起来（只是不显示，没卸掉：逐句列表滚到哪、时间轴放大到哪，退出全屏还在）。
+ * 画面那一块铺满窗口，四周是黑的（普通窗口里「不垫黑底」的规定只管窗口里）。
+ * macOS 上黑边是 mpv 自己画的：原生层这时钉在整个窗口上（hole.ts 的 fill），网页在整个窗口里都不画东西，只有控制条浮在上面。
+ * 进出全屏不做网页这头的过渡：窗口本身有系统的全屏动画，画面是原生层、没法跟着网页淡（同 docs/MOTION.md 的 o） */
+:root[data-pfull] .cp-window {
+  grid-template-columns: 0 1fr;
+  transition: none;
+}
+:root[data-pfull] .cp-side,
+:root[data-pfull] .cp-side-float,
+:root[data-pfull] .cp-side-scrim,
+:root[data-pfull] .cp-titlebar {
+  display: none;
+}
+:root[data-pfull] .cp-window > .cp-main {
+  grid-row: 1 / -1;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+:root[data-pfull] .ws-detail,
+:root[data-pfull] .ws-top,
+:root[data-pfull] .ws-brief,
+:root[data-pfull] .ws-col > .tl {
+  display: none;
+}
+:root[data-pfull] .ws-col {
+  padding: 0;
+}
+:root[data-pfull] .ws-stage {
+  min-height: 0;
+}
+:root[data-pfull] .ws-screen {
+  width: 100cqw;
+  height: 100cqh;
+  aspect-ratio: auto;
+  border-radius: 0;
+  box-shadow: none;
+}
+/* 画面是原生层时这两层不画底（见文件末尾「原生画面层」），别的时候（<video>、演示构建、原生层还没摆到位）垫纯黑 */
+:root[data-pfull] .ws-screen:not([data-hole-frame]),
+:root[data-pfull] .pl:not([data-hole]) {
+  background: #000;
+}
+/* 控制条不跟着拉满 4K 屏：最宽 860px，摆在底边正中 */
+:root[data-pfull] .pl-bar {
+  left: 50%;
+  right: auto;
+  bottom: 22px;
+  width: min(860px, calc(100% - 32px));
+  margin-left: calc(min(860px, calc(100% - 32px)) / -2);
 }
 
 /* ---------------- 时间轴 ---------------- */

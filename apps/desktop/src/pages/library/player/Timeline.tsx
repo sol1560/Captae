@@ -130,6 +130,19 @@ export function Timeline(p: TimelineProps) {
     return out;
   }, [from, to, step]);
   const keysIn = useMemo(() => (keys ?? []).filter(inView), [keys, from, to]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 波形的 150 根条、字幕的小横条（可能几百条）：拖段、拖进度时这个部件每帧都重画，这两排只跟着数据和看的是哪一截变，
+  // 记住以后每帧不用再把几百个元素重新比一遍（同上面逐句列表的那一条，2026-12-03 实测）
+  const waveBars = useMemo(
+    () => Array.from({ length: 150 }, (_, i) => <i key={i} style={{ transform: `scaleY(${Math.max(0.06, Math.min(1, peaks?.[i] ?? 0.08)).toFixed(3)})` }} />),
+    [peaks],
+  );
+  const cueMarks = useMemo(
+    () =>
+      (p.cues ?? [])
+        .filter((c) => c.end >= from && c.start <= to)
+        .map((c) => <i key={c.start} style={{ left: `${Math.max(0, x(c.start))}%`, width: `${Math.max(0.25, Math.min(100, x(c.end)) - Math.max(0, x(c.start)))}%` }} />),
+    [p.cues, from, to], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   // 关键帧刻度太密就不画（全长时几百根挤成一条线，看不出东西）
   const showKeys = video && keysIn.length > 0 && keysIn.length <= 90;
 
@@ -339,17 +352,11 @@ export function Timeline(p: TimelineProps) {
             </div>
           )}
           <div className="tl-wave" data-ready={peaks ? "" : undefined} aria-hidden>
-            {Array.from({ length: 150 }, (_, i) => (
-              <i key={i} style={{ transform: `scaleY(${Math.max(0.06, Math.min(1, peaks?.[i] ?? 0.08)).toFixed(3)})` }} />
-            ))}
+            {waveBars}
           </div>
           {!!p.cues?.length && (
             <div className="tl-cues" aria-hidden>
-              {p.cues
-                .filter((c) => c.end >= from && c.start <= to)
-                .map((c) => (
-                  <i key={c.start} style={{ left: `${Math.max(0, x(c.start))}%`, width: `${Math.max(0.25, Math.min(100, x(c.end)) - Math.max(0, x(c.start)))}%` }} />
-                ))}
+              {cueMarks}
             </div>
           )}
 
