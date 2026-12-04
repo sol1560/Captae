@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.media3.common.util.UnstableApi
 import app.captae.app.R
+import app.captae.app.ui.downloads.localSiteName
 import app.captae.app.core.CaptaeRuntime
 import app.captae.app.core.RemoteRuntime
 import app.captae.app.model.Cue
@@ -214,7 +215,7 @@ fun AssetDetailScreen(
           contentPadding = PaddingValues(top = 14.dp, bottom = padding.calculateBottomPadding() + 24.dp),
         ) {
           item(key = "meta") {
-            MetaFlow(listOf(asset.src, asset.fmt, asset.res, asset.dur), Modifier.padding(horizontal = 20.dp), style = CaptaeType.footnote.monospacedDigit())
+            MetaFlow(listOf(localSiteName(asset.src), asset.fmt, asset.res, asset.dur), Modifier.padding(horizontal = 20.dp), style = CaptaeType.footnote.monospacedDigit())
           }
           if (note) item(key = "note") { PrepNote(prep, remote, onRetry = { play(null) }, onOpen = { act.open(asset) }, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp)) }
           val cueSection: () -> Unit = {
@@ -403,7 +404,7 @@ private fun SavingProgress(p: Float, onCancel: () -> Unit = {}) {
 private fun Info(a: Asset) {
   val src = str(R.string.asset_src)
   val rows = listOfNotNull(
-    src to (a.url.ifEmpty { a.src }),
+    src to (a.url.ifEmpty { localSiteName(a.src) }),
     str(R.string.asset_fmt) to a.fmt,
     a.res.takeIf { it.isNotEmpty() }?.let { str(R.string.asset_res) to it },
     a.dur.takeIf { it.isNotEmpty() }?.let { str(R.string.asset_dur) to it },

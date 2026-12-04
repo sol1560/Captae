@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.captae.app.R
+import app.captae.app.ui.downloads.localSiteName
 import app.captae.app.core.CaptaeRuntime
 import app.captae.app.core.RemoteRuntime
 import androidx.compose.runtime.rememberCoroutineScope
@@ -123,7 +124,7 @@ fun ShareSheet(sheet: Sheet.Share?, mac: Computer?, demo: Boolean, onDismiss: ()
     val offline = mac != null && toMac && (if (demo) sh.mode == ShareMode.Offline else !mac.online)
     var fmt by rememberSaveable { mutableStateOf(FmtChoice.Best) }
     val info = if (demo) DemoData.bbb.let { LinkInfo(it.title, it.thumb, "YouTube", it.dur, it.plat) } else probe?.let { p ->
-      val site = p.site ?: url?.substringAfter("://")?.substringBefore('/')?.removePrefix("www.").orEmpty()
+      val site = p.site?.let(::localSiteName) ?: url?.substringAfter("://")?.substringBefore('/')?.removePrefix("www.").orEmpty()
       LinkInfo(p.title ?: url.orEmpty(), p.thumbnail, site, clock(p.duration), platOf(url.orEmpty()))
     } ?: LinkInfo(url.orEmpty(), null, url?.substringAfter("://")?.substringBefore('/')?.removePrefix("www.").orEmpty(), "", platOf(url.orEmpty()))
     Column(

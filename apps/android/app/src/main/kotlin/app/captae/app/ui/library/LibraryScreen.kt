@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.RowScope
 import app.captae.app.R
+import app.captae.app.ui.downloads.localSiteName
 import app.captae.app.ui.LocalAssetActions
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -324,7 +325,7 @@ fun AssetTile(a: Asset, remote: Boolean, macName: String?, dim: Boolean = false,
       Text(a.title, style = CaptaeType.subheadline.weight(FontWeight.SemiBold), maxLines = titleLines)
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         SiteMark(a.plat, size = 12.dp)
-        Text(dotJoin(a.src, a.fmt), style = CaptaeType.caption, color = Palette.ink3, maxLines = 1)
+        Text(dotJoin(localSiteName(a.src), a.fmt), style = CaptaeType.caption, color = Palette.ink3, maxLines = 1)
       }
       Text(a.`when`, style = CaptaeType.caption, color = Palette.ink3, maxLines = 1)
     }
