@@ -213,6 +213,5 @@
   "这台电脑上没有 Captae，{host} 连上以前下载不了": "Captae n’est pas sur cet ordinateur : aucun téléchargement possible tant que {host} n’est pas joignable",
   "这台电脑上没有 Captae，重新连上 {host} 以前下载不了": "Captae n’est pas sur cet ordinateur : aucun téléchargement possible tant que vous n’êtes pas reconnecté à {host}",
   "重新连接": "Se reconnecter",
-  "正在交给服务器…": "Envoi au serveur…",
-  "配对码": "Code de jumelage"
+  "正在交给服务器…": "Envoi au serveur…"
 }

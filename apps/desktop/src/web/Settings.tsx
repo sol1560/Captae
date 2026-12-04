@@ -538,7 +538,7 @@ function Cookies({ open }: { open: boolean }) {
         </div>
       </div>
       <div className="cp-group cp-group-next">
-        <Row title={t("用浏览器插件交上来")} sub={t("在浏览器里打开那个网站并登录，点 Captae 插件面板里的「把登录状态交给服务器」。每个网站单独确认一次")}>
+        <Row title={t("用浏览器插件交上来")} sub={t("在浏览器里打开那个网站并登录，点 Captae 插件面板里的「把这个网站的登录状态交给服务器」。每个网站单独确认一次")}>
           <Button
             variant="secondary"
             size="sm"
@@ -618,6 +618,8 @@ function HowToUpdate({ deploy }: { deploy: ServerStatus["deploy"] }) {
           : deploy === "docker"
             ? t("在放着 docker-compose.yml 的那个目录里运行下面这一行，拉新镜像并重新启动。")
             : t("在部署用的那个目录里运行下面这一行，重新部署一次。")}
+        {/* 两句是各自的词条：中文、日文句号后面不空，别的语言两句之间要一个空格（原来英文显示成「…restart.Your items…」） */}
+        {/^(zh|ja)/.test(lang()) ? null : " "}
         {t("素材、设置、通行密钥都在数据卷里，不会丢。")}
       </p>
       {cmd && (

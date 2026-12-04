@@ -210,6 +210,5 @@
   "这台电脑上没有 Captae，{host} 连上以前下载不了": "Auf diesem Computer gibt es kein Captae. Downloads gehen erst wieder, wenn {host} erreichbar ist",
   "这台电脑上没有 Captae，重新连上 {host} 以前下载不了": "Auf diesem Computer gibt es kein Captae. Downloads gehen erst wieder, wenn du {host} neu verbindest",
   "重新连接": "Neu verbinden",
-  "正在交给服务器…": "Wird an den Server übergeben…",
-  "配对码": "Kopplungscode"
+  "正在交给服务器…": "Wird an den Server übergeben…"
 }

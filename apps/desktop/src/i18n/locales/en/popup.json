@@ -210,6 +210,5 @@
   "这台电脑上没有 Captae，{host} 连上以前下载不了": "Captae isn’t on this computer, so nothing can download until {host} is reachable",
   "这台电脑上没有 Captae，重新连上 {host} 以前下载不了": "Captae isn’t on this computer, so nothing can download until you reconnect to {host}",
   "重新连接": "Reconnect",
-  "正在交给服务器…": "Sending to the server…",
-  "配对码": "Pairing code"
+  "正在交给服务器…": "Sending to the server…"
 }
