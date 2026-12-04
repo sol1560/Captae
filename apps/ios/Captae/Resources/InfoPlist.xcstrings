@@ -84,13 +84,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "同じ Wi-Fi 内でコンピュータの Captae を見つけ、ダウンロードを任せたり、ライブラリを見たりするために使います。"
+            "value" : "同じ Wi-Fi 内でコンピュータの Captae を見つけ、ダウンロードを送ったり、ライブラリを見たりするために使います。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "같은 Wi-Fi에서 컴퓨터의 Captae를 찾아 다운로드를 맡기고 라이브러리를 보는 데 사용합니다."
+            "value" : "같은 Wi-Fi에서 컴퓨터의 Captae를 찾아 다운로드를 보내고 라이브러리를 보는 데 사용합니다."
           }
         },
         "zh-Hans" : {

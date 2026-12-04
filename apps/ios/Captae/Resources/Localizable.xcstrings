@@ -543,13 +543,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@（編集）"
+            "value" : "%@（カット）"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ (편집)"
+            "value" : "%@ (자름)"
           }
         },
         "zh-Hant" : {
@@ -1562,7 +1562,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Captae 核心用到的開放原始碼函式庫"
+            "value" : "Captae 核心用到的開源函式庫"
           }
         }
       }
@@ -3273,13 +3273,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "プロキシを使わずに直接接続します。コンピュータに任せたダウンロードには影響しません"
+            "value" : "プロキシを使わずに直接接続します。コンピュータに送ったダウンロードには影響しません"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프록시 없이 직접 연결합니다. 컴퓨터에 맡긴 다운로드에는 영향이 없습니다"
+            "value" : "프록시 없이 직접 연결합니다. 컴퓨터에 보낸 다운로드에는 영향이 없습니다"
           }
         },
         "zh-Hant" : {
@@ -3319,13 +3319,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "プロキシを使わずに直接接続します。サーバへの接続も同じです。サーバに任せたダウンロードはサーバ側のネットワークを使います"
+            "value" : "プロキシを使わずに直接接続します。サーバへの接続も同じです。サーバに送ったダウンロードはサーバ側のネットワークを使います"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프록시 없이 직접 연결하며, 서버 연결도 마찬가지입니다. 서버에 맡긴 다운로드는 서버의 네트워크를 사용합니다"
+            "value" : "프록시 없이 직접 연결하며, 서버 연결도 마찬가지입니다. 서버에 보낸 다운로드는 서버의 네트워크를 사용합니다"
           }
         },
         "zh-Hant" : {
@@ -3365,13 +3365,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "プロキシを使わずに直接接続します。サーバへの接続も同じです。コンピュータやサーバに任せたダウンロードは、それぞれのネットワークを使います"
+            "value" : "プロキシを使わずに直接接続します。サーバへの接続も同じです。コンピュータやサーバに送ったダウンロードは、それぞれのネットワークを使います"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프록시 없이 직접 연결하며, 서버 연결도 마찬가지입니다. 컴퓨터나 서버에 맡긴 다운로드는 각자의 네트워크를 사용합니다"
+            "value" : "프록시 없이 직접 연결하며, 서버 연결도 마찬가지입니다. 컴퓨터나 서버에 보낸 다운로드는 각자의 네트워크를 사용합니다"
           }
         },
         "zh-Hant" : {
@@ -4931,7 +4931,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Captae について"
+            "value" : "情報"
           }
         },
         "ko" : {
@@ -5565,13 +5565,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "編集"
+            "value" : "トリム"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "편집"
+            "value" : "자르기"
           }
         },
         "zh-Hant" : {
@@ -5623,7 +5623,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "剪輯方案沒有存上"
+            "value" : "剪輯方案沒有儲存成功"
           }
         }
       }
@@ -5669,7 +5669,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "剪輯方案沒有存上：%@"
+            "value" : "剪輯方案沒有儲存成功：%@"
           }
         }
       }
@@ -5755,7 +5755,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "다운로드로 이동"
+            "value" : "다운로드 페이지로 이동"
           }
         },
         "zh-Hant" : {
@@ -6840,7 +6840,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "セリフと画面の検索は%@が行います。オフラインのときはタイトルだけを検索します"
+            "value" : "セリフと映像の検索は%@が行います。オフラインのときはタイトルだけを検索します"
           }
         },
         "ko" : {
@@ -6886,7 +6886,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "セリフと画面は%@が検索しました"
+            "value" : "セリフと映像は%@が検索しました"
           }
         },
         "ko" : {
@@ -6932,7 +6932,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "セリフと画面を検索するには、コンピュータまたはサーバとのペアリングが必要です"
+            "value" : "セリフと映像を検索するには、コンピュータまたはサーバとのペアリングが必要です"
           }
         },
         "ko" : {
@@ -8562,13 +8562,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ここでプレビュー、再生、編集ができます"
+            "value" : "ここでプレビュー、再生、トリムができます"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "여기에서 미리 보고, 재생하고, 편집합니다"
+            "value" : "여기에서 미리 보고, 재생하고, 자릅니다"
           }
         },
         "zh-Hant" : {
@@ -9483,7 +9483,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "書き出し方法"
+            "value" : "書き出し方"
           }
         },
         "ko" : {
@@ -10221,7 +10221,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開放原始碼、免費的影片下載工具"
+            "value" : "開源、免費的影片下載工具"
           }
         }
       }
@@ -10267,7 +10267,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開放原始碼授權"
+            "value" : "開源授權條款"
           }
         }
       }
@@ -10485,7 +10485,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "復元"
+            "value" : "元に戻す"
           }
         },
         "ko" : {
@@ -10497,7 +10497,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "恢復"
+            "value" : "復原"
           }
         }
       }
@@ -10567,7 +10567,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "この %lld 行を復元"
+            "value" : "この %lld 行を元に戻す"
           }
         },
         "ko" : {
@@ -10579,7 +10579,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "恢復這 %lld 句"
+            "value" : "復原這 %lld 句"
           }
         }
       }
@@ -10982,13 +10982,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "1 つにつなげる"
+            "value" : "1 本に結合"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "하나로 이어 붙이기"
+            "value" : "하나로 합치기"
           }
         },
         "zh-Hant" : {
@@ -11120,13 +11120,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "画面の内容から探した結果です。正しくないものが含まれることがあります"
+            "value" : "映像の内容から探した結果で、合っていないものが含まれることがあります"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "화면 내용으로 찾은 결과라 틀린 것이 있을 수 있습니다"
+            "value" : "화면 내용으로 찾은 결과라 맞지 않는 것이 섞여 있을 수 있습니다"
           }
         },
         "zh-Hant" : {
@@ -11534,7 +11534,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "タイトル、セリフ、画面を検索"
+            "value" : "タイトル、セリフ、映像を検索"
           }
         },
         "ko" : {
@@ -13009,7 +13009,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "伺服器上的下載元件出了問題，看一下伺服器的記錄，再重試"
+            "value" : "伺服器上的下載元件出了問題，看一下伺服器的記錄檔，再重試"
           }
         }
       }
@@ -13610,13 +13610,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld Download läuft"
+                  "value" : "%lld Download"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld Downloads laufen"
+                  "value" : "%lld Downloads"
                 }
               }
             }
@@ -13635,27 +13635,15 @@
           }
         },
         "fr" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld téléchargement en cours"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld téléchargements en cours"
-                }
-              }
-            }
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld en cours"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld 件ダウンロード中"
+            "value" : "%lld 件進行中"
           }
         },
         "ko" : {
@@ -15847,7 +15835,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "컴퓨터에 로그인 정보가 있으니 컴퓨터에 맡기세요"
+            "value" : "컴퓨터에 로그인 정보가 있으니 컴퓨터에 보내세요"
           }
         },
         "zh-Hant" : {
@@ -16071,19 +16059,19 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "コンピュータが再生できる形式に変換しています…"
+            "value" : "コンピュータが再生できるコンテナに変換しています…"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "컴퓨터에서 재생할 수 있는 형식으로 바꾸는 중…"
+            "value" : "컴퓨터에서 재생할 수 있는 컨테이너로 바꾸는 중…"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "電腦正在轉成可以播放的封裝…"
+            "value" : "電腦正在換成可以播放的封裝…"
           }
         }
       }
@@ -16163,13 +16151,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "似た画面"
+            "value" : "映像が似ているもの"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "비슷한 화면"
+            "value" : "화면이 비슷한 장면"
           }
         },
         "zh-Hant" : {
@@ -16209,7 +16197,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "画面：ひとことで説明します。例：「猫が映っているシーン」"
+            "value" : "映像：ひとことで説明します。例：「猫が映っている場面」"
           }
         },
         "ko" : {
@@ -16481,13 +16469,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "直接リンクと M3U8 はこの%@でダウンロードし、YouTube や Bilibili などのサイトはサーバに任せます"
+            "value" : "直接リンクと M3U8 はこの%@でダウンロードし、YouTube や Bilibili などのサイトはサーバに送ります"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "직접 링크와 M3U8은 이 %@에서 다운로드하고, YouTube나 Bilibili 같은 사이트는 서버에 맡깁니다"
+            "value" : "직접 링크와 M3U8은 이 %@에서 다운로드하고, YouTube나 Bilibili 같은 사이트는 서버에 보냅니다"
           }
         },
         "zh-Hant" : {
@@ -16527,13 +16515,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "直接リンクと M3U8 はこの%@でダウンロードし、YouTube や Bilibili などのサイトはコンピュータに任せます"
+            "value" : "直接リンクと M3U8 はこの%@でダウンロードし、YouTube や Bilibili などのサイトはコンピュータに送ります"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "직접 링크와 M3U8은 이 %@에서 다운로드하고, YouTube나 Bilibili 같은 사이트는 컴퓨터에 맡깁니다"
+            "value" : "직접 링크와 M3U8은 이 %@에서 다운로드하고, YouTube나 Bilibili 같은 사이트는 컴퓨터에 보냅니다"
           }
         },
         "zh-Hant" : {
@@ -16758,19 +16746,19 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ライセンスの全文を表示します"
+            "value" : "ライセンスの全文を見る"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "라이선스 전문을 봅니다"
+            "value" : "라이선스 전문 보기"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "查看授權條款全文"
+            "value" : "看授權條款全文"
           }
         }
       }
@@ -19129,13 +19117,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "なし"
+            "value" : "まだありません"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "없음"
+            "value" : "아직 없음"
           }
         },
         "zh-Hant" : {
@@ -19227,7 +19215,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "남길 클립을 아직 표시하지 않았습니다"
+            "value" : "아직 남길 클립을 표시하지 않았습니다"
           }
         },
         "zh-Hant" : {
@@ -19441,13 +19429,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "この手順はここではできません。コンピュータをペアリングすれば、コンピュータに任せられます"
+            "value" : "この手順はここではできません。コンピュータをペアリングすれば、コンピュータに送れます"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 단계는 여기서 할 수 없습니다. 컴퓨터를 페어링하면 컴퓨터에 맡길 수 있습니다"
+            "value" : "이 단계는 여기서 할 수 없습니다. 컴퓨터를 페어링하면 컴퓨터에 보낼 수 있습니다"
           }
         },
         "zh-Hant" : {
@@ -19487,13 +19475,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "この手順はここではできません。サーバに任せてください"
+            "value" : "この手順はここではできません。サーバに送ってください"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 단계는 여기서 할 수 없으니 서버에 맡기세요"
+            "value" : "이 단계는 여기서 할 수 없으니 서버에 보내세요"
           }
         },
         "zh-Hant" : {
@@ -19533,13 +19521,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "この手順はここではできません。コンピュータに任せてください"
+            "value" : "この手順はここではできません。コンピュータに送ってください"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 단계는 여기서 할 수 없으니 컴퓨터에 맡기세요"
+            "value" : "이 단계는 여기서 할 수 없으니 컴퓨터에 보내세요"
           }
         },
         "zh-Hant" : {
@@ -20315,7 +20303,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "今回の書き出しはうまくいきませんでした"
+            "value" : "今回の書き出しはできませんでした"
           }
         },
         "ko" : {
@@ -20499,13 +20487,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ここではライブ配信を録画できません。サーバに任せてから、Web ページで「今から録画」をクリックしてください"
+            "value" : "ここではライブ配信を録画できません。サーバに送ってから、Web ページで「今から録画」をクリックしてください"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "여기서는 라이브 방송을 녹화할 수 없습니다. 서버에 맡긴 다음 웹 페이지에서 ‘지금부터 녹화’를 클릭하세요"
+            "value" : "여기서는 라이브 방송을 녹화할 수 없습니다. 서버에 보낸 다음 웹 페이지에서 ‘지금부터 녹화’를 클릭하세요"
           }
         },
         "zh-Hant" : {
@@ -20545,13 +20533,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ここではライブ配信を録画できません。コンピュータに任せてから、コンピュータで「今から録画」をクリックしてください"
+            "value" : "ここではライブ配信を録画できません。コンピュータに送ってから、コンピュータで「今から録画」をクリックしてください"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "여기서는 라이브 방송을 녹화할 수 없습니다. 컴퓨터에 맡긴 다음 컴퓨터에서 ‘지금부터 녹화’를 클릭하세요"
+            "value" : "여기서는 라이브 방송을 녹화할 수 없습니다. 컴퓨터에 보낸 다음 컴퓨터에서 ‘지금부터 녹화’를 클릭하세요"
           }
         },
         "zh-Hant" : {
@@ -20591,13 +20579,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ここではサインインできません。サーバに任せてください"
+            "value" : "ここではサインインできません。サーバに送ってください"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "여기서는 로그인할 수 없으니 서버에 맡기세요"
+            "value" : "여기서는 로그인할 수 없으니 서버에 보내세요"
           }
         },
         "zh-Hant" : {
@@ -20637,13 +20625,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ここではこのページを読み込めません。コンピュータをペアリングすれば、コンピュータに任せられます"
+            "value" : "ここではこのページを読み込めません。コンピュータをペアリングすれば、コンピュータに送れます"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "여기서는 이 페이지를 읽을 수 없습니다. 컴퓨터를 페어링하면 컴퓨터에 맡길 수 있습니다"
+            "value" : "여기서는 이 페이지를 읽을 수 없습니다. 컴퓨터를 페어링하면 컴퓨터에 보낼 수 있습니다"
           }
         },
         "zh-Hant" : {
@@ -20925,7 +20913,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "連線"
+            "value" : "連接"
           }
         }
       }
@@ -20971,7 +20959,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "連線到%@？"
+            "value" : "連接%@？"
           }
         }
       }
@@ -21373,13 +21361,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "字幕（行ごと）"
+            "value" : "行ごとの字幕"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "자막(줄 단위)"
+            "value" : "줄별 자막"
           }
         },
         "zh-Hant" : {
@@ -21512,13 +21500,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ペアリングすると、%@のリンクをコンピュータに任せてダウンロードでき、コンピュータのライブラリも見られます"
+            "value" : "ペアリングすると、%@のリンクをコンピュータに送ってダウンロードでき、コンピュータのライブラリも見られます"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "페어링하면 %@에 있는 링크를 컴퓨터에 맡겨 다운로드할 수 있고, 컴퓨터의 라이브러리도 볼 수 있습니다"
+            "value" : "페어링하면 %@에 있는 링크를 컴퓨터에 보내 다운로드할 수 있고, 컴퓨터의 라이브러리도 볼 수 있습니다"
           }
         },
         "zh-Hant" : {
@@ -22341,13 +22329,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "（編集）"
+            "value" : "（カット）"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : " (편집)"
+            "value" : " (자름)"
           }
         },
         "zh-Hant" : {
