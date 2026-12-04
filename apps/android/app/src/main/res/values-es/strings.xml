@@ -85,7 +85,7 @@
 
   <!-- 长按菜单（BRIEF 2.5：和左滑操作一致） -->
   <string name="ctx_on_mac">Descargar en el equipo</string>
-  <string name="ctx_on_phone">Descargar en el teléfono</string>
+  <string name="ctx_on_phone">Descargar en este teléfono</string>
   <string name="ctx_copy_link">Copiar enlace</string>
   <string name="ctx_on_server">Descargar en el servidor</string>
   <string name="ctx_copy_error">Copiar detalles del error</string>
@@ -163,8 +163,8 @@
   <string name="fail_live_hand">Aquí no se pueden grabar directos. Envíalo al equipo y luego haz clic allí en “Grabar desde ahora”</string>
   <string name="fail_live_hand_server">Aquí no se pueden grabar directos. Envíalo al servidor y luego haz clic en “Grabar desde ahora” en su página web</string>
   <string name="fail_live_pair_hint">Aquí no se pueden grabar directos. Vincula un equipo para grabar en él</string>
-  <string name="fail_tool_there">Un componente de Captae Engine del equipo tiene un problema. Abre los ajustes de Captae en el equipo para revisarlo y vuelve a intentarlo</string>
-  <string name="fail_tool_there_server">Un componente de Captae Engine del servidor tiene un problema. Revisa los registros del servidor y vuelve a intentarlo</string>
+  <string name="fail_tool_there">Hay un problema con un componente de Captae Engine en el equipo. Abre los ajustes de Captae en el equipo para revisarlo y vuelve a intentarlo</string>
+  <string name="fail_tool_there_server">Hay un problema con un componente de Captae Engine en el servidor. Revisa los registros del servidor y vuelve a intentarlo</string>
   <!-- 剩余时间（桌面端 format.ts dur） -->
   <string name="dur_hm">%1$d h %2$d min</string>
   <string name="dur_ms">%1$d min %2$d s</string>

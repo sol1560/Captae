@@ -170,8 +170,8 @@
   <string name="fail_live_hand">Live streams can’t be recorded here. Send it to the computer, then choose Record from Now there</string>
   <string name="fail_live_hand_server">Live streams can’t be recorded here. Send it to the server, then choose Record from Now on its web page</string>
   <string name="fail_live_pair_hint">Live streams can’t be recorded here. Pair a computer to record on it</string>
-  <string name="fail_tool_there">A Captae Engine component on the computer has a problem. Check Captae’s settings on the computer, then retry</string>
-  <string name="fail_tool_there_server">A Captae Engine component on the server has a problem. Check the server’s logs, then retry</string>
+  <string name="fail_tool_there">Something’s wrong with a Captae Engine component on the computer. Check Captae’s settings on the computer, then retry</string>
+  <string name="fail_tool_there_server">Something’s wrong with a Captae Engine component on the server. Check the server’s logs, then retry</string>
   <!-- 剩余时间（桌面端 format.ts dur） -->
   <string name="dur_hm">%1$d h %2$d min</string>
   <string name="dur_ms">%1$d min %2$d s</string>

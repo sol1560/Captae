@@ -85,7 +85,7 @@
 
   <!-- 长按菜单（BRIEF 2.5：和左滑操作一致） -->
   <string name="ctx_on_mac">Télécharger sur l’ordinateur</string>
-  <string name="ctx_on_phone">Télécharger sur le téléphone</string>
+  <string name="ctx_on_phone">Télécharger sur votre téléphone</string>
   <string name="ctx_copy_link">Copier le lien</string>
   <string name="ctx_on_server">Télécharger sur le serveur</string>
   <string name="ctx_copy_error">Copier les détails de l’erreur</string>
@@ -163,8 +163,8 @@
   <string name="fail_live_hand">Impossible d’enregistrer un direct ici. Envoyez-le à l’ordinateur, puis, sur l’ordinateur, cliquez sur «\u00A0Enregistrer dès maintenant\u00A0»</string>
   <string name="fail_live_hand_server">Impossible d’enregistrer un direct ici. Envoyez-le au serveur, puis cliquez sur «\u00A0Enregistrer dès maintenant\u00A0» sur sa page web</string>
   <string name="fail_live_pair_hint">Impossible d’enregistrer un direct ici. Jumelez un ordinateur pour l’enregistrer sur celui-ci</string>
-  <string name="fail_tool_there">Un composant de Captae Engine a un problème sur l’ordinateur. Vérifiez les réglages de Captae sur l’ordinateur, puis réessayez</string>
-  <string name="fail_tool_there_server">Un composant de Captae Engine a un problème sur le serveur. Consultez les journaux du serveur, puis réessayez</string>
+  <string name="fail_tool_there">Problème avec un composant de Captae Engine sur l’ordinateur. Vérifiez les réglages de Captae sur l’ordinateur, puis réessayez</string>
+  <string name="fail_tool_there_server">Problème avec un composant de Captae Engine sur le serveur. Consultez les journaux du serveur, puis réessayez</string>
   <!-- 剩余时间（桌面端 format.ts dur） -->
   <string name="dur_hm">%1$d\u00A0h %2$d\u00A0min</string>
   <string name="dur_ms">%1$d\u00A0min %2$d\u00A0s</string>

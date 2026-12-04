@@ -82,7 +82,7 @@
 
   <!-- 长按菜单（BRIEF 2.5：和左滑操作一致） -->
   <string name="ctx_on_mac">Auf dem Computer herunterladen</string>
-  <string name="ctx_on_phone">Auf dem Smartphone herunterladen</string>
+  <string name="ctx_on_phone">Auf diesem Smartphone herunterladen</string>
   <string name="ctx_copy_link">Link kopieren</string>
   <string name="ctx_on_server">Auf dem Server herunterladen</string>
   <string name="ctx_copy_error">Fehlerdetails kopieren</string>
@@ -160,8 +160,8 @@
   <string name="fail_live_hand">Livestreams lassen sich hier nicht aufnehmen. Sende ihn an den Computer und klicke dort auf „Ab jetzt aufnehmen“</string>
   <string name="fail_live_hand_server">Livestreams lassen sich hier nicht aufnehmen. Sende ihn an den Server und klicke dann auf dessen Webseite auf „Ab jetzt aufnehmen“</string>
   <string name="fail_live_pair_hint">Livestreams lassen sich hier nicht aufnehmen. Kopple einen Computer, um dort aufzunehmen</string>
-  <string name="fail_tool_there">Eine Komponente von Captae Engine auf dem Computer hat ein Problem. Prüfe dort die Einstellungen von Captae und versuche es dann erneut</string>
-  <string name="fail_tool_there_server">Eine Komponente von Captae Engine auf dem Server hat ein Problem. Sieh in die Protokolle des Servers und versuche es dann erneut</string>
+  <string name="fail_tool_there">Problem mit einer Komponente von Captae Engine auf dem Computer. Prüfe dort die Einstellungen von Captae und versuche es dann erneut</string>
+  <string name="fail_tool_there_server">Problem mit einer Komponente von Captae Engine auf dem Server. Sieh in die Protokolle des Servers und versuche es dann erneut</string>
   <!-- 剩余时间（桌面端 format.ts dur） -->
   <string name="dur_hm">%1$d h %2$d min</string>
   <string name="dur_ms">%1$d min %2$d s</string>
