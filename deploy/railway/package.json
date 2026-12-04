@@ -1,0 +1,9 @@
+{
+  "name": "captae-railway",
+  "private": true,
+  "description": "Only what the Railway CLI needs to evaluate railway.ts (Infrastructure as Code). Not part of the app.",
+  "type": "module",
+  "devDependencies": {
+    "railway": "^3.12.0"
+  }
+}
