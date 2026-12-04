@@ -88,7 +88,7 @@ extension AnyTransition {
     return .asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)), removal: out)
   }
 
-  /// 图标互换（c7）：先出后进，缩到 .5 + 4pt 模糊。减少动效时只淡入淡出
+  /// 图标互换（c7）：缩到 .5 + 4pt 模糊，进出同时（规范写的是先出后进；100ms 里先后几乎看不出，留着的理由在 docs/MOTION.md 4.1 的偏差表）。减少动效时只淡入淡出
   static func iconSwap(reduce: Bool) -> AnyTransition {
     if reduce { return .opacity }
     return .opacity.combined(with: .scale(scale: 0.5)).combined(with: .modifier(active: Blur(radius: 4), identity: Blur(radius: 0)))
