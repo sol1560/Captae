@@ -534,7 +534,7 @@ The situation assumed: the server is on the public internet and has one owner. A
 | Make the server read your local network or a cloud host's metadata | It decides after resolving to an IP and checks again after redirects; addresses supplied by the browser extension are always blocked. The owner can lift this for tasks they add themselves under Settings › Network |
 | Have a downloaded file misbehave in your browser | Saved web pages are served in a sandbox (no access to your session); every other type that could run as a page is served as a download |
 | Break the server with uploads | Only video, audio and images are accepted, with size limits; only the last segment of the file name is used; partial uploads are deleted |
-| Use a leaked extension token | The token can only do the four things in the previous section, and it can be listed and disconnected |
+| Use a leaked extension token | The token can only do the five things in the previous section, and it can be listed and disconnected |
 | Use a leaked phone token | The token can only do what [Connecting your phone](#phone) lists (no settings, no deleting, no sign-ins), and it can be listed and removed; the pairing QR code expires after ten minutes, works once, and wrong guesses are rate-limited |
 | Find passwords in logs or pages | The contents of site sign-ins never go to the log or back to the page; the proxy password is returned to the page as `***` |
 
