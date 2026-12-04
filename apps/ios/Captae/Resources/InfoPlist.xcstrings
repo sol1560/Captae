@@ -7,7 +7,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zum Koppeln: scannt den QR-Code, den Captae auf deinem Computer anzeigt (Einstellungen › Smartphones), oder den auf der Webseite deines eigenen Captae-Servers."
+            "value" : "Captae scannt damit zum Koppeln den QR-Code, den Captae auf deinem Computer unter „Einstellungen › Smartphones“ anzeigt, oder den auf der Webseite deines eigenen Captae-Servers."
           }
         },
         "en" : {
@@ -19,13 +19,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para vincular: escanea el código QR que muestra Captae en tu equipo (Ajustes › Teléfonos) o el de la página web de tu propio servidor de Captae."
+            "value" : "Captae usa la cámara para vincularse: escanea el código QR de “Ajustes › Teléfonos” en Captae en tu equipo, o el de la página web de tu propio servidor de Captae."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pour le jumelage : scanner le code QR affiché par Captae sur votre ordinateur (Réglages › Téléphones) ou sur la page web de votre propre serveur Captae."
+            "value" : "Captae utilise l’appareil photo pour le jumelage : il scanne le code QR affiché dans « Réglages › Téléphones » de Captae sur votre ordinateur, ou sur la page web de votre propre serveur Captae."
           }
         },
         "ja" : {
@@ -60,7 +60,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Findet Captae auf deinem Computer im selben WLAN, damit du Downloads dorthin senden und seine Mediathek ansehen kannst."
+            "value" : "Captae sucht im selben WLAN nach Captae auf deinem Computer, damit du Downloads dorthin senden und dessen Mediathek ansehen kannst."
           }
         },
         "en" : {
@@ -72,13 +72,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para encontrar Captae en tu equipo dentro de la misma red Wi-Fi, enviarle descargas y ver su Biblioteca."
+            "value" : "Captae busca Captae en tu equipo dentro de la misma red Wi-Fi, para enviarle descargas y ver su Biblioteca."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pour trouver Captae sur votre ordinateur, sur le même réseau Wi-Fi, lui confier des téléchargements et consulter sa Bibliothèque."
+            "value" : "Captae recherche Captae sur votre ordinateur, sur le même réseau Wi-Fi, pour lui confier des téléchargements et consulter sa Bibliothèque."
           }
         },
         "ja" : {
@@ -113,7 +113,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Speichert heruntergeladene Videos und Bilder in deiner Fotomediathek."
+            "value" : "Captae speichert heruntergeladene Videos und Bilder in „Fotos“."
           }
         },
         "en" : {
@@ -125,13 +125,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para guardar en Fotos los vídeos y las imágenes que descargues."
+            "value" : "Captae guarda en Fotos los vídeos y las imágenes que descargas."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pour enregistrer dans Photos les vidéos et images téléchargées."
+            "value" : "Captae enregistre dans Photos les vidéos et images téléchargées."
           }
         },
         "ja" : {

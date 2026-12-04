@@ -116,6 +116,21 @@ targets:
         embed: true
       - target: CaptaeLive
         embed: true
+    preBuildScripts:
+      # 系统选定一种语言以后只查那一种：某种语言缺一条时显示的是键（中文），不会退回英文。所以发出去的包 8 种语言必须条条都有。
+      # 只拦 Release；Debug 不拦，开发时可以先只写中文和英文。docs/DESIGN.md 18.10「iOS 的语言」
+      - name: 检查文字表
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(SRCROOT)/scripts/check-strings.py
+          - $(SRCROOT)/Captae/Resources/Localizable.xcstrings
+          - $(SRCROOT)/Captae/Resources/InfoPlist.xcstrings
+        script: |
+          [ "$CONFIGURATION" = Release ] || exit 0
+          out="$(/usr/bin/python3 "${SRCROOT}/scripts/check-strings.py" 2>&1)" && exit 0
+          echo "$out" | tail -40
+          echo "error: 文字表没翻齐或者有对不上的（上面是最后 40 条）。运行 python3 apps/ios/scripts/check-strings.py 看全部，补齐以后再编 Release"
+          exit 1
     entitlements:
       path: Captae/Captae.entitlements
       properties:

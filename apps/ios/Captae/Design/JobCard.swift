@@ -243,7 +243,7 @@ struct JobCard: View {
         WellSegments(
           items: j.vars.enumerated().map { k, v in .init(value: k, title: v.p, detail: Fmt.mb(v.mb)) },
           selection: Binding(get: { choice }, set: { choice = $0; onAction(.pick($0)) }),
-          label: "清晰度"
+          label: String(localized: "清晰度")
         )
         HStack(spacing: 7) {
           PickCountdown(

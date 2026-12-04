@@ -1206,7 +1206,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%2$@ automatiquement dans %1$lld s"
+            "value" : "%2$@ dans %1$lld s"
           }
         },
         "ja" : {
@@ -1757,7 +1757,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MKV · Beste Qualität"
+            "value" : "MKV · Beste"
           }
         },
         "en" : {
@@ -1775,7 +1775,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MKV · Meilleure qualité"
+            "value" : "MKV · Qualité max"
           }
         },
         "ja" : {
@@ -1807,7 +1807,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MP4 · Beste Qualität"
+            "value" : "MP4 · Beste"
           }
         },
         "en" : {
@@ -1825,7 +1825,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "MP4 · Meilleure qualité"
+            "value" : "MP4 · Qualité max"
           }
         },
         "ja" : {
@@ -1946,7 +1946,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "WebM · Beste Qualität"
+            "value" : "WebM · Beste"
           }
         },
         "en" : {
@@ -1964,7 +1964,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "WebM · Meilleure qualité"
+            "value" : "WebM · Qualité max"
           }
         },
         "ja" : {
@@ -3387,7 +3387,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Keine Neukodierung. Die Originaldatei bleibt unverändert"
+            "value" : "Ohne Neukodierung, Original bleibt"
           }
         },
         "en" : {
@@ -3399,25 +3399,25 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sin recodificar. El archivo original no se modifica"
+            "value" : "Sin recodificar; el original no cambia"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sans réencodage. Le fichier d’origine n’est pas modifié"
+            "value" : "Sans réencodage, original intact"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "再エンコードなし。元のファイルはそのままです"
+            "value" : "再エンコードなし。元ファイルはそのまま"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "다시 인코딩하지 않으며, 원본 파일은 그대로 둡니다"
+            "value" : "다시 인코딩 안 함, 원본 파일 유지"
           }
         },
         "zh-Hant" : {
@@ -3433,7 +3433,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Keine Neukodierung. An den Übergängen stockt es kurz"
+            "value" : "Ohne Neukodierung, Schnitte stocken kurz"
           }
         },
         "en" : {
@@ -3445,25 +3445,25 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sin recodificar. En las uniones hay una pequeña pausa"
+            "value" : "Sin recodificar; pausa en las uniones"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sans réencodage. Une courte pause aux raccords"
+            "value" : "Sans réencodage, pause aux raccords"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "再エンコードなし。つなぎ目で一瞬止まります"
+            "value" : "再エンコードなし。つなぎ目で一瞬停止"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "다시 인코딩하지 않으며, 이어 붙인 부분에서 잠깐 멈춥니다"
+            "value" : "다시 인코딩 안 함, 이음매에서 잠깐 멈춤"
           }
         },
         "zh-Hant" : {
@@ -3663,7 +3663,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aus Fotos wählen"
+            "value" : "Aus Fotos"
           }
         },
         "en" : {
@@ -3681,7 +3681,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choisir dans Photos"
+            "value" : "Depuis Photos"
           }
         },
         "ja" : {
@@ -5427,13 +5427,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "終了"
+            "value" : "〜"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "종료"
+            "value" : "~"
           }
         },
         "zh-Hant" : {
@@ -5771,7 +5771,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ausschnitt entfernen"
+            "value" : "Entfernen"
           }
         },
         "en" : {
@@ -5783,13 +5783,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quitar este fragmento"
+            "value" : "Quitar"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Retirer cet extrait"
+            "value" : "Retirer"
           }
         },
         "ja" : {
@@ -6117,7 +6117,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Download abbrechen"
+            "value" : "Abbrechen"
           }
         },
         "en" : {
@@ -6135,13 +6135,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Annuler le téléchargement"
+            "value" : "Annuler"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ダウンロードをキャンセル"
+            "value" : "キャンセル"
           }
         },
         "ko" : {
@@ -6714,7 +6714,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "可以再試一次；按住這一則可以拷貝錯誤訊息"
+            "value" : "可以再試一次；按住這一項可以拷貝錯誤訊息"
           }
         }
       }
@@ -7646,7 +7646,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ziehe in der Zeitleiste einen Ausschnitt auf oder lösche ein paar Zeilen"
+            "value" : "Ausschnitt aufziehen oder Zeilen löschen"
           }
         },
         "en" : {
@@ -7658,25 +7658,25 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Arrastra en la línea de tiempo para marcar un fragmento, o elimina algunas líneas"
+            "value" : "Marca un fragmento o elimina líneas"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Faites glisser sur la timeline pour marquer un extrait, ou supprimez quelques lignes"
+            "value" : "Marquez un extrait ou supprimez des lignes"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "タイムラインをドラッグして範囲を指定するか、行をいくつか削除してください"
+            "value" : "範囲をドラッグするか、行を削除"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "타임라인에서 드래그해 구간을 표시하거나 줄을 몇 개 삭제하세요"
+            "value" : "구간을 드래그하거나 줄을 삭제하세요"
           }
         },
         "zh-Hant" : {
@@ -10117,7 +10117,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ペアリング済みのコンピュータとサーバ"
+            "value" : "ペアリング済み"
           }
         },
         "ko" : {
@@ -10268,6 +10268,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "開放原始碼授權"
+          }
+        }
+      }
+    },
+    "影片 › Captae" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filme › Captae"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Movies › Captae"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Películas › Captae"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vidéos › Captae"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ムービー › Captae"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "동영상 › Captae"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "影片 › Captae"
           }
         }
       }
@@ -12530,7 +12576,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mettre en pause"
+            "value" : "Pause"
           }
         },
         "ja" : {
@@ -15473,7 +15519,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "今"
+            "value" : "現在"
           }
         },
         "ko" : {
@@ -15863,7 +15909,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der Computer ist offline. Exportieren geht, sobald er wieder verbunden ist"
+            "value" : "Computer offline, Export nach Verbindung"
           }
         },
         "en" : {
@@ -15875,25 +15921,25 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El equipo no está en línea. Podrás exportar cuando se conecte"
+            "value" : "Sin conexión; exporta cuando se conecte"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L’ordinateur est hors ligne. L’export sera possible dès qu’il sera connecté"
+            "value" : "Hors ligne : export dès la reconnexion"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "コンピュータがオフラインです。接続すると書き出せます"
+            "value" : "オフライン。接続後に書き出せます"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "컴퓨터가 오프라인입니다. 연결되면 내보낼 수 있습니다"
+            "value" : "컴퓨터 오프라인, 연결되면 내보낼 수 있음"
           }
         },
         "zh-Hant" : {
@@ -17328,7 +17374,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Collez un lien de vidéo, de musique ou d’image"
+            "value" : "Collez un lien vidéo, musique ou image"
           }
         },
         "ja" : {
@@ -17356,7 +17402,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Link einsetzen und herunterladen"
+            "value" : "Link einsetzen"
           }
         },
         "en" : {
@@ -17368,19 +17414,19 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pegar enlace para descargar"
+            "value" : "Pegar un enlace"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Coller un lien pour télécharger"
+            "value" : "Coller un lien"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "リンクをペーストしてダウンロード"
+            "value" : "リンクをペースト"
           }
         },
         "ko" : {
@@ -17460,7 +17506,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Preciso al fotograma. Requiere recodificar"
+            "value" : "Preciso al fotograma; recodifica"
           }
         },
         "fr" : {
@@ -17472,13 +17518,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "フレーム単位で正確。再エンコードが必要です"
+            "value" : "フレーム単位で正確。再エンコードあり"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프레임 단위로 정확합니다. 다시 인코딩해야 합니다"
+            "value" : "프레임 단위로 정확, 다시 인코딩 필요"
           }
         },
         "zh-Hant" : {
@@ -18783,7 +18829,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mit 6-stelligem Code koppeln"
+            "value" : "Code eingeben"
           }
         },
         "en" : {
@@ -18795,19 +18841,19 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vincular con el código de 6 dígitos"
+            "value" : "Escribir código"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Jumeler avec le code à 6 chiffres"
+            "value" : "Saisir le code"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "6 桁の数字でペアリング"
+            "value" : "コードを入力"
           }
         },
         "ko" : {
@@ -19913,7 +19959,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這台%@只下載直接連結和 M3U8，這一則留著等電腦"
+            "value" : "這台%@只下載直接連結和 M3U8，這一項留著等電腦"
           }
         }
       }
@@ -20143,7 +20189,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這則在%@上無法播放"
+            "value" : "這個項目在%@上無法播放"
           }
         }
       }
@@ -20189,7 +20235,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這則素材沒有字幕。時間軸上照樣可以標出要留的幾段"
+            "value" : "這個素材沒有字幕。時間軸上照樣可以標出要留的幾段"
           }
         }
       }
@@ -20235,7 +20281,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這則素材還沒有字幕。在電腦上產生以後，這裡可以依句子剪輯"
+            "value" : "這個素材還沒有字幕。在電腦上產生以後，這裡可以依句子剪輯"
           }
         }
       }
@@ -20401,7 +20447,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible d’enregistrer un direct ici. Jumelez un ordinateur pour l’enregistrer dessus"
+            "value" : "Impossible d’enregistrer un direct ici. Jumelez un ordinateur pour l’enregistrer sur celui-ci"
           }
         },
         "ja" : {
@@ -20493,7 +20539,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible d’enregistrer un direct ici. Envoyez-le à l’ordinateur, puis cliquez dessus sur « Enregistrer dès maintenant »"
+            "value" : "Impossible d’enregistrer un direct ici. Envoyez-le à l’ordinateur, puis, sur l’ordinateur, cliquez sur « Enregistrer dès maintenant »"
           }
         },
         "ja" : {
@@ -21155,7 +21201,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "選一則素材"
+            "value" : "選一個素材"
           }
         }
       }
@@ -21598,7 +21644,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Jumelez un ordinateur et connectez-vous à %@ dessus pour pouvoir télécharger"
+            "value" : "Jumelez un ordinateur, puis connectez-vous à %@ sur celui-ci pour télécharger"
           }
         },
         "ja" : {
@@ -22031,6 +22077,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "附近的電腦"
+          }
+        }
+      }
+    },
+    "音乐 › Captae" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Musik › Captae"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Music › Captae"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Música › Captae"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Musique › Captae"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ミュージック › Captae"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음악 › Captae"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音樂 › Captae"
           }
         }
       }
