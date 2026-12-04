@@ -20,8 +20,8 @@
     "other": "<b>{n}</b> Zeilen ausgewählt"
   },
   "这几句一共 {time}": "Insgesamt {time}",
-  "删掉选中的": "Auswahl löschen",
-  "只留选中的": "Nur Auswahl behalten",
+  "删掉选中的": "Löschen",
+  "只留选中的": "Nur diese",
   "还没有标出片段": "Noch keine Ausschnitte markiert",
   "在时间轴上拖一下标出一段；或者播到想要的地方，按 {i} 标起点、{o} 标终点。可以标很多段": "Ziehe auf der Zeitleiste, um einen Ausschnitt zu markieren. Oder spiele bis zur gewünschten Stelle und drücke {i} für den Anfang und {o} für das Ende. Du kannst beliebig viele markieren",
   "标出的片段": "Markierte Ausschnitte",

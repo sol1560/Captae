@@ -108,7 +108,8 @@ export function reportError(msg: string) {
   fetch("/api/js_log", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ level: "error", msg: msg.slice(0, 2000) }), credentials: "same-origin" }).catch(() => undefined);
 }
 
-addEventListener("error", (e) => reportError(`${e.message} @ ${(e.filename || "").split("/").pop()}:${e.lineno}`));
+// 「ResizeObserver loop…」不是错（见 lib/bridge.ts 同一处的说明），不写进服务器的日志
+addEventListener("error", (e) => /^ResizeObserver loop/.test(e.message) || reportError(`${e.message} @ ${(e.filename || "").split("/").pop()}:${e.lineno}`));
 addEventListener("unhandledrejection", (e) => reportError("promise: " + ((e.reason && (e.reason.stack || e.reason)) ?? "")));
 
 /** 复制文字：浏览器的剪贴板接口（要 https 或 localhost） */

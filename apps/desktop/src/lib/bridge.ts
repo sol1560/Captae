@@ -86,7 +86,9 @@ export function reportError(msg: string) {
 }
 
 if (native) {
-  addEventListener("error", (e) => reportError(`${e.message} @ ${(e.filename || "").split("/").pop()}:${e.lineno}`));
+  // 「ResizeObserver loop completed with undelivered notifications」不是错：在回调里改了被看着的元素的大小（顶栏放不下时换成两行，shell/Topbar.tsx），
+  // 浏览器把这一次的通知挪到下一帧再发，顺带往 window 上派一条 error。不写进日志
+  addEventListener("error", (e) => /^ResizeObserver loop/.test(e.message) || reportError(`${e.message} @ ${(e.filename || "").split("/").pop()}:${e.lineno}`));
   addEventListener("unhandledrejection", (e) => reportError("promise: " + ((e.reason && (e.reason.stack || e.reason)) ?? "")));
 }
 

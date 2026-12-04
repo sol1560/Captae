@@ -20,8 +20,8 @@
     "other": "<b>{n}</b> líneas seleccionadas"
   },
   "这几句一共 {time}": "{time} en total",
-  "删掉选中的": "Eliminar selección",
-  "只留选中的": "Conservar solo la selección",
+  "删掉选中的": "Eliminar",
+  "只留选中的": "Solo estas",
   "还没有标出片段": "Aún no hay fragmentos marcados",
   "在时间轴上拖一下标出一段；或者播到想要的地方，按 {i} 标起点、{o} 标终点。可以标很多段": "Arrastra en la línea de tiempo para marcar un fragmento, o reproduce hasta el punto que quieras y pulsa {i} para el inicio y {o} para el fin. Puedes marcar todos los que quieras",
   "标出的片段": "Fragmentos marcados",
