@@ -95,8 +95,6 @@ export function Phones({ open }: { open: boolean }) {
             description={
               st.error ? (
                 <span className="cp-phone-err">{t("没有打开：{why}", { why: st.error })}</span>
-              ) : noHttps ? (
-                t("现在打开这一页用的地址不是 https，手机连不了：手机上的 Captae 只走加密的连接。换成 https 的地址打开，或者先给这台服务器配上 https")
               ) : WEB ? (
                 t("打开以后，配对过的手机在哪都能加下载、暂停和继续。手机改不了设置，也删不了素材")
               ) : (
@@ -107,11 +105,13 @@ export function Phones({ open }: { open: boolean }) {
             disabled={busy || noHttps}
             onChange={(e) => toggle(e.target.checked)}
           />
+          {/* 网页版、地址不是 https：开关是灰的（打不开），原因单独写一行（不跟着开关一起变灰），带一个去部署文档的链接 */}
           {noHttps && (
-            <p className="cp-phone-fw">
-              <Button variant="ghost" size="sm" onClick={() => openUrl(docHttps())}>
+            <p className="cp-phone-fw cp-phone-why">
+              {t("现在打开这一页用的地址不是 https，手机连不了：手机上的 Captae 只走加密的连接。换成 https 的地址打开，或者先给这台服务器配上 https")}{" "}
+              <button className="cp-link" onClick={() => openUrl(docHttps())}>
                 {t("怎么给服务器配上 https")}
-              </Button>
+              </button>
             </p>
           )}
           {/* 打开以后才有：macOS 防火墙开着时第一次监听会问一次，不去检测防火墙状态，直接说清楚该怎么选 */}

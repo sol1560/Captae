@@ -51,7 +51,8 @@ fun macStatus(mac: Computer): String =
 /** 菜单里电脑那一项的小字（BRIEF 2.1）：「在线」/「离线 · 上次在线 今天 14:02」 */
 @Composable
 fun macMenuStatus(mac: Computer): String =
-  if (mac.online) str(R.string.device_online) else dotJoin(str(R.string.device_offline), str(R.string.device_last_seen, mac.lastSeen))
+  if (mac.needsPairing) str(R.string.device_needs_pairing)
+  else if (mac.online) str(R.string.device_online) else dotJoin(str(R.string.device_offline), str(R.string.device_last_seen, mac.lastSeen))
 
 /**
  标题即设备菜单（Gemini「Carbon 高 ⌄」的做法）：玻璃胶囊里 状态点 + 设备名 + ⌄，下面不放第二行（状态写进菜单项的小字）。

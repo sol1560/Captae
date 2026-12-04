@@ -20,6 +20,7 @@
   <string name="device_count">%1$d 台设备</string>
   <string name="device_online">在线</string>
   <string name="device_offline">离线</string>
+  <string name="device_needs_pairing">要重新配对</string>
   <string name="device_running">正在下 %1$d 个</string>
   <string name="device_last_seen">上次在线 %1$s</string>
   <string name="device_add">添加电脑或服务器…</string>

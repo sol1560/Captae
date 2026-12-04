@@ -229,7 +229,7 @@ struct ComposerCard: View {
     }
     .buttonStyle(.circle)
     .disabled(!canSend)
-    .accessibilityLabel(target == .computer ? "发到电脑" : "开始下载")
+    .accessibilityLabel(target == .computer ? (model.computer?.kind == .server ? "发到服务器" : "发到电脑") : "开始下载")
   }
 }
 

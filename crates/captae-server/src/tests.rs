@@ -1730,6 +1730,8 @@ async fn phones_pair_with_a_one_time_value_and_stay_in_their_lane() {
     // ---- 对外地址不是 https：说明原因，开关打不开，不出二维码
     let st = owner.cmd("phone_status", json!({})).await.ok();
     assert_eq!((st["available"].as_bool(), st["reason"].as_str(), st["running"].as_bool()), (Some(false), Some("http"), Some(false)));
+    let (name, origin) = (st["name"].as_str().unwrap_or_default(), st["origin"].as_str().unwrap_or_default());
+    assert!(origin.starts_with("http://") && !name.is_empty() && origin.strip_prefix("http://") == Some(name), "名字是主机名，不带协议：{st}");
     assert_eq!(owner.cmd("phone_enable", json!({"on": true})).await.status, 400);
     assert_eq!(owner.cmd("phone_pairing", json!({})).await.status, 400);
     assert!(!t.srv.phones.enabled());

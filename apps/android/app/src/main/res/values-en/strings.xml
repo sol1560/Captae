@@ -10,6 +10,7 @@
   <string name="device_count">%1$d devices</string>
   <string name="device_online">Online</string>
   <string name="device_offline">Offline</string>
+  <string name="device_needs_pairing">Needs pairing again</string>
   <string name="device_running">Downloading %1$d</string>
   <string name="device_last_seen">Last online %1$s</string>
   <string name="device_add">Add Computer or Server…</string>

@@ -650,6 +650,16 @@
     },
     "去配对" : {},
     "发到" : {},
+    "发到服务器" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send to Server"
+          }
+        }
+      }
+    },
     "发到电脑" : {},
     "发现到 %lld 台" : {},
     "取消" : {},
@@ -2197,6 +2207,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Needs pairing again"
+          }
+        }
+      }
+    },
+    "要重新配对：在「管理设备」里重新扫服务器网页上的二维码" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pair again: in Manage Devices, scan the QR code on the server’s web page again"
+          }
+        }
+      }
+    },
+    "要重新配对：在「管理设备」里重新扫电脑上的二维码" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pair again: in Manage Devices, scan the QR code on the computer again"
           }
         }
       }

@@ -306,7 +306,8 @@ impl Phones {
             "reason": if ctx.secure { Value::Null } else { json!("http") },
             "running": enabled && ctx.secure,
             "origin": ctx.origin,
-            "name": proto::server_host(&ctx.origin),
+            // 主机名（对外地址去掉协议那一段；http 的地址也一样去掉）
+            "name": ctx.origin.split_once("://").map(|x| x.1).unwrap_or(&ctx.origin),
             "hosts": [],
             "devices": devices,
         })
