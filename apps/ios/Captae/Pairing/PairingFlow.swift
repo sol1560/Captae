@@ -211,7 +211,7 @@ struct PairCodeView: View {
             .padding(.top, 22)
             .transition(.statusSwap(reduce: reduce))
         } else {
-          Text("在电脑上打开 Captae › 设置 › 手机，打开「让手机连接」就能看到")
+          Text("在电脑上打开 Captae › 设置 › 手机，打开「让手机连接这台电脑」就能看到")
             .font(.cpMeta)
             .foregroundStyle(Palette.ink3)
             .multilineTextAlignment(.center)

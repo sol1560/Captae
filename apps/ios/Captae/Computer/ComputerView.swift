@@ -93,8 +93,8 @@ struct ComputerView: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         VStack(alignment: .leading, spacing: 12) {
-          // 第 1 步里的「设置 › 手机」「让手机连接」是电脑上的名字，iPad 上也这么写
-          StepLine(n: 1, text: String(localized: "在电脑上打开 Captae › 设置 › 手机，打开「让手机连接」"))
+          // 第 1 步里的「设置 › 手机」「让手机连接这台电脑」是电脑上的名字，iPad 上也这么写
+          StepLine(n: 1, text: String(localized: "在电脑上打开 Captae › 设置 › 手机，打开「让手机连接这台电脑」"))
           StepLine(n: 2, text: ThisDevice.line { String(localized: "用这台\($0)扫电脑上的二维码") })
           StepLine(n: 3, text: String(localized: "好了。以后打开 Captae 会自动连上"))
         }

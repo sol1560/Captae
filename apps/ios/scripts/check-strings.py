@@ -71,6 +71,14 @@ def check_entry(name: str, key: str, entry: dict, langs: list[str], problems: li
     if not CJK.search(source):
         return False
     want = specs(source)
+    # 英文（开发语言）按数量分了写法的条目，简体中文要自己有一条：按数量分的那种查不到时系统会退到开发语言，
+    # 不像普通条目那样显示键本身，简体中文界面里就成了英文（1.0 第 5 阶段 E1 实测：「3 segments · 4:52 total」）
+    if "variations" in locs.get("en", {}):
+        own = locs.get("zh-Hans", {}).get("stringUnit", {})
+        if own.get("state") != "translated" or not own.get("value", "").strip():
+            problems.append(f"{name} 英文按数量分了，简体中文要自己写一条（state 是 translated）：{key!r}")
+        elif specs(own["value"]) != specs(key):
+            problems.append(f"{name} zh-Hans 占位符和键对不上：{key!r} => {own['value']!r}")
     for lang in langs:
         if lang not in locs:
             problems.append(f"{name} 缺 {lang}：{key!r}")

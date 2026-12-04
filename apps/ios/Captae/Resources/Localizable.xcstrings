@@ -233,7 +233,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Videos von %@ werden auf dem Computer geladen"
+            "value" : "Videos von %@ werden auf dem Computer heruntergeladen"
           }
         },
         "en" : {
@@ -279,7 +279,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Videos von %@ werden auf dem Computer geladen, daher wird jetzt an den Computer gesendet"
+            "value" : "Videos von %@ werden auf dem Computer heruntergeladen, daher wird jetzt an den Computer gesendet"
           }
         },
         "en" : {
@@ -381,7 +381,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Videos von %@ werden auf dem Server geladen"
+            "value" : "Videos von %@ werden auf dem Server heruntergeladen"
           }
         },
         "en" : {
@@ -427,7 +427,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Videos von %@ werden auf dem Computer geladen"
+            "value" : "Videos von %@ werden auf dem Computer heruntergeladen"
           }
         },
         "en" : {
@@ -519,7 +519,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ (Schnitt)"
+            "value" : "%@ (gekürzt)"
           }
         },
         "en" : {
@@ -531,13 +531,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ (edición)"
+            "value" : "%@ (recortado)"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ (montage)"
+            "value" : "%@ (rogné)"
           }
         },
         "ja" : {
@@ -680,9 +680,21 @@
           }
         },
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld downloads"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld download"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld downloads"
+                }
+              }
+            }
           }
         },
         "es" : {
@@ -731,6 +743,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "다운로드 %lld개"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个任务"
           }
         },
         "zh-Hant" : {
@@ -814,9 +832,21 @@
           }
         },
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld lines"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld line"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld lines"
+                }
+              }
+            }
           }
         },
         "es" : {
@@ -867,6 +897,12 @@
             "value" : "%lld줄"
           }
         },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 句"
+          }
+        },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
@@ -896,9 +932,21 @@
           }
         },
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld lines · tap a line to jump there"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld line · tap a line to jump there"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld lines · tap a line to jump there"
+                }
+              }
+            }
           }
         },
         "es" : {
@@ -947,6 +995,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld줄 · 줄을 탭하면 그 위치로 이동"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 句 · 点一句跳到那里"
           }
         },
         "zh-Hant" : {
@@ -1024,9 +1078,21 @@
           }
         },
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld devices"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld device"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld devices"
+                }
+              }
+            }
           }
         },
         "es" : {
@@ -1075,6 +1141,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "기기 %lld대"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 台设备"
           }
         },
         "zh-Hant" : {
@@ -1206,7 +1278,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%2$@ dans %1$lld s"
+            "value" : "%2$@ automatiquement dans %1$lld s"
           }
         },
         "ja" : {
@@ -1256,9 +1328,21 @@
           }
         },
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld items"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items"
+                }
+              }
+            }
           }
         },
         "es" : {
@@ -1307,6 +1391,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld개 항목"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 项"
           }
         },
         "zh-Hant" : {
@@ -1998,7 +2088,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Works with YouTube, Bilibili, X, TikTok and thousands more sites, plus M3U8 and direct links"
+            "value" : "Works with YouTube, Bilibili, X, Douyin and thousands more sites, plus M3U8 and direct links"
           }
         },
         "es" : {
@@ -3387,7 +3477,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ohne Neukodierung, Original bleibt"
+            "value" : "Keine Neukodierung. Die Originaldatei bleibt unverändert"
           }
         },
         "en" : {
@@ -3399,25 +3489,25 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sin recodificar; el original no cambia"
+            "value" : "Sin recodificar. El archivo original no se modifica"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sans réencodage, original intact"
+            "value" : "Sans réencodage. Le fichier d’origine n’est pas modifié"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "再エンコードなし。元ファイルはそのまま"
+            "value" : "再エンコードなし。元のファイルはそのままです"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "다시 인코딩 안 함, 원본 파일 유지"
+            "value" : "다시 인코딩하지 않으며, 원본 파일은 그대로 둡니다"
           }
         },
         "zh-Hant" : {
@@ -3433,7 +3523,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ohne Neukodierung, Schnitte stocken kurz"
+            "value" : "Keine Neukodierung. An den Übergängen stockt es kurz"
           }
         },
         "en" : {
@@ -3445,25 +3535,25 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sin recodificar; pausa en las uniones"
+            "value" : "Sin recodificar. En las uniones hay una pequeña pausa"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sans réencodage, pause aux raccords"
+            "value" : "Sans réencodage. Une courte pause aux raccords"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "再エンコードなし。つなぎ目で一瞬停止"
+            "value" : "再エンコードなし。つなぎ目で一瞬止まります"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "다시 인코딩 안 함, 이음매에서 잠깐 멈춤"
+            "value" : "다시 인코딩하지 않으며, 이어 붙인 부분에서 잠깐 멈춥니다"
           }
         },
         "zh-Hant" : {
@@ -3663,7 +3753,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aus Fotos"
+            "value" : "Aus Fotos wählen"
           }
         },
         "en" : {
@@ -3681,7 +3771,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Depuis Photos"
+            "value" : "Choisir dans Photos"
           }
         },
         "ja" : {
@@ -5291,9 +5381,21 @@
           }
         },
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Delete %lld Lines"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Delete %lld Line"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Delete %lld Lines"
+                }
+              }
+            }
           }
         },
         "es" : {
@@ -5342,6 +5444,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 %lld줄 삭제"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删掉这 %lld 句"
           }
         },
         "zh-Hant" : {
@@ -5541,7 +5649,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Schneiden"
+            "value" : "Kürzen"
           }
         },
         "en" : {
@@ -5553,13 +5661,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Editar"
+            "value" : "Recortar"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Montage"
+            "value" : "Rogner"
           }
         },
         "ja" : {
@@ -5587,7 +5695,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Schnitt konnte nicht gespeichert werden"
+            "value" : "Schnitte konnten nicht gespeichert werden"
           }
         },
         "en" : {
@@ -5605,7 +5713,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible d’enregistrer votre montage"
+            "value" : "Impossible d’enregistrer vos coupes"
           }
         },
         "ja" : {
@@ -5633,7 +5741,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Schnitt konnte nicht gespeichert werden: %@"
+            "value" : "Schnitte konnten nicht gespeichert werden: %@"
           }
         },
         "en" : {
@@ -5651,7 +5759,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible d’enregistrer votre montage : %@"
+            "value" : "Impossible d’enregistrer vos coupes : %@"
           }
         },
         "ja" : {
@@ -5771,7 +5879,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Entfernen"
+            "value" : "Ausschnitt entfernen"
           }
         },
         "en" : {
@@ -5783,7 +5891,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quitar"
+            "value" : "Quitar este fragmento"
           }
         },
         "fr" : {
@@ -5795,7 +5903,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "削除"
+            "value" : "このクリップを削除"
           }
         },
         "ko" : {
@@ -6117,7 +6225,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abbrechen"
+            "value" : "Download abbrechen"
           }
         },
         "en" : {
@@ -6135,13 +6243,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Annuler"
+            "value" : "Annuler le téléchargement"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "キャンセル"
+            "value" : "ダウンロードをキャンセル"
           }
         },
         "ko" : {
@@ -7231,7 +7339,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wird automatisch gesendet, sobald du wieder im selben WLAN bist. Wenn es eilt, lade stattdessen auf diesem %@"
+            "value" : "Wird automatisch gesendet, sobald du wieder im selben WLAN bist. Wenn es eilt, lade stattdessen auf diesem %@ herunter"
           }
         },
         "en" : {
@@ -7462,7 +7570,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auf diesem %@ laden"
+            "value" : "Auf diesem %@ herunterladen"
           }
         },
         "en" : {
@@ -7676,7 +7784,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "구간을 드래그하거나 줄을 삭제하세요"
+            "value" : "타임라인에서 드래그해 구간을 표시하거나 줄을 몇 개 삭제하세요"
           }
         },
         "zh-Hant" : {
@@ -7692,7 +7800,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auf dem Server laden"
+            "value" : "Auf dem Server herunterladen"
           }
         },
         "en" : {
@@ -7790,7 +7898,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auf dem Computer laden"
+            "value" : "Auf dem Computer herunterladen"
           }
         },
         "en" : {
@@ -7923,7 +8031,7 @@
         }
       }
     },
-    "在电脑上打开 Captae › 设置 › 手机，打开「让手机连接」" : {
+    "在电脑上打开 Captae › 设置 › 手机，打开「让手机连接这台电脑」" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -7969,7 +8077,7 @@
         }
       }
     },
-    "在电脑上打开 Captae › 设置 › 手机，打开「让手机连接」就能看到" : {
+    "在电脑上打开 Captae › 设置 › 手机，打开「让手机连接这台电脑」就能看到" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -8158,7 +8266,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auf dem Computer heißt dieses %1$@ „%2$@“. Entkoppeln kannst du es auf dem Computer unter „Einstellungen › Smartphones“"
+            "value" : "Auf dem Computer heißt dieses %1$@ „%2$@“. Entfernen kannst du es auf dem Computer unter „Einstellungen › Smartphones“"
           }
         },
         "en" : {
@@ -8176,7 +8284,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sur l’ordinateur, votre %1$@ s’appelle « %2$@ ». Vous pouvez annuler le jumelage dans « Réglages › Téléphones » sur l’ordinateur"
+            "value" : "Sur l’ordinateur, votre %1$@ s’appelle « %2$@ ». Vous pouvez le retirer dans « Réglages › Téléphones » sur l’ordinateur"
           }
         },
         "ja" : {
@@ -8492,7 +8600,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auf diesem %@ laden"
+            "value" : "Auf diesem %@ herunterladen"
           }
         },
         "en" : {
@@ -8538,7 +8646,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hier ansehen, abspielen und schneiden"
+            "value" : "Hier ansehen, abspielen und kürzen"
           }
         },
         "en" : {
@@ -8550,13 +8658,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Previsualiza, reproduce y edita aquí"
+            "value" : "Previsualiza, reproduce y recorta aquí"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Prévisualisez, lisez et montez ici"
+            "value" : "Prévisualisez, lisez et rognez ici"
           }
         },
         "ja" : {
@@ -9597,7 +9705,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ geladen"
+            "value" : "%@ heruntergeladen"
           }
         },
         "en" : {
@@ -9919,7 +10027,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pausiert · die geladenen %@ bleiben erhalten"
+            "value" : "Pausiert · die heruntergeladenen %@ bleiben erhalten"
           }
         },
         "en" : {
@@ -9981,9 +10089,21 @@
           }
         },
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld seconds so far"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld second so far"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld seconds so far"
+                }
+              }
+            }
           }
         },
         "es" : {
@@ -10032,6 +10152,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld초 지남"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已经用了 %lld 秒"
           }
         },
         "zh-Hant" : {
@@ -10117,7 +10243,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ペアリング済み"
+            "value" : "ペアリング済みのコンピュータとサーバ"
           }
         },
         "ko" : {
@@ -10523,9 +10649,21 @@
           }
         },
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Restore %lld Lines"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Restore %lld Line"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Restore %lld Lines"
+                }
+              }
+            }
           }
         },
         "es" : {
@@ -10574,6 +10712,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 %lld줄 복원"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复这 %lld 句"
           }
         },
         "zh-Hant" : {
@@ -11004,7 +11148,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Schnitt exportieren"
+            "value" : "Schnitte exportieren"
           }
         },
         "en" : {
@@ -11022,7 +11166,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Exporter le montage"
+            "value" : "Exporter les coupes"
           }
         },
         "ja" : {
@@ -11068,7 +11212,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Marge lors du montage par sous-titres"
+            "value" : "Marge lors de la coupe par sous-titres"
           }
         },
         "ja" : {
@@ -11786,7 +11930,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ entkoppeln?"
+            "value" : "%@ entfernen?"
           }
         },
         "en" : {
@@ -11804,7 +11948,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Annuler le jumelage avec %@ ?"
+            "value" : "Retirer %@ ?"
           }
         },
         "ja" : {
@@ -11832,7 +11976,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Entkoppeln"
+            "value" : "Entfernen"
           }
         },
         "en" : {
@@ -11850,7 +11994,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Annuler le jumelage"
+            "value" : "Retirer"
           }
         },
         "ja" : {
@@ -12446,9 +12590,21 @@
           }
         },
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Timeline, %lld segments marked"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Timeline, %lld segment marked"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Timeline, %lld segments marked"
+                }
+              }
+            }
           }
         },
         "es" : {
@@ -12497,6 +12653,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "타임라인, 클립 %lld개 표시됨"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "时间轴，标了 %lld 段"
           }
         },
         "zh-Hant" : {
@@ -12576,7 +12738,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pause"
+            "value" : "Mettre en pause"
           }
         },
         "ja" : {
@@ -12789,7 +12951,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zuletzt geladen"
+            "value" : "Zuletzt heruntergeladen"
           }
         },
         "en" : {
@@ -12807,7 +12969,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Plus récents"
+            "value" : "Téléchargés récemment"
           }
         },
         "ja" : {
@@ -12968,48 +13130,48 @@
         }
       }
     },
-    "服务器上的下载组件出了问题，看一下服务器的日志，再重试" : {
+    "服务器上 Captae Engine 的组件出了问题，看一下服务器的日志，再重试" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Problem mit einer Download-Komponente auf dem Server. Sieh in die Protokolle des Servers und versuche es dann erneut"
+            "value" : "Problem mit einer Komponente von Captae Engine auf dem Server. Sieh in die Protokolle des Servers und versuche es dann erneut"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A download component on the server has a problem. Check the server’s logs, then retry"
+            "value" : "Something’s wrong with a Captae Engine component on the server. Check the server’s logs, then retry"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hay un problema con un componente de descarga del servidor. Revisa los registros del servidor y vuelve a intentarlo"
+            "value" : "Hay un problema con un componente de Captae Engine en el servidor. Revisa los registros del servidor y vuelve a intentarlo"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Problème de composant de téléchargement sur le serveur. Consultez les journaux du serveur, puis réessayez"
+            "value" : "Problème avec un composant de Captae Engine sur le serveur. Consultez les journaux du serveur, puis réessayez"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "サーバのダウンロードコンポーネントに問題があります。サーバのログを確認してから、再試行してください"
+            "value" : "サーバの Captae Engine のコンポーネントに問題があります。サーバのログを確認してから、再試行してください"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "서버의 다운로드 구성 요소에 문제가 있습니다. 서버 로그를 확인한 다음 다시 시도하세요"
+            "value" : "서버의 Captae Engine 구성 요소에 문제가 있습니다. 서버 로그를 확인한 다음 다시 시도하세요"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "伺服器上的下載元件出了問題，看一下伺服器的記錄檔，再重試"
+            "value" : "伺服器上 Captae Engine 的元件出了問題，看一下伺服器的記錄檔，再重試"
           }
         }
       }
@@ -13065,7 +13227,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wird automatisch gesendet, sobald der Server erreichbar ist. Wenn es eilt, lade stattdessen auf diesem %@"
+            "value" : "Wird automatisch gesendet, sobald der Server erreichbar ist. Wenn es eilt, lade stattdessen auf diesem %@ herunter"
           }
         },
         "en" : {
@@ -13265,9 +13427,21 @@
           }
         },
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "See all %lld items"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "See %lld item"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "See all %lld items"
+                }
+              }
+            }
           }
         },
         "es" : {
@@ -13316,6 +13490,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld개 항목 모두 보기"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看全部 %lld 项"
           }
         },
         "zh-Hant" : {
@@ -15805,7 +15985,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Der Computer ist angemeldet, lass ihn das laden"
+            "value" : "Der Computer ist angemeldet, lass ihn das herunterladen"
           }
         },
         "en" : {
@@ -15846,48 +16026,48 @@
         }
       }
     },
-    "电脑上的下载组件出了问题，在电脑上打开 Captae 的设置检查一下，再重试" : {
+    "电脑上 Captae Engine 的组件出了问题，在电脑上打开 Captae 的设置检查一下，再重试" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Problem mit einer Download-Komponente auf dem Computer. Prüfe dort die Einstellungen von Captae und versuche es dann erneut"
+            "value" : "Problem mit einer Komponente von Captae Engine auf dem Computer. Prüfe dort die Einstellungen von Captae und versuche es dann erneut"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A download component on the computer has a problem. Check Captae’s settings on the computer, then retry"
+            "value" : "Something’s wrong with a Captae Engine component on the computer. Check Captae’s settings on the computer, then retry"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hay un problema con un componente de descarga del equipo. Abre los ajustes de Captae en el equipo para revisarlo y vuelve a intentarlo"
+            "value" : "Hay un problema con un componente de Captae Engine en el equipo. Abre los ajustes de Captae en el equipo para revisarlo y vuelve a intentarlo"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Problème de composant de téléchargement sur l’ordinateur. Vérifiez les réglages de Captae sur l’ordinateur, puis réessayez"
+            "value" : "Problème avec un composant de Captae Engine sur l’ordinateur. Vérifiez les réglages de Captae sur l’ordinateur, puis réessayez"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "コンピュータのダウンロードコンポーネントに問題があります。コンピュータで Captae の設定を開いて確認してから、再試行してください"
+            "value" : "コンピュータの Captae Engine のコンポーネントに問題があります。コンピュータで Captae の設定を開いて確認してから、再試行してください"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "컴퓨터의 다운로드 구성 요소에 문제가 있습니다. 컴퓨터에서 Captae 설정을 열어 확인한 다음 다시 시도하세요"
+            "value" : "컴퓨터의 Captae Engine 구성 요소에 문제가 있습니다. 컴퓨터에서 Captae 설정을 열어 확인한 다음 다시 시도하세요"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "電腦上的下載元件出了問題，在電腦上打開 Captae 的設定檢查一下，再重試"
+            "value" : "電腦上 Captae Engine 的元件出了問題，在電腦上打開 Captae 的設定檢查一下，再重試"
           }
         }
       }
@@ -15909,25 +16089,25 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sin conexión; exporta cuando se conecte"
+            "value" : "El equipo no está en línea. Podrás exportar cuando se conecte"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hors ligne : export dès la reconnexion"
+            "value" : "L’ordinateur est hors ligne. L’export sera possible dès qu’il sera connecté"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "オフライン。接続後に書き出せます"
+            "value" : "コンピュータがオフラインです。接続すると書き出せます"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "컴퓨터 오프라인, 연결되면 내보낼 수 있음"
+            "value" : "컴퓨터가 오프라인입니다. 연결되면 내보낼 수 있습니다"
           }
         },
         "zh-Hant" : {
@@ -15989,7 +16169,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wird automatisch gesendet, sobald der Computer im selben WLAN und der Server erreichbar ist. Wenn es eilt, lade stattdessen auf diesem %@"
+            "value" : "Wird automatisch gesendet, sobald der Computer im selben WLAN und der Server erreichbar ist. Wenn es eilt, lade stattdessen auf diesem %@ herunter"
           }
         },
         "en" : {
@@ -16235,9 +16415,21 @@
           }
         },
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$lld segments · %2$@ total"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld segment · %2$@ total"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld segments · %2$@ total"
+                }
+              }
+            }
           }
         },
         "es" : {
@@ -16290,7 +16482,7 @@
         },
         "zh-Hans" : {
           "stringUnit" : {
-            "state" : "new",
+            "state" : "translated",
             "value" : "留 %1$lld 段 · 共 %2$@"
           }
         },
@@ -16445,7 +16637,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Direkte Links und M3U8 lädt dieses %@ selbst, Websites wie YouTube und Bilibili übernimmt dein Server"
+            "value" : "Direkte Links und M3U8 lädt dieses %@ selbst herunter, Websites wie YouTube und Bilibili übernimmt dein Server"
           }
         },
         "en" : {
@@ -16491,7 +16683,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Direkte Links und M3U8 lädt dieses %@ selbst, Websites wie YouTube und Bilibili übernimmt dein Computer"
+            "value" : "Direkte Links und M3U8 lädt dieses %@ selbst herunter, Websites wie YouTube und Bilibili übernimmt dein Computer"
           }
         },
         "en" : {
@@ -17362,7 +17554,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Collez un lien vidéo, musique ou image"
+            "value" : "Collez un lien de vidéo, de musique ou d’image"
           }
         },
         "ja" : {
@@ -17390,7 +17582,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Link einsetzen"
+            "value" : "Link einsetzen und herunterladen"
           }
         },
         "en" : {
@@ -17402,19 +17594,19 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pegar un enlace"
+            "value" : "Pegar enlace para descargar"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Coller un lien"
+            "value" : "Coller un lien pour télécharger"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "リンクをペースト"
+            "value" : "リンクをペーストしてダウンロード"
           }
         },
         "ko" : {
@@ -17494,25 +17686,25 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Preciso al fotograma; recodifica"
+            "value" : "Preciso al fotograma. Requiere recodificar"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Précis à l’image près, avec réencodage"
+            "value" : "Précise à l’image près, avec réencodage"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "フレーム単位で正確。再エンコードあり"
+            "value" : "フレーム単位で正確。再エンコードが必要です"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "프레임 단위로 정확, 다시 인코딩 필요"
+            "value" : "프레임 단위로 정확합니다. 다시 인코딩해야 합니다"
           }
         },
         "zh-Hant" : {
@@ -17546,7 +17738,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Précis (début sur l’image marquée, avec réencodage)"
+            "value" : "Précise (début sur l’image marquée, avec réencodage)"
           }
         },
         "ja" : {
@@ -18817,7 +19009,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Code eingeben"
+            "value" : "Mit 6-stelligem Code koppeln"
           }
         },
         "en" : {
@@ -18829,19 +19021,19 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Escribir código"
+            "value" : "Vincular con el código de 6 dígitos"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Saisir le code"
+            "value" : "Jumeler avec le code à 6 chiffres"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "コードを入力"
+            "value" : "6 桁の数字でペアリング"
           }
         },
         "ko" : {
@@ -18996,7 +19188,7 @@
         }
       }
     },
-    "还没在同一个 Wi-Fi 里找到电脑。先在电脑上打开「让手机连接」" : {
+    "还没在同一个 Wi-Fi 里找到电脑。先在电脑上打开「让手机连接这台电脑」" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -19007,7 +19199,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No computer found on this Wi-Fi yet. Turn on Let Phones Connect on your computer first."
+            "value" : "No computer found on this Wi-Fi yet. Turn on “Let phones connect to this computer” on your computer first"
           }
         },
         "es" : {
@@ -19405,7 +19597,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dieser Schritt geht hier nicht. Kopple einen Computer, dann kann er das laden"
+            "value" : "Dieser Schritt geht hier nicht. Kopple einen Computer, dann kann er das herunterladen"
           }
         },
         "en" : {
@@ -19451,7 +19643,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dieser Schritt geht hier nicht, lass den Server das laden"
+            "value" : "Dieser Schritt geht hier nicht, lass den Server das herunterladen"
           }
         },
         "en" : {
@@ -19497,7 +19689,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dieser Schritt geht hier nicht, lass den Computer das laden"
+            "value" : "Dieser Schritt geht hier nicht, lass den Computer das herunterladen"
           }
         },
         "en" : {
@@ -19549,7 +19741,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This isn't a Captae pairing code"
+            "value" : "This isn’t a Captae pairing QR code"
           }
         },
         "es" : {
@@ -19681,7 +19873,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diese Website muss dein Server laden"
+            "value" : "Diese Website muss dein Server herunterladen"
           }
         },
         "en" : {
@@ -19727,7 +19919,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diese Website muss dein Computer laden"
+            "value" : "Diese Website muss dein Computer herunterladen"
           }
         },
         "en" : {
@@ -19773,7 +19965,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diese Website muss ein Computer laden. Kopple zuerst einen"
+            "value" : "Diese Website muss ein Computer herunterladen. Kopple zuerst einen"
           }
         },
         "en" : {
@@ -19865,7 +20057,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auf diesem %@ ist noch nichts fertig geladen"
+            "value" : "Auf diesem %@ ist noch nichts fertig heruntergeladen"
           }
         },
         "en" : {
@@ -19911,7 +20103,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dieses %@ lädt nur direkte Links und M3U8. Dieser Eintrag wartet auf den Computer"
+            "value" : "Dieses %@ lädt nur direkte Links und M3U8 herunter. Dieser Eintrag wartet auf den Computer"
           }
         },
         "en" : {
@@ -20095,7 +20287,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das ist eine Playlist. Wähle aus, was geladen werden soll"
+            "value" : "Das ist eine Playlist. Wähle aus, was heruntergeladen werden soll"
           }
         },
         "en" : {
@@ -20343,7 +20535,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce format ne peut pas être monté sur cet appareil. Envoyez-le à l’ordinateur pour le monter"
+            "value" : "Ce format ne peut pas être rogné sur cet appareil. Envoyez-le à l’ordinateur pour le rogner"
           }
         },
         "ja" : {
@@ -20389,7 +20581,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce format ne peut pas être exporté sur cet appareil. Envoyez-le à l’ordinateur pour le monter"
+            "value" : "Ce format ne peut pas être exporté sur cet appareil. Envoyez-le à l’ordinateur pour le rogner"
           }
         },
         "ja" : {
@@ -20555,7 +20747,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Anmelden geht hier nicht, lass den Server das laden"
+            "value" : "Anmelden geht hier nicht, lass den Server das herunterladen"
           }
         },
         "en" : {
@@ -20601,7 +20793,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diese Seite lässt sich hier nicht lesen. Kopple einen Computer, dann kann er das laden"
+            "value" : "Diese Seite lässt sich hier nicht lesen. Kopple einen Computer, dann kann er das herunterladen"
           }
         },
         "en" : {
@@ -22305,7 +22497,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : " (Schnitt)"
+            "value" : " (gekürzt)"
           }
         },
         "en" : {
@@ -22317,13 +22509,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : " (edición)"
+            "value" : " (recortado)"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : " (montage)"
+            "value" : " (rogné)"
           }
         },
         "ja" : {
@@ -22351,7 +22543,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : ". Links von Websites wie YouTube lassen sich nur auf einem Computer laden und warten deshalb weiter"
+            "value" : ". Links von Websites wie YouTube lassen sich nur auf einem Computer herunterladen und warten deshalb weiter"
           }
         },
         "en" : {
@@ -22388,6 +22580,100 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "；YouTube 這類網站的只能在電腦上下載，會留著等電腦"
+          }
+        }
+      }
+    },
+    "哔哩哔哩" : {
+      "comment" : "站点名（docs/I18N.md 8.2）",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilibili"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilibili"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilibili"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilibili"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilibili"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilibili"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "嗶哩嗶哩"
+          }
+        }
+      }
+    },
+    "抖音" : {
+      "comment" : "站点名（docs/I18N.md 8.2）",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Douyin"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Douyin"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Douyin"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Douyin"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Douyin"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Douyin"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "抖音"
           }
         }
       }

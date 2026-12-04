@@ -372,7 +372,7 @@ struct JobDetailBody: View {
     if j.isHLS { return "MP4" }
     let f = j.fmt.components(separatedBy: " · ").first ?? ""
     if let arrow = f.range(of: "→") { return f[arrow.upperBound...].trimmingCharacters(in: .whitespaces) }
-    return f.replacingOccurrences(of: " 文件", with: "").isEmpty ? "MP4" : f.replacingOccurrences(of: " 文件", with: "")
+    return f.isEmpty ? "MP4" : f
   }
 
   private var quality: String {
