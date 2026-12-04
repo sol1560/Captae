@@ -329,7 +329,8 @@
   <string name="lic_use_quickjs">网站的 JS 验证</string>
   <string name="lic_use_backdrop">玻璃效果</string>
   <string name="lic_use_liquidglass">标签栏和按下的高光</string>
-  <string name="lic_use_compose">界面</string>
+  <string name="lic_use_libraries">界面、播放、扫码和别的 Android 库</string>
+  <string name="lic_use_rust">Captae 核心用到的 Rust 库</string>
   <string name="lic_use_fonts">字体</string>
   <string name="lic_use_icons">图标</string>
   <string name="lic_use_sites">网站图标</string>

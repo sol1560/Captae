@@ -73,6 +73,34 @@ androidComponents {
   }
 }
 
+// 许可证全文随 APK 发（「设置 › 关于 › 开源许可」里点开看）。出处只有仓库根的 licenses/ 和 LICENSE 一份，
+// 这里把 Android 的包里实际带着的那几样收进 assets/licenses/：引擎的四样（Python、yt-dlp、QuickJS、FFmpeg，含 FFmpeg 的源码获取方式）、
+// Rust 核心的依赖、Maven 依赖的清单、Apache-2.0 全文（OpenSSL 3 的许可证就是它，原样的一份）、Captae 自己的 AGPL-3.0。
+// 字体和图标的两份在 :glass 的 assets/licenses/ 里。licenses/README.md「手机 App 的第三方库」一节列着这些文件。
+val repoRoot = rootProject.layout.projectDirectory.dir("../..")
+val licenseAssets = layout.buildDirectory.dir("generated/captaeLicenses")
+val collectLicenses = tasks.register<Sync>("collectLicenses") {
+  into(licenseAssets)
+  from(repoRoot.dir("licenses")) {
+    include("android-libraries.md", "rust-crates-mobile.md", "python/**", "yt-dlp-android/**", "quickjs/**", "ffmpeg-android/**")
+    into("licenses")
+  }
+  from(repoRoot.file("licenses/python/LICENSE.OpenSSL.txt")) {
+    rename { "Apache-2.0.txt" }
+    into("licenses")
+  }
+  from(repoRoot.file("LICENSE")) {
+    rename { "Captae-AGPL-3.0.txt" }
+    into("licenses")
+  }
+  from(rootProject.layout.projectDirectory.file("glass/NOTICE")) {
+    rename { "glass-NOTICE.txt" }
+    into("licenses")
+  }
+}
+android.sourceSets.getByName("main").assets.directories.add(licenseAssets.get().asFile.path)
+tasks.named("preBuild") { dependsOn(collectLicenses) }
+
 // 编译前检查 Rust 核心和绑定在不在；缺了就停下，告诉人跑哪个脚本
 val checkCaptaeCore = tasks.register("checkCaptaeCore") {
   val so = coreJniLibs.file("arm64-v8a/libcaptae_mobile.so").asFile

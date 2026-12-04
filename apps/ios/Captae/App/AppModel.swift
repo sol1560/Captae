@@ -25,6 +25,8 @@ enum DeviceScope: Hashable {
 enum Route: Hashable {
   case settings
   case about
+  /// 开源许可里点开一项：随 App 发的那份许可证全文（包里的文件名）
+  case license(title: String, file: String)
   /// 剪辑这条素材（1.0）。素材详情不再是推进去的页面：它是素材库、搜索页的第二格（Design/PaneSplit.swift）
   case edit(AssetRef)
 }

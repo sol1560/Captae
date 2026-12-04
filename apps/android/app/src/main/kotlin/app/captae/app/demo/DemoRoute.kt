@@ -21,6 +21,8 @@ sealed interface Screen {
   data object Settings : Screen
   data object SettingsProxy : Screen
   data object SettingsAbout : Screen
+  /** 开源许可里点开一项：许可证全文（assets/licenses/ 下的几个文件接在一起） */
+  data class License(val title: String, val files: List<String>) : Screen
   /** 扫码配对（全屏取景）。输 6 位数是 sheet，见 [Sheet.PairCode] */
   data object PairScan : Screen
 }

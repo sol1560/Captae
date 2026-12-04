@@ -68,6 +68,7 @@ import app.captae.app.ui.parts.ProvideReducedMotion
 import app.captae.app.ui.parts.str
 import app.captae.app.ui.search.SearchScreen
 import app.captae.app.ui.settings.AboutScreen
+import app.captae.app.ui.settings.LicenseScreen
 import app.captae.app.ui.settings.ProxyScreen
 import app.captae.app.ui.settings.SettingsScreen
 import app.captae.app.ui.share.ShareSheet
@@ -516,7 +517,8 @@ private fun Shell(s: AppState) {
           pairedCount = s.macs.size,
         )
         Screen.SettingsProxy -> ProxyScreen(onBack = { s.pop() }, initialManual = s.proxyManual, demo = s.demo, hasServer = s.macs.any { it.server })
-        Screen.SettingsAbout -> AboutScreen(onBack = { s.pop() })
+        Screen.SettingsAbout -> AboutScreen(onBack = { s.pop() }, onLicense = { title, files -> s.push(Screen.License(title, files)) })
+        is Screen.License -> LicenseScreen(top.title, top.files, onBack = { s.pop() })
         Screen.PairScan -> {
           var status by remember { mutableStateOf<String?>(null) }
           var busy by remember { mutableStateOf(false) }

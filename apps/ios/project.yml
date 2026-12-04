@@ -100,6 +100,13 @@ targets:
         buildPhase: resources
       - path: Captae/Resources/SITE-ICONS-CREDITS.md
         buildPhase: resources
+      # 出处只有仓库根那一份：Captae 自己的许可证（AGPL-3.0）、Rust 核心的依赖清单（scripts/gen-licenses.py 生成，文末附着许可证原文）
+      - path: ../../LICENSE
+        buildPhase: resources
+        group: Captae/Resources/Licenses
+      - path: ../../licenses/rust-crates-mobile.md
+        buildPhase: resources
+        group: Captae/Resources/Licenses
     dependencies:
       - target: CaptaeKit
         embed: true
@@ -165,7 +172,7 @@ targets:
       configs:
         Release:
           # 演示用的开放电影剧照、用剧照做的那段演示片子只在 Debug 里（演示路由也只在 Debug 编进去）
-          EXCLUDED_SOURCE_FILE_NAMES: "Demo.xcassets demo-clip.mp4"
+          EXCLUDED_SOURCE_FILE_NAMES: "Demo.xcassets demo-clip.mp4 DEMO-CREDITS.md"
 
   CaptaeShare:
     type: app-extension

@@ -4,15 +4,15 @@
     "" : {},
     "%@ %@" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ %2$@"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
+            "value" : "%1$@ %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
             "value" : "%1$@ %2$@"
           }
         }
@@ -308,12 +308,32 @@
       }
     },
     "Big Buck Bunny" : {},
+    "Blender 开放电影剧照" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blender open movie stills"
+          }
+        }
+      }
+    },
     "Captae" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Captae"
+          }
+        }
+      }
+    },
+    "Captae 核心用到的开源库" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open source libraries used by the Captae core"
           }
         }
       }
@@ -338,6 +358,16 @@
         }
       }
     },
+    "Geist、Geist Mono" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geist, Geist Mono"
+          }
+        }
+      }
+    },
     "M3U8 测试流" : {
       "localizations" : {
         "en" : {
@@ -350,6 +380,16 @@
     },
     "MP4" : {
       "extractionState" : "manual"
+    },
+    "Rust 库" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rust libraries"
+          }
+        }
+      }
     },
     "Sintel 预告片" : {
       "localizations" : {
@@ -367,6 +407,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Works with YouTube, Bilibili, X, TikTok and thousands more sites, plus M3U8 and direct links"
+          }
+        }
+      }
+    },
+    "YouTube、哔哩哔哩、X 等网站的图标" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Icons for YouTube, Bilibili, X and other sites"
           }
         }
       }
@@ -389,18 +439,17 @@
       }
     },
     "download.verb" : {
-      "extractionState" : "extracted_with_value",
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "下载"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Download"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载"
           }
         }
       }
@@ -1642,16 +1691,16 @@
     },
     "在电脑和服务器上，这台%@都叫「%@」，可以在电脑的「设置 › 手机」、服务器网页的「设置 › 手机」里各自撤销" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "在电脑和服务器上，这台%1$@都叫「%2$@」，可以在电脑的「设置 › 手机」、服务器网页的「设置 › 手机」里各自撤销"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "On the computer and on the server, this %1$@ is called “%2$@”. You can unpair it under “Settings › Phones” on the computer and on the server’s web page"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "在电脑和服务器上，这台%1$@都叫「%2$@」，可以在电脑的「设置 › 手机」、服务器网页的「设置 › 手机」里各自撤销"
           }
         }
       }
@@ -1688,16 +1737,16 @@
     },
     "在线 · Captae %@ · 正在下 %lld 个" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "在线 · Captae %1$@ · 正在下 %2$lld 个"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Online · Captae %1$@ · downloading %2$lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "在线 · Captae %1$@ · 正在下 %2$lld 个"
           }
         }
       }
@@ -1798,6 +1847,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Done. Captae connects by itself from then on"
+          }
+        }
+      }
+    },
+    "字体 · The Geist Project Authors" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fonts · The Geist Project Authors"
           }
         }
       }
@@ -2765,16 +2824,16 @@
     },
     "正在下 %lld 个 · %@" : {
       "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "正在下 %1$lld 个 · %2$@"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Downloading %1$lld · %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "正在下 %1$lld 个 · %2$@"
           }
         }
       }
@@ -3454,6 +3513,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Show Whole Clip"
+          }
+        }
+      }
+    },
+    "看许可证全文" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows the full license text"
           }
         }
       }

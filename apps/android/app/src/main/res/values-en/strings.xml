@@ -273,7 +273,8 @@
   <string name="lic_use_quickjs">Site JS checks</string>
   <string name="lic_use_backdrop">Glass effect</string>
   <string name="lic_use_liquidglass">Tab bar and press highlight</string>
-  <string name="lic_use_compose">Interface</string>
+  <string name="lic_use_libraries">Interface, playback, scanning and other Android libraries</string>
+  <string name="lic_use_rust">Rust libraries used by the Captae core</string>
   <string name="lic_use_fonts">Fonts</string>
   <string name="lic_use_icons">Icons</string>
   <string name="lic_use_sites">Site icons</string>
