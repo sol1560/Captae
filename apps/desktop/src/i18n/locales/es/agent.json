@@ -260,5 +260,6 @@
   "保存到{dir}": "Guardar en {dir}",
   "命令行": "Línea de comandos",
   "搜字幕里说的话": "Buscar lo que se dice en los subtítulos",
-  "读一条素材的逐句字幕": "Leer los subtítulos de un elemento línea a línea"
+  "读一条素材的逐句字幕": "Leer los subtítulos de un elemento línea a línea",
+  "按画面内容找镜头": "Buscar escenas por lo que muestran"
 }

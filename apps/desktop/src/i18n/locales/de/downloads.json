@@ -322,5 +322,9 @@
   "{name}出新视频时，在「订阅」里告诉你": "Wenn {name} ein neues Video veröffentlicht, siehst du es unter Abos",
   "没订阅上": "Abonnieren fehlgeschlagen",
   "订阅这个播客": "Diesen Podcast abonnieren",
-  "已暂停 · 已下载的部分会保留": "Pausiert · Bereits Heruntergeladenes bleibt erhalten"
+  "已暂停 · 已下载的部分会保留": "Pausiert · Bereits Heruntergeladenes bleibt erhalten",
+  "把代理换成 http 的再试；只下一段的话，也可以整个下完再剪": "Wechsle zu einem HTTP-Proxy und versuche es erneut. Für einen Abschnitt kannst du auch alles herunterladen und danach kürzen",
+  "正在传到对象存储 · {pct}%": "Upload in den Objektspeicher · {pct} %",
+  "传到对象存储的进度": "Fortschritt des Uploads in den Objektspeicher",
+  "下载好了，正在传到对象存储": "Heruntergeladen, Upload in den Objektspeicher läuft"
 }
