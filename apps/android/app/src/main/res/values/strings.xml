@@ -49,6 +49,9 @@
   <string name="empty_title">粘贴链接，开始下载</string>
   <!-- 按版本说清楚能下什么（BRIEF 2.8 第 1 条）；安卓是完整版 -->
   <string name="empty_sub">YouTube、B 站、X、抖音等上千个网站都可以，M3U8 和直链也行</string>
+  <string name="try_bunny">Big Buck Bunny</string>
+  <string name="try_sintel">Sintel 预告片</string>
+  <string name="try_m3u8">M3U8 测试流</string>
   <string name="empty_tries">试试这些链接</string>
 
   <!-- 任务卡 -->

@@ -341,7 +341,7 @@ fun GlassSheet(
           // 全高时变成不透明的纸色（画在玻璃表面里，标题栏的玻璃按钮取样时也是纸色）
           .glassSurface(panelLook, tier, shape, Color.Unspecified, root, null, exportedBackdrop = surface, overlay = fill)
           .nestedScroll(nested)
-          .clickable(interactionSource = null, indication = null) {},
+          .swallowTaps(),
       ) {
         // 顶部拖动区（标题栏那一条）。没有 header 时内容自己画标题栏（sheet 里的返回栈），拖动区垫在内容下面，不挡返回钮这些
         val dragStrip = @Composable {

@@ -56,6 +56,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -362,9 +364,11 @@ fun CoverGlow(thumb: String?, modifier: Modifier = Modifier, height: Dp = 320.dp
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun MetaFlow(parts: List<String>, modifier: Modifier = Modifier, style: androidx.compose.ui.text.TextStyle = CaptaeType.footnote, color: Color = Palette.ink3) {
-  androidx.compose.foundation.layout.FlowRow(modifier) {
+  val shown = parts.filter { it.isNotEmpty() }
+  // 读屏：几段是一句话，合成一个落点念（不然「哔哩哔哩 ·」「MP4 ·」各停一次，还把分隔点念出来）
+  val spoken = shown.joinToString("，")
+  androidx.compose.foundation.layout.FlowRow(modifier.clearAndSetSemantics { contentDescription = spoken }) {
     // 分隔点挂在上一段末尾：换行时是「mango.blender.org ·」换行「M3U8 → MP4」，下一行不以点开头
-    val shown = parts.filter { it.isNotEmpty() }
     shown.forEachIndexed { i, p ->
       Text(if (i < shown.size - 1) "$p · " else p, style = style, color = color, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }

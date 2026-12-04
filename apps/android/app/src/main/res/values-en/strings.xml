@@ -30,6 +30,9 @@
   <string name="bar_new">New download</string>
   <string name="empty_title">Paste a link to start downloading</string>
   <string name="empty_sub">Works with YouTube, Bilibili, X, TikTok and thousands more sites, plus M3U8 and direct links</string>
+  <string name="try_bunny">Big Buck Bunny</string>
+  <string name="try_sintel">Sintel trailer</string>
+  <string name="try_m3u8">M3U8 test stream</string>
   <string name="empty_tries">Try these links</string>
   <string name="job_reading">Getting video info…</string>
   <string name="job_reading_a11y">Getting video info</string>
@@ -133,7 +136,7 @@
   <string name="composer_dest_a11y">Where to download</string>
   <string name="composer_fmt_a11y">Format</string>
   <string name="composer_to_mac">Send to %1$s</string>
-  <string name="composer_to_phone">Download on This Phone</string>
+  <string name="composer_to_phone">On This Phone</string>
   <string name="composer_mac_offline_sub">Can’t connect now. Sent when you’re back on the same Wi-Fi</string>
   <string name="composer_mac_offline_hint">Can’t connect to %1$s now. It’s sent when you’re back on the same Wi-Fi</string>
   <string name="composer_connect">Connect a Computer…</string>
