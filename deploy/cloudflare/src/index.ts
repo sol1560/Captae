@@ -7,7 +7,7 @@
 //   容器 ──> http://s3.captae/-/sign               要一个限时地址（签名用的密钥在 R2 里，只有 Worker 读）
 //   容器 ──> http://db-restore.captae/…            同一个网关的只读版本，启动时取回素材库用（列目录用一次 R2 列表回答）
 //   容器 ──> http://wake.captae/busy               容器从闲变成忙时叫一声（Durable Object 接着问它忙不忙）
-//   定时触发 ──> Durable Object                    订阅到点了、容器睡着：把它叫醒去查
+//   定时触发                                        看一眼 R2 里记的「最早到期的订阅什么时候到期」：到了才去找 Durable Object 把容器叫醒查订阅
 //
 // 休眠：容器在最后一个请求之后过 SLEEP_AFTER_SECONDS（再加平台自己的一两分钟）就停，磁盘清空；素材库由 Litestream 持续复制到 R2，
 // 下次有请求时取回来（几秒）。有活在干时（下载、转换、字幕、导出、上传、往 R2 传）Durable Object 的闹钟每 20 秒问一次，忙就把休眠时间重设。
@@ -43,6 +43,9 @@ const MEDIA = "media";
 const DB = "db";
 /** 限时地址的签名密钥放在 R2 的这个键下面（第一次用时生成）。网关和限时地址都够不着这个前缀 */
 const SIGN_KEY_OBJECT = "_captae/url-signing-key";
+/** 最早到期的订阅什么时候到期（毫秒时间戳的文字；没有订阅时没有这个对象）。Durable Object 写，定时触发读：
+ *  没到期时定时触发不去碰 Durable Object（碰它算一次活动，会把容器休眠的倒计时重新算） */
+const NEXT_DUE_OBJECT = "_captae/next-due";
 
 // ------------------------------------------------------------------ 小工具
 
@@ -452,6 +455,8 @@ export class CaptaeContainer extends DurableObject<Env> {
 				CAPTAE_BUSY_HOOK: "http://wake.captae/busy",
 				// 磁盘是临时的：自动更新下来的下载引擎留不住（每次醒来都要重下一遍）。这里靠换镜像更新
 				CAPTAE_ENGINE_UPDATE: "off",
+				// 从浏览器上传：Cloudflare 对一个请求的正文有上限（免费和 Pro 的域名是 100 MB，workers.dev 也是），界面发之前就按这个数拦
+				CAPTAE_UPLOAD_MAX_MB: "95",
 				// 下完的文件存到 R2（经网关，不放密钥）
 				CAPTAE_S3_GATEWAY: "http://s3.captae",
 				CAPTAE_S3_BUCKET: MEDIA,
@@ -511,11 +516,15 @@ export class CaptaeContainer extends DurableObject<Env> {
 		}
 	}
 
-	/** 记下最早到期的订阅什么时候到期（容器睡着以后，定时触发到了这个时间才把它叫醒） */
+	/** 记下最早到期的订阅什么时候到期（容器睡着以后，定时触发到了这个时间才把它叫醒）。变了才写；R2 里那一份是给定时触发看的 */
 	private async remember(b: Busy): Promise<void> {
 		if (b.error || b.nextDue === undefined) return;
 		const cur = await this.ctx.storage.get<number | null>("nextDue");
-		if (cur !== b.nextDue) await this.ctx.storage.put("nextDue", b.nextDue);
+		if (cur !== b.nextDue) {
+			if (typeof b.nextDue === "number") await this.env.BUCKET.put(NEXT_DUE_OBJECT, String(b.nextDue));
+			else await this.env.BUCKET.delete(NEXT_DUE_OBJECT);
+			await this.ctx.storage.put("nextDue", b.nextDue);
+		}
 		if (b.boot !== undefined) await this.ctx.storage.put("boot", b.boot);
 	}
 
@@ -538,13 +547,12 @@ export class CaptaeContainer extends DurableObject<Env> {
 		await this.arm();
 	}
 
-	/** 定时触发：容器醒着就不用管（它自己会查订阅）；睡着、而且有订阅到期了，才把它叫醒去查 */
+	/** 定时触发发现有订阅到期了：容器睡着就叫醒，让它马上查一遍。查的时候它算忙，闹钟接着问；
+	 *  查完以后到期时间往后挪，闹钟最后一次问的时候记下新的，定时触发就不再来了 */
 	async tick(): Promise<void> {
-		if (this.ctx.container?.running) return;
-		const due = await this.ctx.storage.get<number | null>("nextDue");
-		if (typeof due !== "number" || due > Date.now()) return;
 		await this.ensureStarted();
 		await this.remember(await this.ask("/internal/tick", "POST"));
+		await this.arm();
 	}
 }
 
@@ -564,7 +572,10 @@ export default {
 		if (url.pathname === "/internal" || url.pathname.startsWith("/internal/")) return notFound();
 		return stub(ctx).fetch(request);
 	},
-	async scheduled(_controller: ScheduledController, _env: Env, ctx: ExecutionContext): Promise<void> {
+	async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+		// 没有订阅、还没到期：什么都不做（不碰 Durable Object，不叫醒容器）
+		const due = Number(await env.BUCKET.get(NEXT_DUE_OBJECT).then((o) => o?.text()));
+		if (!Number.isFinite(due) || due <= 0 || due > Date.now()) return;
 		await stub(ctx).tick();
 	},
 } satisfies ExportedHandler<Env>;
