@@ -7,7 +7,8 @@
 // 模型没下、正在下、素材还在一条条看的时候，这一组的位置上是一行状态（.cp-note：浅灰凹面 + 小图标 + 右边一个按钮），标题和台词照常有结果。
 // 模型下好了、但自检没过（这台电脑上算出来的不对，后端 vision/selfcheck.rs）时也是这一行状态，说明用不了和原因，没有按钮。
 // 版式参考了 affectUI Folders / Overview（付费，只看版式：小标题 + 数量，下面一排卡片）。
-// 动效（docs/MOTION.md j）：搜索结果不动画；小图读到时淡入 300ms（只动透明度，和网格缩略图一样）。
+// 动效（docs/MOTION.md j）：搜索结果不动画，小图读到就直接显示（结果跟着打字变；「字幕里说到的」那一组的小图也是直接显示）。
+// 那一行状态（要下模型、正在下、正在看素材）跟着后台的进度直接换，进度条是 parts 的 ProgressBar（配方 c5，匀速）。
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";

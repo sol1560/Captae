@@ -302,12 +302,21 @@ export function useWebDrop(): Drag {
   return drag;
 }
 
-/** 蒙层和卡片：和桌面端同一块，文件那种的说法换成上传 */
-export function WebDropZone({ drag }: { drag: Drag }) {
+/** 蒙层和卡片：和桌面端同一块，文件那种的说法换成上传。
+ *  拖走、松手时留 120ms 淡出再卸掉，和桌面端的 DropZone 一样（配方 n；用定时器，不等 animationend：标签页在后台时浏览器可能不跑动画） */
+export function WebDropZone({ drag: now }: { drag: Drag }) {
+  const [drag, setShown] = useState<Drag>(now);
+  if (now && now !== drag) setShown(now);
+  const out = !now && !!drag;
+  useEffect(() => {
+    if (!out) return;
+    const id = window.setTimeout(() => setShown(null), 120);
+    return () => window.clearTimeout(id);
+  }, [out]);
   if (!drag) return null;
   const files = drag.kind === "files";
   return (
-    <div className="cp-drop" aria-live="polite">
+    <div className="cp-drop" data-out={out || undefined} aria-live="polite">
       <div className="cp-drop-card">
         <span className="ico">
           <Icon icon={files ? Upload04Icon : Download04Icon} size={22} />

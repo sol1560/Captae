@@ -2,7 +2,7 @@
 // 左边是订阅的频道新出的（按天分组，「新的」页签只列还没处理的），右边是订阅列表和每一个的设置（只提醒 / 自动下载、保存成什么、取消订阅）。
 // 新的：「下载」交给下载队列（和自己粘链接一样，带这个订阅选的格式）；「不要了」从「新的」里拿掉。自动下载的订阅查到就直接加进下载。
 // 后端：crates/captae-core/src/subs.rs（subs、sub_items 两张表，和素材库同一个 SQLite），命令 subs_list / sub_add / sub_update / sub_remove / sub_check / sub_item。
-// 动效：列表、页签、选中都不动画（高频）；订阅的设置展开收起用 Collapse（270ms / 200ms，配方 e）；新加的订阅、新查到的条目只淡入（同配方 k）。
+// 动效：列表、页签、选中都不动画（高频）；订阅的设置展开收起用 Collapse（270ms / 200ms，配方 e）；新加的订阅、新查到的条目直接出现（跟着后台查到的结果变，和筛选、搜索结果一样不动画）。
 import { Add01Icon, AlertCircleIcon, Cancel01Icon, Copy01Icon, Download04Icon, Globe02Icon, MoreHorizontalIcon, RefreshIcon, RssIcon } from "@hugeicons/core-free-icons";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";

@@ -7,13 +7,15 @@
 // 「这台服务器没装语音转文字」和怎么换成带它的镜像；说有时照桌面端的样子。
 // 设计稿编号：W7-settings-storage、-storage-r2、-passkeys、-cookies、-proxy、-phone、-about。
 //
-// 动效（这一步不加）：行的增删直接换，不做动画（低频、只有几行，下面有提示条交代发生了什么，同「设置 › 手机」）；
-// 「怎么更新」展开收起用 parts 的 Collapse（配方 e：270ms / 200ms）；测试代理时那一句用 ShimmerText 扫光（配方 m）。
+// 动效：行的增删直接换，不做动画（低频、只有几行，下面有提示条交代发生了什么，同「设置 › 手机」）；
+// 「怎么更新」展开收起用 parts 的 Collapse（配方 e：270ms / 200ms）；测试代理时那一句的标题用 ShimmerText 扫光（配方 m；
+// 测一次要一两秒，不等 300ms），结果出来直接换成结果（这一句在按钮旁边、只有一行，不做互换）。
 import { Add01Icon, AlertCircleIcon, ArrowUpRight01Icon, CheckmarkCircle02Icon, Delete02Icon, Key01Icon, Upload04Icon } from "@hugeicons/core-free-icons";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { AlertDialog, Dialog } from "@/components/ui/dialog";
 import { Select } from "@/components/ui/select";
+import { ShimmerText } from "@/components/ui/shimmer-loader";
 import { Switch } from "@/components/ui/switch";
 import { TextField } from "@/components/ui/text-field";
 import { lang, t, tAny } from "@/i18n";
@@ -594,7 +596,7 @@ function ProxySet({ s }: { s: Settings }) {
         <div className="cp-set-test-r wb-testline" data-tone={line.tone} aria-live="polite">
           {line.tone && <Icon icon={line.tone === "ok" ? CheckmarkCircle02Icon : AlertCircleIcon} size={14} />}
           <span>
-            <b>{line.title}</b>
+            <b>{r.st === "run" ? <ShimmerText className="cp-wait">{line.title}</ShimmerText> : line.title}</b>
             {line.sub}
           </span>
         </div>
