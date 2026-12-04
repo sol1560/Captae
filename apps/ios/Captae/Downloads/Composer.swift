@@ -158,8 +158,8 @@ struct ComposerCard: View {
         Button {
           target = .computer
         } label: {
-          Label(cjk("发到", computer.name), systemImage: target == .computer ? "checkmark" : "laptopcomputer")
-          if !computer.online { Text("现在连不上，回到同一个 Wi-Fi 后自动发过去") }
+          Label(cjk("发到", computer.name), systemImage: target == .computer ? "checkmark" : computer.icon)
+          if !computer.online { Text(verbatim: computer.queueHint) }
         }
       }
       Button {
@@ -172,8 +172,8 @@ struct ComposerCard: View {
       // 放得下就写全「发到 Sol 的 MacBook Pro」；放不下换成电脑图标 + 名字；再不行截掉名字末尾
       ViewThatFits(in: .horizontal) {
         Chip(icon: nil, text: targetText)
-        Chip(icon: target == .computer ? "laptopcomputer" : model.deviceIcon, text: targetName)
-        Chip(icon: target == .computer ? "laptopcomputer" : model.deviceIcon, text: targetName, truncate: true)
+        Chip(icon: target == .computer ? (model.computer?.icon ?? "laptopcomputer") : model.deviceIcon, text: targetName)
+        Chip(icon: target == .computer ? (model.computer?.icon ?? "laptopcomputer") : model.deviceIcon, text: targetName, truncate: true)
       }
     }
     .accessibilityLabel("下载到哪里")

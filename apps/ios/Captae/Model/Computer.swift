@@ -30,6 +30,16 @@ struct Computer: Identifiable, Hashable, Sendable {
 
   /// 菜单和列表里用的图标
   var icon: String { kind == .server ? "server.rack" : "laptopcomputer" }
+
+  /// 现在连不上时怎么让它回来：电脑要回到同一个 Wi-Fi；服务器在哪都连得上，连不上多半是它没开着、网址变了
+  var offlineHint: String {
+    kind == .server ? String(localized: "服务器现在连不上，检查一下它是不是开着、网址有没有变") : String(localized: "回到同一个 Wi-Fi，打开电脑上的 Captae")
+  }
+
+  /// 不在线时发给它的任务会怎样（去向菜单里那一行小字）
+  var queueHint: String {
+    kind == .server ? String(localized: "现在连不上，连上以后自动发过去") : String(localized: "现在连不上，回到同一个 Wi-Fi 后自动发过去")
+  }
 }
 
 extension NearbyComputer: @retroactive Identifiable {

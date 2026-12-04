@@ -74,9 +74,13 @@ enum JobText {
     case .computerOnly:
       return NoteInfo(
         tone: .info, icon: "laptopcomputer", title: cjk("", j.siteName, String(localized: "的视频在电脑上下")),
-        hint: computer == nil ? String(localized: "先在「管理电脑」里配对一台电脑") : nil,
+        hint: computer == nil ? String(localized: "先在「管理设备」里配对一台电脑") : nil,
         label: computer.map { cjk(String(localized: "发到"), $0) } ?? String(localized: "去配对"))
     case .waiting:
+      // 等的是自己部署的服务器（设备 id 是 srv- 开头，REMOTE.md 第 14 节）：没有「同一个 Wi-Fi」这回事
+      if item.device?.hasPrefix("srv-") == true {
+        return NoteInfo(tone: .plain, icon: "clock", title: String(localized: "等服务器上线"), hint: String(localized: "连上以后自动发过去"), label: nil)
+      }
       return NoteInfo(tone: .plain, icon: "clock", title: String(localized: "等电脑上线"), hint: String(localized: "回到同一个 Wi-Fi 后自动发过去"), label: nil)
     case .login, .verify, .fail:
       return failNote(j, computer: computer)

@@ -184,7 +184,7 @@ private struct LibraryGrid: View {
         SectionLabel(verbatim: c.name, detail: String(localized: "\(shelf.total) 项"))
       }
       if off {
-        StatusRow(tone: .plain, icon: "wifi.slash", title: cjk("", c.name, String(localized: "现在连不上")), hint: String(localized: "回到同一个 Wi-Fi，打开电脑上的 Captae"))
+        StatusRow(tone: .plain, icon: "wifi.slash", title: cjk("", c.name, String(localized: "现在连不上")), hint: c.offlineHint)
       }
       // 全部设备时电脑这段只放最新的几个（一行或两行），下面一行「查看全部」切到电脑
       let all = sorted(shelf.assets.filter(shown))

@@ -296,7 +296,7 @@ struct TabBarPlacementReader: View {
   }
 }
 
-/// 设备菜单：全部设备 / 这台 iPhone / 电脑（小字「在线」）/ 分隔 / 添加电脑… / 管理电脑…
+/// 设备菜单：全部设备 / 这台 iPhone / 电脑和服务器（小字「在线」）/ 分隔 / 添加电脑或服务器… / 管理设备…
 private struct DeviceMenu: View {
   @Environment(AppModel.self) private var model
 
@@ -317,7 +317,7 @@ private struct DeviceMenu: View {
     }
     Section {
       Button("添加电脑或服务器…", systemImage: "plus") { model.pairing = PairingSession(start: .scan) }
-      Button("管理电脑…", systemImage: "laptopcomputer.and.iphone") {
+      Button("管理设备…", systemImage: "laptopcomputer.and.iphone") {
         model.managePath = []
         model.manageComputers = true
       }

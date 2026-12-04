@@ -70,7 +70,7 @@ struct ShareCard: View {
           StatusRow(
             tone: .info, icon: "laptopcomputer", title: cjk("", site, String(localized: "的视频在电脑上下")),
             hint: computerName == nil
-              ? String(localized: "先存着。在 Captae 的「管理电脑」里配对一台电脑以后发过去")
+              ? String(localized: "先存着。在 Captae 的「管理设备」里配对一台电脑以后发过去")
               : holdNote ?? String(localized: "先存着，回到同一个 Wi-Fi 后自动发过去")) {}
         } else if let computer = computerName {
           Picker("下载到哪里", selection: $target) {

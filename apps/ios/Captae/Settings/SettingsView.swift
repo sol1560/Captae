@@ -67,7 +67,7 @@ struct SettingsView: View {
   private var otherSections: some View {
     @Bindable var model = model
       Section {
-        // 打开「管理电脑」sheet（和标题菜单里的「管理电脑…」是同一张）
+        // 打开「管理设备」sheet（和标题菜单里的「管理设备…」是同一张）
         Button {
           model.managePath = []
           model.manageComputers = true
