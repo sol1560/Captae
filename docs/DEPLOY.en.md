@@ -571,7 +571,7 @@ Things to know:
 
 - The phone receives a token of its own, kept in the phone's keychain (iPhone) or Keystore (Android). It can add downloads, pause and resume them, browse the library, play, save to the phone and export by an edit plan. It cannot change settings, delete items or read site sign-ins.
 - Paired phones are listed under Settings › Phones and can be removed at any time. Turning the switch off keeps every phone out (pairings stay, and work again once you turn it back on).
-- The server's certificate must be one the phone already trusts (Let's Encrypt, Cloudflare and Tailscale all are). For a self-signed one, install its root certificate on the phone and enable trust first; the store build for Android ignores user-installed certificates.
+- The server's certificate must be one the phone already trusts (Let's Encrypt, Cloudflare and Tailscale all are). With your own certificate authority: on iPhone, install its root certificate and turn on full trust first. The Android app ignores root certificates you install yourself and only accepts the ones built into the system, so on Android the certificate has to be a publicly issued one.
 - Changed the domain? Show a new QR code on the web page at the new address and scan it again. It stays the same device on the phone; no duplicate appears.
 - After `CAPTAE_RESET_LOGIN=all`, paired phones are cleared along with everything else and need pairing again.
 - Deployed on Cloudflare (billed by running time): while Captae is in the foreground on a phone it stays connected, so the instance doesn't sleep. It disconnects when the app goes to the background or the phone locks.

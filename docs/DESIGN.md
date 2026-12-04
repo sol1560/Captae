@@ -2418,8 +2418,14 @@ iPhone Duo 上灵动岛沿侧边竖着放，compact 的两半一上一下；模�
 | 找它 | Bonjour / NSD、6 位数 | 只有扫码 |
 
 - **系统的证书校验**：iOS、Android 上是 `rustls-platform-verifier`（和核心库下载时用的同一个 0.7.1，Android 上由 App 先初始化）；别的系统（电脑上跑的测试）是 reqwest 带的那份根证书。
-  所以服务器的证书要是公开签发的，或者签它的根证书装在系统里。**Android 上 App 默认不认用户装的证书**（Android 7 起）：debug 包带一份网络安全配置认它
-  （`app/src/debug/res/xml/network_security_config.xml`，清单里引用它的那一行也在 debug 的清单里），release 包里没有这个文件，只认系统自带的。iOS 上用户装并且打开了完全信任的根证书，系统校验本来就认。
+  所以服务器的证书要是公开签发的，或者签它的根证书装在系统里。iOS 上用户装并且打开了完全信任的根证书，系统校验本来就认。
+- **Android 上用户装的根证书：debug 包认，release 包不认**。这不是白来的：`rustls-platform-verifier` 在 Android 上拿 `AndroidCAStore`（系统证书加用户装的证书）直接建信任管理器，
+  **不看 App 的网络安全配置**，光靠它 release 包也会认用户装的根证书（实测过：release 包拿 Caddy 的本地根证书照样连上了）。所以连服务器时多一道：
+  系统的校验过了以后，`captae-remote` 的 `AlsoAsk` 再问一遍 App（`client::set_server_trust_check`，`captae-mobile` 的 `android.rs` 在初始化时接上），
+  App 那头是 `CaptaeTls.appTrusts(证书链, 主机名)`，用 Android 默认的信任管理器（`TrustManagerFactory.init(null)`，照网络安全配置来的那个）判。两道都过才算过，问不成一律算不认。
+  配置：release 用库自带的 `xml/network_security_config`（没有加信任的证书，按系统默认只认系统自带的）；debug 在 `app/src/debug/res/xml/` 放一份同名的把它换掉，
+  `debug-overrides` 里加上用户装的。以后要让 release 也认（自己造根证书的人），在 `app/src/main/res/xml/` 放一份带 `<certificates src="user" />` 的同名文件就行，代码不用动。
+  **只管连服务器**：下载（核心库的 `net.rs`）不过这一道，照旧跟着系统走，公司代理的根证书那种情况下载还是通的。iOS 上不设这一道。
 - **实时事件**不自己接 TLS：`reqwest` 发一个带 `Upgrade: websocket` 的请求（单独一个只说 HTTP/1.1 的客户端），升级好的连接交给 tungstenite。证书校验和代理就和别的请求是同一套。
   只有服务器自己回的 `UNAUTHORIZED`（JSON 里带着代码）才算「被断开」；中间那层回的 401、502、503、504 只算这次没连上（反向代理的登录墙、实例正在被叫醒时不会把令牌删掉）。
 - **错误的说法分两套**（代码和下一步按钮不变，`convert::for_server`）：连不上服务器不提「同一个 Wi-Fi」；被断开、过期、太旧各有服务器的说法。新代码两个：

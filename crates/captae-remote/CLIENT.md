@@ -119,6 +119,9 @@ Bonjour 服务类型 `_captae._tcp`，实例名是电脑名，TXT：`v=1`（协�
 和连电脑不一样的地方：
 
 - **证书**：系统的校验（iOS / Android 上是 `rustls-platform-verifier`，别的系统是 reqwest 带的根证书），不钉指纹、看域名。
+  App 可以再加一道：`client::set_server_trust_check(Arc<dyn Fn(证书链的 DER, 主机名) -> bool>)`（整个进程一份，只有第一次设的生效），
+  系统的校验过了以后还要它点头，不点头就是 `CERT_UNTRUSTED`。Android 上用它照 App 的网络安全配置再判一次
+  （`rustls-platform-verifier` 在 Android 上不看那份配置，用户装的根证书它也认），iOS 上不设。
 - **只发 https**，跟着跳转时也是；跳到别的主机（对象存储的限时地址）时不带 `Authorization`。
 - **走代理**（`ServerOptions.proxy`）；连接超时 12 秒（公网，按用量计费的平台上第一下要把实例叫醒）。
 - **实时事件**：用同一个 HTTP 客户端发升级请求（只说 HTTP/1.1 的那一个），升级好的连接交给 tungstenite；关闭码 4001 / 4002 的意思不变。

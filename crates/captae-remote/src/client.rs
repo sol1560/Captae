@@ -863,15 +863,152 @@ fn server_http(o: &ServerOptions, usage: Use) -> Result<reqwest::Client> {
 }
 
 /// 用系统证书校验的 rustls 配置（和核心库下载时用的是同一种）：用户在系统里装的、撤掉的根证书都跟着系统走。
-/// Android 上 App 自己的网络安全配置也管得到（正式版不认用户装的证书）
+/// App 另外设了「再问一遍」（[`set_server_trust_check`]，Android 上有）时，系统的校验过了还要它也点头
 #[cfg(any(target_os = "ios", target_os = "android"))]
 fn platform_tls() -> Option<rustls::ClientConfig> {
     use rustls_platform_verifier::BuilderVerifierExt;
     let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let b = rustls::ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions().ok()?.with_platform_verifier().ok()?;
-    let mut c = b.with_no_client_auth();
+    let b = rustls::ClientConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions().ok()?;
+    let mut c = match SERVER_TRUST_CHECK.get() {
+        None => b.with_platform_verifier().ok()?.with_no_client_auth(),
+        Some(check) => {
+            let inner: Arc<dyn ServerCertVerifier> = Arc::new(rustls_platform_verifier::Verifier::new(provider).ok()?);
+            b.dangerous().with_custom_certificate_verifier(Arc::new(AlsoAsk { inner, check: check.clone() })).with_no_client_auth()
+        }
+    };
     c.alpn_protocols = vec![b"http/1.1".to_vec()];
     Some(c)
+}
+
+/// 连服务器时，系统的校验过了以后再问 App 一遍的那一道：这条证书链（DER，第一张是服务器自己的）、这个主机名，认不认。
+///
+/// Android 上用得着：`rustls-platform-verifier` 在 Android 上拿「系统证书 + 用户装的证书」直接校验，
+/// **不看 App 自己的网络安全配置**，所以正式版也会认用户装的根证书。App 那头（`captae-mobile` 的 `android.rs`）
+/// 按网络安全配置再判一次：正式版只认系统自带的，debug 包另外认用户装的。iOS 上不设
+pub type ServerTrustCheck = Arc<dyn Fn(&[&[u8]], &str) -> bool + Send + Sync>;
+
+static SERVER_TRUST_CHECK: std::sync::OnceLock<ServerTrustCheck> = std::sync::OnceLock::new();
+
+/// 设「再问一遍」的那一道（整个进程一份，只有第一次设的生效）。之后建的、连服务器的客户端都带着它；连局域网电脑的不受影响（那边钉指纹）
+pub fn set_server_trust_check(check: ServerTrustCheck) {
+    let _ = SERVER_TRUST_CHECK.set(check);
+}
+
+/// 两道都过才算过：先 `inner`（系统的校验：证书链、有效期、主机名、吊销），再问 `check`。
+/// `check` 不点头时回「不认识签发者」，和系统自己不认时是同一个错（手机上看到的都是「证书不受信任」）
+#[cfg_attr(not(any(target_os = "ios", target_os = "android")), allow(dead_code))]
+struct AlsoAsk {
+    inner: Arc<dyn ServerCertVerifier>,
+    check: ServerTrustCheck,
+}
+
+impl std::fmt::Debug for AlsoAsk {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AlsoAsk").field("inner", &self.inner).finish_non_exhaustive()
+    }
+}
+
+impl ServerCertVerifier for AlsoAsk {
+    fn verify_server_cert(&self, end: &CertificateDer<'_>, mid: &[CertificateDer<'_>], name: &ServerName<'_>, ocsp: &[u8], now: UnixTime) -> Result<ServerCertVerified, rustls::Error> {
+        let ok = self.inner.verify_server_cert(end, mid, name, ocsp, now)?;
+        let chain: Vec<&[u8]> = std::iter::once(end).chain(mid).map(|c| c.as_ref()).collect();
+        let host = name.to_str();
+        if !(self.check)(&chain, host.strip_suffix('.').unwrap_or(&host)) {
+            tracing::warn!("系统认这张证书，App 自己的规矩不认（多半是用户装的根证书签的）：{host}");
+            return Err(rustls::Error::InvalidCertificate(rustls::CertificateError::UnknownIssuer));
+        }
+        Ok(ok)
+    }
+
+    fn verify_tls12_signature(&self, message: &[u8], cert: &CertificateDer<'_>, dss: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
+        self.inner.verify_tls12_signature(message, cert, dss)
+    }
+
+    fn verify_tls13_signature(&self, message: &[u8], cert: &CertificateDer<'_>, dss: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
+        self.inner.verify_tls13_signature(message, cert, dss)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.inner.supported_verify_schemes()
+    }
+}
+
+#[cfg(test)]
+mod also_ask_tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    /// 假的「系统校验」：`pass` 决定过不过
+    #[derive(Debug)]
+    struct Fixed {
+        pass: bool,
+    }
+
+    impl ServerCertVerifier for Fixed {
+        fn verify_server_cert(&self, _: &CertificateDer<'_>, _: &[CertificateDer<'_>], _: &ServerName<'_>, _: &[u8], _: UnixTime) -> Result<ServerCertVerified, rustls::Error> {
+            if self.pass {
+                Ok(ServerCertVerified::assertion())
+            } else {
+                Err(rustls::Error::InvalidCertificate(rustls::CertificateError::Expired))
+            }
+        }
+        fn verify_tls12_signature(&self, _: &[u8], _: &CertificateDer<'_>, _: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
+            Ok(HandshakeSignatureValid::assertion())
+        }
+        fn verify_tls13_signature(&self, _: &[u8], _: &CertificateDer<'_>, _: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
+            Ok(HandshakeSignatureValid::assertion())
+        }
+        fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+            vec![SignatureScheme::ED25519]
+        }
+    }
+
+    fn run(pass: bool, agree: bool) -> (Result<ServerCertVerified, rustls::Error>, usize, Vec<Vec<u8>>, String) {
+        let asked = Arc::new(AtomicUsize::new(0));
+        let got: Arc<Mutex<(Vec<Vec<u8>>, String)>> = Arc::default();
+        let (a2, g2) = (asked.clone(), got.clone());
+        let v = AlsoAsk {
+            inner: Arc::new(Fixed { pass }),
+            check: Arc::new(move |chain, host| {
+                a2.fetch_add(1, Ordering::SeqCst);
+                *g2.lock().unwrap() = (chain.iter().map(|c| c.to_vec()).collect(), host.to_string());
+                agree
+            }),
+        };
+        let (end, mid) = (CertificateDer::from(vec![1u8, 2, 3]), [CertificateDer::from(vec![4u8, 5])]);
+        let name = ServerName::try_from("media.example.com.").unwrap();
+        let r = v.verify_server_cert(&end, &mid, &name, &[], UnixTime::since_unix_epoch(Duration::from_secs(1_800_000_000)));
+        let g = got.lock().unwrap().clone();
+        (r, asked.load(Ordering::SeqCst), g.0, g.1)
+    }
+
+    /// 系统认、App 也认：过。问的时候给的是整条链（服务器的在前）和去掉末尾那个点的主机名
+    #[test]
+    fn both_agree_passes() {
+        let (r, asked, chain, host) = run(true, true);
+        assert!(r.is_ok());
+        assert_eq!(asked, 1);
+        assert_eq!(chain, vec![vec![1u8, 2, 3], vec![4u8, 5]]);
+        assert_eq!(host, "media.example.com");
+    }
+
+    /// 系统认、App 不认（用户装的根证书签的）：不过，错是「不认识签发者」，`server_err` 把它说成证书不受信任
+    #[test]
+    fn the_app_can_say_no() {
+        let (r, asked, _, _) = run(true, false);
+        assert_eq!(asked, 1);
+        let e = r.unwrap_err();
+        assert_eq!(e, rustls::Error::InvalidCertificate(rustls::CertificateError::UnknownIssuer));
+        assert!(format!("{e:?}").contains("UnknownIssuer"));
+    }
+
+    /// 系统不认：原样把系统的错交出去，不去问 App
+    #[test]
+    fn a_system_failure_is_not_overridden() {
+        let (r, asked, _, _) = run(false, true);
+        assert_eq!(asked, 0);
+        assert_eq!(r.unwrap_err(), rustls::Error::InvalidCertificate(rustls::CertificateError::Expired));
+    }
 }
 
 /// 测试用的根证书（DER）。只在开了 `test-roots` 的构建里有

@@ -282,8 +282,9 @@ App 只要处理下面几处不一样的。服务器那头的做法见 `docs/DES
 ### 14.2 连接
 
 - 证书走**系统的校验**（不钉指纹）：服务器的证书要是系统信的。iOS 上不用做什么。Android 上照旧要先 `CaptaeTls.init(applicationContext)`（本来就在调；没调时退回编进程序的根证书）。
-  Android 的 App 默认不认用户装的根证书：测试自己搭的 https（Caddy 的本地根证书这类）时，debug 包要带一份网络安全配置
-  （`apps/android/app/src/debug/res/xml/network_security_config.xml`），release 包不带。
+  Android 上连服务器时多一道：系统的校验过了以后 Rust 回头调 `CaptaeTls.appTrusts(证书链, 主机名)`（`kotlin/CaptaeTls.kt`，名字和参数不能改，
+  开了混淆的话要留着它），照 App 的网络安全配置再判一次。所以 release 包不认用户装的根证书；测试自己搭的 https（Caddy 的本地根证书这类）时用 debug 包，
+  它带一份认用户证书的配置（`apps/android/app/src/debug/res/xml/network_security_config.xml`）。原因见 `docs/DESIGN.md` 18.9。
 - 走手机上设的代理（`MobileSettings.proxyMode` / `proxyUrl`，和下载走同一条路）；局域网里的电脑照旧不走代理。
 - 不靠发现：`discovered()` 只对电脑有用。服务器的地址就是配对时的那个，换了要重新扫。
 - 前后台照旧：`setActive(true)` 连，`setActive(false)` 断（按用量计费的平台上，连着就不休眠）。

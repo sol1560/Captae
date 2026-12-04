@@ -285,7 +285,7 @@ fn from_remote(r: &RemoteError) -> MobileError {
         client::code::CERT_MISMATCH => coded(code::CERT_MISMATCH, tr!("连上的不是配对过的那台电脑，或者电脑重新生成过证书，要重新配对")),
         client::code::PAIR_MISMATCH => coded(code::PAIR_MISMATCH, tr!("配对码不对，再看一眼电脑上的 6 位数")),
         client::code::BAD_LINK => coded(code::BAD_LINK, tr!("这不是 Captae 的配对二维码")),
-        client::code::CERT_UNTRUSTED => coded(code::CERT_UNTRUSTED, tr!("服务器的证书这台手机不认：可能过期了，或者不是签给这个域名的")),
+        client::code::CERT_UNTRUSTED => coded(code::CERT_UNTRUSTED, tr!("服务器的证书这台手机不认：可能过期了、不是签给这个域名的，或者签它的机构这台手机不认识")),
         client::code::NOT_CAPTAE => coded(code::NOT_CAPTAE, tr!("这个地址上的 Captae 还不能和手机配对：可能版本太旧，先把服务器更新到最新")),
         proto::code::UNAUTHORIZED => coded(code::UNAUTHORIZED, tr!("这台手机在电脑上被撤销了，要重新配对")),
         proto::code::NOT_ALLOWED => coded(code::NOT_ALLOWED, tr!("电脑不允许手机做这件事")),
