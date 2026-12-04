@@ -15,14 +15,16 @@
 
 ## 支持哪些版本
 
-只修最新的正式版。旧版本不单独出补丁，请先更新到最新版再确认问题还在不在（设置 › 关于里看版本，应用内更新默认开着）。
+只修最新的正式版。旧版本不单独出补丁，请先更新到最新版再确认问题还在不在（设置 › 关于里看版本，桌面端的应用内更新默认开着）。
+自己部署的服务器（1.0 起）不会自己换镜像：照 `docs/DEPLOY.md` 第 9 节拉新镜像以后再确认。手机 App 的版本在它的「设置 › 关于」里。
 
 | 版本 | 修不修 |
 |---|---|
 | 最新的正式版 | 修 |
 | 更早的版本 | 不修，请更新 |
 
-随安装包附带的 yt-dlp、FFmpeg、aria2、deno 是各自项目的程序。它们自己的漏洞请报给各自的项目；Captae 调用它们的方式有问题（参数、路径、传给它们的地址）算 Captae 的，报到这里。
+随安装包和服务器镜像附带的 yt-dlp、FFmpeg、aria2、deno、mpv（libmpv）、ONNX Runtime、Litestream，镜像里的 Debian 基础系统和 Python 包，是各自项目的东西（清单在 `THIRD_PARTY_NOTICES.md`）。
+它们自己的漏洞请报给各自的项目；Captae 调用它们的方式有问题（参数、路径、传给它们的地址），或者 Captae 带的版本太旧、已经有公开的修复，算 Captae 的，报到这里。
 
 ## 哪些算、哪些不算
 
@@ -32,6 +34,7 @@
 - 远端服务器给的内容（文件名、播放列表、字幕、网页标题）能让 Captae 运行程序、写到保存位置以外、读到不该读的文件，或者把内存、磁盘撑爆；
 - AI 助手（MCP）能做用户在设置里没有允许的事；
 - 自己部署的网页版（1.0 起）：不登录能拿到数据、能绕过认证、能让服务器去读内网和云平台的元数据地址；
+- 配对过的手机、连着的浏览器插件拿着自己的令牌，做到了它那一类令牌不该做的事（改设置、删素材、读各网站的登录状态）；
 - 登录状态（cookies）、代理密码、密钥出现在日志、任务记录、报错原文或者发给别人的请求里。
 
 不算的：
@@ -46,6 +49,9 @@
 - 每次推送和 PR：`cargo deny`（依赖里已知的漏洞、许可证）、`npm audit`、macOS 和 Ubuntu 上的测试（`.github/workflows/ci.yml`）。
 - 每次发版前：对上一版以来的改动做一次安全扫描；大版本的候选版上对整个仓库再扫一次。扫出来的问题修完才发，摘要写进发布说明。
 - 2026-10 对整个仓库的一次扫描出了 14 条（0 条严重、0 条高危、5 条中危、9 条低危），都已经处理：修掉了，或者出问题的旧界面和功能已经删除。
+<!-- 发版占位（SECURITY-1）：1.0 候选版上对整个仓库的扫描做完、问题修完以后，在这里写一条结果摘要（几条、各是什么级别、都怎么处理了）。现在还没扫，不要提前写。 -->
+
+自己部署的服务器防什么、不防什么、部署的人要自己做什么，写在 `docs/DEPLOY.md` 第 12 节。
 
 ---
 
@@ -64,14 +70,16 @@ If you aren't sure whether something is a security problem, report it the same w
 
 ## Supported versions
 
-Only the latest release gets fixes. Older versions don't get separate patches, so please update first and check whether the problem is still there (the version is under Settings › About, and in-app updates are on by default).
+Only the latest release gets fixes. Older versions don't get separate patches, so please update first and check whether the problem is still there (the version is under Settings › About, and the desktop app's in-app updates are on by default).
+A self-hosted server (from 1.0) doesn't replace its own image: pull the new image as described in section 9 of `docs/DEPLOY.en.md`, then check again. The phone apps show their version under Settings › About.
 
 | Version | Fixed |
 |---|---|
 | Latest release | Yes |
 | Anything older | No, please update |
 
-yt-dlp, FFmpeg, aria2 and deno ship with Captae but belong to their own projects. Report their own vulnerabilities to those projects. Problems in how Captae calls them (arguments, paths, the addresses it hands them) belong here.
+yt-dlp, FFmpeg, aria2, deno, mpv (libmpv), ONNX Runtime and Litestream, plus the Debian base system and Python packages in the server image, ship with Captae but belong to their own projects (the list is in `THIRD_PARTY_NOTICES.md`).
+Report their own vulnerabilities to those projects. Problems in how Captae calls them (arguments, paths, the addresses it hands them), or Captae shipping a version that is too old when a public fix already exists, belong here.
 
 ## In scope and out of scope
 
@@ -81,6 +89,7 @@ In scope, for example:
 - Content from a remote server (file names, playlists, subtitles, page titles) that makes Captae run a program, write outside the save location, read files it shouldn't, or exhaust memory or disk;
 - An AI assistant (MCP) doing something the user hasn't allowed in Settings;
 - The self-hosted web version (from 1.0): getting data without signing in, bypassing authentication, or making the server read private-network or cloud metadata addresses;
+- A paired phone or a connected browser extension using its own token to do something that kind of token shouldn't be able to do (change settings, delete items, read site sign-ins);
 - Login state (cookies), proxy passwords or keys showing up in logs, task records, raw error text or requests sent to others.
 
 Out of scope:
@@ -95,3 +104,6 @@ Out of scope:
 - On every push and pull request: `cargo deny` (known vulnerabilities and licenses in dependencies), `npm audit`, and tests on macOS and Ubuntu (`.github/workflows/ci.yml`).
 - Before every release: a security scan of the changes since the previous release, plus a whole-repository scan on release candidates of major versions. Findings are fixed before the release and summarized in the release notes.
 - A whole-repository scan in October 2026 produced 14 findings (0 critical, 0 high, 5 medium, 9 low). All of them have been dealt with: fixed, or the old UI and feature they were in has been removed.
+<!-- Release placeholder (SECURITY-1): the summary of the whole-repository scan on the 1.0 release candidate goes here, in the same words as the Chinese section above. Not scanned yet; do not write it in advance. -->
+
+What a self-hosted server defends against, what it doesn't, and what the person deploying it has to do are in section 12 of `docs/DEPLOY.en.md`.
