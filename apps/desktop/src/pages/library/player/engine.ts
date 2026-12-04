@@ -15,11 +15,19 @@
 //
 // 全屏（放大后的预览里）：窗口进系统的全屏（macOS 是全屏空间），这里只管发命令、听窗口现在是不是全屏（事件 captae://player-fs）；
 // 版式怎么换在 Workspace.tsx。
+//
+// 网页版（http，经 HTTP 连着自己部署的服务器；1.0 第 3 阶段 D）走 video 后端，另有四处不一样：
+// - 打开之前先问服务器这台浏览器放不放得了（web/playable.ts）：放不了的编码浏览器不报错，不能等 <video> 出错；
+// - 全屏是浏览器的全屏（requestFullscreen / exitFullscreen，fullscreenchange 喂给 fsSet）。Esc 被浏览器拿走、页面收不到 keydown，
+//   靠 fullscreenchange → off 把版式换回来。iPhone 的 Safari 页面进不了全屏，只有 <video> 自己能（webkitEnterFullscreen）；
+// - 音量滑块：iPhone、iPad 的 Safari 上 <video>.volume 是只读的（归系统的音量键），触屏没有悬停、收着的滑块也出不来，这两种只留静音（VOLUME_SLIDER）；
+// - 没有截一帧（那是原生播放器的命令；对象存储下 <video> 是跨源的，也画不进 canvas）。
 import { listen } from "@tauri-apps/api/event";
 import { t } from "@/i18n";
 import { errText, fileSrc, http, invoke, listenPlayer, native, platform } from "@/lib/bridge";
 import { notify } from "@/lib/notify";
 import { getPref, setPref } from "@/lib/prefs";
+import { askPlayable } from "@/web/playable";
 import { showAsset } from "../act";
 import type { Asset } from "../model";
 import type { AudioTrack, PlayerCmd, PlayerInfo, PlayerPush, SubTrack } from "./model";
@@ -72,6 +80,20 @@ export function saveVolume(volume: number, muted: boolean) {
 }
 /** 每按一次 ↑ ↓ 调多少（照 mpv / IINA） */
 export const VOL_STEP = 5;
+/** 音量滑块（和 ↑ ↓ 调音量）管不管用。桌面端一直管用。网页版两种情况不管用，只留静音按钮：
+ *  - iPhone、iPad 的 Safari：<video>.volume 是只读的（音量归系统的音量键），拖了没反应；
+ *  - 触屏、没有悬停：滑块平常收着，要鼠标停上去才出来 */
+export const VOLUME_SLIDER: boolean = (() => {
+  if (!http) return true;
+  try {
+    const v = document.createElement("video");
+    v.volume = 0.5;
+    if (v.volume !== 0.5) return false;
+  } catch {
+    return false;
+  }
+  return !(typeof matchMedia === "function" && matchMedia("(hover: none)").matches);
+})();
 
 const IDLE: Live = { id: null, status: "idle", info: null, dur: 0, pos: 0, playing: false, speed: 1, volume: 100, muted: false, volKey: 0, sid: null, aid: null, subs: [], audio: [], seeking: false, ended: false, restarts: 0, src: "" };
 
@@ -281,8 +303,9 @@ export function setMuted(on: boolean) {
   if (BACKEND === "native") void cmd({ op: "mute", on });
   else if (media) media.muted = on;
 }
-/** 键盘 ↑ ↓：调一档。往上调顺带取消静音，往下调不取消（静着音按 ↓ 不该突然出声） */
+/** 键盘 ↑ ↓：调一档。往上调顺带取消静音，往下调不取消（静着音按 ↓ 不该突然出声）。音量调不了的浏览器里不动（见 VOLUME_SLIDER） */
 export function nudgeVolume(d: number) {
+  if (!VOLUME_SLIDER) return;
   setVolume(live.volume + d, d < 0);
   set({ volKey: live.volKey + 1 });
 }
@@ -341,10 +364,65 @@ export const onFullscreen = (f: (s: FsState) => void) => {
     fsSubs.delete(f);
   };
 };
-/** 让主窗口进、出全屏（macOS：系统的全屏空间；Windows、Linux：窗口铺满屏幕）。演示构建里没有窗口可言，直接当成做完了 */
+/** 让主窗口进、出全屏（macOS：系统的全屏空间；Windows、Linux：窗口铺满屏幕）。演示构建里没有窗口可言，直接当成做完了。
+ *  网页版：浏览器的全屏 */
 export function setFullscreen(on: boolean) {
+  if (http) return void webFullscreen(on);
   if (!native) return fsSet(on ? "on" : "off");
   void cmd({ op: "fullscreen", on });
+}
+
+/* ---------------- 网页版：浏览器的全屏 ---------------- */
+
+type FsDoc = Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => Promise<void> | void };
+type FsEl = HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
+type FsVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void; webkitExitFullscreen?: () => void; webkitDisplayingFullscreen?: boolean };
+/** 页面现在是不是在浏览器的全屏里（按 F11 让整个浏览器全屏不算：那时没有全屏的元素，页面也不知道） */
+const webFsOn = () => !!(document.fullscreenElement || (document as FsDoc).webkitFullscreenElement);
+if (http) {
+  // 进出全屏不一定是这里发起的（Esc、浏览器自己的提示条、别的标签页抢走）：浏览器每次变化都说一声
+  const sync = () => fsSet(webFsOn() ? "on" : "off");
+  document.addEventListener("fullscreenchange", sync);
+  document.addEventListener("webkitfullscreenchange", sync);
+}
+/** 进、出浏览器的全屏。整页一起进（版式在 Workspace.tsx 换成只有画面，侧栏那些是藏起来的，不是只把 <video> 放大：控制条、字幕都是页面画的）。
+ *  浏览器不让进（没有用户的操作、被策略关了）：状态留在 off，Workspace 那头的版式照样是「只有画面」，铺满标签页，再按一次就回来。
+ *  页面进不了全屏的浏览器（iPhone 的 Safari）：让 <video> 自己全屏（系统的播放器界面），它退出来时版式跟着换回来 */
+async function webFullscreen(on: boolean) {
+  const doc = document as FsDoc;
+  if (!on) {
+    if (!webFsOn()) return fsSet("off");
+    try {
+      await (doc.exitFullscreen ? doc.exitFullscreen() : doc.webkitExitFullscreen?.());
+    } catch {
+      fsSet(webFsOn() ? "on" : "off");
+    }
+    return;
+  }
+  const root = document.documentElement as FsEl;
+  const req = root.requestFullscreen ? () => root.requestFullscreen({ navigationUI: "hide" }) : root.webkitRequestFullscreen ? () => root.webkitRequestFullscreen!() : null;
+  if (req) {
+    try {
+      await req();
+    } catch {
+      /* 不让进：见上 */
+    }
+    return;
+  }
+  const v = media as FsVideo | null;
+  if (v && typeof v.webkitEnterFullscreen === "function") {
+    const end = () => {
+      v.removeEventListener("webkitendfullscreen", end);
+      fsSet("off");
+    };
+    v.addEventListener("webkitendfullscreen", end);
+    try {
+      v.webkitEnterFullscreen();
+      fsSet("on");
+    } catch {
+      end();
+    }
+  }
 }
 
 /* ---------------- 菜单栏转过来的「撤销 / 重做」（macOS） ---------------- */
@@ -377,6 +455,19 @@ let stall = 0;
 const STALL_MS = 6000;
 
 function openVideo(a: Asset, g: number) {
+  // 网页版：先问服务器这台浏览器放不放得了。放不了的直接说（Player.tsx 的遮罩里写原因和两条出路），不去试
+  if (http) {
+    void askPlayable(a).then((v) => {
+      if (g !== gen) return;
+      if (v.ok) loadVideo(a, g);
+      else set({ status: "cant", info: cantInfo(a) });
+    });
+    return;
+  }
+  loadVideo(a, g);
+}
+
+function loadVideo(a: Asset, g: number) {
   // Linux 的桌面端上 WebKitGTK 放不了 asset 协议的视频，先问 Captae 要一个本机小服务的地址（media_server.rs）；网页版不管什么系统都直接用 /files
   const src = native && platform === "linux" ? invoke<string>("media_src", { path: a.path }) : Promise.resolve(fileSrc(a.path));
   // 字幕：这两个系统上是页面按逐句字幕画的，有就给一条「Captae 生成」的轨、默认开着

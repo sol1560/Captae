@@ -719,6 +719,13 @@
   gap: 6px;
 }
 
+/* 放大后的预览进了全屏（<html data-pfull>，只剩画面和控制条，见 pages/library/player/player.css 的「全屏」）：
+   网页版自己浮在右下角的上传卡收起来，不压在画面和控制条上；上传照常在传，退出全屏就回来。
+   连不上服务器时整个主区换成说明（WebOffline），放大后的预览已经不在了，版式跟着回来，不用另管 */
+:root[data-pfull] .wb-up {
+  display: none;
+}
+
 /* ---------------- 网页版的「预设」页（#/agent 在网页版里只剩预设）：一列，不拉满 ---------------- */
 .cp-page-grid[data-single] {
   grid-template-columns: minmax(0, 640px);

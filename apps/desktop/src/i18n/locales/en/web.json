@@ -207,7 +207,6 @@
   "已经连到 {host}。在「设置」里随时能撤销": "Connected to {host}. Remove it any time in Settings",
   "这个浏览器的插件没有拿到任何权限": "The extension in this browser was given no access",
   "让这个浏览器的插件连接吗？": "Let this browser’s extension connect?",
-  "{browser} 里的 Captae 插件想连到这台服务器。地址是你刚才自己在插件里填的，就点「允许」。": "The Captae extension in {browser} wants to connect to this server. If you just entered this address in the extension yourself, click “Allow”.",
   "不允许": "Don’t allow",
   "允许": "Allow",
   "把视频发到这里下载": "Send videos here to download",
@@ -289,7 +288,6 @@
   "测了才知道出口在哪": "Test it to see where it exits",
   "把常做的几步存下来，下次一键完成": "Save steps you do often and run them in one click",
   "还没有登录": "Not signed in",
-  "文件在服务器上，用「下载到这台设备」取回来": "The file is on the server. Use “Download to this device” to get it.",
   "这个浏览器不支持通行密钥，换一个新一些的浏览器": "This browser doesn’t support passkeys. Try a newer one.",
   "浏览器": "browser",
   "跟随浏览器（{lang}）": "Match browser ({lang})",
@@ -321,5 +319,14 @@
   "这个网址里缺了插件带来的那一段，不是从插件里打开的，或者被截断了": "The part of the address that the extension adds is missing: the page wasn’t opened from the extension, or the address was cut off",
   "{browser} 里的 Captae 插件想连到这台服务器。只在你自己刚从插件里发起连接的时候点「允许」。": "The Captae extension in {browser} wants to connect to this server. Only click “Allow” if you just started this connection from the extension yourself.",
   "配对码": "Pairing code",
-  "和插件面板上显示的一样才点「允许」。不一样，或者这一页不是你自己从插件里打开的，点「不允许」": "Click “Allow” only if this matches the code in the extension panel. If it doesn’t, or you didn’t open this page from the extension yourself, click “Don’t allow”"
+  "和插件面板上显示的一样才点「允许」。不一样，或者这一页不是你自己从插件里打开的，点「不允许」": "Click “Allow” only if this matches the code in the extension panel. If it doesn’t, or you didn’t open this page from the extension yourself, click “Don’t allow”",
+  "这个下载不了：它是一个文件夹，或者已经不在服务器上了": "This can’t be downloaded: it’s a folder, or it’s no longer on the server",
+  "网页版里选不了服务器上的文件夹": "The web version can’t pick a folder on the server",
+  "服务器上的空间不够了。到「设置 › 保存位置」看看还剩多少，删掉一些素材再重试": "The server is out of space. Check what’s left in “Settings › Save location”, delete some items, then retry",
+  "看保存位置": "View save location",
+  "这个复刻下载不了": "This clone can’t be downloaded",
+  "复刻的整站在服务器上是一个文件夹；这一条没有存下定格版": "A cloned site is a folder on the server, and this one has no snapshot saved",
+  "在新标签页打开定格版": "Open the snapshot in a new tab",
+  "把定格版下载到这台设备": "Download the snapshot to this device",
+  "这台浏览器放不了这个文件": "This browser can’t play this file"
 }

@@ -234,5 +234,6 @@
     "one": "{title} tiene {n} vídeo nuevo",
     "other": "{title} tiene {n} vídeos nuevos"
   },
-  "一次太多，没有自动下载，去「订阅」里挑着下": "Demasiados a la vez para descargarlos automáticamente. Elige los que quieras en Suscripciones"
+  "一次太多，没有自动下载，去「订阅」里挑着下": "Demasiados a la vez para descargarlos automáticamente. Elige los que quieras en Suscripciones",
+  "更多": "Más"
 }

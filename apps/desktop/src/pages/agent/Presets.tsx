@@ -227,15 +227,19 @@ function PresetSteps({
                 </div>
               )}
               {bad && !r && <div className="sub warn">{t("Captae 看不懂这一步，运行时会跳过")}</div>}
-              {pickDir(s) && (
-                <div className="sub">
-                  {p.dir ? t("放到 {path}", { path: shortPath(p.dir, info) }) : t("还没选文件夹，会放到 ~/Captae")}
-                  {" · "}
-                  <button className="cp-link" onClick={onPickDir}>
-                    {p.dir ? t("换一个") : t("选文件夹")}
-                  </button>
-                </div>
-              )}
+              {pickDir(s) &&
+                (WEB ? (
+                  // 网页版：浏览器选不了服务器上的文件夹。这一步照旧能跑，放到服务器默认的位置；桌面端建的、带着文件夹的预设照它原来的
+                  <div className="sub">{p.dir ? t("放到 {path}", { path: shortPath(p.dir, info) }) : t("网页版里选不了服务器上的文件夹")}</div>
+                ) : (
+                  <div className="sub">
+                    {p.dir ? t("放到 {path}", { path: shortPath(p.dir, info) }) : t("还没选文件夹，会放到 ~/Captae")}
+                    {" · "}
+                    <button className="cp-link" onClick={onPickDir}>
+                      {p.dir ? t("换一个") : t("选文件夹")}
+                    </button>
+                  </div>
+                ))}
             </div>
           </li>
         );
@@ -405,7 +409,9 @@ function Editor({ editing, info, onClose }: { editing: number | "new" | null; in
           <ol>
             {steps.map((s, i) => {
               const bad = known(s) === false;
-              const opts = STEP_OPTS.includes(s) ? STEP_OPTS : [s, ...STEP_OPTS];
+              // 网页版：新加的步骤里不给「移动到指定文件夹」（浏览器选不了服务器上的文件夹）；已经有这一步的预设照旧显示它
+              const all = WEB ? STEP_OPTS.filter((o) => !pickDir(o)) : STEP_OPTS;
+              const opts = all.includes(s) ? all : [s, ...all];
               return (
                 <li key={i}>
                   <span className="n num">{i + 1}</span>
@@ -418,7 +424,7 @@ function Editor({ editing, info, onClose }: { editing: number | "new" | null; in
                     onChange={(v) => setStep(i, v)}
                     options={opts.map((o) => ({ value: o, label: stepLabel(o) }))}
                   />
-                  {pickDir(s) && (
+                  {pickDir(s) && !WEB && (
                     <Button
                       variant="secondary"
                       size="sm"
@@ -438,7 +444,7 @@ function Editor({ editing, info, onClose }: { editing: number | "new" | null; in
                       {t("Captae 看不懂这一步，运行时会跳过。换成列表里的步骤吧。")}
                     </p>
                   ) : pickDir(s) ? (
-                    <p className="note">{dir ? t("放到 {path}", { path: shortPath(dir, info) }) : t("还没选文件夹，会放到 ~/Captae")}</p>
+                    <p className="note">{dir ? t("放到 {path}", { path: shortPath(dir, info) }) : WEB ? t("网页版里选不了服务器上的文件夹") : t("还没选文件夹，会放到 ~/Captae")}</p>
                   ) : null}
                 </li>
               );

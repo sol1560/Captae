@@ -276,6 +276,8 @@ export function failInfo(j: Job): { title: string; hint?: string; action: FailAc
       return { title, hint: min ? t("约{n}分钟后自动再试，也可以现在重试", { n: min }) : t("过几分钟会自动再试，也可以现在重试"), action: "retry", label: t("重试") };
     }
     case "change_dir":
+      // 网页版：保存位置固定在服务器的数据卷里，换不了。去「设置 › 保存位置」看还剩多少，删掉一些素材再重试
+      if (WEB) return { title, hint: t("服务器上的空间不够了。到「设置 › 保存位置」看看还剩多少，删掉一些素材再重试"), action: "change_dir", label: t("看保存位置") };
       return { title, hint: t("换一个保存位置，或者清出一些空间"), action: "change_dir", label: t("换保存位置") };
     case "repair":
       return { title, hint: t("下载组件出了问题，到设置里检查一下"), action: "settings", label: t("打开设置") };

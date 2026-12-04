@@ -27,7 +27,10 @@ import { t } from "@/i18n";
 import { fileSrc } from "@/lib/bridge";
 import { useDelayed } from "@/lib/hooks";
 import { Icon, IconSwap, TipIcon } from "@/parts";
-import { openFile } from "../act";
+import { WEB } from "@/web/env";
+import { CantPlay, saveAsset } from "@/web/MainParts";
+import { usePlayable } from "@/web/playable";
+import { convert, openFile } from "../act";
 import { Wave } from "../Grid";
 import type { Asset } from "../model";
 import { bindMedia, setSubLift, VOL_STEP } from "./engine";
@@ -70,10 +73,13 @@ export function playerKey(e: { key: string; metaKey: boolean; ctrlKey: boolean; 
     case "ArrowRight":
       p.seek(p.pos + 5);
       return true;
+    // 音量调不了的浏览器里（iPhone、iPad 的 Safari，触屏）↑ ↓ 不归这里：照旧是页面自己的（滚动）
     case "ArrowUp":
+      if (!p.volSlider) return false;
       p.nudgeVolume(VOL_STEP);
       return true;
     case "ArrowDown":
+      if (!p.volSlider) return false;
       p.nudgeVolume(-VOL_STEP);
       return true;
     case "m":
@@ -101,6 +107,8 @@ export function playerKey(e: { key: string; metaKey: boolean; ctrlKey: boolean; 
 }
 
 export function PlayerView({ a, p, size, cues, onExpand, onShrink, full = false, onFull }: PlayerViewProps) {
+  /** 网页版：服务器说这台浏览器放不放得了（放不了时遮罩里写原因） */
+  const verdict = usePlayable(a);
   /** 开着的菜单数：菜单开着时控制条不收 */
   const [menus, setMenus] = useState(0);
   const track = (open: boolean) => setMenus((n) => Math.max(0, n + (open ? 1 : -1)));
@@ -278,14 +286,27 @@ export function PlayerView({ a, p, size, cues, onExpand, onShrink, full = false,
       </div>
 
       {p.status === "loading" && <div className="pl-veil">{slow && <ShimmerText className="cp-wait">{t("正在打开…")}</ShimmerText>}</div>}
-      {p.status === "cant" && (
-        <div className="pl-veil" data-cant>
-          <span>{t("这台电脑上没法在这里播放")}</span>
-          <Button size="sm" variant="secondary" className="cp-pill" onClick={() => openFile(a)}>
-            {t("用默认程序打开")}
-          </Button>
-        </div>
-      )}
+      {p.status === "cant" &&
+        (WEB ? (
+          // 网页版：服务器看过编码说放不了的，写原因、给「下载到这台设备」「转一份能放的」；别的原因放不了的（文件坏了、读到一半停住）只给下载
+          verdict && !verdict.ok ? (
+            <CantPlay a={a} p={verdict} cls="pl-veil" onConvert={() => void convert(a, "MP4", null, null)} />
+          ) : (
+            <div className="pl-veil" data-cant>
+              <span>{t("这台浏览器放不了这个文件")}</span>
+              <Button size="sm" variant="secondary" className="cp-pill" onClick={() => saveAsset(a)}>
+                {t("下载到这台设备")}
+              </Button>
+            </div>
+          )
+        ) : (
+          <div className="pl-veil" data-cant>
+            <span>{t("这台电脑上没法在这里播放")}</span>
+            <Button size="sm" variant="secondary" className="cp-pill" onClick={() => openFile(a)}>
+              {t("用默认程序打开")}
+            </Button>
+          </div>
+        ))}
 
       {/* 键盘调音量时闪一下的那一小块。一直挂着（读屏靠它念出新的音量），字只在按键时换 */}
       {ready && (
@@ -408,6 +429,8 @@ function Volume({ p }: { p: Player }) {
       <Tooltip content={label} shortcut="M">
         <IconButton size="sm" variant="ghost" title="" icon={volumeIcon(p)} label={label} onClick={() => p.setMuted(!quiet)} />
       </Tooltip>
+      {/* 音量调不了的浏览器里只留上面的静音按钮（iPhone、iPad 的 Safari，触屏） */}
+      {p.volSlider && (
       <input
         type="range"
         className="pl-volbar"
@@ -429,6 +452,7 @@ function Volume({ p }: { p: Player }) {
           p.nudgeVolume(d);
         }}
       />
+      )}
     </span>
   );
 }

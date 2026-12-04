@@ -77,15 +77,12 @@ export function SaveButton({ a }: { a: Asset }) {
   return <TipIcon size="sm" variant="secondary" icon={Download04Icon} label={t("下载到这台设备")} onClick={() => saveAsset(a)} />;
 }
 
-/** 这条素材这台浏览器放不放得了（服务器看过编码以后给的；没给就当能放） */
-export const playOf = (a: Asset): Playable => (a as Asset & { play?: Playable }).play ?? { ok: true };
-
-/** 放不了的编码：盖在封面上的一块（和桌面端「这个文件在这里放不了」同一个位置和样子），一句话说明 + 两个出路 */
-export function CantPlay({ a, onConvert }: { a: Asset; onConvert: () => void }) {
-  const p = playOf(a);
-  if (p.ok) return null;
+/** 放不了的编码：盖在封面上的一块（和桌面端「这个文件在这里放不了」同一个位置和样子），一句话说明 + 两个出路。
+ *  p 是服务器看过编码以后给的结论（web/playable.ts）。cls：放大后的预览里用播放器自己的遮罩（pl-veil），样子一样 */
+export function CantPlay({ a, p, onConvert, cls = "lib-unplayable" }: { a: Asset; p: Playable | undefined; onConvert: () => void; cls?: string }) {
+  if (!p || p.ok) return null;
   return (
-    <div className="lib-unplayable wb-cantplay">
+    <div className={`${cls} wb-cantplay`} data-cant>
       <span>
         {p.why === "video"
           ? t("这台浏览器放不了 {codec} 的画面，只会有声音", { codec: p.vcodec })

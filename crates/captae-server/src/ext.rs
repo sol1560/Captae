@@ -82,9 +82,10 @@ pub async fn me(State(s): State<Srv>, Extension(ctx): Extension<Ctx>) -> Respons
     Json(json!({"id": d.id, "scope": d.scope, "server": {"version": crate::VERSION, "origin": ctx.origin, "free": disk.map(|x| x.0)}})).into_response()
 }
 
-/// 加任务能带的字段：链接、清晰度、格式、只要声音、来源页面和标题、请求头（过防盗链用）、浏览器的 User-Agent。
+/// 加任务能带的字段：链接、清晰度、格式、只要声音、来源页面和标题、请求头（过防盗链用）、浏览器的 User-Agent，
+/// 还有「从现在开始录」（正在直播的）和「多视频的帖子里只下第几个」（插件在网页上认出来的那一个）。
 /// 带了别的（保存位置、给底层工具的原始参数……）整个拒掉，不悄悄丢掉那几项
-const ADD_FIELDS: &[&str] = &["url", "quality", "format", "audio_only", "page_url", "page_title", "headers", "user_agent"];
+const ADD_FIELDS: &[&str] = &["url", "quality", "format", "audio_only", "page_url", "page_title", "headers", "user_agent", "record_live", "playlist_item"];
 
 pub async fn add(State(s): State<Srv>, Extension(ctx): Extension<Ctx>, Json(b): Json<Value>) -> Response {
     let Some(o) = b.as_object() else { return bad(tr!("请求的格式不对")) };
@@ -114,6 +115,14 @@ pub async fn add(State(s): State<Srv>, Extension(ctx): Extension<Ctx>, Json(b): 
         page_title: st("page_title"),
         headers,
         user_agent: st("user_agent"),
+        record_live: o.get("record_live").and_then(Value::as_bool).unwrap_or(false),
+        playlist_item: match o.get("playlist_item") {
+            None | Some(Value::Null) => None,
+            Some(v) => match serde_json::from_value(v.clone()) {
+                Ok(n) => Some(n),
+                Err(_) => return bad(tr!("请求的格式不对")),
+            },
+        },
         origin: Some("extension".into()),
         web: true,
         ..Default::default()

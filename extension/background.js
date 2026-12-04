@@ -4,6 +4,7 @@
  * 3. 给工具栏面板（popup/，React 构建产物）和网页里的按钮提供数据
  * 4. 下载、读取信息时带上浏览器里这个网站的登录状态（cookies 和 User-Agent），见「登录状态」一节
  * 5. Captae 登录窗口里的「在浏览器里登录」：在浏览器里登录好，把这个网站的 cookies 交回 Captae，见「在浏览器里登录」一节
+ * 6. 「我的 Captae 服务器」（1.0）：连到用户自己部署的服务器，下载可以交给它（lib/server.js，见下面「我的 Captae 服务器」一节）
  * 服务进程随时可能被浏览器停掉，标签页数据放在 storage.session 里。
  *
  * 失败的回复：{ok:false, e:一句话, code, fail?, reason?, login?}
@@ -13,6 +14,7 @@ import { classify, parseM3U8, pageSite, canonicalPage, fileName, mediaLinkIn, cl
 import { tr, tAny, setLang, lang, parseLang, browserLang } from './lib/i18n.js';
 import { synToken, normalize, imageUrls, bigUrl } from './lib/xcard.js';
 import { createCloner } from './lib/clone.js';
+import { createServer, isSrvJob } from './lib/server.js';
 
 /* 界面语言：跟 Captae 实际用的语言（hello 回复的 lang：设置里选的，跟随系统时是系统语言）。插件里的错误说法、任务记录是 Captae 生成的，
  * 同一种语言才不混。电脑上没有 Captae、从没连上过时用浏览器的界面语言。
@@ -413,7 +415,63 @@ chrome.runtime.onStartup.addListener(() => connState());
  * xorig：X 帖子图片卡片是否按原始比例完整显示（默认 false：填满宫格）
  * xtheme：X 帖子图片卡片上次选的配色（'light' | 'dark'；空时跟随网页浅深） */
 const DEF = { inj: true, intro: false, qpref: '', xorig: false, xtheme: '' };
-async function settings() { await langReady; return { ...DEF, ...(await chrome.storage.local.get(Object.keys(DEF))), lang: lang() }; }
+async function settings() { await langReady; return { ...DEF, ...(await chrome.storage.local.get(Object.keys(DEF))), lang: lang(), dest: await destInfo().catch(() => null) }; }
+
+/* ---------------- 我的 Captae 服务器（lib/server.js；设计稿 X1–X3，docs/DESIGN.md 17.3） ----------------
+ * 连上以后下载可以交给「这台电脑」（本机的 Captae，照旧走 Native Messaging）或者「我的服务器」。去向在面板里选一次、记住（storage.local 的 dest），
+ * 网页上的按钮和清晰度菜单照它走，菜单最下面一行小字写这次下到哪（content.js，样式 lib/ui.css 的 .cx-dest）。
+ * 实际交给谁（where）：
+ *   - 没连过服务器、服务器现在连不上（或者在服务器上被撤销了）→ 这台电脑；
+ *   - 选的是「我的服务器」→ 服务器；
+ *   - 选的是「这台电脑」（或者没选过）：电脑上有 Captae（开着、没开都算，没开时宿主会把它打开）→ 这台电脑；电脑上没装、连接程序坏了 → 服务器。
+ * 交给服务器的只有下载这一条线（加任务、看进度、取消、停止并保存、查下载过没有）；发给 AI、字幕、存网页进素材库、复刻整站还是这台电脑上的 Captae 做。
+ * 读清晰度（probe）：电脑上的 Captae 连着就照旧问它（只是读信息）；只有服务器时不读，菜单里给常用的几档，由服务器下载时挑最接近的。
+ * 登录状态：交给服务器的下载不带浏览器里的 cookies（服务器读不到这个浏览器，要用户在面板里对着这个网站点「交上去」、确认过才交，只交这个网站域名下的）。 */
+const srv = createServer({ browser: browserName, version: VERSION, changed: () => { broadcastSettings().catch(() => {}); } });
+
+/** 这台电脑上的 Captae 能不能选成去向：开着、装了没开都算（没开时宿主会去打开它） */
+async function localUsable() {
+  if (conn === null) await connState().catch(() => {});
+  return conn === 'ok' || conn === 'off';
+}
+/** 这一次下载交给谁：'server' | 'local'（规则见上） */
+async function where(st) {
+  st = st || await srv.status();
+  if (st.st !== 'ok') return 'local';
+  const { dest } = await chrome.storage.local.get('dest');
+  if (dest === 'server') return 'server';
+  return (await localUsable()) ? 'local' : 'server';
+}
+/** 给网页部件的：下载现在会交给谁（没连过服务器是 null，菜单里就不写那一行） */
+async function destInfo() {
+  const st = await srv.status();
+  if (st.st === 'none' || st.st === 'pending') return null;
+  return { to: await where(st), host: st.host };
+}
+/** 面板要的那几样：服务器的样子（没有令牌）、去向、这个网站的登录状态交没交过、上一次连接的结果（只说一次） */
+async function serverState(tabId, tab, fromPanel) {
+  const st = await srv.status(fromPanel);
+  // 上一次连接的结果只说给面板听（网页部件也会问 state，别让它把这句话取走）
+  const out = { server: st, dest: await where(st), note: fromPanel ? await srv.takeNote() : null, localUsable: await localUsable() };
+  if (st.st === 'ok') {
+    const site = siteOf(tab.url || '');
+    if (site) {
+      const n = (await cookiesOf([site], await storeOf(tabId), ['name'])).length;
+      out.cookies = { site, count: n, given: await srv.givenAt(site) };
+    }
+  }
+  return out;
+}
+/** 把这个标签页的网站的登录状态交给服务器（面板里确认过才调）。只交这个网站主域名下的（连子域名），别的网站的不碰；
+ *  cookies 只在这一下里读、发完就丢（和上面「登录状态」一节同一个规矩） */
+async function giveCookies(tabId) {
+  const tab = await tabInfo(tabId);
+  const site = siteOf(tab.url || '');
+  if (!site) throw new Error(tr('这不是一个能交登录状态的网页'));
+  const cookies = await cookiesOf([site], await storeOf(tabId), [...COOKIE_KEYS, 'sameSite']);
+  if (!cookies.length) throw new Error(tr('浏览器里没有这个网站的登录状态。先在这个网页上登录，再交'));
+  return srv.giveCookies(tab.url, site, cookies);
+}
 
 /* ---------------- 登录状态（规则见 docs/DESIGN.md 第 5 节「浏览器插件带来的」） ----------------
  * 下载、读取信息时把浏览器里的 cookies 和 User-Agent 一起交给 Captae，要登录才能看的视频也能下。取两组再去重：
@@ -658,6 +716,12 @@ async function download(tabId, itemId, ch) {
   const it = t.items.find(i => i.id === itemId);
   if (!it) throw new Error(tr('这个文件已经不在列表里了'));
   const req = request(it, tab, ch);
+  // 交给我的服务器：不带浏览器里的登录状态（见「我的 Captae 服务器」一节）
+  if (await where() === 'server') {
+    const job = await srv.add({ ...req, user_agent: navigator.userAgent });
+    await withTab(tabId, t => { t.dl[itemId] = { job: job.id, ch: ch || {} }; });
+    return { ...job, label: chLabel(it, ch), login: 'server' };
+  }
   const login = await withLogin(req, tabId, tab, req.url);
   const job = await native('download', { req }, DL_WAIT).catch(withState(login));
   await withTab(tabId, t => { t.dl[itemId] = { job: job.id, ch: ch || {} }; });
@@ -673,8 +737,9 @@ async function downloadUrl(tabId, url, ch) {
   const it = { url, src: asPage ? 'page' : 'link', hls: /\.m3u8(\?|$)/i.test(url), variants: [] };
   const req = request(it, tab, ch);
   if (!isPage) req.page_title = null;
-  const login = await withLogin(req, tabId, tab, req.url);
-  const job = await native('download', { req }, DL_WAIT).catch(withState(login));
+  const toSrv = await where() === 'server';
+  const login = toSrv ? 'server' : await withLogin(req, tabId, tab, req.url);
+  const job = toSrv ? await srv.add({ ...req, user_agent: navigator.userAgent }) : await native('download', { req }, DL_WAIT).catch(withState(login));
   // 面板里对应的那一行也显示进度
   let added = false;
   await withTab(tabId, t => {
@@ -706,6 +771,11 @@ async function stop(tabId, itemId, jobId) {
   await withTab(tabId, t => {
     for (const [k, v] of Object.entries(t.dl)) if (k === itemId || v.job === job) delete t.dl[k];
   });
+  if (isSrvJob(job)) {
+    // 服务器上的：下完的、失败的那一条「取消」不了，换成从列表里去掉（面板里「再试一次」先去掉旧的那条）
+    await srv.act(job, 'cancel').catch(e => (e.code === 'SRV_FAILED' ? srv.act(job, 'remove').catch(() => {}) : Promise.reject(e)));
+    return true;
+  }
   if (job) await native('job', { job, action: 'cancel' });
   return true;
 }
@@ -714,6 +784,7 @@ async function stop(tabId, itemId, jobId) {
  * 和上面的「停止」不一样：那个是取消，会删掉录到的。面板那一行接着显示「正在保存」到「下载过了」，所以不去掉 dl 里的记录 */
 async function save(jobId) {
   if (!jobId) throw new Error(tr('没有这个任务'));
+  if (isSrvJob(jobId)) { await srv.act(jobId, 'stop'); return true; }
   await native('job', { job: jobId, action: 'stop' });
   return true;
 }
@@ -732,7 +803,30 @@ async function check(tabId, itemId, url, urls) {
     url = canonicalPage(url);
     req = { urls: [url], page_url: url === canonicalPage(tab.url || '') || pageSite(url) ? url : null };
   }
+  // 去向是我的服务器：查的是服务器的素材库（点「下载过了」打开的也是服务器的网页）
+  if (await where().catch(() => 'local') === 'server') return srv.downloaded(req).catch(() => ({ found: false }));
   try { return await native('check', { req }, 8000); } catch { return { found: false }; }
+}
+
+/** 这几个任务现在的状态：这台电脑上的问 Captae，服务器上的（编号不小于 SRV_BASE）问服务器，合在一起回。
+ *  一边问不到不连累另一边；两边都只有一边有任务、那一边又问不到时，把错误原样抛出去（面板和网页卡片靠它知道 Captae 关了、服务器连不上了） */
+async function jobsOf(ids) {
+  ids = Array.isArray(ids) ? ids : [];
+  const far = ids.filter(isSrvJob), near = ids.filter(i => !isSrvJob(i));
+  const [a, b] = await Promise.allSettled([near.length ? native('jobs', { ids: near }) : [], far.length ? srv.jobs(far) : []]);
+  if (a.status === 'rejected' && !far.length) throw a.reason;
+  if (b.status === 'rejected' && !near.length) throw b.reason;
+  return [...(a.status === 'fulfilled' ? a.value : []), ...(b.status === 'fulfilled' ? b.value : [])];
+}
+
+/** 打开 Captae 的某一处。素材、任务在服务器上的（调用的地方标了 target.srv，或者任务编号是服务器的）：在新标签页打开服务器的网页；
+ *  别的照旧是这台电脑上的 Captae（没标的一律当成本机的：「先打开 Captae」那张卡片上的按钮就是要把本机的打开） */
+async function openTarget(target, sender) {
+  target = target || {};
+  const toSrv = target.srv === true || isSrvJob(target.job);
+  if (!toSrv) return native('open', { target }, 15000);
+  await chrome.tabs.create({ url: await srv.pageUrl(target), ...(sender && sender.tab ? { index: sender.tab.index + 1 } : {}) });
+  return true;
 }
 
 /* 标题、时长、封面、各清晰度大小。整页的要问 yt-dlp，几秒钟；结果记在条目上 */
@@ -744,6 +838,8 @@ async function probe(tabId, itemId, url) {
   const target = canonicalPage(it ? it.url : url);
   const own = it ? it.src === 'page' : target === canonicalPage(tab.url || '') || !!pageSite(target);
   const msg = { url: target, headers: own ? {} : refererFor(tab.url, target) };
+  // 只有服务器（电脑上没有 Captae）：不读，回一份空的，菜单和面板给常用的几档，服务器下载时挑最接近的
+  if (conn !== 'ok' && await where().catch(() => 'local') === 'server') return {};
   const login = await withLogin(msg, tabId, tab, target);
   const r = await native('probe', msg, 60000).catch(withState(login));
   if (it) await withTab(tabId, t => {
@@ -828,6 +924,8 @@ function addCover(t, image) {
 /* ---------------- 消息 ---------------- */
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   const tabId = m.tabId ?? sender.tab?.id;
+  // 是不是工具栏面板发来的（插件自己的 popup/ 下面的页面；网页里的部件发来的 sender.url 是那个网页的地址）
+  const fromPanel = String(sender.url || '').startsWith(chrome.runtime.getURL('popup/'));
   (async () => {
     // 回复里的文字（报错、清晰度的名字、封面条目的名字）跟界面语言：服务进程刚醒来时先等词表读好
     await langReady;
@@ -840,7 +938,18 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
         const tab = await tabInfo(tabId);
         // stale：Captae 比插件新、重新加载也没换过来（插件是从别的文件夹装的），面板里提示
         const { stale } = await chrome.storage.local.get('stale');
-        return { ...c, stale: stale || '', version: VERSION, items: t.items, dl: t.dl, qual: t.qual, settings: s, login: await loginSetting(tabId), page: { title: tab.title || t.title, url: tab.url || t.url, favIconUrl: tab.favIconUrl || '' } };
+        return { ...c, stale: stale || '', version: VERSION, items: t.items, dl: t.dl, qual: t.qual, settings: s, login: await loginSetting(tabId), page: { title: tab.title || t.title, url: tab.url || t.url, favIconUrl: tab.favIconUrl || '' }, ...(await serverState(tabId, tab, fromPanel)) };
+      }
+      // ---- 我的 Captae 服务器（只认面板发来的：网页里的部件不能替用户连服务器、交登录状态、改去向）
+      case 'server-begin': case 'server-open': case 'server-cancel': case 'server-retry': case 'server-forget': case 'dest': case 'cookies-send': {
+        if (!fromPanel) throw new Error(m.t + ': not from the panel');
+        if (m.t === 'server-begin') return srv.begin(m.url);
+        if (m.t === 'server-open') { const tab = await tabInfo(tabId); return srv.openApprove(Number.isInteger(tab.index) ? tab.index + 1 : undefined); }
+        if (m.t === 'server-cancel') return srv.cancel();
+        if (m.t === 'server-retry') return srv.status(true);
+        if (m.t === 'server-forget') return srv.forget();
+        if (m.t === 'dest') { await chrome.storage.local.set({ dest: m.dest === 'server' ? 'server' : 'local' }); broadcastSettings(); return true; }
+        return giveCookies(tabId);
       }
       case 'login': return setLogin(tabId, m.on !== false);
       case 'login-begin': {
@@ -878,13 +987,13 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
         return r && r.ok ? +r.headers.get('content-length') || 0 : 0;
       }
       case 'tab-media': return tabMedia(tabId);
-      case 'jobs': return native('jobs', { ids: m.ids });
+      case 'jobs': return jobsOf(m.ids);
       case 'share': return share(tabId, m.itemId, m.url, m.item);
       case 'subs': return subs(tabId, m.url, m.code, m.title, m.translate);
       case 'task': return native('task', { task: m.id });
       case 'task-cancel': return native('task-cancel', { task: m.id });
       case 'recopy': return native('recopy', { task: m.id });
-      case 'open': return native('open', { target: m.target || {} }, 15000);
+      case 'open': return openTarget(m.target, sender);
       case 'settings': await chrome.storage.local.set(m.patch || {}); broadcastSettings(); return settings();
       case 'get-settings': return settings();
       case 'lang': await langReady; return lang();

@@ -52,7 +52,8 @@ import { WEB } from "@/web/env";
 
 /** 画面是网页下面的原生层（macOS 桌面端的 libmpv）：预览固定在详情卡上面，不跟着卡片里的内容滚 */
 const PIN = !WEB && BACKEND === "native";
-import { CantPlay, placeOnServer, playOf, SaveButton } from "@/web/MainParts";
+import { CantPlay, placeOnServer, SaveButton } from "@/web/MainParts";
+import { usePlayable } from "@/web/playable";
 
 const EASE = [0.23, 1, 0.32, 1] as const;
 
@@ -101,7 +102,8 @@ export function Detail(p: DetailProps) {
           // 网页版用浏览器的 <video>（PLAN 第 3 节 D：libmpv 只在桌面端）；Windows、Linux 桌面端这一版也是（没有原生画面层），多一个「放大」
           <LegacyPreview
             a={a}
-            onBig={WEB ? undefined : p.onBig}
+            // 网页版也能放大、进剪辑（1.0 第 3 阶段 D）：那一页的播放器同样是浏览器的 <video>
+            onBig={p.onBig}
             seek={p.seek && p.seek.id === a.id ? p.seek : null}
             onSeeked={p.onSeeked}
             // 「转一份能放的」：直接转成浏览器都能放的 MP4（H.264 + AAC），进度在下面「处理 › 转换」里
@@ -221,9 +223,11 @@ export function LegacyPreview({ a, seek, onSeeked, onConvert, onBig }: { a: Asse
       pending.current = null;
     }
   };
-  // D2 网页版：服务器先看过编码，这台浏览器放不了的（HEVC、AC3）不给播放按钮，直接说明（浏览器自己不报错，等不到 onError）
-  const cant = WEB && a.exists && !playOf(a).ok;
-  const canPlay = a.exists && (isVideo(a) || isAudio(a)) && !cant;
+  // D2 网页版：服务器先看过编码，这台浏览器放不了的（HEVC、AC3）不给播放按钮，直接说明（浏览器自己不报错，等不到 onError）。
+  // 列表里来的素材可能还没带着结论（服务器在后台看），这里补问一次；问到以前先不给播放按钮（一两百毫秒的事）
+  const verdict = usePlayable(a);
+  const cant = WEB && a.exists && !!verdict && !verdict.ok;
+  const canPlay = a.exists && (isVideo(a) || isAudio(a)) && !!verdict && !cant;
   const src = useMediaSrc(a.path, play);
   useEffect(() => {
     if (!play || bad) return;
@@ -264,7 +268,7 @@ export function LegacyPreview({ a, seek, onSeeked, onConvert, onBig }: { a: Asse
           </Button>
         </div>
       )}
-      {cant && <CantPlay a={a} onConvert={() => onConvert?.()} />}
+      {cant && <CantPlay a={a} p={verdict} onConvert={() => onConvert?.()} />}
     </div>
   );
 }
@@ -303,7 +307,8 @@ function Actions({ a, onAskTrash, onAskRemove, onTool }: DetailProps) {
       {!(WEB && isSite(a)) && (
         <TipIcon size="sm" variant="secondary" icon={SquareArrowUpRight02Icon} label={isWeb(a) ? t("在浏览器中打开") : WEB ? t("在新标签页打开") : t("用默认程序打开")} onClick={() => openFile(a)} />
       )}
-      {WEB ? <SaveButton a={a} /> : <TipIcon size="sm" variant="secondary" icon={Folder01Icon} label={t(REVEAL)} onClick={() => revealFile(a)} />}
+      {/* 网页版：复刻的整站是服务器上的一个文件夹，没有「下载到这台设备」；有定格版时下载定格版（下面 SiteButtons 里） */}
+      {WEB ? !isSite(a) && <SaveButton a={a} /> : <TipIcon size="sm" variant="secondary" icon={Folder01Icon} label={t(REVEAL)} onClick={() => revealFile(a)} />}
       {isSite(a) && <SiteButtons a={a} />}
       {!isImage(a) && !isWeb(a) && !WEB && <ShareButton a={a} />}
       {url && <TipIcon size="sm" variant="secondary" icon={Link01Icon} label={t("复制来源链接")} onClick={() => copyLink(a)} />}
@@ -329,16 +334,19 @@ function SiteButtons({ a }: { a: Asset }) {
     invoke<string | null>("site_snapshot", { id: a.id })
       .then((p) => live && setSnap(p))
       .catch(() => undefined);
-    invoke<string | null>("site_project_dir", { id: a.id })
-      .then((d) => live && setDir(d))
-      .catch(() => undefined);
+    // 网页版不问：预览和「在访达中显示」都要这台电脑上的回放服务和文件夹，服务器上没有（按钮本来就不出现）
+    if (!WEB)
+      invoke<string | null>("site_project_dir", { id: a.id })
+        .then((d) => live && setDir(d))
+        .catch(() => undefined);
     return () => {
       live = false;
     };
   }, [a.id]);
   return (
     <>
-      {snap && <TipIcon size="sm" variant="secondary" icon={File01Icon} label={t("打开定格版（原网站的代码回放不了时看它）")} onClick={() => openSnapshot(snap)} />}
+      {snap && <TipIcon size="sm" variant="secondary" icon={File01Icon} label={WEB ? t("在新标签页打开定格版") : t("打开定格版（原网站的代码回放不了时看它）")} onClick={() => openSnapshot(snap)} />}
+      {snap && WEB && <TipIcon size="sm" variant="secondary" icon={Download04Icon} label={t("把定格版下载到这台设备")} onClick={() => revealFile(a)} />}
       {dir && !WEB && (
         <>
           <TipIcon size="sm" variant="secondary" icon={AiBrain01Icon} label={t("预览 AI 复刻的工程")} onClick={() => openProject(a)} />
