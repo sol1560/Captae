@@ -1124,8 +1124,11 @@
  * 这里只写清楚这次会下到哪，免得下错地方。一行小字，不抢清晰度那几项。只做了样子，content.js 还没有接（见设计稿 X2-menu）。 */
 .cx-dest {
   display: flex;
+  /* 「下载到 我的服务器」和主机名一行放不下时（英文、日文、法文、西班牙文），主机名整个折到下一行，不截；
+     主机名比整个菜单还宽才省略 */
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 6px;
+  gap: 1px 6px;
   padding: 5px 10px 6px;
   font-size: 12px;
   color: var(--ink-3);
@@ -1138,6 +1141,7 @@
 .cx-dest .host {
   margin-left: auto;
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   font-family: var(--mono);

@@ -112,7 +112,8 @@
   "正在识别链接": "Comprobando el enlace",
   "开始下载": "Iniciar descarga",
   "正在识别链接…": "Comprobando el enlace…",
-  "回车开始 · 输入 @ 选预设": "Pulsa Retorno para empezar · Escribe @ para elegir un preajuste",
+  "回车开始§输入框下面的提示，后面可能跟着「· 输入 @ 选预设」": "Pulsa Retorno para empezar",
+  "输入 @ 选预设§输入框下面的提示，接在「回车开始 ·」后面；放不下时整句不显示": "Escribe @ para elegir un preajuste",
   "回车开始下载": "Pulsa Retorno para descargar",
   "链接好像不完整，检查一下有没有复制全": "Parece que el enlace está incompleto; comprueba que lo copiaste entero",
   "预设里有{n}步做不了": {
@@ -209,10 +210,11 @@
   "YouTube、B 站、X、抖音等上千个网站都可以，M3U8 和直链也行": "Funciona con miles de sitios como YouTube, Bilibili, X y Douyin, además de M3U8 y enlaces directos",
   "试试这些链接": "Prueba estos enlaces",
   "装好浏览器插件以后，也可以在网页上直接点视频的「下载」": "Con la extensión del navegador, también puedes hacer clic en “Descargar” en los vídeos de la propia página web",
-  "{n}个下载中 · {speed} MB/s": {
-    "one": "{n} descarga activa · {speed} MB/s",
-    "other": "{n} descargas activas · {speed} MB/s"
+  "{n}个下载中§下载页顶栏的状态，后面可能跟着「· 速度」": {
+    "one": "{n} descarga activa",
+    "other": "{n} descargas activas"
   },
+  "{speed} MB/s§下载页顶栏的状态，接在「几个下载中 ·」后面；放不下时不显示": "{speed} MB/s",
   "全部暂停了": "Todo en pausa",
   "{n}个等着下载": "{n} en espera",
   "已清空{n}个已完成的下载": {

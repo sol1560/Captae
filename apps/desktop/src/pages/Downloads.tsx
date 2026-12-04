@@ -497,9 +497,16 @@ export function Downloads() {
   const allPaused = act.length > 0 && act.every((j) => j.state === "pause");
   const running = all.filter((j) => j.state === "run");
   const speed = running.reduce((s, j) => s + (j.phase === "dl" ? j.speed : 0), 0);
-  const sub = running.length
-    ? t("{n}个下载中 · {speed} MB/s", { n: running.length, speed: decimal(speed, 1) })
-    : act.length
+  // 「4 个下载中 · 11.2 MB/s」分两句写：顶栏放不下整句时先丢掉速度、留下个数（shell/Topbar.tsx 的 fit，.more），不留半句带省略号的
+  const sub = running.length ? (
+    <>
+      {t("{n}个下载中§下载页顶栏的状态，后面可能跟着「· 速度」", { n: running.length })}
+      <span className="more">
+        {" · "}
+        {t("{speed} MB/s§下载页顶栏的状态，接在「几个下载中 ·」后面；放不下时不显示", { speed: decimal(speed, 1) })}
+      </span>
+    </>
+  ) : act.length
       ? allPaused
         ? t("全部暂停了")
         : t("{n}个等着下载", { n: act.length })
@@ -529,6 +536,8 @@ export function Downloads() {
           <Topbar
             title={t("下载§侧栏、顶栏里的页面名（Downloads）")}
             sub={sub}
+            fit
+            fitKey={`${lists.run.length + subs.run.length}|${lists.done.length + subs.done.length}|${lists.fail.length + subs.fail.length}|${running.length}|${decimal(speed, 1)}|${act.length}|${allPaused}`}
             mid={
               <SegmentedControl
                 aria-label={t("下载列表")}

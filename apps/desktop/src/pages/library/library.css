@@ -29,21 +29,34 @@
   color: var(--ink-3);
 }
 
-/* 顶栏：标题、数量、分段控件不缩；右边一组可以缩，先缩搜索框（最窄 110px） */
-.cp-lib .cp-topbar h1,
-.cp-lib .cp-topbar .sub,
-.cp-lib .cp-topbar .mid {
-  flex: none;
-  white-space: nowrap;
-}
-.cp-lib .cp-topbar .end {
-  flex: 1 1 auto;
+/* 顶栏放不下时谁让位（2026-12-05，别的语言里分段控件、标题都比中文宽，原来右边一组会压到分段控件上、「筛选」的字被挤没）：
+   通用的做法在 theme.css 的 .cp-topbar[data-fit]（数量整句放得下才显示，还放不下右边一组换到第二行）。
+   素材库自己的：搜索框先从 250px 缩到最窄 110px，再轮到数量；换成两行以后搜索框铺满第二行。 */
+/* 放大后的预览顶上那一条（.cp-topbar.ws-top，player.css）也在 .cp-lib 里、不走 data-fit：原来这里给素材库顶栏写的几条它也吃到，照原样留给它
+   （窄的时候藏起站点和格式那一句；侧栏收起时顶栏左边还要给红绿灯让出 116px，所以早一点藏） */
+.cp-lib .cp-topbar.ws-top .end {
   min-width: 0;
   justify-content: flex-end;
 }
-.lib-search {
-  flex: 0 1 250px;
-  min-width: 110px;
+@container libcol (max-width: 780px) {
+  .cp-window[data-side="off"] .cp-lib .cp-topbar.ws-top .sub {
+    display: none;
+  }
+}
+@container libcol (max-width: 660px) {
+  .cp-lib .cp-topbar.ws-top .sub {
+    display: none;
+  }
+}
+/* 搜索框：最窄 110px，有空长到 250px。宽度写成定值再让它长（不是 250px 往回缩）：
+   这样上面算「右边一组最窄多少」时它按 110px 算，不是按输入框自己的默认宽度 */
+.cp-lib .cp-topbar .end > .lib-search {
+  flex: 1 0 auto;
+  width: 110px;
+  max-width: 250px;
+}
+.cp-lib .cp-topbar[data-rows="2"] .end > .lib-search {
+  max-width: none;
 }
 /* 搜索框被挤到最窄时让输入框自己缩：组件给带图标的输入框留了至少 6em，110px 的框里放不下它再加清除键，
    清除键会被挤到框外、压在「筛选」上（2026-12-03 在 1180 宽、右栏开着的真窗口里看到的） */
@@ -79,18 +92,6 @@
     color: #fff;
   }
 }
-/* 再窄：藏起数量（侧栏收起时顶栏左边还要给红绿灯让出 116px，所以早一点藏） */
-@container libcol (max-width: 780px) {
-  .cp-window[data-side="off"] .cp-lib .cp-topbar .sub {
-    display: none;
-  }
-}
-@container libcol (max-width: 660px) {
-  .cp-lib .cp-topbar .sub {
-    display: none;
-  }
-}
-
 /* ---------------- 卡片 ---------------- */
 .lib-tile {
   user-select: none;
@@ -527,8 +528,13 @@
 }
 .lib-run .note {
   margin-right: auto;
+  /* 说明长了自己折行，不去挤右边的按钮（别的语言里按钮被挤成「書…」） */
+  min-width: 0;
   font-size: 12px;
   color: var(--ink-3);
+}
+.lib-run > .ui-button {
+  flex: none;
 }
 .lib-err {
   color: var(--err);

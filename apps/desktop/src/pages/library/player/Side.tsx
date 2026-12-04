@@ -183,12 +183,15 @@ export function Lines({
             transition={{ type: "spring", duration: 0.3, bounce: 0 }}
           >
             <span className="n">{tx("选中<b>{n}</b>句", { n: sel.length, b: (s) => <b>{s}</b> })}</span>
-            <Button variant="ghost" size="sm" icon={<Icon icon={Delete02Icon} size={14} />} onClick={remove}>
-              {t("删掉选中的")}
-            </Button>
-            <Button variant="ghost" size="sm" icon={<Icon icon={ScissorIcon} size={14} />} onClick={keepOnly}>
-              {t("只留选中的")}
-            </Button>
+            {/* 两颗按钮包成一组：一行放不下时整组折到「选中 N 句」下面（player.css） */}
+            <span className="acts">
+              <Button variant="ghost" size="sm" icon={<Icon icon={Delete02Icon} size={14} />} onClick={remove}>
+                {t("删掉选中的")}
+              </Button>
+              <Button variant="ghost" size="sm" icon={<Icon icon={ScissorIcon} size={14} />} onClick={keepOnly}>
+                {t("只留选中的")}
+              </Button>
+            </span>
           </motion.div>
         )}
       </AnimatePresence>

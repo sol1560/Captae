@@ -333,7 +333,18 @@ function Hint({ det, empty, slow, hasPresets, multi, known, time, fromShare, onT
     );
   } else if (empty) {
     k = "idle";
-    body = <span>{hasPresets ? t("回车开始 · 输入 @ 选预设") : t("回车开始下载")}</span>;
+    // 两句分开写：窄的时候后一句整句不显示（theme.css 的 .cp-hint[data-k="idle"]），不留半句带省略号的；旁边的「@ 预设」按钮说的是同一件事
+    body = hasPresets ? (
+      <>
+        <span>{t("回车开始§输入框下面的提示，后面可能跟着「· 输入 @ 选预设」")}</span>
+        <span className="more">
+          {" · "}
+          {t("输入 @ 选预设§输入框下面的提示，接在「回车开始 ·」后面；放不下时整句不显示")}
+        </span>
+      </>
+    ) : (
+      <span>{t("回车开始下载")}</span>
+    );
   } else if (multi) {
     // 几条链接：回车全部加进下载（认不出、暂不支持的跳过，说一句）
     k = "multi";

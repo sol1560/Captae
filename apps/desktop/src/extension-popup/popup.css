@@ -76,12 +76,37 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.xp-page-t > span {
+/* 第二行「网站名 · 在这个页面找到 N 个」：网站名可以省略（一行里它让位），后面那句不截；
+   两段加起来一行放不下时，后面那句整句折到下一行（别的语言里原来被截成「3 auf dieser Seit…」）。
+   中间的「·」画在后一句前面（::before，8.421875px 宽 = 原来「 · 」三个字符在 12px Geist 里量出来的宽度，一行时位置和原来一样）；
+   这一行整个往左挪 8.421875px、外面裁掉：后一句折到行首时那个点正好落在外面，不会留一个点在行首 */
+.xp-page-t {
   overflow: hidden;
+}
+.xp-page-t > span {
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: -8.421875px;
   font-size: 12px;
   color: var(--ink-3);
+}
+.xp-page-t > span > .h {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding-left: 8.421875px;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.xp-page-t > span > .n {
+  flex: none;
+  max-width: 100%;
+}
+.xp-page-t > span > .n::before {
+  content: "·";
+  display: inline-block;
+  width: 8.421875px;
+  text-align: center;
 }
 .xp-hello {
   display: flex;
@@ -207,6 +232,11 @@ body {
   color: var(--err);
   white-space: normal;
   line-height: 1.35;
+}
+/* 带报错的那一行不跟着被压扁：列表放不下时各行会被压到 46px，报错折成两行的（英文、韩文、法文）被压以后会叠到下一行的名字上。
+   和录直播的那一行同一个做法（下面 [data-v="rec"]） */
+.xp-row:has(.bad) {
+  flex: none;
 }
 .xp-row .act {
   display: flex;
@@ -378,10 +408,19 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  /* 左边的说明长了自己折行，右边的链接不缩、不折（别的语言里原来两边挤在一起各折成两行） */
+  gap: 12px;
   min-height: 44px;
-  padding: 0 14px 2px;
+  padding: 6px 14px 8px;
   font-size: 12px;
   color: var(--ink-3);
+}
+.xp-foot > span {
+  min-width: 0;
+}
+.xp-foot > .xp-link {
+  flex: none;
+  white-space: nowrap;
 }
 .xp-link {
   display: inline-flex;
@@ -470,12 +509,25 @@ body {
 .xp-srv-h .cp-live {
   margin: 0 2px 0 1px;
 }
+/* 谁让位：右边的按钮（「再试一次」「重新连接」）上的字不截，主机名也尽量不截：
+   这一行放不下「主机名 + 按钮」时，按钮那一组整个折到下一行（靠右），主机名和下面那句说明占满第一行。
+   .who 最窄就是主机名那么宽（min-content），所以是按内容折的；主机名比整行还长才省略（最宽 284px = 面板里这一行的宽度） */
+.xp-srv-h {
+  flex-wrap: wrap;
+}
 .xp-srv-h .who {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 0;
+  min-width: min-content;
+}
+.xp-srv-h .acts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
 }
 .xp-srv-h b {
   display: block;
+  max-width: 284px;
   overflow: hidden;
   font-size: 13px;
   font-weight: 560;
@@ -565,11 +617,17 @@ body {
   font-weight: 600;
   color: var(--ink);
 }
+/* 两颗按钮平分一行；有一颗的字比半行宽（英文「Open the server’s page」）就换成上下排、各占一行，主要的那颗在上面，字不截。
+   倒着折行（wrap-reverse）：元素的先后不变（取消在前），键盘走的顺序和原来一样 */
 .xp-acts {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+  display: flex;
+  flex-wrap: wrap-reverse;
   gap: 8px;
   margin-top: 2px;
+}
+.xp-acts > .ui-button {
+  flex: 1 1 calc(50% - 4px);
+  min-width: max-content;
 }
 /* 配对码（正在连服务器时）：名字在左，码在右，等宽、字距拉开，一眼能和服务器页面上的对上 */
 .xp-pair {

@@ -197,7 +197,8 @@ export function Frame({ dir, children }: { dir: number; children: ReactNode }) {
         <div className="wb-flip" ref={box}>
           <div className="wb-flip-in" ref={setBody} />
         </div>
-        <div className="cp-ob-foot">
+        {/* 没有步骤点的几页（登录那几页）：底栏左边是换登录方式的链接、右边是主按钮，放不下时上下排（web.css 的 [data-plain]） */}
+        <div className="cp-ob-foot" data-plain={cur?.step == null || undefined}>
           <span className="cp-ob-back" ref={setBack} />
           {cur?.step != null ? (
             <div className="cp-dots" role="img" aria-label={t("第{n}步，共{total}步", { n: cur.step + 1, total: SETUP_STEPS })}>
@@ -300,7 +301,7 @@ function Alone({ art, scene, step, title, lead, children, back, next, low, onSub
           {lead && <p className="lead">{lead}</p>}
           {children}
         </div>
-        <div className="cp-ob-foot">
+        <div className="cp-ob-foot" data-plain={step == null || undefined}>
           <span className="cp-ob-back">{back}</span>
           {step != null ? (
             <div className="cp-dots" role="img" aria-label={t("第{n}步，共{total}步", { n: step + 1, total: SETUP_STEPS })}>
