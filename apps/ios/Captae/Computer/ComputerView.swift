@@ -158,7 +158,7 @@ struct ComputerView: View {
 
   /// 上架版只改得动直链和 M3U8 的那几条：YouTube 这类网站只能在电脑上下，留着等电脑（计划 2）
   private var movable: [DownloadItem] {
-    model.appStoreBuild ? model.waiting.filter { !Site.computerOnly($0.job.siteName) } : model.waiting
+    model.appStoreBuild ? model.waiting.filter { !Site.computerOnly(plat: $0.job.plat, url: $0.job.url, named: $0.job.fail?.site) } : model.waiting
   }
 
   private var paired: some View {

@@ -144,13 +144,12 @@ struct ComposerCard: View {
       redirectedSite = nil
       return
     }
-    let site = Site.label(plat: nil, url: text)
-    guard Site.computerOnly(site) else {
+    guard Site.computerOnly(plat: nil, url: text) else {
       redirectedSite = nil
       return
     }
     if target == .phone && model.computer != nil { target = .computer }
-    redirectedSite = site
+    redirectedSite = Site.label(plat: nil, url: text)
   }
 
   /// 去向：「发到 Sol 的 MacBook Pro」/「在这台 iPhone 上下」
