@@ -1,0 +1,50 @@
+{
+  "images" : [
+    {
+      "filename" : "pair-settings-en.png",
+      "idiom" : "universal"
+    },
+    {
+      "filename" : "pair-settings-zh-Hans.png",
+      "idiom" : "universal",
+      "locale" : "zh-Hans"
+    },
+    {
+      "filename" : "pair-settings-zh-Hant.png",
+      "idiom" : "universal",
+      "locale" : "zh-Hant"
+    },
+    {
+      "filename" : "pair-settings-ja.png",
+      "idiom" : "universal",
+      "locale" : "ja"
+    },
+    {
+      "filename" : "pair-settings-ko.png",
+      "idiom" : "universal",
+      "locale" : "ko"
+    },
+    {
+      "filename" : "pair-settings-de.png",
+      "idiom" : "universal",
+      "locale" : "de"
+    },
+    {
+      "filename" : "pair-settings-es.png",
+      "idiom" : "universal",
+      "locale" : "es"
+    },
+    {
+      "filename" : "pair-settings-fr.png",
+      "idiom" : "universal",
+      "locale" : "fr"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  },
+  "properties" : {
+    "localizable" : true
+  }
+}

@@ -252,7 +252,10 @@ struct DemoRoute: Equatable {
         m.edit.pickedCues = [7, 8, 9]
       }
       if key == "D5-pencil-pro" { m.edit.demoPencilPro = true }
-      m.stage.still = true
+      // 调试：`-captaeEditNote empty` 摆出还没标片段的样子
+      if UserDefaults.standard.string(forKey: "captaeEditNote") == "empty" { m.edit.spans = [] }
+      // 平时停着不播（截图稳定）；带 `-captaePlay 1` 时能真的播起来（量播放头、字幕高亮的动效）
+      m.stage.still = !UserDefaults.standard.bool(forKey: "captaePlay")
       m.libraryPath = [.edit(sintel)]
     case "C4-drop":
       m.dropTargeted = true

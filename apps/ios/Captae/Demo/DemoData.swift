@@ -55,13 +55,13 @@ enum Demo {
     DownloadItem(
       job: Job(
         id: 5, title: "Tears of Steel · 预告片", src: "mango.blender.org/download/tears_of_steel_trailer.mp4",
-        url: "https://mango.blender.org/download/tears_of_steel_trailer.mp4", eng: .aria2, fmt: "MP4 文件", dur: "1:04",
+        url: "https://mango.blender.org/download/tears_of_steel_trailer.mp4", eng: .aria2, fmt: "MP4", dur: "1:04",
         thumb: "tos-05", size: 96, got: 62, state: .pause, phase: .dl),
       placement: .phone),
     DownloadItem(
       job: Job(
         id: 6, title: "Sintel · 预告片", src: "download.blender.org/durian/trailer/sintel_trailer-1080p.mp4",
-        url: "https://download.blender.org/durian/trailer/sintel_trailer-1080p.mp4", eng: .aria2, fmt: "MP4 文件",
+        url: "https://download.blender.org/durian/trailer/sintel_trailer-1080p.mp4", eng: .aria2, fmt: "MP4",
         dur: "0:52", thumb: "sintel-3", size: 48, state: .queue, phase: .probe),
       placement: .phone, ahead: 1),
   ]
@@ -275,7 +275,7 @@ enum Demo {
   /// 从别的 App 分享进来的链接（读到以后）
   static let shared = Job(
     id: 31, title: "Tears of Steel · 预告片", src: "mango.blender.org/download/tears_of_steel_trailer.mp4",
-    url: "https://mango.blender.org/download/tears_of_steel_trailer.mp4", eng: .aria2, fmt: "MP4 文件", dur: "1:04",
+    url: "https://mango.blender.org/download/tears_of_steel_trailer.mp4", eng: .aria2, fmt: "MP4", dur: "1:04",
     thumb: "tos-05", size: 96, state: .queue, phase: .probe)
 }
 #endif

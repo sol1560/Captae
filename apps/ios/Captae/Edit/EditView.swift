@@ -51,11 +51,11 @@ struct EditView: View {
         // 开在笔尖旁边，不出这一页的边
         PencilPalette(ref: ref)
           .position(x: min(max(at.x, 130), max(130, fold.size.width - 130)), y: min(max(at.y - 44, 40), max(40, fold.size.height - 40)))
-          // 从笔尖那一侧（它的下沿）长出来，不是从自己的中心（课程 01/09：弹出来的东西从触发它的地方出来）
-          .transition(reduce ? .opacity : .opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
+          // 从笔尖那一侧（它的下沿）长出来，不是从自己的中心（课程 01/09：弹出来的东西从触发它的地方出来）；收起只淡出、更短
+          .transition(.palette(reduce: reduce))
       }
     }
-    .animation(reduce ? Motion.exit : Motion.swap, value: model.edit.paletteAt)
+    .animation(Motion.swap, value: model.edit.paletteAt)
     .pageBackground()
     .navigationTitle("剪辑")
     .navigationSubtitle(asset.title)
@@ -83,10 +83,12 @@ struct EditView: View {
       }
       await model.openEdit(ref)
     }
-    // 播着的时候播放头跟着走（播放器半秒报一次位置，中间匀速带过去；减少动态效果时一步一步跳）
+    // 播着的时候播放头跟着走（播放器半秒报一次位置）。这里只改数，不带动画：「中间匀速带过去」只挂在播放头那根线自己身上
+    // （EditTimeline 里的 Playhead）。原来是在这里 withAnimation，读这个数的别处（现在第几秒那几个字、正在说的一句的高亮、
+    // 放大以后这一屏跟过去）也跟着做半秒的匀速过渡：数字在糊着换、高亮慢慢淡过去，都不该动（MOTION 1.4：跟着播放变的数据不动）
     .onChange(of: model.stage.position) { _, t in
       guard ref.same(model.stage.current), !model.stage.still else { return }
-      withAnimation(model.stage.playing && !reduce ? .linear(duration: 0.5) : nil) { model.edit.playhead = t }
+      model.edit.playhead = t
     }
   }
 }
@@ -386,6 +388,8 @@ private struct Transport: View {
         .lineLimit(1)
         // 辅助功能的大字号下这一行放不下「0:00 / 12:14」：宁可缩小也不把总长截掉（0.8 时只剩「0:00 /…」）
         .minimumScaleFactor(0.5)
+        // 字只跟到 accessibility1（和下面片段的胶囊、导出条一样）：iPhone Duo 合上、最大字号时缩到一半也放不下，总长被截成「14:…」
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
       Spacer(minLength: 4)
       // 标一段：先点「起点」，再点「终点」。和在时间轴上拖出一段是一回事
       Group {
@@ -418,48 +422,69 @@ private struct SpanList: View {
 
   var body: some View {
     ViewThatFits(in: .vertical) {
-      HStack(spacing: 6) {
-        ScrollView(.horizontal, showsIndicators: false) {
-          HStack(spacing: 6) {
-            ForEach(Array(model.edit.spans.enumerated()), id: \.element.id) { i, s in
-              let on = s.id == model.edit.activeSpan
-              Button {
-                model.edit.activeSpan = s.id
-                editSeek(model, s.start)
-              } label: {
-                HStack(spacing: 6) {
-                  Text(verbatim: "\(i + 1)")
-                    .font(.cpMono(11, relativeTo: .caption2, weight: .monoSemibold))
-                    .foregroundStyle(on ? Palette.accentInk : Palette.ink3)
-                  Text(verbatim: "\(Fmt.clock(s.start))–\(Fmt.clock(s.end))")
-                    .font(.cpMono(12, relativeTo: .caption))
-                    .foregroundStyle(on ? Palette.ink : Palette.ink2)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(on ? Palette.accentSoft : Palette.well, in: .capsule)
-                // 画出来 30 点高，点按区上下各多 7 点（44 点）
-                .padding(.vertical, 7)
-                .contentShape(.rect)
-              }
-              .buttonStyle(.cardPress)
-              .accessibilityAddTraits(on ? .isSelected : [])
-            }
-          }
+      // 一行：几颗胶囊，最右边一颗「去掉这一段」（选中了一段才有）。
+      // 全都放得下：按钮带字。放不下（段多、译文长、字大）：胶囊横着滚，按钮只留图标，把地方让给胶囊，名字还在读屏里。
+      // 原来是按钮一直带字，德文、西文、日文为了不挤掉第三颗胶囊换成了短说法
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 6) {
+          capsules
+          Spacer(minLength: 0)
+          if let id = model.edit.activeSpan { removeButton(id).labelStyle(.titleOnly).fixedSize() }
         }
-        // 多出来的点按区算在滚动区里（不然被裁掉），外面收回去：位置和原来一样
-        .padding(.vertical, -7)
-        if let id = model.edit.activeSpan {
-          Button("去掉这一段", systemImage: "minus.circle") { model.removeSpan(ref, id: id) }
-            .buttonStyle(.link)
-            .labelStyle(.titleOnly)
-            .fixedSize()
+        HStack(spacing: 6) {
+          ScrollView(.horizontal, showsIndicators: false) { capsules }
+          if let id = model.edit.activeSpan { removeButton(id).labelStyle(.iconOnly) }
         }
       }
+      // 多出来的点按区（上下各 7 点）算在这一行里（不然被裁掉），外面收回去：位置和原来一样
+      .padding(.vertical, -7)
+      // 胶囊上是「第几段、几分几秒到几分几秒」，时间轴上本来就看得到；辅助功能的大字号下不再跟着一直放大
+      // （放到最大时一屏只看得到一颗多），和上面那排刻度一样有个上限
+      .dynamicTypeSize(...DynamicTypeSize.accessibility1)
       .padding(.top, 4)
       // 放不下：不出现（时间轴上照样看得到、点得到每一段）
       Color.clear.frame(height: 0)
     }
+  }
+
+  private var capsules: some View {
+    HStack(spacing: 6) {
+      ForEach(Array(model.edit.spans.enumerated()), id: \.element.id) { i, s in
+        let on = s.id == model.edit.activeSpan
+        Button {
+          model.edit.activeSpan = s.id
+          editSeek(model, s.start)
+        } label: {
+          HStack(spacing: 6) {
+            Text(verbatim: "\(i + 1)")
+              .font(.cpMono(11, relativeTo: .caption2, weight: .monoSemibold))
+              .foregroundStyle(on ? Palette.accentInk : Palette.ink3)
+            Text(verbatim: "\(Fmt.clock(s.start))–\(Fmt.clock(s.end))")
+              .font(.cpMono(12, relativeTo: .caption))
+              .foregroundStyle(on ? Palette.ink : Palette.ink2)
+          }
+          .lineLimit(1)
+          .fixedSize()
+          .padding(.horizontal, 10)
+          .padding(.vertical, 7)
+          .background(on ? Palette.accentSoft : Palette.well, in: .capsule)
+          // 画出来 30 点高，点按区上下各多 7 点（44 点）
+          .padding(.vertical, 7)
+          .contentShape(.rect)
+        }
+        // 小胶囊：按下缩到 .97（.98 是给整张卡片那样的大块用的，MOTION 1.2）
+        .buttonStyle(.press)
+        .accessibilityAddTraits(on ? .isSelected : [])
+      }
+    }
+  }
+
+  private func removeButton(_ id: Int) -> some View {
+    Button("去掉这一段", systemImage: "minus.circle") { model.removeSpan(ref, id: id) }
+      .buttonStyle(.link)
+      // 只剩图标时点按区也有 44 点；画出来的高度和胶囊那一行一样
+      .frame(minWidth: 44, minHeight: 44)
+      .contentShape(.rect)
   }
 }
 
@@ -491,6 +516,9 @@ struct EditTimeline: View {
   /// Apple Pencil Pro（或者指针）悬停在时间轴上：在哪、那一帧
   @State private var hoverX: CGFloat?
   @State private var hoverImage: UIImage?
+  /// 抓住把手的那一下，端点离手指差多少（点）：拖的时候一直带着
+  @State private var grabOffset: CGFloat = 0
+  @Environment(\.accessibilityReduceMotion) private var reduce
 
   private enum Dragging: Equatable {
     case start(Int)
@@ -563,8 +591,15 @@ struct EditTimeline: View {
         if model.edit.playhead >= from && model.edit.playhead <= to {
           Playhead()
             .offset(x: x(model.edit.playhead, width) - 5, y: -4)
+            // 播着的时候在两次报位置之间（半秒）匀速带过去：匀速的东西用 linear（MOTION 1.1）。只有这根线跟着走；
+            // 拖、点一下跳转是不带动画改的（editSeek），直接到位。减少动态效果时一步一步跳
+            .animation(model.stage.playing && !reduce ? .linear(duration: 0.5) : nil, value: model.edit.playhead)
         }
       }
+      // 宽度钉在外面给的那么宽，不跟着里面的东西变：放大以后一段可能比这一屏还宽，没有这一行的话它把这一层撑宽，
+      // 量到的宽度变大、段跟着按新的宽度再算宽、再撑……几轮以后宽度大到转不成整数，App 就崩了（实测放大 5 次必崩）。
+      // 要写 minWidth: 0：只写 maxWidth 的话，里面比外面给的宽时这一层还是照里面的宽
+      .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
       .frame(height: 67)
       .clipShape(.rect)
       .contentShape(.rect)
@@ -625,14 +660,22 @@ struct EditTimeline: View {
         if dragging == nil {
           dragging = grab(g.startLocation.x)
           before = model.edit.snapshot
+          // 把手两边各 22 点都算抓到，按下的地方多半不正在端点上；系统认出「这是在拖」之前手指又已经挪了几点。
+          // 记下这一刻端点离手指差多少，拖的时候一直带着：端点跟着手指挪多少走多少，不会在这一下先跳到手指底下
+          // （跟手的东西 1:1，抓哪儿就是哪儿，gesture-ui / Apple「Designing Fluid Interfaces」；桌面端的时间轴同一处改过，MOTION j）
+          switch dragging {
+          case let .start(id): grabOffset = (model.edit.spans.first { $0.id == id }.map { x($0.start, width) } ?? g.location.x) - g.location.x
+          case let .end(id): grabOffset = (model.edit.spans.first { $0.id == id }.map { x($0.end, width) } ?? g.location.x) - g.location.x
+          default: grabOffset = 0
+          }
         }
         switch dragging {
         case let .start(id):
           model.edit.activeSpan = id
-          model.resizeSpan(ref, id: id, start: time(g.location.x, width))
+          model.resizeSpan(ref, id: id, start: time(g.location.x + grabOffset, width))
         case let .end(id):
           model.edit.activeSpan = id
-          model.resizeSpan(ref, id: id, end: time(g.location.x, width))
+          model.resizeSpan(ref, id: id, end: time(g.location.x + grabOffset, width))
         case .new:
           let a = time(min(g.startLocation.x, g.location.x), width)
           let b = time(max(g.startLocation.x, g.location.x), width)
@@ -927,7 +970,6 @@ private struct EditScript: View {
               }
             }
               .buttonStyle(.secondary)
-              .fixedSize()
           }
         }
         VStack(alignment: .leading, spacing: 8) {
@@ -1021,7 +1063,9 @@ private struct EditScript: View {
   }
 
   private var actionBar: some View {
-    ZStack {
+    // 说明折成两行时这一条会高一些：底是圆角的块，半径大到平常那么高时就是原来胶囊的样子，高了也不会把字挤进圆弧里
+    let shape = RoundedRectangle(cornerRadius: 26, style: .circular)
+    return ZStack {
       HStack(spacing: 8) {
         switch barKind {
         case 3: exporting
@@ -1034,34 +1078,65 @@ private struct EditScript: View {
       .id(barKind)
       .transition(.statusSwap(reduce: reduce))
     }
-    .animation(Motion.swap, value: barKind)
+    // 减少动态效果：只有里面的内容淡入淡出，这一条的高度直接到位（MOTION 1.5）
+    .animation(Motion.swap, value: barKind, when: reduce)
     .padding(.leading, 14)
     .padding(.trailing, 8)
     .padding(.vertical, 8)
-    .glassEffect(.regular, in: .capsule)
+    .glassEffect(.regular, in: shape)
+    // 几种样子互换（MOTION 4.1）：里面的内容交叉着换，这一条的高度用同一个弹簧跟过去（一个东西一个节奏，课程 05/04）。
+    // 原来动画只管到里面那一层：内容在换，外面的玻璃底一下子跳到新的高度
+    .animation(Motion.swap, value: barKind, when: !reduce)
     .padding(.horizontal, Spacing.page)
     .padding(.bottom, 8)
+    // 浮在内容上面的一条，和系统的工具栏、下载条一样不跟着辅助功能的大字号一直放大：放到最大时它盖住字幕列表的大半。
+    // 到这一档为止；字放不下时折行、上下排（见 summary），读屏照样读全
+    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
   }
 
-  /// 平时：留下多长、怎么导出、导出
+  /// 平时：留下多长、怎么导出、导出。
+  /// 平常左边两行字、右边「导出选项」和导出；辅助功能的大字号下字在上面占满一行，两颗按钮在下面靠右（并排的话字只剩一小条）
   @ViewBuilder
   private var summary: some View {
+    if typeSize.isAccessibilitySize {
+      VStack(alignment: .leading, spacing: 8) {
+        summaryText
+        if !localOnlyNote {
+          HStack(spacing: 8) {
+            Spacer(minLength: 0)
+            exportControls
+          }
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+    } else {
+      summaryText
+      Spacer(minLength: 4)
+      if !localOnlyNote { exportControls }
+    }
+  }
+
+  /// 「留 3 段 · 共 4:12」和下面一句说明。一行放不下就折成两行：说明是「这样导出会怎样」，不截
+  /// （原来只有一行，英文在 iPhone Duo 展开时截成「No re-encoding. The original file stays untouch…」，另外几种语言为此换了短说法）
+  private var summaryText: some View {
     let spans = model.edit.spans.count
-    VStack(alignment: .leading, spacing: 1) {
+    return VStack(alignment: .leading, spacing: 1) {
       Text(verbatim: spans > 0 ? String(localized: "留 \(spans) 段 · 共 \(Fmt.clock(keptSeconds))") : String(localized: "还没标要留的片段"))
         .font(.cpMetaMedium)
         .monospacedDigit()
         .foregroundStyle(Palette.ink)
-        // 辅助功能的大字号下可以折成两行，不把「共多长」截掉（下面那句说明还是一行）
-        .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
       Text(verbatim: summaryNote)
         .font(.cpSmall)
         .foregroundStyle(Palette.ink2)
-        .lineLimit(1)
     }
-    .minimumScaleFactor(0.85)
-    Spacer(minLength: 4)
-    if !localOnlyNote {
+    .lineLimit(2)
+    .fixedSize(horizontal: false, vertical: true)
+  }
+
+  /// 「导出选项」和导出按钮
+  @ViewBuilder
+  private var exportControls: some View {
+    let spans = model.edit.spans.count
       exportOptions
       Button {
         model.startExport(ref)
@@ -1080,12 +1155,22 @@ private struct EditScript: View {
           .background(spans > 0 ? Palette.ink : Color(hex: 0xD4D4D4), in: .capsule)
           .contentShape(.capsule)
       }
-      .buttonStyle(.cardPress)
+      .buttonStyle(.press)
       .disabled(spans == 0 || (!model.online(ref) && !model.isDemo))
-    }
   }
 
   private var summaryNote: String {
+    #if DEBUG
+      // 调试：启动参数 `-captaeEditNote <seam|exact|offline|local>` 直接摆出某一种说明（演示数据是这台设备上的素材，
+      // 这几种要电脑上的素材、电脑不在线才有，平时上不了屏；看各语言放不放得下时用）
+      switch UserDefaults.standard.string(forKey: "captaeEditNote") {
+      case "seam": return String(localized: "不重新编码，接缝处会顿一下")
+      case "exact": return String(localized: "精确到帧，要重新编码")
+      case "offline": return String(localized: "电脑不在线，连上以后才能导出")
+      case "local": return String(localized: "这种格式在这台设备上导不出，可以发到电脑上剪")
+      default: break
+      }
+    #endif
     if localOnlyNote { return String(localized: "这种格式在这台设备上导不出，可以发到电脑上剪") }
     if model.edit.spans.isEmpty { return String(localized: "在时间轴上拖出一段，或者删掉几句") }
     if !model.online(ref) && !model.isDemo { return String(localized: "电脑不在线，连上以后才能导出") }
@@ -1157,7 +1242,8 @@ private struct EditScript: View {
         Text(verbatim: exportingTitle(e))
           .font(.cpMetaMedium)
           .foregroundStyle(Palette.ink)
-          .lineLimit(1)
+          .lineLimit(2)
+          .fixedSize(horizontal: false, vertical: true)
         Text(Fmt.percent(e.fraction))
           .font(.cpMeta)
           .monospacedDigit()
@@ -1182,8 +1268,8 @@ private struct EditScript: View {
       Text(verbatim: ref.source == .computer ? String(localized: "导出好了，在电脑的素材库里") : String(localized: "导出好了，在素材库里"))
         .font(.cpMetaMedium)
         .foregroundStyle(Palette.ink)
-        .lineLimit(1)
-        .minimumScaleFactor(0.85)
+        .lineLimit(2)
+        .fixedSize(horizontal: false, vertical: true)
     } icon: {
       Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.ok)
     }

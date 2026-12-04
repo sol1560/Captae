@@ -5,8 +5,9 @@
 import SwiftUI
 
 struct LiveDemoPage: View {
+  // 「剩余 26 秒」和真数据同一句、同一个拼法（跟着界面语言走；原来是写死的中文，别的语言的截图里会露出来）
   private let d = LiveDownload(
-    title: "Sintel · 完整版短片", thumb: "sintel-1", progress: 0.45, speed: "6.4 MB/s", remaining: "剩余 26 秒", count: 3,
+    title: "Sintel · 完整版短片", thumb: "sintel-1", progress: 0.45, speed: "6.4 MB/s", remaining: String(localized: "剩余 \(Fmt.dur(26))"), count: 3,
     device: "Sol 的 MacBook Pro")
 
   var body: some View {

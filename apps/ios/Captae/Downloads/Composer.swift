@@ -48,6 +48,7 @@ struct ComposerCard: View {
   var section: Binding<ClipSection?>? = nil
 
   @Environment(AppModel.self) private var model
+  @Environment(\.dynamicTypeSize) private var typeSize
   /// 上架版自动把去向改到了电脑（下面一行橙色小字）
   @State private var redirectedSite: String?
 
@@ -63,17 +64,28 @@ struct ComposerCard: View {
           SiteIcon(plat: nil, url: text, size: 16)
             .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
         }
-        TextField(
-          "链接", text: $text, prompt: Text("粘贴视频、音乐或图片的链接").foregroundStyle(Palette.ink3), axis: .vertical
-        )
-        .font(.cpBody)
-        .foregroundStyle(Palette.ink)
-        .lineLimit(1...3)
-        .keyboardType(.URL)
-        .textInputAutocapitalization(.never)
-        .autocorrectionDisabled()
-        .submitLabel(.go)
-        .focused(focus)
+        ZStack(alignment: .topLeading) {
+          // 提示语自己画：系统的提示语只有一行，长一点的译文、大一点的字就被截成「…ou d’i…」。自己画的放不下就折行，
+          // 输入框跟着长高；一行放得下时位置和系统画的一样
+          if text.isEmpty {
+            Text("粘贴视频、音乐或图片的链接")
+              .font(.cpBody)
+              .foregroundStyle(Palette.ink3)
+              .fixedSize(horizontal: false, vertical: true)
+              .allowsHitTesting(false)
+              .accessibilityHidden(true)
+          }
+          TextField("链接", text: $text, prompt: Text(verbatim: " "), axis: .vertical)
+            .font(.cpBody)
+            .foregroundStyle(Palette.ink)
+            .lineLimit(1...3)
+            .keyboardType(.URL)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .submitLabel(.go)
+            .focused(focus)
+            .accessibilityHint(Text("粘贴视频、音乐或图片的链接"))
+        }
       }
       .padding(.horizontal, 4)
       .padding(.top, 2)
@@ -113,28 +125,64 @@ struct ComposerCard: View {
     .onChange(of: text, initial: true) { _, _ in redirectIfNeeded() }
   }
 
-  /// 第二行：粘贴、去向、格式、发送
+  /// 第二行：粘贴、去向、格式、发送。
+  /// 放得下：排成一行，去向写全（「发到 Sol 的 MacBook Pro」）；名字长时先把去向换成图标 + 名字。
+  /// 还放不下：平常的字号下仍是一行，电脑的名字截短（名字是用户起的，多长都有可能；窄的玻璃输入卡上原来就是这样，卡片不因此变高）；
+  /// 辅助功能的大字号下去向和格式各占一行写全，粘贴和发送在下面一行（原来是字一大去向就只剩图标、格式被截短）。
+  /// 格式那颗上的字是「现在选的是什么」，哪种排法都不截
   private var toolRow: some View {
-    HStack(spacing: 4) {
-      PasteButton(payloadType: String.self) { strings in
-        if let s = strings.first {
-          text = s
-          onPaste?()
+    ViewThatFits(in: .horizontal) {
+      oneRow(target: .full)
+      oneRow(target: .named)
+      if typeSize.isAccessibilitySize {
+        VStack(alignment: .leading, spacing: 8) {
+          targetMenu(.stacked)
+          formatMenu(wraps: true)
+          HStack(spacing: 4) {
+            pasteButton
+            Spacer(minLength: 0)
+            sendButton
+          }
         }
+      } else {
+        oneRow(target: .clipped)
       }
-      .labelStyle(.iconOnly)
-      .buttonBorderShape(.circle)
-      .controlSize(.small)
-      .tint(Palette.ink2)
+    }
+  }
 
-      // 去向的名字太长时截掉，但先于 Spacer 拿宽度；格式和发送按钮不让位
-      targetMenu
-        .layoutPriority(0.5)
-      formatMenu
-        .layoutPriority(1)
+  private func oneRow(target style: TargetChip) -> some View {
+    HStack(spacing: 4) {
+      pasteButton
+      targetMenu(style)
+      formatMenu(wraps: false)
       Spacer(minLength: 0)
       sendButton
     }
+  }
+
+  private var pasteButton: some View {
+    PasteButton(payloadType: String.self) { strings in
+      if let s = strings.first {
+        text = s
+        onPaste?()
+      }
+    }
+    .labelStyle(.iconOnly)
+    .buttonBorderShape(.circle)
+    .controlSize(.small)
+    .tint(Palette.ink2)
+  }
+
+  /// 去向那颗胶囊写成哪样
+  private enum TargetChip {
+    /// 写全：「发到 Sol 的 MacBook Pro」
+    case full
+    /// 图标 + 名字
+    case named
+    /// 单独占一行：写全，实在太长可以折行
+    case stacked
+    /// 图标 + 名字，名字放不下就截短（别的排法都放不下时的最后一种）
+    case clipped
   }
 
   /// 上架版：只能在电脑上下的网站、去向又是手机 → 改到电脑，下面一行橙色小字。
@@ -144,17 +192,16 @@ struct ComposerCard: View {
       redirectedSite = nil
       return
     }
-    let site = Site.label(plat: nil, url: text)
-    guard Site.computerOnly(site) else {
+    guard Site.computerOnly(plat: nil, url: text) else {
       redirectedSite = nil
       return
     }
     if target == .phone && model.computer != nil { target = .computer }
-    redirectedSite = site
+    redirectedSite = Site.label(plat: nil, url: text)
   }
 
   /// 去向：「发到 Sol 的 MacBook Pro」/「在这台 iPhone 上下」
-  private var targetMenu: some View {
+  private func targetMenu(_ style: TargetChip) -> some View {
     Menu {
       if let computer = model.computer {
         Button {
@@ -171,14 +218,17 @@ struct ComposerCard: View {
         Label(named(model.phoneName) { String(localized: "在这台\($0)上下") }, systemImage: target == .phone ? "checkmark" : model.deviceIcon)
       }
     } label: {
-      // 放得下就写全「发到 Sol 的 MacBook Pro」；放不下换成电脑图标 + 名字；再不行截掉名字末尾
-      ViewThatFits(in: .horizontal) {
-        Chip(icon: nil, text: targetText)
-        Chip(icon: target == .computer ? (model.computer?.icon ?? "laptopcomputer") : model.deviceIcon, text: targetName)
-        Chip(icon: target == .computer ? (model.computer?.icon ?? "laptopcomputer") : model.deviceIcon, text: targetName, truncate: true)
+      let icon = target == .computer ? (model.computer?.icon ?? "laptopcomputer") : model.deviceIcon
+      switch style {
+      case .full: Chip(icon: nil, text: targetText)
+      case .named: Chip(icon: icon, text: targetName)
+      case .stacked: Chip(icon: icon, text: targetText, wraps: true)
+      case .clipped: Chip(icon: icon, text: targetName, clips: true)
       }
     }
     .accessibilityLabel("下载到哪里")
+    // 读屏：念出现在选的是哪个
+    .accessibilityValue(Text(verbatim: targetText))
   }
 
   private var targetText: String {
@@ -192,7 +242,7 @@ struct ComposerCard: View {
   /// 上架版手机上只下直链和 M3U8，没有 ffmpeg 转格式、抽声音，只给清晰度（计划 5.4）
   private var choices: [FormatChoice] { model.appStoreBuild ? [.best, .p1080, .p720] : FormatChoice.main }
 
-  private var formatMenu: some View {
+  private func formatMenu(wraps: Bool) -> some View {
     Menu {
       Picker("保存成", selection: $format) {
         ForEach(choices) { Text($0.title).tag($0) }
@@ -213,8 +263,7 @@ struct ComposerCard: View {
         }
       }
     } label: {
-      Chip(icon: nil, text: format.label)
-        .fixedSize()
+      Chip(icon: nil, text: format.label, wraps: wraps)
     }
     .accessibilityLabel(Text("保存成 \(format.label)"))
   }
@@ -238,20 +287,40 @@ struct ComposerCard: View {
 /// 只下一段：「只下  1:30  到  3:00」，两个时间是等宽数字的小输入框（凹面）。空着的那一头就是开头或结尾
 private struct SectionRow: View {
   @Binding var section: ClipSection
+  /// 时间框多宽：跟着字号放大（大字号时「1:30」不被截成「1…」）
+  @ScaledMetric(relativeTo: .footnote) private var fieldWidth: CGFloat = 64
 
   var body: some View {
+    // 标签和两个时间框一行放得下就并排；放不下（长的译文、大字号）标签单独一行，时间框在下面
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 8) {
+        title.fixedSize()
+        fields
+        Spacer(minLength: 0)
+      }
+      VStack(alignment: .leading, spacing: 6) {
+        title
+        fields
+      }
+    }
+    .padding(.horizontal, 4)
+  }
+
+  private var title: some View {
+    Text("只下这一段")
+      .font(.cpMeta)
+      .foregroundStyle(Palette.ink2)
+  }
+
+  private var fields: some View {
     HStack(spacing: 8) {
-      Text("只下这一段")
-        .font(.cpMeta)
-        .foregroundStyle(Palette.ink2)
       field("从头", text: $section.from, label: "从")
       Text("到")
         .font(.cpMeta)
         .foregroundStyle(Palette.ink3)
+        .fixedSize()
       field("结尾", text: $section.to, label: "到")
-      Spacer(minLength: 0)
     }
-    .padding(.horizontal, 4)
   }
 
   private func field(_ prompt: LocalizedStringKey, text: Binding<String>, label: LocalizedStringKey) -> some View {
@@ -260,7 +329,8 @@ private struct SectionRow: View {
       .foregroundStyle(Palette.ink)
       .keyboardType(.numbersAndPunctuation)
       .multilineTextAlignment(.center)
-      .frame(width: 64)
+      // 想要这么宽（跟着字号放大）；这一行实在放不下两个时各自缩一点，不把输入卡撑得比屏幕还宽
+      .frame(minWidth: 44, idealWidth: fieldWidth, maxWidth: fieldWidth)
       .padding(.vertical, 6)
       .background(Palette.well, in: .rect(cornerRadius: Radius.sm, style: .continuous))
   }
@@ -270,31 +340,29 @@ private struct SectionRow: View {
 private struct Chip: View {
   var icon: String?
   var text: String
-  /// 放不下时截掉末尾；默认不截（交给外面的 ViewThatFits 挑能放下的那种）
-  var truncate = false
-  @Environment(\.dynamicTypeSize) private var typeSize
-
-  /// 字大到放不下名字时只留图标（名字在读屏标签里）
-  private var compact: Bool { icon != nil && typeSize >= .xxLarge }
+  /// 单独占一行时（一行里排不下的那种排法）：比这一行还长就折行。平常是一行、有多宽占多宽（外面的 ViewThatFits 靠它量放不放得下）
+  var wraps = false
+  /// 放不下时截短（只有去向里电脑的名字用）
+  var clips = false
 
   var body: some View {
+    // 折了行以后还是圆角的块：半径大到一行时就是胶囊
+    let shape = RoundedRectangle(cornerRadius: 20, style: .circular)
     HStack(spacing: 4) {
       if let icon {
         Image(systemName: icon).font(.system(size: 11, weight: .medium))
       }
-      if !compact {
-        Text(verbatim: text)
-          .font(.cpSmall)
-          .lineLimit(1)
-          .fixedSize(horizontal: !truncate, vertical: false)
-      }
+      Text(verbatim: text)
+        .font(.cpSmall)
+        .lineLimit(wraps ? 3 : 1)
+        .fixedSize(horizontal: !wraps && !clips, vertical: wraps)
       Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
     }
     .foregroundStyle(Palette.ink2)
     .padding(.horizontal, 9)
     .padding(.vertical, 7)
-    .background(Palette.well, in: .capsule)
-    .contentShape(.capsule)
+    .background(Palette.well, in: shape)
+    .contentShape(shape)
   }
 }
 
@@ -349,7 +417,7 @@ struct ComposerSheet: View {
     VStack(alignment: .leading, spacing: 12) {
       Group {
         if phase == .reading {
-          ReadingCard(text: text, target: target, tint: cover ?? Site.tint(url: text), still: model.isDemo, onStop: stop)
+          ReadingCard(text: text, target: target, tint: cover ?? Site.tint(url: text), still: model.demoStill, onStop: stop)
             .frame(minHeight: editHeight, alignment: .top)
         } else {
           ComposerCard(
@@ -368,7 +436,6 @@ struct ComposerSheet: View {
         StatusRow(tone: .err, icon: "exclamationmark.circle.fill", title: f.message, hint: nil) {
           Button("重试", action: send)
             .buttonStyle(.secondary)
-            .fixedSize()
         }
         .transition(.statusSwap(reduce: reduce))
       }
@@ -463,16 +530,23 @@ struct ReadingCard: View {
             .lineLimit(1)
             .truncationMode(.middle)
         }
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-          ShimmerText(text: "正在读取视频信息…", font: .cpMeta, still: still)
-            .layoutPriority(1)
-          elapsed
-          Spacer(minLength: 8)
-          Text(verbatim: target == .computer ? named(model.computerName ?? "") { String(localized: "发到\($0)") } : named(model.phoneName) { String(localized: "在这台\($0)上下") })
-            .font(.cpSmall)
-            .foregroundStyle(Palette.ink3)
-            .lineLimit(1)
-            .truncationMode(.middle)
+        // 「正在读取视频信息… 1.8s」和右边的去向：一行放得下就并排；放不下（辅助功能的大字号、长的译文）去向换到下一行。
+        // 原来挤在一行里：字一大，状态那句折成几行，秒数被挤成一个字一行
+        ViewThatFits(in: .horizontal) {
+          HStack(alignment: .firstTextBaseline, spacing: 6) {
+            ShimmerText(text: "正在读取视频信息…", font: .cpMeta, still: still)
+              .fixedSize()
+            elapsed.fixedSize()
+            Spacer(minLength: 8)
+            targetNote.lineLimit(1).fixedSize()
+          }
+          VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+              ShimmerText(text: "正在读取视频信息…", font: .cpMeta, still: still)
+              elapsed.fixedSize()
+            }
+            targetNote.lineLimit(3)
+          }
         }
         ProgressBar(value: 0, indeterminate: true, label: String(localized: "正在读取"))
       }
@@ -481,6 +555,14 @@ struct ReadingCard: View {
     .padding(.horizontal, 4)
     .padding(.vertical, 6)
     .background { FlowLight(tint: tint, still: still).padding(-28) }
+  }
+
+  /// 发到哪：「发到 Sol 的 MacBook Pro」/「在这台 iPhone 上下」
+  private var targetNote: some View {
+    Text(verbatim: target == .computer ? named(model.computerName ?? "") { String(localized: "发到\($0)") } : named(model.phoneName) { String(localized: "在这台\($0)上下") })
+      .font(.cpSmall)
+      .foregroundStyle(Palette.ink3)
+      .truncationMode(.middle)
   }
 
   /// 已经用了几秒：「1.8s」，等宽数字，每 0.1 秒走一次；演示时停在 1.8s，截图稳定
@@ -544,7 +626,7 @@ struct FlowLight: View {
       withAnimation(Motion.reveal) { shown = true }
       turning = true
     }
-    .animation(.easeInOut(duration: 0.4), value: tint)
+    .animation(Motion.ambientTint, value: tint)
     .allowsHitTesting(false)
     .accessibilityHidden(true)
   }

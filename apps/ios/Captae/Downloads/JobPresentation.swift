@@ -194,7 +194,7 @@ enum JobText {
     case .repair:
       // 这台设备上：这一步要用的组件这里没有（上架版不带下载引擎），交给另一头。电脑上的：去电脑的设置里看
       if !here {
-        return NoteInfo(tone: .err, icon: err, title: title, hint: server ? String(localized: "服务器上的下载组件出了问题，看一下服务器的日志，再重试") : String(localized: "电脑上的下载组件出了问题，在电脑上打开 Captae 的设置检查一下，再重试"), label: retry, act: .retry)
+        return NoteInfo(tone: .err, icon: err, title: title, hint: server ? String(localized: "服务器上 Captae Engine 的组件出了问题，看一下服务器的日志，再重试") : String(localized: "电脑上 Captae Engine 的组件出了问题，在电脑上打开 Captae 的设置检查一下，再重试"), label: retry, act: .retry)
       }
       return handOver(
         .err, err,

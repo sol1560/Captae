@@ -222,7 +222,7 @@ extension AppModel {
   func pairCode(_ digits: String) async -> String? {
     guard let hub else { return String(localized: "这个版本还不能连电脑") }
     guard let target = pairTarget ?? nearby.first, let host = target.hosts.first else {
-      return String(localized: "还没在同一个 Wi-Fi 里找到电脑。先在电脑上打开「让手机连接」")
+      return String(localized: "还没在同一个 Wi-Fi 里找到电脑。先在电脑上打开「让手机连接这台电脑」")
     }
     pairingBusy = true
     defer { pairingBusy = false }

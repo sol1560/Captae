@@ -2,52 +2,94 @@
 import SwiftUI
 
 enum Site {
-  /// plat → 名字
-  private static let names: [String: String] = [
-    "youtube": "YouTube", "bilibili": "哔哩哔哩", "x": "X", "twitter": "X", "douyin": "抖音", "tiktok": "TikTok",
-    "instagram": "Instagram",
-  ]
+  /// 认得的几个网站。判断（只能交给电脑下、流光的颜色、图标）都按它来，不拿显示出来的名字比：名字跟着界面语言变
+  enum Known: CaseIterable {
+    case youtube, bilibili, x, douyin, tiktok, instagram, vimeo
 
-  /// 网站名字：后端给的名字优先，再按 plat、主机名认；都认不出就用主机名
-  static func label(plat: String?, url: String, named: String? = nil) -> String {
-    if let named, !named.isEmpty { return named }
-    if let plat, let n = names[plat] { return n }
+    /// 显示出来的名字，按界面语言（docs/I18N.md 8.2：哔哩哔哩、抖音在繁体里是 嗶哩嗶哩、抖音，别的语言是 Bilibili、Douyin）
+    var name: String {
+      switch self {
+      case .youtube: "YouTube"
+      case .bilibili: String(localized: "哔哩哔哩")
+      case .x: "X"
+      case .douyin: String(localized: "抖音")
+      case .tiktok: "TikTok"
+      case .instagram: "Instagram"
+      case .vimeo: "Vimeo"
+      }
+    }
+
+    /// 各种语言里的叫法：后端、电脑给的名字是已经翻好的（哪种语言看那一头），拿名字反过来认网站时都要认
+    fileprivate var aliases: [String] {
+      switch self {
+      case .bilibili: ["哔哩哔哩", "嗶哩嗶哩", "Bilibili"]
+      case .douyin: ["抖音", "Douyin"]
+      default: [name]
+      }
+    }
+  }
+
+  /// 按 plat、主机名认网站；认不出是 nil
+  static func known(plat: String?, url: String) -> Known? {
+    switch plat {
+    case "youtube": return .youtube
+    case "bilibili": return .bilibili
+    case "x", "twitter": return .x
+    case "douyin": return .douyin
+    case "tiktok": return .tiktok
+    case "instagram": return .instagram
+    default: break
+    }
     let h = host(url)
-    if h.contains("youtube") || h == "youtu.be" { return "YouTube" }
-    if h.contains("bilibili") || h == "b23.tv" { return "哔哩哔哩" }
-    if h == "x.com" || h.hasSuffix(".x.com") || h.contains("twitter") { return "X" }
-    if h.contains("douyin") { return "抖音" }
-    if h.contains("tiktok") { return "TikTok" }
-    if h.contains("instagram") { return "Instagram" }
-    if h.contains("vimeo") { return "Vimeo" }
-    return h
+    if h.contains("youtube") || h == "youtu.be" { return .youtube }
+    if h.contains("bilibili") || h == "b23.tv" { return .bilibili }
+    if h == "x.com" || h.hasSuffix(".x.com") || h.contains("twitter") { return .x }
+    if h.contains("douyin") { return .douyin }
+    if h.contains("tiktok") { return .tiktok }
+    if h.contains("instagram") { return .instagram }
+    if h.contains("vimeo") { return .vimeo }
+    return nil
+  }
+
+  /// 按名字认网站（素材的来源、失败里带的站点名：只有名字，没有 plat）
+  static func known(named: String) -> Known? {
+    Known.allCases.first { $0.aliases.contains(named) }
+  }
+
+  /// 网站名字：后端给了名字的先看它（认得出是哪一家就用这边界面语言里的叫法：名字可能是另一台电脑按它自己的语言给的，
+  /// 中文的电脑给「哔哩哔哩」，英文的手机上要显示 Bilibili；认不出就照它给的），再按 plat、主机名认；都认不出就用主机名
+  static func label(plat: String?, url: String, named: String? = nil) -> String {
+    if let named, !named.isEmpty { return known(named: named)?.name ?? named }
+    return known(plat: plat, url: url)?.name ?? host(url)
   }
 
   /// 站点图标的资源名（Simple Icons，CC0）；认不出的网站用地球图标
   static func iconAsset(plat: String?, url: String) -> String? {
-    let key = (plat ?? "") + " " + host(url)
-    if key.contains("youtube") || key.contains("youtu.be") { return "site-youtube" }
-    if key.contains("bilibili") || key.contains("b23.tv") { return "site-bilibili" }
-    if key.contains("douyin") || key.contains("tiktok") { return "site-tiktok" }
-    if key.hasPrefix("x ") || key.hasSuffix(" x.com") || key.contains(".x.com") || key.contains("twitter") { return "site-x" }
-    if key.contains("instagram") { return "site-instagram" }
-    return nil
+    switch known(plat: plat, url: url) {
+    case .youtube: "site-youtube"
+    case .bilibili: "site-bilibili"
+    case .douyin, .tiktok: "site-tiktok"
+    case .x: "site-x"
+    case .instagram: "site-instagram"
+    case .vimeo, nil: nil
+    }
   }
 
-  /// 只能交给电脑下的网站（上架版 iOS，计划 2）
-  static func computerOnly(_ siteName: String) -> Bool {
-    ["YouTube", "哔哩哔哩", "抖音", "TikTok", "Instagram", "X"].contains(siteName)
+  /// 只能交给电脑下的网站（上架版 iOS，计划 2）。`named` 是后端给的站点名（有的话）：plat 和链接认不出时按它认
+  static func computerOnly(plat: String?, url: String, named: String? = nil) -> Bool {
+    guard let site = known(plat: plat, url: url) ?? named.flatMap(known(named:)) else { return false }
+    return site != .vimeo
   }
 
   /// 读取时流光的颜色（BRIEF 2.6）：先用网站的颜色，认不出的用强调色蓝
   static func tint(url: String) -> Color {
-    switch label(plat: nil, url: url) {
-    case "YouTube": Color(hex: 0xFF0033)
-    case "哔哩哔哩": Color(hex: 0xFB7299)
-    case "X": Color(hex: 0x6B6B6B)
-    case "抖音", "TikTok": Color(hex: 0x25F4EE)
-    case "Instagram": Color(hex: 0xE1306C)
-    default: Palette.accent
+    switch known(plat: nil, url: url) {
+    case .youtube: Color(hex: 0xFF0033)
+    case .bilibili: Color(hex: 0xFB7299)
+    case .x: Color(hex: 0x6B6B6B)
+    case .douyin, .tiktok: Color(hex: 0x25F4EE)
+    case .instagram: Color(hex: 0xE1306C)
+    case .vimeo, nil: Palette.accent
     }
   }
 

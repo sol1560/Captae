@@ -37,15 +37,15 @@ struct AssetTile: View {
     .accessibilityElement(children: .combine)
   }
 
-  /// 站点图标按来源名字认（「YouTube」「哔哩哔哩」「X」），认不出用地球
+  /// 站点图标按来源名字认（「YouTube」「哔哩哔哩」「X」，各种语言里的叫法都认），认不出用地球
   private var siteURL: String {
-    switch asset.src {
-    case "YouTube": "youtube.com"
-    case "哔哩哔哩": "bilibili.com"
-    case "X": "x.com"
-    case "抖音", "TikTok": "tiktok.com"
-    case "Instagram": "instagram.com"
-    default: asset.src
+    switch Site.known(named: asset.src) {
+    case .youtube: "youtube.com"
+    case .bilibili: "bilibili.com"
+    case .x: "x.com"
+    case .douyin, .tiktok: "tiktok.com"
+    case .instagram: "instagram.com"
+    case .vimeo, nil: asset.src
     }
   }
 }

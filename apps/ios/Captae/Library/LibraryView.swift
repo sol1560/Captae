@@ -150,36 +150,51 @@ private struct LibraryGrid: View {
         selection: $kind,
         label: String(localized: "类型")
       )
-      // 辅助功能的大字号下两颗并排各只剩「全部…」「最近…」：改成上下排
-      let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
-      row {
-        // 分类是电脑 / 服务器上的（手机上的素材没有分类）：没有分类、电脑端太旧不会分类时不出这一颗。
-        // 「全部设备」又配了不止一台时也不出：各台的分类不是同一套，选了哪台再按它的分类筛
-        if !model.categories.isEmpty && (scope == .computer || (scope == .all && model.computers.count == 1)) {
-          Menu {
-            Picker("分类", selection: Binding(get: { model.libraryCategory }, set: { model.libraryCategory = $0 })) {
-              Text("全部分类").tag(String?.none)
-              ForEach(model.categories, id: \.self) { Text(verbatim: $0).tag(String?.some($0)) }
-            }
-          } label: {
-            FilterChip(icon: "folder", text: model.libraryCategory ?? String(localized: "全部分类"), on: model.libraryCategory != nil)
-          }
-          .accessibilityLabel(Text("分类"))
-          // 读屏：念出现在选的是哪个（只有名字的话听不出筛没筛）
-          .accessibilityValue(Text(verbatim: model.libraryCategory ?? String(localized: "全部分类")))
+      // 两颗放得下就并排（分类靠左、排序靠右），放不下（辅助功能的大字号，或者窄的一格里遇上长的译文）就上下排：
+      // 胶囊上写的是「现在按什么筛、按什么排」，不截成「Téléchargés récemm…」
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 6) {
+          categoryChip
+          Spacer(minLength: 0)
+          sortChip
         }
-        if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
-        Menu {
-          Picker("排序", selection: Binding(get: { model.librarySort }, set: { model.librarySort = $0 })) {
-            ForEach(LibrarySort.allCases) { Text($0.title).tag($0) }
-          }
-        } label: {
-          FilterChip(icon: "arrow.up.arrow.down", text: String(localized: String.LocalizationValue(model.librarySort.rawValue)), on: false)
+        VStack(alignment: .leading, spacing: 6) {
+          categoryChip
+          sortChip
         }
-        .accessibilityLabel(Text("排序"))
-        .accessibilityValue(Text(verbatim: String(localized: String.LocalizationValue(model.librarySort.rawValue))))
       }
     }
+  }
+
+  @ViewBuilder
+  private var categoryChip: some View {
+    // 分类是电脑 / 服务器上的（手机上的素材没有分类）：没有分类、电脑端太旧不会分类时不出这一颗。
+    // 「全部设备」又配了不止一台时也不出：各台的分类不是同一套，选了哪台再按它的分类筛
+    if !model.categories.isEmpty && (scope == .computer || (scope == .all && model.computers.count == 1)) {
+      Menu {
+        Picker("分类", selection: Binding(get: { model.libraryCategory }, set: { model.libraryCategory = $0 })) {
+          Text("全部分类").tag(String?.none)
+          ForEach(model.categories, id: \.self) { Text(verbatim: $0).tag(String?.some($0)) }
+        }
+      } label: {
+        FilterChip(icon: "folder", text: model.libraryCategory ?? String(localized: "全部分类"), on: model.libraryCategory != nil)
+      }
+      .accessibilityLabel(Text("分类"))
+      // 读屏：念出现在选的是哪个（只有名字的话听不出筛没筛）
+      .accessibilityValue(Text(verbatim: model.libraryCategory ?? String(localized: "全部分类")))
+    }
+  }
+
+  private var sortChip: some View {
+    Menu {
+      Picker("排序", selection: Binding(get: { model.librarySort }, set: { model.librarySort = $0 })) {
+        ForEach(LibrarySort.allCases) { Text($0.title).tag($0) }
+      }
+    } label: {
+      FilterChip(icon: "arrow.up.arrow.down", text: String(localized: String.LocalizationValue(model.librarySort.rawValue)), on: false)
+    }
+    .accessibilityLabel(Text("排序"))
+    .accessibilityValue(Text(verbatim: String(localized: String.LocalizationValue(model.librarySort.rawValue))))
   }
 
   // MARK: 电脑上的
@@ -299,7 +314,7 @@ private struct FilterChip: View {
       Image(systemName: icon).font(.system(size: 11, weight: .medium))
       Text(verbatim: text)
         .font(on ? .cpMetaMedium : .cpMeta)
-        .lineLimit(1)
+        .lineLimit(2)
       Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
     }
     .foregroundStyle(on ? Palette.ink : Palette.ink2)

@@ -35,20 +35,34 @@ struct SecondaryButtonStyle: ButtonStyle {
   var compact = true
 
   func makeBody(configuration: Configuration) -> some View {
-    configuration.label
-      .font(compact ? .cpMetaMedium : .cpBodyMedium)
-      .foregroundStyle(Palette.ink)
-      .lineLimit(1)
-      .padding(.horizontal, compact ? 12 : 20)
-      .padding(.vertical, compact ? 7 : 12)
-      .background {
-        Capsule()
-          .fill(Palette.card)
-          .shadow(color: .black.opacity(0.06), radius: 1.5, y: 1)
-          .overlay { Capsule().strokeBorder(Color.black.opacity(0.1), lineWidth: 0.5) }
-      }
-      .contentShape(.capsule)
-      .modifier(PressScale(pressed: configuration.isPressed))
+    SecondaryLabel(configuration: configuration, compact: compact)
+  }
+
+  private struct SecondaryLabel: View {
+    let configuration: ButtonStyleConfiguration
+    let compact: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+      // 平常一行；辅助功能的大字号下一行放不下一颗按钮的字，折成两三行，不截成「取消下…」。
+      // 底是圆角矩形，圆角半径大到一行时就是胶囊的样子，折了行也不会把字挤到圆弧里
+      let shape = RoundedRectangle(cornerRadius: 28, style: .circular)
+      configuration.label
+        .font(compact ? .cpMetaMedium : .cpBodyMedium)
+        .foregroundStyle(Palette.ink)
+        .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, compact ? 12 : 20)
+        .padding(.vertical, compact ? 7 : 12)
+        .background {
+          shape
+            .fill(Palette.card)
+            .shadow(color: .black.opacity(0.06), radius: 1.5, y: 1)
+            .overlay { shape.strokeBorder(Color.black.opacity(0.1), lineWidth: 0.5) }
+        }
+        .contentShape(shape)
+        .modifier(PressScale(pressed: configuration.isPressed))
+    }
   }
 }
 

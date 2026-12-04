@@ -38,11 +38,13 @@ struct ComposerDock: View {
           .padding(.leading, frame.x)
           .padding(.bottom, 6)
           .offset(y: drag)
-          .transition(reduce ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+          .transition(.dockCard(reduce: reduce))
       }
     }
     .allowsHitTesting(on)
-    .animation(reduce ? nil : .snappy(duration: 0.3), value: on)
+    // 进场：从下边上来，弹簧 0.3s、不回弹（点按钮打开的东西没有人推它，不该晃：MOTION 1.3；原来用的 .snappy 自带 15% 回弹）。
+    // 退场 150ms（比进场短，写在转场自己身上）。减少动态效果时只淡入淡出，时长照旧（MOTION 1.5），不是一下子蹦出来
+    .animation(Motion.swap, value: on)
     .animation(reduce ? nil : Motion.swap, value: frame.x)
   }
 
@@ -70,7 +72,7 @@ struct ComposerDock: View {
         .padding(.top, 2)
         .accessibilityHidden(true)
       if session.reading {
-        ReadingCard(text: session.text, target: session.target ?? fallback, tint: cover ?? Site.tint(url: session.text), still: model.isDemo, onStop: stop)
+        ReadingCard(text: session.text, target: session.target ?? fallback, tint: cover ?? Site.tint(url: session.text), still: model.demoStill, onStop: stop)
           .transition(.statusSwap(reduce: reduce))
       } else {
         ComposerCard(
@@ -89,7 +91,6 @@ struct ComposerDock: View {
         StatusRow(tone: .err, icon: "exclamationmark.circle.fill", title: f.message, hint: nil) {
           Button("重试", action: send)
             .buttonStyle(.secondary)
-            .fixedSize()
         }
       }
     }
@@ -99,16 +100,28 @@ struct ComposerDock: View {
     .padding(.bottom, 12)
     .glassEffect(.regular, in: .rect(cornerRadius: 26))
     .gesture(
-      DragGesture(minimumDistance: 8)
-        .onChanged { drag = max(0, $0.translation.height) }
+      // 位移按屏幕的坐标量，不按卡片自己的：卡片跟着手走，按它自己的坐标量的话，它一动、量出来的位移就跟着变，
+      // 卡片会一帧在上一帧在下地抖（1.0 第 5 阶段 E1 逐帧看到：往下拖 110 点，相邻两帧来回差十几点）
+      DragGesture(minimumDistance: 8, coordinateSpace: .global)
+        // 往下拖：1:1 跟手。往上拖过了头有阻力（橡皮筋），不是撞墙一样硬停（gesture-ui：到头了也要跟一点）
+        .onChanged { g in
+          let dy = g.translation.height
+          drag = dy >= 0 ? dy : -BackSwipe.rubberBand(-dy, span: 120)
+        }
         .onEnded { g in
+          // 拖过 60 点，或者照松手的速度还会滑过 160 点（轻轻一甩也算）：关掉
           if g.translation.height > 60 || g.predictedEndTranslation.height > 160 {
+            // 关掉：卡片从手松开的地方接着往下走完（位移留着不清，清了会先往回弹一下再下去）
             close()
+          } else {
+            // 没拖够：弹回原位（不回弹；减少动态效果时直接回去）
+            withAnimation(reduce ? nil : Motion.swap) { drag = 0 }
           }
-          withAnimation(reduce ? nil : Motion.swap) { drag = 0 }
         }
     )
     .onAppear {
+      // 上一次是拖下去关掉的：这一次从原位出来
+      drag = 0
       if session.reading {
         if !model.isDemo { send() }
       } else if !model.demo || model.demoFocusComposer {
@@ -197,10 +210,13 @@ struct DropHint: View {
         .padding(.horizontal, 26)
         .padding(.vertical, 18)
         .glassEffect(.regular, in: .rect(cornerRadius: 22))
-        .transition(reduce ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
+        // 卡片从 .98 起（不从 0 起），拖走时只淡出；减少动态效果时不缩放
+        .transition(reduce ? .opacity : .asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.98)), removal: .opacity))
       }
     }
     .allowsHitTesting(false)
-    .animation(reduce ? nil : Motion.swap, value: model.dropTargeted)
+    // 和桌面端把文件拖进窗口是同一件事、同一组数（MOTION n）：进 150ms ease-out-quint，拖走、松手 120ms（偶尔才有的反馈要快，退场比进场短）。
+    // 是跟着状态走的过渡，淡出途中又拖回来从当时的透明度接着回来。减少动态效果时照样淡入淡出（原来是直接出现、直接没了）
+    .animation(model.dropTargeted ? Motion.dropIn : Motion.dropOut, value: model.dropTargeted)
   }
 }
