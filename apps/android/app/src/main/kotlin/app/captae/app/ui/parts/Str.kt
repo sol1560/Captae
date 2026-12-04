@@ -6,7 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.res.stringResource
 
-// 给人看的字从 res/values/strings.xml 取（以后加多语言）。界面里用 str()；不在界面里的逻辑（任务状态、出错说明、步骤）用 Str。
+// 给人看的字从 res/values*/strings.xml 取（8 种语言，默认资源是英文，原文简体中文在 values-b+zh+Hans/）。界面里用 str()；不在界面里的逻辑（任务状态、出错说明、步骤）用 Str。
 
 /** 名字占位（%1$s）前后：名字是英文、数字开头或结尾，紧挨着的是汉字时加一个空格（「登录 YouTube」「发到 Sol 的 MacBook Pro」「登录哔哩哔哩」） */
 private val SPEC = Regex("%(\\d+)\\$([sd])|%%")
