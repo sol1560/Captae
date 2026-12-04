@@ -95,10 +95,16 @@ fun ComputersSheet(
   val waiting = if (demo) DemoData.waitingForMac else pendingLive.map { (it.title ?: short(it.url)) to short(it.url) }
   // 点了哪一台：改个在手机上显示的名字（几台电脑同名时分得清；空 = 用电脑自己报的名字，REMOTE.md 第 4 节），或者删掉它
   var confirmRemove by remember { mutableStateOf<Computer?>(null) }
-  confirmRemove?.let { mac ->
+  // 关上以后还留着最后点的那一台：提醒框退场的那一小段要接着画它。原来写成 confirmRemove?.let { … isPresented = true }，
+  // 一关整个提醒框当帧拆掉，退场没有机会播（1.0 第 5 阶段 E2 放慢 10 倍录屏量出来：关上只有一帧）
+  val lastRemove = remember { arrayOfNulls<Computer>(1) }
+  confirmRemove?.let { lastRemove[0] = it }
+  (confirmRemove ?: lastRemove[0])?.let { mac ->
     var name by remember(mac.id) { mutableStateOf(mac.name) }
+    // 每次打开，输入框里是这台电脑现在的名字（上一次改到一半又取消的不留着）
+    LaunchedEffect(confirmRemove) { if (confirmRemove != null) name = mac.name }
     GlassAlert(
-      isPresented = true,
+      isPresented = confirmRemove != null,
       onDismiss = { confirmRemove = null },
       title = mac.name,
       message = str(if (mac.server) R.string.computers_remove_server_text else R.string.computers_remove_text),
