@@ -108,6 +108,14 @@ android {
       isUniversalApk = false
     }
   }
+  androidResources {
+    // 包里只留支持的 8 种语言（docs/I18N.md 第 1 节）：依赖库（Compose、Media3、CameraX……）各带着几十种语言的字，
+    // 不筛的话系统语言是别的语言时，界面是英文、读屏念的「已选中」「关闭」却是那种语言。默认资源是英文，筛的时候也要列上。
+    // 中文要连地区的写法一起列：自己的字放在 b+zh+Hans / b+zh+Hant（按文字分，新加坡、香港、澳门都落得到），
+    // 依赖库的中文却是 zh-rCN、zh-rTW、zh-rHK 这三份，只写前两项的话它们会被筛掉，中文界面里读屏念的就成了英文（实测过）。
+    // 加语言时这里、各模块的 res/values-xx/、scripts/check-strings.py 的 LOCALES / FILTERS 一起改
+    localeFilters += listOf("en", "b+zh+Hans", "b+zh+Hant", "zh-rCN", "zh-rTW", "zh-rHK", "ja", "ko", "de", "es", "fr")
+  }
   packaging {
     // = extractNativeLibs=true：引擎的 yt-dlp、ffmpeg 等是 lib*.so，要解压到原生库目录才能执行
     jniLibs { useLegacyPackaging = true }

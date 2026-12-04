@@ -2581,3 +2581,19 @@ Android 的面板和对话框的表面只吃掉点按（`swallowTaps`），不�
   韩文的译文不在占位符后面接随前一个字变的助词（`docs/I18N.md` 第 7 节）。
 - **交给 Rust 核心的语言**用界面实际用的那一种（`Bundle.main.preferredLocalizations`，`LocalEngine.systemLanguage`、分享扩展的 `openCore`），核心给的出错说法、任务记录和界面是同一种。
 - 术语照 `docs/I18N.md` 第 8 节和桌面端各语言的词表；「照片」「文件」「灵动岛」「实时活动」这些系统的名字照 Apple 在那种语言里的叫法。新加一句的流程写在 `scripts/sync-strings.sh` 开头。
+
+**Android 的 8 种语言，系统语言不支持时显示英文**（1.0 第 5 阶段 B2）。和桌面端同一条规矩（`docs/I18N.md` 第 1 节）。
+- **默认资源是英文**（`res/values/strings.xml`），简体中文原文在 `values-b+zh+Hans/`，繁體中文在 `values-b+zh+Hant/`，另外五种在 `values-ja/`、`-ko/`、`-de/`、`-es/`、`-fr/`（`app`、`glass` 两个模块各一套；`engine` 没有给人看的字）。
+  Android 找资源的顺序是：用户语言列表里的每一种，先找一样的、再找父语言、再找同一父语言下的别的地区；都没有才用默认资源。所以「不支持时显示什么」只能由默认资源定，原来默认是中文，意大利语的手机看到的就是中文。
+  中文按文字分目录（`b+zh+Hans` / `b+zh+Hant`）、不用 `values-zh/`：Android 不跨文字回退，光写 `zh` 会被当成简体，台湾、香港、澳门的手机落不到它；按文字分以后 `zh-Hant-HK`、`zh-Hans-SG` 这些都落得到。
+  出处：<https://developer.android.com/guide/topics/resources/multilingual-support>（「Improvements to resource-resolution strategy」「Multi-script languages」两节）。
+- **每种语言一条都不缺**，不靠回退：缺一条时 Android 退回默认资源（英文），繁体缺了也是退到英文、退不到简体（不跨文字）。
+  `python3 apps/android/scripts/check-strings.py` 核对 8 种语言的键一样多、占位符的序号和类型对得上、没有会出错的写法；加一条、改一条以后跑它。各语言写法都一样的（名字、纯格式）在默认资源里标 `translatable="false"`，别的语言不放。
+- **包里只留这 8 种**：`app/build.gradle.kts` 的 `androidResources.localeFilters`。不筛的话依赖库（Compose、Media3、CameraX）带的几十种语言都在包里，系统是意大利语时界面是英文、读屏念的「已选中」「关闭」却是意大利语。
+  中文除了 `b+zh+Hans`、`b+zh+Hant` 还要列 `zh-rCN`、`zh-rTW`、`zh-rHK`：依赖库的中文是按地区放的，不列会被筛掉。
+- **核心库用哪种语言跟着资源走**：每种语言的 `strings.xml` 里有一条 `core_lang`，写着核心库认的代码（`en`、`zh-CN`、`zh-TW`、`ja`……），`CaptaeRuntime.systemLanguage()` 读它传给 `MobileCore`。
+  原来是拿系统的第一种语言另判一遍，语言列表是「意大利语、中文」时界面取到的是中文资源、核心给的说法却是英文；读同一份资源就不会对不上。
+- **名字占位符的自动空格**（`Str.kt` 的 `cjkFormat`）汉字、假名都算，和核心库 `i18n.rs` 的 `is_cjk` 一条；日文、中文的模板里 `%1$s` 两边不手写空格。数量没有用 `plurals`（界面取字都走 `str()` / `Str.fmt()`），带数量的句子各语言写成不随单复数变的样子（德文「Objekte: 5」）。
+- **和 iOS 同一个东西同一个名字**：原文和 iOS 文字表相同的条目，6 种语言照 iOS 的译法。有意不一样的只有几类：系统自己的叫法照 Google 的（粘贴、复制、相册：貼り付け、Einfügen、複製、フォト），
+  iOS 靠复数变体的带数量句（上一条），Android 上放不下的（设备菜单里「添加电脑或服务器…」、任务详情面板的标题），「下载」当页面名时照桌面端术语表。
+- F-Droid 的元数据（上一条）还是只有 `en-US`、`zh-CN` 两套。

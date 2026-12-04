@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.util.Log
 import app.captae.core.CaptaeTls
+import app.captae.app.R
 import app.captae.engine.CaptaeEngine
 import app.captae.app.model.Cue
 import kotlinx.coroutines.CoroutineScope
@@ -33,7 +34,6 @@ import uniffi.captae_mobile.MobileProbe
 import uniffi.captae_mobile.MobileSettings
 import uniffi.captae_mobile.Platform
 import java.io.File
-import java.util.Locale
 
 /**
  App 里唯一的 Rust 核心（captae-mobile 的 MobileCore）和它的状态。Application 一启动就建（[init]），界面、前台服务、分享面板都从这里拿。
@@ -134,15 +134,12 @@ object CaptaeRuntime {
     }
   }
 
-  /** 系统语言 → 核心库认的代码（docs/I18N.md：zh-CN / zh-TW / en / ja / ko / es / fr / de；空 = 跟随系统） */
-  private fun systemLanguage(): String {
-    val l = Locale.getDefault()
-    return when (l.language) {
-      "zh" -> if (l.script == "Hant" || l.country in setOf("TW", "HK", "MO")) "zh-TW" else "zh-CN"
-      "en", "ja", "ko", "es", "fr", "de" -> l.language
-      else -> ""
-    }
-  }
+  /**
+   核心库用哪种语言（docs/I18N.md 第 1 节的代码：zh-CN / zh-TW / en / ja / ko / es / fr / de）：和界面实际取到的字符串资源同一种，不在这里另判一遍。
+   资源由系统照用户的语言列表挑（列表里第一种支持的；一种都不支持时是默认资源，英文），每种语言的 strings.xml 里 core_lang 写着自己的代码。
+   另判会对不上：语言列表是「意大利语、中文」时界面取到的是中文，只看第一种语言判出来的却是英文，一屏里就混了两种。
+   */
+  private fun systemLanguage(): String = app.resources.getString(R.string.core_lang)
 
   // ------------------------------------------------------------------ 回调（Rust 后台线程）
 

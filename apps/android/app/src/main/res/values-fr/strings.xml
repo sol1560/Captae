@@ -1,0 +1,435 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Français（: ; ? ! 前面、« » 里面用不换行空格，写成 \u00A0）。原文是 values-b+zh+Hans/ 的简体中文，英文在 values/（默认资源）。
+     译法和术语照 docs/I18N.md 第 7、8 节，和桌面端同一种语言的词表一致；系统自己的叫法照 Android 在这种语言里的官方叫法。
+     改了跑 python3 apps/android/scripts/check-strings.py -->
+<resources>
+  <string name="share_label">Télécharger avec Captae</string>
+  <!-- 这份资源是哪种语言（docs/I18N.md 第 1 节的代码）。不是给人看的字：CaptaeRuntime 读它来定 Rust 核心用哪种语言，
+       保证核心给的说法和界面取到的资源是同一种。每种语言的文件里都要有，各写各的代码 -->
+  <string name="core_lang">fr</string>
+
+  <!-- ───── 标签（BRIEF 2.2：只有图标，读屏念这些） ───── -->
+  <string name="tab_downloads">Téléchargements</string>
+  <string name="tab_library">Bibliothèque</string>
+  <string name="tab_search">Rechercher</string>
+
+  <!-- ───── 设备（BRIEF 2.1：标题即设备菜单） ───── -->
+  <string name="device_all">Tous les appareils</string>
+  <string name="device_phone">Ce téléphone</string>
+  <string name="device_count">%1$d appareils</string>
+  <string name="device_online">En ligne</string>
+  <string name="device_offline">Hors ligne</string>
+  <string name="device_needs_pairing">Jumelage à refaire</string>
+  <string name="device_running">%1$d en cours</string>
+  <string name="device_last_seen">Dernière connexion\u00A0: %1$s</string>
+  <string name="device_add">Ajouter ordinateur/serveur…</string>
+  <string name="device_manage">Gérer les appareils…</string>
+  <string name="device_menu_a11y">%1$s, changer d’appareil</string>
+
+  <!-- 右上角「更多」 -->
+  <string name="more">Plus</string>
+  <string name="pause_all">Tout mettre en pause</string>
+  <string name="resume_all">Tout reprendre</string>
+  <string name="clear_done">Effacer les terminés</string>
+  <string name="settings">Réglages</string>
+
+  <!-- ───── 下载条（BRIEF 2.3） ───── -->
+  <string name="bar_running">%1$d en cours · %2$s</string>
+  <!-- 收起成一行时：个数 + 总进度（同 iOS） -->
+  <string name="bar_running_short">%1$d en cours · %2$d%%</string>
+  <string name="bar_paused">Tout est en pause · %1$d</string>
+  <string name="bar_idle">Coller un lien</string>
+  <string name="bar_paste">Coller</string>
+  <!-- 下载条右边一直在的「+」（BRIEF 2.3 末尾：开始下载的入口必须一直看得见） -->
+  <string name="bar_new">Nouveau téléchargement</string>
+
+  <!-- ───── 下载页 ───── -->
+  <string name="empty_title">Collez un lien pour lancer le téléchargement</string>
+  <!-- 按版本说清楚能下什么（BRIEF 2.8 第 1 条）；安卓是完整版 -->
+  <string name="empty_sub">Fonctionne avec des milliers de sites comme YouTube, Bilibili, X ou Douyin, ainsi qu’avec les M3U8 et les liens directs</string>
+  <string name="try_sintel">Bande-annonce de Sintel</string>
+  <string name="try_m3u8">Flux de test M3U8</string>
+  <string name="empty_tries">Essayez ces liens</string>
+
+  <!-- 任务卡 -->
+  <string name="job_reading">Récupération des infos de la vidéo…</string>
+  <string name="job_reading_a11y">Récupération des infos de la vidéo</string>
+  <string name="job_auto_pick">%2$s dans %1$d\u00A0s</string>
+  <string name="job_start_now">Démarrer maintenant</string>
+  <string name="job_downloaded_a11y">%1$s téléchargés</string>
+  <string name="job_eta">Reste %1$s</string>
+  <string name="job_paused">En pause</string>
+  <string name="job_queued">En attente</string>
+  <string name="job_queued_ahead">En attente · %1$d avant</string>
+  <string name="job_starting">Démarrage…</string>
+  <string name="job_done">Téléchargé · %1$s</string>
+  <string name="job_pause">Pause</string>
+  <string name="job_resume">Reprendre</string>
+  <string name="job_retry">Réessayer</string>
+  <string name="job_cancel">Annuler</string>
+  <string name="job_remove">Retirer</string>
+  <string name="job_more">Autres actions</string>
+
+  <!-- 长按菜单（BRIEF 2.5：和左滑操作一致） -->
+  <string name="ctx_on_mac">Télécharger sur l’ordinateur</string>
+  <string name="ctx_on_phone">Télécharger sur le téléphone</string>
+  <string name="ctx_copy_link">Copier le lien</string>
+  <string name="ctx_on_server">Télécharger sur le serveur</string>
+  <string name="ctx_copy_error">Copier les détails de l’erreur</string>
+  <string name="ctx_share">Partager</string>
+  <string name="ctx_save_phone">Enregistrer sur votre téléphone</string>
+  <string name="ctx_send_mac">Envoyer à l’ordinateur</string>
+  <string name="ctx_show_files">Afficher dans Fichiers</string>
+  <string name="ctx_delete">Supprimer</string>
+  <!-- BRIEF 2.8 第 3 条：取消写全，同桌面端 -->
+  <string name="ctx_cancel_download">Annuler</string>
+  <string name="ctx_cancel_record">Annuler l’enregistrement</string>
+
+  <!-- 网站名（中文名；YouTube、X 这类英文名不翻） -->
+  <string name="site_bilibili">Bilibili</string>
+  <string name="site_douyin">Douyin</string>
+
+  <!-- 清晰度说明（桌面端 variantNote） -->
+  <string name="variant_best">Meilleure qualité</string>
+  <string name="variant_saver">Économie de données</string>
+  <string name="variant_hd">HD</string>
+  <string name="variant_sd">SD</string>
+
+  <!-- 保存到哪（桌面端 saveDirOf 的手机版） -->
+  <string name="dir_music">Musique › Captae</string>
+  <string name="dir_movies">Vidéos › Captae</string>
+  <string name="dir_files">Fichiers › Captae</string>
+  <string name="dir_photos">Photos › Captae</string>
+
+  <!-- 步骤（桌面端 flowOf / stepsOf） -->
+  <string name="step_probe">Récupérer les infos de la vidéo</string>
+  <string name="step_pick_variant">Choisir la qualité</string>
+  <string name="step_pick_quality">Choisir la qualité</string>
+  <string name="step_download">Télécharger</string>
+  <string name="step_download_video">Télécharger la vidéo</string>
+  <string name="step_download_audio">Télécharger l’audio</string>
+  <string name="step_merge_hls">Créer le fichier vidéo</string>
+  <string name="step_merge_hls_sub">En un seul fichier MP4</string>
+  <string name="step_merge_video">Assembler le fichier vidéo</string>
+  <string name="step_convert">Convertir en %1$s</string>
+  <string name="step_library">Ajouter à la Bibliothèque</string>
+  <string name="step_connect">Se connecter au serveur</string>
+  <string name="step_resumable">Pause et reprise possibles</string>
+  <string name="step_verify">Vérifier l’intégrité du fichier</string>
+  <string name="step_failed">Échec</string>
+  <string name="step_queued">En attente · %1$d à la fois au maximum</string>
+  <string name="step_paused">En pause · les %1$s déjà téléchargés sont conservés</string>
+  <string name="step_opening">Ouverture de la page</string>
+  <string name="step_pick_hint">Choisissez une qualité, sinon %1$s sera utilisée à la fin du compte à rebours</string>
+
+  <!-- 出错（桌面端 failInfo） -->
+  <string name="fail_generic">Échec du téléchargement</string>
+  <string name="fail_login_on_mac_hint">L’ordinateur a déjà une connexion à %1$s. Confiez le téléchargement à %2$s</string>
+  <string name="fail_drm_hint">Vidéo protégée contre la copie\u00A0: aucun outil de téléchargement ne peut la récupérer</string>
+  <string name="fail_geo_hint">Réessayez avec un autre réseau ou en activant un proxy</string>
+  <string name="fail_network_hint">Réessayez une fois le réseau rétabli\u00A0: le téléchargement reprendra là où il s’est arrêté</string>
+  <string name="fail_rate_hint">Nouvel essai automatique dans quelques minutes, ou réessayez maintenant</string>
+  <string name="fail_disk_hint">Libérez de l’espace, puis réessayez</string>
+  <string name="fail_tool_hint">Un composant de Captae Engine a un problème. Vérifiez-le dans les Réglages</string>
+  <string name="fail_tool_action">Ouvrir les Réglages</string>
+  <string name="fail_unknown_hint">Vous pouvez réessayer. Touchez longuement cet élément pour copier les détails de l’erreur</string>
+  <string name="fail_pair_action">Jumeler</string>
+  <string name="fail_login_there">Connectez-vous une fois à %1$s dans Captae sur l’ordinateur, puis réessayez</string>
+  <string name="fail_verify_there">Effectuez la vérification dans Captae sur l’ordinateur, puis réessayez</string>
+  <string name="fail_login_there_server">Transmettez votre connexion dans «\u00A0Réglages › Sites connectés\u00A0» sur la page web du serveur, puis réessayez</string>
+  <string name="fail_login_hand_server">Connexion impossible ici\u00A0: confiez le téléchargement au serveur</string>
+  <string name="fail_login_pair_hint">Jumelez un ordinateur, puis connectez-vous à %1$s sur celui-ci pour télécharger</string>
+  <string name="fail_blocked_hint">Le réseau a bloqué la connexion. Vérifiez votre proxy, puis réessayez</string>
+  <string name="fail_disk_there">L’ordinateur ne peut plus rien enregistrer. Libérez de l’espace ou choisissez un autre emplacement d’enregistrement sur l’ordinateur, puis réessayez</string>
+  <string name="fail_disk_there_server">Le serveur ne peut plus rien enregistrer. Libérez de l’espace sur le serveur, puis réessayez</string>
+  <string name="fail_unsupported_hint">Vous pouvez ouvrir cette page dans le navigateur de l’ordinateur et la télécharger avec l’extension Captae</string>
+  <string name="fail_live_upcoming_hint">Téléchargez le direct une fois qu’il a commencé</string>
+  <string name="fail_live_upcoming_at">Début du direct\u00A0: %1$s. Téléchargez-le ensuite</string>
+  <string name="fail_live_there">Pour l’enregistrer, cliquez sur «\u00A0Enregistrer dès maintenant\u00A0» dans Captae sur l’ordinateur</string>
+  <string name="fail_live_there_server">Pour l’enregistrer, cliquez sur «\u00A0Enregistrer dès maintenant\u00A0» sur la page web du serveur</string>
+  <string name="fail_live_hand">Impossible d’enregistrer un direct ici. Envoyez-le à l’ordinateur, puis, sur l’ordinateur, cliquez sur «\u00A0Enregistrer dès maintenant\u00A0»</string>
+  <string name="fail_live_hand_server">Impossible d’enregistrer un direct ici. Envoyez-le au serveur, puis cliquez sur «\u00A0Enregistrer dès maintenant\u00A0» sur sa page web</string>
+  <string name="fail_live_pair_hint">Impossible d’enregistrer un direct ici. Jumelez un ordinateur pour l’enregistrer sur celui-ci</string>
+  <string name="fail_tool_there">Problème de composant de téléchargement sur l’ordinateur. Vérifiez les réglages de Captae sur l’ordinateur, puis réessayez</string>
+  <string name="fail_tool_there_server">Problème de composant de téléchargement sur le serveur. Consultez les journaux du serveur, puis réessayez</string>
+
+  <!-- 剩余时间（桌面端 format.ts dur） -->
+  <string name="dur_hm">%1$d\u00A0h %2$d\u00A0min</string>
+  <string name="dur_ms">%1$d\u00A0min %2$d\u00A0s</string>
+  <string name="dur_s">%1$d\u00A0s</string>
+
+  <!-- ───── 任务详情（BRIEF 02） ───── -->
+  <string name="detail_title">Détails</string>
+  <string name="detail_untitled">Pas encore de titre</string>
+  <string name="detail_on_mac">Sur l’ordinateur</string>
+  <string name="detail_steps">Progression</string>
+  <string name="detail_save_as">Sera enregistré sous</string>
+  <string name="detail_pick">Choisir la qualité</string>
+  <string name="detail_decide_later">Défini après chargement</string>
+
+  <!-- ───── 输入卡（BRIEF 2.4） ───── -->
+  <string name="composer_placeholder">Collez un lien vidéo, musique ou image</string>
+  <string name="composer_paste">Coller</string>
+  <string name="composer_dest_a11y">Où télécharger</string>
+  <string name="composer_fmt_a11y">Format d’enregistrement</string>
+  <string name="composer_to_mac">Envoyer à %1$s</string>
+  <string name="composer_to_phone">Ce téléphone</string>
+  <string name="composer_mac_offline_sub">Injoignable pour le moment. Envoyé dès votre retour sur le même réseau Wi-Fi</string>
+  <string name="composer_mac_offline_hint">%1$s est injoignable pour le moment. Envoyé dès votre retour sur le même réseau Wi-Fi</string>
+  <string name="composer_connect">Connecter un ordinateur…</string>
+  <string name="composer_send">Démarrer le téléchargement</string>
+  <string name="composer_reading">Récupération des infos de la vidéo</string>
+  <string name="composer_stop">Arrêter</string>
+  <string name="composer_site_a11y">Lien %1$s</string>
+
+  <!-- 格式（桌面端 pages/downloads/model.ts 的 FMT） -->
+  <string name="fmt_best">MP4 · Qualité max</string>
+  <string name="fmt_mp3">Audio seul · MP3</string>
+  <string name="fmt_webm">WebM · Qualité max</string>
+  <string name="fmt_mkv">MKV · Qualité max</string>
+  <string name="fmt_keep">Format d’origine</string>
+  <string name="fmt_aac">Audio seul · AAC</string>
+  <string name="fmt_flac">Audio seul · FLAC</string>
+
+  <!-- ───── 素材库（BRIEF 03） ───── -->
+  <string name="kind_all">Tout</string>
+  <string name="kind_video">Vidéos</string>
+  <string name="kind_audio">Audio</string>
+  <string name="kind_image">Images</string>
+  <string name="library_count">Éléments\u00A0: %1$d</string>
+  <string name="library_section">%1$s · Éléments\u00A0: %2$d</string>
+  <string name="library_last_seen">Vus la dernière fois\u00A0: %1$d · %2$s</string>
+  <string name="library_see_all">Tout afficher (%1$d)</string>
+  <string name="library_empty_title">La Bibliothèque est vide</string>
+  <string name="library_empty_sub">Les téléchargements terminés apparaissent ici</string>
+  <string name="library_go_downloads">Aller aux Téléchargements</string>
+  <string name="mac_unreachable">%1$s est injoignable pour le moment</string>
+  <string name="mac_unreachable_hint">Revenez sur le même réseau Wi-Fi et ouvrez Captae sur l’ordinateur</string>
+
+  <!-- ───── 素材详情（BRIEF 04） ───── -->
+  <string name="asset_play">Lire</string>
+  <string name="asset_send_mac">Envoyer à %1$s</string>
+  <string name="asset_share_link">Partager le lien</string>
+  <string name="asset_saving">Enregistrement sur votre téléphone</string>
+  <string name="asset_saving_a11y">Enregistrement sur votre téléphone, %1$d%%</string>
+  <string name="asset_info">Infos</string>
+  <string name="asset_src">Source</string>
+  <string name="asset_fmt">Format</string>
+  <string name="asset_res">Résolution</string>
+  <string name="asset_dur">Durée</string>
+  <string name="asset_size">Taille</string>
+  <string name="asset_when">Téléchargement</string>
+  <string name="asset_where">Emplacement</string>
+  <string name="asset_tags">Tags</string>
+
+  <!-- ───── 搜索（BRIEF 5.1 的 12） ───── -->
+  <string name="search_placeholder">Titres, sources, tags</string>
+  <string name="search_hint">Recherchez téléchargements et éléments sur tous les appareils\u00A0: titres, sources, tags</string>
+  <string name="search_state_pick">En attente de votre choix de qualité</string>
+  <string name="search_state_probe">Chargement</string>
+  <string name="search_state_done">Terminé</string>
+  <string name="search_state_failed">Échec</string>
+  <string name="search_clear">Effacer</string>
+  <string name="search_downloads">Téléchargements</string>
+  <string name="search_library">Bibliothèque</string>
+  <string name="search_title">Rechercher</string>
+  <string name="search_count_jobs">%1$d</string>
+  <string name="search_count_assets">%1$d</string>
+  <string name="search_none">Aucun résultat pour «\u00A0%1$s\u00A0»</string>
+
+  <!-- ───── 管理电脑（原来的「电脑」标签，BRIEF 2.1） ───── -->
+  <string name="computers_title">Gérer les appareils</string>
+  <string name="computers_illus_a11y">Réglages de Captae sur l’ordinateur</string>
+  <string name="computers_connect">Jumeler avec un ordinateur</string>
+  <string name="computers_connect_sub">Une fois le jumelage fait, vous pouvez confier à l’ordinateur les liens de votre téléphone et consulter sa Bibliothèque</string>
+  <string name="computers_step1">Sur l’ordinateur, ouvrez Captae › Réglages › Téléphones et activez «\u00A0Autoriser les téléphones à se connecter à cet ordinateur\u00A0»</string>
+  <string name="computers_step2">Scannez le code QR de l’ordinateur avec votre téléphone</string>
+  <string name="computers_step3">C’est fait. Captae se connectera désormais automatiquement</string>
+  <string name="computers_scan">Scanner pour jumeler</string>
+  <string name="computers_nearby">Ordinateurs à proximité</string>
+  <string name="computers_nearby_footer">Ordinateurs sur le même réseau Wi-Fi que ce téléphone, avec «\u00A0Autoriser les téléphones à se connecter à cet ordinateur\u00A0» activé</string>
+  <string name="computers_enter_code">Sur le même réseau Wi-Fi · saisissez le code à 6 chiffres affiché sur l’ordinateur</string>
+  <string name="computers_paired">Ordinateurs jumelés</string>
+  <string name="computers_waiting">En attente de l’ordinateur</string>
+  <string name="computers_waiting_footer">Envoyé automatiquement dès votre retour sur le même réseau Wi-Fi. Si c’est urgent, téléchargez plutôt sur votre téléphone</string>
+  <string name="computers_all_to_phone">Tout basculer sur votre téléphone</string>
+  <!-- BRIEF 2.8 第 5 条原话；安卓手机名是「Pixel 9」（BRIEF 第 3 节） -->
+  <string name="computers_lan_footer">Sur l’ordinateur, votre téléphone s’appelle «\u00A0%1$s\u00A0». Vous pouvez annuler le jumelage dans «\u00A0Réglages › Téléphones\u00A0» sur l’ordinateur</string>
+  <string name="computers_waiting_count">%1$d</string>
+  <string name="computers_add">Ajouter un ordinateur</string>
+  <string name="computers_servers">Serveurs</string>
+  <string name="computers_add_sub">Scannez le code QR dans Captae › Réglages › Téléphones sur l’ordinateur</string>
+  <string name="computers_add_server">Ajouter un serveur</string>
+  <string name="computers_add_server_sub">Scannez le code QR dans Réglages › Téléphones sur la page web du serveur. Fonctionne de partout</string>
+  <string name="server_unreachable_hint">Le serveur est injoignable pour le moment. Vérifiez qu’il est allumé et que son adresse n’a pas changé</string>
+  <string name="computers_server_needs_pairing">À jumeler à nouveau\u00A0: ouvrez Réglages › Téléphones sur la page web du serveur et scannez à nouveau</string>
+  <string name="computers_server_footer">Sur la page web du serveur, votre téléphone s’appelle «\u00A0%1$s\u00A0». Vous pouvez le retirer là-bas, dans «\u00A0Réglages › Téléphones\u00A0»</string>
+  <string name="computers_both_footer">Sur l’ordinateur et sur le serveur, votre téléphone s’appelle «\u00A0%1$s\u00A0». Vous pouvez le retirer dans «\u00A0Réglages › Téléphones\u00A0» sur l’ordinateur et sur la page web du serveur</string>
+  <string name="computers_waiting_server">En attente du serveur</string>
+  <string name="computers_waiting_server_footer">Envoyé automatiquement dès que le serveur est joignable. Si c’est urgent, téléchargez plutôt sur votre téléphone</string>
+  <string name="computers_remove_server">Supprimer ce serveur</string>
+  <string name="computers_remove_server_text">Ce téléphone ne s’y connectera plus, et les liens qui l’attendaient seront retirés. Le téléphone reste affiché dans «\u00A0Réglages › Téléphones\u00A0» sur la page web du serveur, où vous pouvez le retirer</string>
+  <string name="composer_server_offline_sub">Injoignable pour le moment. Envoyé automatiquement dès que la connexion est rétablie</string>
+  <string name="composer_server_offline_hint">%1$s est injoignable pour le moment. Envoyé automatiquement dès que la connexion est rétablie</string>
+  <string name="share_offline_server">%1$s est injoignable pour le moment. Le lien est mis de côté et sera envoyé automatiquement dès que la connexion est rétablie</string>
+  <string name="job_waiting_server">En attente du serveur · envoyé automatiquement dès que la connexion est rétablie</string>
+
+  <!-- ───── 配对（BRIEF 06） ───── -->
+  <string name="pair_back">Retour</string>
+  <string name="pair_scan_hint">Scannez le code QR dans Captae › Réglages › Téléphones sur l’ordinateur, ou dans Réglages › Téléphones sur la page web de votre serveur</string>
+  <string name="pair_same_wifi">Pour un ordinateur, le téléphone et l’ordinateur doivent être sur le même réseau Wi-Fi. Un serveur fonctionne de partout</string>
+  <string name="pair_enter_code">Saisir le code</string>
+  <!-- 输入配对码 sheet（BRIEF 2.8 第 6 条，照 iOS）：导航标题是电脑名 -->
+  <string name="pair_code_title">Saisir le code de jumelage</string>
+  <string name="pair_code_sub">Les 6 chiffres affichés sur l’ordinateur</string>
+  <string name="pair_code_where">Sur l’ordinateur, ouvrez Captae › Réglages › Téléphones et activez «\u00A0Autoriser les téléphones à se connecter à cet ordinateur\u00A0» pour l’afficher</string>
+  <string name="pair_expired">Le code de jumelage a expiré. Affichez de nouveau le code QR sur l’ordinateur</string>
+  <string name="pair_expired_sub">Un code de jumelage est valable 5 minutes et ne sert qu’une fois</string>
+  <string name="pair_rescan">Scanner à nouveau</string>
+  <string name="pair_code_a11y">Code de jumelage, chiffres saisis\u00A0: %1$d</string>
+
+  <!-- ───── 设置（BRIEF 07） ───── -->
+  <string name="set_downloads">Téléchargements</string>
+  <string name="set_downloads_footer">Les vidéos et les images vont dans Captae dans Photos, l’audio dans le dossier Captae de Musique</string>
+  <string name="set_save_to">Enregistrer dans</string>
+  <string name="set_save_to_value">Photos et Musique</string>
+  <string name="set_quality">Qualité par défaut</string>
+  <string name="set_format">Format</string>
+  <string name="set_concurrency">Téléchargements simultanés</string>
+  <string name="set_concurrency_value">%1$d</string>
+  <string name="set_computers">Ordinateurs et serveurs</string>
+  <string name="set_paired">Ordinateurs et serveurs jumelés</string>
+  <string name="set_paired_value">%1$d</string>
+  <string name="set_network">Réseau</string>
+  <string name="set_proxy">Proxy</string>
+  <string name="set_proxy_manual">Manuel</string>
+  <string name="set_proxy_off">Désactivé</string>
+  <string name="set_about">À propos</string>
+  <string name="set_version">Version</string>
+  <string name="set_licenses">Licences open source</string>
+  <string name="set_source">Code source</string>
+  <string name="proxy_none">Aucun proxy</string>
+  <string name="proxy_manual_footer">Utiliser l’adresse ci-dessous</string>
+  <string name="proxy_none_footer">Connexion directe, sans proxy</string>
+  <string name="proxy_none_footer_server">Connexion directe, sans proxy, y compris vers votre serveur. Les téléchargements confiés au serveur utilisent son propre réseau</string>
+  <string name="proxy_manual_footer_server">Utiliser l’adresse ci-dessous, y compris pour joindre votre serveur. Les téléchargements confiés au serveur utilisent le réseau du serveur</string>
+  <string name="proxy_addr">Adresse du proxy</string>
+  <string name="proxy_addr_footer">Écrivez-la sous la forme adresse:port, par exemple 127.0.0.1:7890. Pour un proxy SOCKS, ajoutez socks5:// devant</string>
+  <string name="about_version">Version %1$s</string>
+  <string name="about_tagline">Outil de téléchargement de vidéos open source, licence AGPL-3.0</string>
+  <string name="about_stills_footer">Les images de démonstration proviennent des films libres de la Blender Foundation (CC BY)</string>
+  <string name="lic_use_app">Cette app</string>
+  <string name="lic_use_ytdlp">Lit les vidéos des pages web</string>
+  <string name="lic_use_ffmpeg">Fusionne l’audio et la vidéo, crée les fichiers vidéo</string>
+  <string name="lic_use_python">Exécute yt-dlp</string>
+  <string name="lic_use_quickjs">Vérifications JS des sites</string>
+  <string name="lic_use_backdrop">Effet de verre</string>
+  <string name="lic_use_liquidglass">Barre d’onglets et reflet à l’appui</string>
+  <string name="lic_use_libraries">Interface, lecture, scan et autres bibliothèques Android</string>
+  <string name="lic_use_rust">Bibliothèques Rust utilisées par le cœur de Captae</string>
+  <string name="lic_use_fonts">Polices</string>
+  <string name="lic_use_icons">Icônes</string>
+  <string name="lic_use_sites">Icônes des sites</string>
+
+  <!-- ───── 分享卡片（BRIEF 08） ───── -->
+  <string name="share_to">Télécharger sur</string>
+  <string name="share_to_mac">Ordinateur</string>
+  <string name="share_to_phone">Téléphone</string>
+  <string name="share_offline">%1$s est injoignable pour le moment. Le lien est mis de côté et sera envoyé dès votre retour sur le même réseau Wi-Fi</string>
+  <string name="share_fmt_a11y">Qualité et format</string>
+  <string name="share_quality">Qualité</string>
+  <string name="share_later">Mettre de côté</string>
+  <string name="share_download">Télécharger</string>
+
+  <!-- M3：接上真数据以后加的 -->
+  <string name="job_auto_retry">Réseau instable, nouvel essai automatique en cours</string>
+  <string name="job_choose">Playlist · éléments\u00A0: %1$d, choisissez lesquels télécharger</string>
+  <string name="job_choose_action">Choisir</string>
+  <string name="job_merging">Création du fichier vidéo · %1$d%%</string>
+  <string name="job_stop_record">Arrêter et enregistrer</string>
+  <string name="search_state_choose">En attente de votre sélection</string>
+  <string name="detail_quality">Qualité</string>
+  <string name="detail_entries">Playlist · éléments\u00A0: %1$d</string>
+  <string name="detail_entries_go">Télécharger la sélection (%1$d)</string>
+  <string name="library_none_kind">Rien de ce type pour l’instant</string>
+  <string name="time_today">Aujourd’hui à %1$s</string>
+  <string name="time_yesterday">Hier à %1$s</string>
+  <string name="computers_nearby_found">Trouvés\u00A0: %1$d</string>
+  <string name="computers_nearby_searching">Recherche en cours</string>
+  <string name="computers_nearby_none">Aucun ordinateur trouvé pour l’instant</string>
+  <string name="set_paired_none">Aucun</string>
+  <string name="set_engine_missing">Pas encore installé</string>
+  <string name="set_engine_missing_footer">Cette version n’inclut pas encore Captae Engine\u00A0: les sites comme YouTube ne peuvent pas être téléchargés pour l’instant. Les liens directs et les M3U8 fonctionnent comme d’habitude</string>
+  <string name="notify_channel">Progression du téléchargement</string>
+  <string name="notify_queued">En attente · %1$d</string>
+  <string name="notify_quota_title">Le temps de téléchargement en arrière-plan d’aujourd’hui est épuisé</string>
+  <string name="notify_quota_text">Android autorise 6 heures de téléchargement en arrière-plan par jour. Ouvrez Captae pour continuer\u00A0; ce qui est déjà téléchargé est conservé</string>
+  <!-- 遥控电脑 -->
+  <string name="job_waiting_mac">En attente de l’ordinateur · envoyé automatiquement dès votre retour sur le même réseau Wi-Fi</string>
+  <string name="pair_no_camera">Pas d’accès à l’appareil photo. Activez-le dans les paramètres système, lisez le code depuis une image ou saisissez les 6 chiffres</string>
+  <string name="pair_from_image">Lire depuis une image</string>
+  <string name="pair_not_captae">Ce n’est pas un code QR de jumelage Captae</string>
+  <string name="pair_pairing">Jumelage avec %1$s…</string>
+  <string name="pair_no_nearby">Cet ordinateur n’a pas encore été trouvé. Revenez sur le même réseau Wi-Fi et réessayez</string>
+  <string name="computers_remove">Supprimer cet ordinateur</string>
+  <string name="computers_remove_title">Supprimer %1$s\u00A0?</string>
+  <string name="computers_remove_text">Ce téléphone ne s’y connectera plus, et les liens qui l’attendaient seront retirés. Le téléphone reste affiché dans «\u00A0Réglages › Téléphones\u00A0» sur l’ordinateur, où vous pouvez le retirer</string>
+  <string name="computers_needs_pairing">À jumeler à nouveau\u00A0: ouvrez le code de jumelage sur l’ordinateur et scannez à nouveau</string>
+  <string name="asset_saved_phone">Enregistré sur votre téléphone</string>
+  <string name="computers_rename">Enregistrer le nom</string>
+  <string name="computers_name_placeholder">Nom affiché sur ce téléphone</string>
+  <!-- 1.0：素材详情里播放、逐句字幕 -->
+  <string name="play_preparing">Préparation de la lecture…</string>
+  <string name="play_remuxing">L’ordinateur le reconditionne pour la lecture…</string>
+  <string name="play_failed">Lecture impossible</string>
+  <string name="play_failed_generic">Un problème est survenu pendant la lecture. Réessayez</string>
+  <string name="play_file_gone">Fichier introuvable</string>
+  <string name="play_unplayable">Lecture impossible sur votre téléphone</string>
+  <string name="play_unplayable_remote">Le lecteur de votre téléphone ne peut pas lire %1$s. Enregistrez le fichier pour le lire dans une autre app, ou convertissez-le en MP4 sur l’ordinateur</string>
+  <string name="play_unplayable_local">Le lecteur de votre téléphone ne peut pas lire %1$s. Ouvrez le fichier dans une autre app</string>
+  <string name="play_what_video">ce codec vidéo (%1$s)</string>
+  <string name="play_what_audio">ce codec audio (%1$s)</string>
+  <string name="play_what_container">le conteneur %1$s</string>
+  <string name="play_open_other">Ouvrir dans une autre app</string>
+  <string name="play_back10">Reculer de 10 secondes</string>
+  <string name="play_forward10">Avancer de 10 secondes</string>
+  <string name="play_replay">Relire depuis le début</string>
+  <string name="play_progress">Position de lecture</string>
+  <string name="play_buffering">Mise en mémoire tampon</string>
+  <string name="cue_title">Sous-titres</string>
+  <string name="cue_detail">Lignes\u00A0: %1$d · touchez-en une pour y accéder</string>
+  <string name="asset_category">Catégorie</string>
+  <!-- 1.0：搜索（标题、台词、画面相近的） -->
+  <string name="search_prompt_cues">Titres, dialogues</string>
+  <string name="search_prompt_frames">Titres, dialogues, images</string>
+  <string name="search_hint_title">Recherchez téléchargements et éléments sur tous les appareils</string>
+  <string name="search_hint_basic">Titres, sources, tags</string>
+  <string name="search_hint_cues">Dialogues\u00A0: quelle ligne, à quelle seconde</string>
+  <string name="search_hint_frames">Images\u00A0: décrivez-les en une phrase, par exemple «\u00A0plans avec un chat\u00A0»</string>
+  <string name="search_hint_remote_cues">%1$s recherche dans les dialogues. Hors ligne, seuls les titres sont recherchés</string>
+  <string name="search_hint_remote_all">%1$s recherche dans les dialogues et les images. Hors ligne, seuls les titres sont recherchés</string>
+  <string name="search_hint_pair">Jumelez un ordinateur pour rechercher dans les dialogues et les images</string>
+  <string name="search_cues">Dialogues</string>
+  <string name="search_count_cues">%1$d</string>
+  <string name="search_frames">Images similaires</string>
+  <string name="search_frames_note">Trouvées d’après le contenu de l’image, certaines peuvent être fausses</string>
+  <string name="search_note_cues">Dialogues recherchés par %1$s</string>
+  <string name="search_note_all">Dialogues et images recherchés par %1$s</string>
+  <string name="search_frame_a11y">%1$s, %2$s</string>
+  <!-- 1.0：素材库的分类和排序 -->
+  <string name="library_all_categories">Toutes les catégories</string>
+  <string name="library_category_a11y">Catégorie</string>
+  <string name="library_sort_a11y">Trier</string>
+  <string name="library_sort_recent">Plus récents</string>
+  <string name="library_sort_name">Nom</string>
+  <string name="library_sort_size">Taille</string>
+  <!-- 1.0：输入卡的「只下一段」 -->
+  <string name="composer_section">Télécharger seulement une partie</string>
+  <string name="composer_section_label">Cette partie</string>
+  <string name="composer_section_from">Début</string>
+  <string name="composer_section_to">Fin</string>
+  <string name="composer_section_join">à</string>
+  <string name="composer_section_from_a11y">Début, en minutes et secondes</string>
+  <string name="composer_section_to_a11y">Fin, en minutes et secondes</string>
+  <string name="composer_section_bad">Saisissez les temps sous la forme 1:30. La fin doit être après le début</string>
+</resources>
