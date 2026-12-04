@@ -1,5 +1,6 @@
 // 配对：扫码是全屏弹出（相机画面）；扫不了就输电脑上显示的 6 位数（计划 3.1、5.3）。
-// 输入配对码不在这里：它在「管理电脑」sheet 里推进去，导航标题是电脑名（BRIEF 2.8 第 6 条），见 `PairCodeView`。
+// 扫码页认两种码（1.0）：电脑上「设置 › 手机」里的，和自己部署的服务器网页上「设置 › 手机」里的；RemoteHub.parsePairLink 说是哪一种。
+// 输入配对码不在这里：它在「管理设备」sheet 里推进去，导航标题是电脑名（BRIEF 2.8 第 6 条），见 `PairCodeView`。
 // 扫码用 VisionKit 的 DataScannerViewController（只认二维码）；用不了相机的设备（模拟器、没给相机权限）用「从相册选二维码图片」，
 // 用 CoreImage 认图里的二维码。扫到的内容先交给 RemoteHub.parsePairLink，是 Captae 的二维码就问一句「要连这台电脑吗」，
 // 确认以后 pairQr（AppModel+Remote.swift）。画面上不放玻璃，关闭按钮在系统工具栏里（玻璃由系统画）。
@@ -34,7 +35,11 @@ struct PairingFlow: View {
       Button("连接") { Task { await model.pairScanned() } }
       Button("取消", role: .cancel) { model.pairLinkText = nil }
     } message: { info in
-      Text(info.known ? "这台电脑配对过，会换一个新的令牌" : "配好以后，链接可以直接发给这台电脑下，也能看它的素材库")
+      if info.server {
+        Text(info.known ? "这台服务器配对过，会换一个新的令牌" : "配好以后，在哪都能把链接发给这台服务器下，也能看它的素材库")
+      } else {
+        Text(info.known ? "这台电脑配对过，会换一个新的令牌" : "配好以后，链接可以直接发给这台电脑下，也能看它的素材库")
+      }
     }
     // 配上了：关掉扫码（AppModel.paired 会刷新电脑列表）
     .onChange(of: model.computers.map(\.id)) { old, new in
@@ -67,7 +72,7 @@ private struct ScanStep: View {
           .stroke(.white, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
           .frame(width: 250, height: 250)
           .accessibilityHidden(true)
-        Text(canScan || model.isDemo ? "对准电脑上 Captae「设置 › 手机」里的二维码" : "这台设备用不了相机扫码。可以把电脑上的二维码截图，从相册里选")
+        Text(canScan || model.isDemo ? "对准电脑上 Captae「设置 › 手机」里的二维码，或者服务器网页上「设置 › 手机」里的" : "这台设备用不了相机扫码。可以把电脑上或者服务器网页上的二维码截图，从相册里选")
           .font(.cpSecondary)
           .foregroundStyle(.white)
           .multilineTextAlignment(.center)
@@ -153,7 +158,7 @@ private struct QRScanner: UIViewControllerRepresentable {
 
 // MARK: 输 6 位数
 
-/// 输入配对码：「管理电脑」sheet 里推进去的一页（BRIEF 2.8 第 6 条）。电脑图标、「输入配对码」、
+/// 输入配对码：「管理设备」sheet 里推进去的一页（BRIEF 2.8 第 6 条）。电脑图标、「输入配对码」、
 /// 「在电脑上看到的 6 位数」、6 个格子、下面一行说明；配对码过期时换成状态行 +「重新扫码」
 struct PairCodeView: View {
   var expired: Bool

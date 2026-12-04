@@ -1,7 +1,7 @@
 # captae-remote 接入说明（给 crates/captae-mobile 和两个 App）
 
 手机在同一个 Wi-Fi 下遥控电脑上的 Captae。电脑端（`server` 特性）由桌面端开；手机端用这里的 Rust 客户端（`client` 特性），由 `crates/captae-mobile` 包成 UniFFI 接口给 Swift / Kotlin。
-设计在 `work/mobile/PLAN.md` 5.3，实测记录在 `work/mobile/M2.md`。
+设计在 `work/mobile/PLAN.md` 5.3，实测记录在 `work/mobile/M2.md`。1.0 起手机也能连自己部署的服务器（同一套接口，另一种连法），见第 8 节。
 
 ## 1. 依赖怎么写
 
@@ -102,3 +102,34 @@ Bonjour 服务类型 `_captae._tcp`，实例名是电脑名，TXT：`v=1`（协�
 手机能带什么、看到什么这套规则（加任务只认那几个字段、任务和素材里没有电脑上的路径）在核心库的 `ops::lan`，和后端接口 `captae-api` 的 `Lan` 入口是同一份，见 `docs/DESIGN.md` 第 16 节。
 
 已经包好的 UniFFI 接口（`RemoteHub`）和 App 要接的东西见 `crates/captae-mobile/REMOTE.md`。
+
+## 8. 自己部署的服务器（1.0 第 3 阶段）
+
+同一套 `/v1/*` 也寄在自己部署的服务器程序里（`crates/captae-server`，特性 `host`：`server::Remote::hosted`、`hosted_router`），手机在哪都连得上。
+客户端多一种连法，调接口、实时事件、断点续传是同一份代码。设计见 `docs/DESIGN.md` 17.11（服务器）和 18.9（手机）。
+
+| Rust | 做什么 |
+|---|---|
+| `proto::ServerLink::parse(s)` / `to_uri()` | 服务器网页上「设置 › 手机」的二维码：`captae://server?u=<https 的对外地址>&c=<一次性配对值>&n=<名字>`。地址不是 https、带路径或用户名密码的回 None |
+| `proto::server_origin(s)` | 把对外地址规整成 `https://主机[:端口]`；不合要求回 None |
+| `client::pair_server(&link, &PhoneHello, &ServerOptions)` | 拿配对值换令牌 → `ServerCredentials { name, id, origin, token, device }`。`id` 是服务器自己的编号（地址换了它不变） |
+| `Client::for_server(creds, &ServerOptions)` | 连一台配对过的服务器（不联网）。之后 `me()`、`jobs()`、`library()`、`file_range()`、`download_to()`、`subscribe()`…… 和连电脑时一样用 |
+| `ServerOptions { proxy, platform_tls }` | 手机上设的代理；iOS / Android 上用不用系统的证书校验（Android 要 App 先初始化 `rustls-platform-verifier`） |
+
+和连电脑不一样的地方：
+
+- **证书**：系统的校验（iOS / Android 上是 `rustls-platform-verifier`，别的系统是 reqwest 带的根证书），不钉指纹、看域名。
+  App 可以再加一道：`client::set_server_trust_check(Arc<dyn Fn(证书链的 DER, 主机名) -> bool>)`（整个进程一份，只有第一次设的生效），
+  系统的校验过了以后还要它点头，不点头就是 `CERT_UNTRUSTED`。Android 上用它照 App 的网络安全配置再判一次
+  （`rustls-platform-verifier` 在 Android 上不看那份配置，用户装的根证书它也认），iOS 上不设。
+- **只发 https**，跟着跳转时也是；跳到别的主机（对象存储的限时地址）时不带 `Authorization`。
+- **走代理**（`ServerOptions.proxy`）；连接超时 12 秒（公网，按用量计费的平台上第一下要把实例叫醒）。
+- **实时事件**：用同一个 HTTP 客户端发升级请求（只说 HTTP/1.1 的那一个），升级好的连接交给 tungstenite；关闭码 4001 / 4002 的意思不变。
+- **`/v1/info` 也要令牌**（局域网里不用）；**配对只有一条** `POST /v1/pair {code, name, platform}` → `{token, device, name, id}`，没有 `/v1/pair/start`、`/finish`（403）。
+- **只有服务器自己说的才算被撤销**：回应的 JSON 里 `code` 是 `UNAUTHORIZED` 才回 `Revoked` / `UNAUTHORIZED`。502、503、504（反向代理、平台、服务器上的开关关着）当成 `UNREACHABLE`。
+
+客户端多两个代码（`client::code`）：`CERT_UNTRUSTED`（服务器的证书这台手机不认）、`NOT_CAPTAE`（配对时对面回的不是 Captae 的样子：地址不对，或者服务器太旧没有这个入口）。
+
+**测试**：特性 `test-roots`（只在 dev-dependencies 里开）给 `testing::https(router)`：在本机起一个 https 服务，证书由测试现造的根证书签，同一个进程里连服务器的客户端另外信它。
+`crates/captae-server` 和 `crates/captae-mobile` 的测试用它走真的 TLS。
+

@@ -111,7 +111,7 @@
   "上次连接：{when}": "Dernière connexion : {when}",
   "{day}配对": "Jumelage : {day}",
   "用手机扫这个二维码": "Scannez ce code QR avec votre téléphone",
-  "在手机上打开 Captae › 管理电脑 › 添加电脑": "Sur votre téléphone, ouvrez Captae › Gérer les ordinateurs › Ajouter un ordinateur",
+  "在手机上打开 Captae › 管理设备 › 添加电脑": "Sur votre téléphone, ouvrez Captae › Gérer les appareils › Ajouter un ordinateur",
   "或者在手机上输入配对码": "Ou saisissez le code de jumelage sur votre téléphone",
   "配对码": "Code de jumelage",
   "配对码输错 5 次，已经作废。二维码还能用，也可以换一个": "Le code a été mal saisi 5 fois et n’est plus valable. Le code QR fonctionne toujours, ou obtenez-en un nouveau",

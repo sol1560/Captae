@@ -48,7 +48,9 @@ rustls-platform-verifier = "0.7.1"
 [dev-dependencies]
 tempfile = "3"
 # 测试里在本机起一个电脑端的服务（只听 127.0.0.1、不广播），让 remote/ 去连
-captae-remote = { path = "../captae-remote", default-features = false, features = ["client", "server"] }
+captae-remote = { path = "../captae-remote", default-features = false, features = ["client", "server", "test-roots"] }
+# 测试里起一个「服务器」（寄在里面的那份路由加一个配对的地址），让 remote/ 经 https 去连
+axum = { version = "0.8", default-features = false, features = ["json", "tokio", "http1"] }
 # 测试里核对「存到手机」续传后的 SHA-256（和 captae-remote 用的同一个版本）
 sha2 = "0.10"
 # examples/smoke.rs 发 HEAD 核对 Content-Length（和核心库同一套 rustls + webpki-roots）

@@ -33,7 +33,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "licenses")
 # 三个平台的安装包：(rustc 目标, 表里的叫法)。跑之前要 `cargo fetch --locked`，不然离线拿不到 Windows / Linux 专有 crate 的元数据
 DESKTOP_TARGETS = [("aarch64-apple-darwin", "macOS"), ("x86_64-pc-windows-msvc", "Windows"), ("x86_64-unknown-linux-gnu", "Linux")]
-OWN = {"captae-core", "captae-desktop", "captae-cli", "captae-mobile", "captae-api", "captae-server"}
+OWN = {"captae-core", "captae-desktop", "captae-cli", "captae-mobile", "captae-api", "captae-server", "captae-remote"}
 # 服务器镜像（deploy/docker/）：captae-server 在两种架构的 Linux 上
 SERVER_TARGETS = [("x86_64-unknown-linux-gnu", "amd64"), ("aarch64-unknown-linux-gnu", "arm64")]
 # 手机端：iOS 真机和 Android arm64（模拟器的 aarch64-apple-ios-sim、x86_64-linux-android 编进去的包和它们一样）

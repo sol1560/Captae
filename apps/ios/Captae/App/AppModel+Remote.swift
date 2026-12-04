@@ -58,7 +58,9 @@ extension Computer {
     self.init(
       id: d.id, name: d.name, online: d.status == .online, version: version, running: Int(d.running),
       lastSeen: d.lastSeen.map { Fmt.when(Date(timeIntervalSince1970: Double($0) / 1000)) } ?? "",
-      needsPairing: d.status == .revoked || d.status == .needsPairing, connecting: d.status == .connecting)
+      needsPairing: d.status == .revoked || d.status == .needsPairing, connecting: d.status == .connecting,
+      // 自己部署的服务器（扫它网页上的二维码配的）和电脑并列，图标和几句说明不一样
+      kind: d.server ? .server : .computer)
   }
 }
 
@@ -197,7 +199,7 @@ extension AppModel {
       pairLink = info
       pairLinkText = text
     } else {
-      notice = AppNotice(title: String(localized: "这不是 Captae 的配对二维码"), text: String(localized: "在电脑上打开 Captae › 设置 › 手机，扫那里的二维码"))
+      notice = AppNotice(title: String(localized: "这不是 Captae 的配对二维码"), text: String(localized: "在电脑上打开 Captae › 设置 › 手机，或者在服务器的网页上打开 设置 › 手机，扫那里的二维码"))
     }
   }
 
@@ -243,7 +245,11 @@ extension AppModel {
     reloadComputerLibrary()
     // 没配对时存下的（分享进来的、只能在电脑上下的）现在发过去
     sendOutboxToComputer()
-    notice = AppNotice(title: cjk(String(localized: "连上了"), d.name), text: String(localized: "以后打开 Captae 会自动连上。链接可以直接发给这台电脑下"))
+    notice = AppNotice(
+      title: cjk(String(localized: "连上了"), d.name),
+      text: d.server
+        ? String(localized: "以后打开 Captae 会自动连上，在哪都行。链接可以直接发给这台服务器下")
+        : String(localized: "以后打开 Captae 会自动连上。链接可以直接发给这台电脑下"))
   }
 
   /// 删掉一台电脑（断开、删令牌、去掉等它上线的任务）

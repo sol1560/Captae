@@ -111,7 +111,7 @@
   "上次连接：{when}": "Last connected {when}",
   "{day}配对": "Paired {day}",
   "用手机扫这个二维码": "Scan this QR code with your phone",
-  "在手机上打开 Captae › 管理电脑 › 添加电脑": "On your phone, open Captae › Manage Computers › Add Computer",
+  "在手机上打开 Captae › 管理设备 › 添加电脑": "On your phone, open Captae › Manage Devices › Add Computer",
   "或者在手机上输入配对码": "Or enter this pairing code on your phone",
   "配对码": "Pairing code",
   "配对码输错 5 次，已经作废。二维码还能用，也可以换一个": "The code was entered wrong 5 times and no longer works. The QR code still works, or get a new one",

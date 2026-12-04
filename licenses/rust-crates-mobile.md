@@ -8,7 +8,7 @@
 把这个 crate 自带的许可证文件原样附在文末。所有 crate 都没有改过，源码在各自的仓库和 crates.io 上对应的版本里
 （MPL-2.0 的几个也一样：没有改动，源码见表里的仓库地址）。
 
-一共 300 个。许可证表达式的分布：
+一共 299 个。许可证表达式的分布：
 
 - MIT OR Apache-2.0：152
 - MIT：48
@@ -24,7 +24,6 @@
 - BSD-3-Clause OR MIT OR Apache-2.0：2
 - ISC：2
 - Apache-2.0：2
-- AGPL-3.0-or-later：1
 - CC0-1.0 OR MIT-0 OR Apache-2.0：1
 - Apache-2.0 / MIT：1
 - Apache-2.0 AND ISC：1
@@ -61,7 +60,6 @@
 | bytes | 1.12.1 | iOS + Android | MIT | MIT | https://github.com/tokio-rs/bytes | Copyright (c) 2018 Carl Lerche |
 | camellia | 0.1.0 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/RustCrypto/block-ciphers | Copyright (c) 2021 Shun Sakai |
 | camino | 1.2.6 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/camino-rs/camino | 作者：Without Boats、Ashley Williams、Steve Klabnik、Rain |
-| captae-remote | 0.5.0 | iOS + Android | AGPL-3.0-or-later | AGPL-3.0-or-later | https://crates.io/crates/captae-remote | — |
 | cargo-platform | 0.3.3 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/rust-lang/cargo | — |
 | cargo_metadata | 0.23.1 | iOS + Android | MIT | MIT | https://github.com/oli-obk/cargo_metadata | 作者：Oliver Schneider |
 | cast5 | 0.11.1 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/RustCrypto/block-ciphers | Copyright (c) 2018-2019 Friedel Ziegelmayer；Copyright (c) 2018-2019 The RustCrypto Project Developers |
@@ -548,12 +546,6 @@ END OF TERMS AND CONDITIONS
 ```
 
 ## 其余许可证：各 crate 自带的许可证文件（原样）
-
-### captae-remote 0.5.0
-
-```
-这些包没有附许可证文件，许可证是 AGPL-3.0-or-later，标准文本见 https://spdx.org/licenses/AGPL-3.0-or-later.html ，版权归各自的作者（见上表）。
-```
 
 ### curve25519-dalek 4.1.3（LICENSE）
 

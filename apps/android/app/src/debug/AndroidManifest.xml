@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  只合进 debug 包：认用户装的根证书（测试自己部署的服务器用，见 res/xml/network_security_config.xml）。
+  release 包的清单里也有 networkSecurityConfig 这一项，那是 rustls-platform-verifier 这个库的清单带来的，指的是库自己的那份
+  （只放开了一批吊销列表地址的明文，没有加信任的证书）。这里的值和库写的一样，所以合并清单时不冲突；
+  debug 包里同名的资源用的是 app/src/debug 下面这一份。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application android:networkSecurityConfig="@xml/network_security_config" />
+</manifest>

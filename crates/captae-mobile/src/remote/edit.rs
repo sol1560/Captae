@@ -337,7 +337,7 @@ impl RemoteHub {
         if self.has_cap(fp, name) {
             Ok(())
         } else {
-            Err(too_old())
+            Err(self.say(fp, too_old()))
         }
     }
 

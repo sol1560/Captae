@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  只在 debug 包里有（这个文件在 app/src/debug 下面）。测试自己部署的服务器时，前面那层 https 用的是本机现造的根证书
+  （Caddy 的内部根证书），装在模拟器的「用户」证书里；这里让 debug 包认它。debug-overrides 这一段本来也只在 debuggable 的包里生效。
+
+  谁照这份配置办事：连自己部署的服务器时，Rust 那头系统的校验过了以后会回头问 CaptaeTls.appTrusts
+  （crates/captae-mobile/kotlin/CaptaeTls.kt），那里用的是 Android 默认的信任管理器，照的就是这份配置。
+  rustls-platform-verifier 自己不看这份配置（它拿「系统 + 用户装的」证书直接校验），所以才要多问那一遍。
+
+  release 包里没有这个文件，用的是 rustls-platform-verifier 库自带的同名文件：没有加信任的证书，按系统默认只认系统自带的根证书。
+  这一份把库的那份整个换掉了，所以 debug 包里少了库放开的那批吊销列表地址的明文例外：查不到吊销信息时库是放行的，不影响连接。
+-->
+<network-security-config>
+  <debug-overrides>
+    <trust-anchors>
+      <certificates src="system" />
+      <certificates src="user" />
+    </trust-anchors>
+  </debug-overrides>
+</network-security-config>

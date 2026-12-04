@@ -119,6 +119,11 @@
   color: var(--ink-3);
 }
 
+/* 网页版、地址不是 https：为什么打不开。正文色比上面的说明深一级，要让人读到 */
+.cp-phone-why {
+  color: var(--ink-2);
+}
+
 /* 开关打开出错（端口被占……）：说明那一行换成提醒色 */
 .cp-phone-err {
   color: var(--err);

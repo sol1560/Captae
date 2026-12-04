@@ -2,7 +2,7 @@
   "用手机上的 Captae 把链接发到这台服务器下载、看进度、取下载好的文件。不在同一个 Wi-Fi 也能用，出门在外也行。": "Use Captae on your phone to send links to this server, watch progress and get finished files. It works away from your Wi-Fi too.",
   "让手机连接这台服务器": "Let phones connect to this server",
   "打开以后，配对过的手机在哪都能加下载、暂停和继续。手机改不了设置，也删不了素材": "When on, paired phones can add, pause and resume downloads from anywhere. Phones can’t change settings or delete items",
-  "在手机上打开 Captae › 管理电脑 › 添加服务器": "On your phone, open Captae › Manage computers › Add server",
+  "在手机上打开 Captae › 管理设备 › 添加服务器": "On your phone, open Captae › Manage Devices › Add Server",
   "把浏览器插件连上来": "Connect the browser extension",
   "给手机配对": "Pair your phone",
   "下载到这台设备": "Download to this device",
@@ -312,5 +312,9 @@
   "通行密钥只在现在这个域名下能用。把 workers.dev 的地址换成自己的域名以后，先用恢复码登录，再在新域名下加一把。": "Passkeys only work on the current domain. After you switch from the workers.dev address to your own domain, sign in with a recovery code first, then add a passkey on the new domain.",
   "正在传到对象存储": "Uploading to object storage",
   "把「{name}」传到对象存储": "Uploading “{name}” to object storage",
-  "已经在素材库里，正在传到对象存储": "In the Library, uploading to object storage"
+  "已经在素材库里，正在传到对象存储": "In the Library, uploading to object storage",
+  "现在打开这一页用的地址不是 https，手机连不了：手机上的 Captae 只走加密的连接。换成 https 的地址打开，或者先给这台服务器配上 https": "This page is open over an address that isn't https, so phones can't connect: Captae on your phone only uses encrypted connections. Open the https address instead, or set up https for this server first",
+  "怎么给服务器配上 https": "How to set up https for the server",
+  "这个二维码十分钟内有效，只能用一次。手机在哪都行，不用和服务器在同一个网络里": "This QR code works once and expires in 10 minutes. Your phone can be anywhere; it doesn't need to be on the server's network",
+  "现在去配": "Pair now"
 }

@@ -7,7 +7,7 @@ Linux（x86_64 GNU）上真正编进去的第三方 crate，合成一张表，�
 把这个 crate 自带的许可证文件原样附在文末。所有 crate 都没有改过，源码在各自的仓库和 crates.io 上对应的版本里
 （MPL-2.0 的几个也一样：没有改动，源码见表里的仓库地址）。
 
-一共 603 个。许可证表达式的分布：
+一共 602 个。许可证表达式的分布：
 
 - MIT OR Apache-2.0：269
 - MIT：139
@@ -36,7 +36,6 @@ Linux（x86_64 GNU）上真正编进去的第三方 crate，合成一张表，�
 - 0BSD OR MIT OR Apache-2.0：1
 - BSD-3-Clause AND MIT：1
 - BSD-3-Clause/MIT：1
-- AGPL-3.0-or-later：1
 - Apache-2.0 AND MIT：1
 - Apache-2.0 / MIT：1
 - MIT OR BSD-3-Clause：1
@@ -106,7 +105,6 @@ Linux（x86_64 GNU）上真正编进去的第三方 crate，合成一张表，�
 | cairo-sys-rs | 0.18.2 | Linux | MIT | MIT | https://github.com/gtk-rs/gtk-rs-core | 作者：The gtk-rs Project Developers |
 | camellia | 0.1.0 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/RustCrypto/block-ciphers | Copyright (c) 2021 Shun Sakai |
 | camino | 1.2.6 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/camino-rs/camino | 作者：Without Boats、Ashley Williams、Steve Klabnik、Rain |
-| captae-remote | 0.5.0 | 全部 | AGPL-3.0-or-later | AGPL-3.0-or-later | https://crates.io/crates/captae-remote | — |
 | cargo-platform | 0.1.9 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/rust-lang/cargo | — |
 | cargo_metadata | 0.19.2 | 全部 | MIT | MIT | https://github.com/oli-obk/cargo_metadata | 作者：Oliver Schneider |
 | cast5 | 0.11.1 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/RustCrypto/block-ciphers | Copyright (c) 2018-2019 Friedel Ziegelmayer；Copyright (c) 2018-2019 The RustCrypto Project Developers |
@@ -886,12 +884,6 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 
 ```
 这些包没有附许可证文件，许可证是 BSD-3-Clause，标准文本见 https://spdx.org/licenses/BSD-3-Clause.html ，版权归各自的作者（见上表）。
-```
-
-### captae-remote 0.5.0
-
-```
-这些包没有附许可证文件，许可证是 AGPL-3.0-or-later，标准文本见 https://spdx.org/licenses/AGPL-3.0-or-later.html ，版权归各自的作者（见上表）。
 ```
 
 ### clipboard-win 5.4.3

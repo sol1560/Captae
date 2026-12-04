@@ -16,6 +16,8 @@ path = "src/main.rs"
 # 默认的镜像不带，`frame_index_status` 说算不了，界面上「搜索」一组不出现（docs/DESIGN.md 17.7）
 captae-core = { path = "../captae-core", default-features = false, features = ["vision"] }
 captae-api = { path = "../captae-api" }
+# 给手机的那套白名单路由（`/v1/*`）：只要路由（`host`），不要局域网的自签证书、Bonjour 那几样
+captae-remote = { path = "../captae-remote", default-features = false, features = ["host"] }
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -26,6 +28,8 @@ tracing-subscriber.workspace = true
 axum = { version = "0.8", default-features = false, features = ["ws", "json", "query", "tokio", "http1"] }
 tokio-util = { version = "0.7", features = ["io"] }
 futures-util = "0.3"
+# 把 `/v1/*` 的请求交给寄在这里的那份路由（Router 当成 Service 调一次）。axum 本来就带着它
+tower = { version = "0.5", default-features = false, features = ["util"] }
 # 通行密钥（MPL-2.0，纯 Rust，不要 openssl；验证 S3 用的就是 0.6）
 webauthn-rs = "0.6"
 # 访问密码和恢复码的哈希（argon2id）。依赖树里本来就有这个版本（pgp 带进来的），MIT OR Apache-2.0
@@ -46,3 +50,5 @@ tempfile = "3"
 captae-core = { path = "../captae-core", default-features = false, features = ["fake-s3"] }
 # 测试里当客户端：都是锁文件里已有的包和版本，只连 127.0.0.1，不要 TLS
 tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "handshake"] }
+# 测试里拿手机的客户端（`Client::for_server`）来连：真的走 https、真的校验证书，根证书是测试现造的
+captae-remote = { path = "../captae-remote", default-features = false, features = ["host", "client", "test-roots"] }

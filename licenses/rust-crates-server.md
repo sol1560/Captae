@@ -7,9 +7,9 @@
 把这个 crate 自带的许可证文件原样附在文末。所有 crate 都没有改过，源码在各自的仓库和 crates.io 上对应的版本里
 （MPL-2.0 的几个也一样：没有改动，源码见表里的仓库地址）。
 
-一共 411 个。许可证表达式的分布：
+一共 412 个。许可证表达式的分布：
 
-- MIT OR Apache-2.0：198
+- MIT OR Apache-2.0：199
 - Apache-2.0 OR MIT：68
 - MIT：61
 - Unicode-3.0：18
@@ -367,6 +367,7 @@
 | snafu | 0.9.2 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/shepmaster/snafu | Copyright 2019- Jake Goulding；Copyright (c) 2019- Jake Goulding |
 | snafu-derive | 0.9.2 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/shepmaster/snafu | Copyright 2019- Jake Goulding；Copyright (c) 2019- Jake Goulding |
 | socket2 | 0.6.5 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/rust-lang/socket2 | Copyright (c) 2014 Alex Crichton |
+| spake2 | 0.4.0 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/RustCrypto/PAKEs/tree/master/spake2 | Copyright (c) 2017-2023 Brian Warner |
 | spin | 0.9.9 | 全部 | MIT | MIT | https://github.com/mvdnes/spin-rs.git | Copyright (c) 2014 Mathijs van de Nes |
 | spki | 0.7.3 | 全部 | Apache-2.0 OR MIT | MIT | https://github.com/RustCrypto/formats/tree/master/spki | Copyright (c) 2021-2023 The RustCrypto Project Developers |
 | spki | 0.8.1 | 全部 | Apache-2.0 OR MIT | MIT | https://github.com/RustCrypto/formats | Copyright (c) 2021-2026 The RustCrypto Project Developers |

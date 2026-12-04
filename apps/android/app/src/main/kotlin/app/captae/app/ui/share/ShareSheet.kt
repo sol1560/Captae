@@ -138,7 +138,7 @@ fun ShareSheet(sheet: Sheet.Share?, mac: Computer?, demo: Boolean, onDismiss: ()
         Segmented(listOf(true, false), toMac, label = { Str.get(if (it) R.string.share_to_mac else R.string.share_to_phone) }, onSelect = { toMac = it }, enabled = m != ShareMode.Reading)
       }
       if (offline) {
-        StatusLine(str(R.string.share_offline, mac.name), Tone.Warn, Sym.wifiSlash, Modifier.fillMaxWidth())
+        StatusLine(str(if (mac.server) R.string.share_offline_server else R.string.share_offline, mac.name), Tone.Warn, Sym.wifiSlash, Modifier.fillMaxWidth())
       } else {
         Box(Modifier.fillMaxWidth().cardShadow(Radius.lg).clip(RoundedCornerShape(Radius.lg)).background(Palette.card)) {
           MenuButton(

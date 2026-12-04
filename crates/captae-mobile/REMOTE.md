@@ -2,6 +2,7 @@
 
 captae-mobile 把 captae-remote 的客户端包成 `RemoteHub`（`src/remote/`），给 Swift / Kotlin 用：配对、连接、电脑上的任务、电脑的素材库、存到手机、「等电脑上线」队列、「全部设备」的合并视图。
 协议和安全上的做法见 `crates/captae-remote/CLIENT.md`、`work/mobile/M2.md`；这次的实现和实测记录在 `work/mobile/M2b.md`。
+1.0 起同一个 `RemoteHub` 也连自己部署的服务器（扫它网页上的二维码配对），见第 14 节。
 
 Swift 里方法名是 camelCase（`pairQr(text:)`、`setActive(active:)`），Kotlin 一样；错误和本机 API 一样是 `MobileError.Failed(detail:)` / `MobileException.Failed`。
 
@@ -56,7 +57,7 @@ final class KeychainStore: SecureStore {           // UniFFI 生成的协议
   hub.lost(name: 实例名)   // NWBrowser 的 removed / NSD 的 onServiceLost
   ```
 - TXT 里的 `fp` 没有经过验证，只用来认出是哪一台；连接时一律按配对时存下的指纹钉死。认错了也只会连不上（`cert_mismatch`），不会把令牌发给别人。
-- 发现只在前台、「管理电脑」或「添加电脑」开着时跑就够了；电脑换了 IP 也会经发现认回来。
+- 发现只在前台、「管理设备」（原来叫「管理电脑」）或「添加电脑」开着时跑就够了；电脑换了 IP 也会经发现认回来。
 
 ## 4. 配对、设备列表
 
@@ -260,4 +261,61 @@ final class KeychainStore: SecureStore {           // UniFFI 生成的协议
 ### 13.8 存在哪里（接第 12 节）
 
 `computers.json` 里每台电脑多 `version`、`caps`；时间轴的小图在 `<缓存目录>/captae-remote-frames/` 下面。手机发起的导出不落盘（重开 App 以后从电脑重新要：连上时的快照里没有，只有还在做的会接着推进度）。
+
+## 14. 自己部署的服务器（1.0 第 3 阶段）
+
+手机除了配局域网里的电脑，还能配自己部署的 Captae 服务器（网页版那个），在哪都连得上。`RemoteHub` 里服务器和电脑是并列的设备，**上面每一节的方法都照用**，
+App 只要处理下面几处不一样的。服务器那头的做法见 `docs/DESIGN.md` 17.11，手机这头为什么这么做见 18.9。
+
+都是加出来的：`MobileDevice.server`、`PairLinkInfo.server`（都是带默认值的布尔），两个新错误码。别的类型、方法、回调没有变。
+
+### 14.1 配对
+
+- 入口只有扫码：服务器的网页上「设置 › 手机」出一个二维码（`captae://server?u=<https 的对外地址>&c=<一次性配对值>&n=<主机名>`），十分钟有效、只能用一次。没有 6 位数、没有「附近的」。
+- **扫码页不用分两种**：扫到的字符串照旧交给 `parsePairLink(text)`，电脑的码和服务器的码它都认；`PairLinkInfo.server` 说是哪一种
+  （服务器的 `name` 是主机名，`hosts` 只有这一个，`fingerprint` 是空的，`known` 是「这个地址配对过」）。确认以后照旧 `pairQr(text)`。
+- 只认 https 的地址：`u` 不是 https 的二维码 `parsePairLink` 回 nil（当成「这不是 Captae 的配对二维码」）。
+- 配好以后的设备 id 是 `srv-<服务器的编号>`（电脑的是证书指纹）。同一台服务器再扫一次（换了域名、令牌丢了）还是这一台，令牌换新的。
+  判断「是不是服务器」看 `MobileDevice.server`；只有 id 在手上时（下载页的一行）看它是不是 `srv-` 开头。
+- 令牌照旧只经 `SecureStore` 存（键 `captae.remote.token.srv-<编号>`）。
+
+### 14.2 连接
+
+- 证书走**系统的校验**（不钉指纹）：服务器的证书要是系统信的。iOS 上不用做什么。Android 上照旧要先 `CaptaeTls.init(applicationContext)`（本来就在调；没调时退回编进程序的根证书）。
+  Android 上连服务器时多一道：系统的校验过了以后 Rust 回头调 `CaptaeTls.appTrusts(证书链, 主机名)`（`kotlin/CaptaeTls.kt`，名字和参数不能改，
+  开了混淆的话要留着它），照 App 的网络安全配置再判一次。所以 release 包不认用户装的根证书；测试自己搭的 https（Caddy 的本地根证书这类）时用 debug 包，
+  它带一份认用户证书的配置（`apps/android/app/src/debug/res/xml/network_security_config.xml`）。原因见 `docs/DESIGN.md` 18.9。
+- 走手机上设的代理（`MobileSettings.proxyMode` / `proxyUrl`，和下载走同一条路）；局域网里的电脑照旧不走代理。
+- 不靠发现：`discovered()` 只对电脑有用。服务器的地址就是配对时的那个，换了要重新扫。
+- 前后台照旧：`setActive(true)` 连，`setActive(false)` 断（按用量计费的平台上，连着就不休眠）。
+
+### 14.3 状态和说法
+
+`DeviceStatus` 的意思一样，界面上的说法分开写（没有「同一个 Wi-Fi」这回事）：
+
+| 状态 | 电脑 | 服务器 |
+|---|---|---|
+| `Offline` | 回到同一个 Wi-Fi，打开电脑上的 Captae | 服务器现在连不上：它没开着、网址变了、手机没有网，或者服务器上的「让手机连接这台服务器」关掉了（服务器回 503，手机当成离线，令牌留着） |
+| `Revoked` | 在电脑的「设置 › 手机」里被撤销了 | 在服务器网页的「设置 › 手机」里被撤销了 |
+| 等它上线的任务 | 回到同一个 Wi-Fi 后自动发 | 连上以后自动发 |
+
+`MobileFailure.message` 已经按设备种类换好说法（对着服务器不会出现「电脑」「Wi-Fi」），可以直接显示。新错误码（接第 10 节）：
+
+| code | 什么时候 | action |
+|---|---|---|
+| `cert_untrusted` | 服务器的证书这台手机不认（过期了、不是签给这个域名的、签它的机构系统不信） | `none` |
+| `not_captae` | 那个地址上不是能和手机配对的 Captae 服务器（地址不对，或者服务器上的 Captae 太旧） | `none` |
+
+配对时服务器回的：`pair_closed`（网页上没有在显示二维码、开关关着、这个码用过了）、`pair_wrong`（码换过了）、`pair_expired`（过期了）；
+试得太多被限速时是 `remote_failed`，`message` 里是服务器说的「多少秒后再试」。
+
+### 14.4 能力、播放、存到手机
+
+- `hasCapability` 照用：服务器报的能力和电脑是同一套名字。默认的镜像不带搜画面，`framesSearch` 不报；带的那种镜像在模型下好、开关开着时才报。
+- 边下边播照旧调 `remoteMediaRange`。服务器把文件存在对象存储里时，它回的是指到限时地址的跳转，Rust 这头自己跟（换了主机不带令牌），App 不用管。
+- 存到手机照旧。同一个文件有时从服务器的临时盘给、有时从对象存储给，两头的版本标记不一样：碰上时续传会从头来，不会接错。
+
+### 14.5 存在哪里（接第 12 节）
+
+`computers.json` 里服务器那一条多 `server: true` 和 `origin`（对外地址），`fp` 的位置放的是 `srv-<编号>`，`hosts` 只有主机名。封面、时间轴小图的缓存目录名跟着设备 id。
 

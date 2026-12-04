@@ -358,7 +358,13 @@ private fun OfflineNotice(mac: Computer) {
       Icon(Sym.wifiSlash, size = 22.dp, tint = Palette.ink3, modifier = Modifier.padding(top = 1.dp))
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(str(R.string.mac_unreachable, mac.name), style = CaptaeType.subheadline.weight(FontWeight.SemiBold))
-        Text(str(R.string.mac_unreachable_hint), style = CaptaeType.footnote, color = Palette.ink2)
+        // 被撤销了、令牌没了：等再久也不会自己回来，说要重新配对
+        val hint = when {
+          mac.needsPairing -> if (mac.server) R.string.computers_server_needs_pairing else R.string.computers_needs_pairing
+          mac.server -> R.string.server_unreachable_hint
+          else -> R.string.mac_unreachable_hint
+        }
+        Text(str(hint), style = CaptaeType.footnote, color = Palette.ink2)
       }
     }
   }

@@ -1937,6 +1937,7 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
          ├─ GET  /events（WebSocket）、GET /files                           captae-api
          └─ POST /upload?name=…          上传                              upload.rs
 浏览器插件 ── /ext/v1/*（设备令牌）                                         ext.rs
+手机 App ──── /v1/*（范围 phone 的设备令牌）                                 phone.rs → captae-remote 的那份白名单路由（17.11）
 ```
 
 ### 17.1 结构
@@ -1952,6 +1953,7 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
 | `play.rs` | 这条素材浏览器放不放得了（ffprobe 看编码） |
 | `upload.rs` | 上传 |
 | `ext.rs` | 给浏览器插件的地址 |
+| `phone.rs` | 给手机 App 的地址（`/v1/*`）：认人、配对、开关（17.11） |
 | `web.rs` | 界面的静态文件、页面的内容安全策略 |
 | `main.rs` | 入口、停止信号、`healthcheck` 子命令 |
 
@@ -1959,13 +1961,14 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
 `ops::background` 的三件事在监听之后起起来（订阅到点自己查）。
 
 **谁能进来只在一个地方管**：`gate` 用 `layer` 挂在整个路由上，静态文件和找不到的路径（fallback）也过它（用 `route_layer` 管不到 fallback，验证 S3 时漏过一次）。
-不带会话能到的只有 `is_public` 列的：`GET /healthz`、`GET /auth/state`、登录的八个 `POST /auth/…`、`/_login/` 下面的文件。`/ext/` 下面认设备令牌、不认会话；别的一律要会话，没有就是 401
+不带会话能到的只有 `is_public` 列的：`GET /healthz`、`GET /auth/state`、登录的八个 `POST /auth/…`、`POST /v1/pair`（手机拿配对值换令牌）、`/_login/` 下面的文件。`/ext/` 下面认设备令牌、不认会话；`/v1/` 下面认范围 `phone` 的设备令牌（17.11）；别的一律要会话，没有就是 401
 （浏览器直接打开页面时 401 的正文是登录页，照常显示）。测试 `everything_needs_a_session_except_the_allow_list` 把登记的路径、每一条命令和一批随手编的路径不带会话各请求一遍。
 改东西的请求（不是 GET / HEAD）带了 `Origin` 就必须是对外地址；WebSocket 一定要有 `Origin` 而且对得上。
 
 **服务器才有的命令不进 `captae-api` 的权限表**（那张表核对的是桌面端的全部命令）：`cmds::SERVER_COMMANDS`，都要会话。
 `server_status`、`server_about`、`server_check_update`、`proxy_test`、`passkey_list`、`passkey_add_start`、`passkey_add_finish`、`passkey_remove`、`recovery_status`、`recovery_regen`、
-`password_change`、`session_logout`、`cookies_list`、`cookies_upload`、`cookies_remove`、`ext_devices`、`ext_revoke`、`ext_approve`、`extension_status`、`library_delete`、`library_trash`。
+`password_change`、`session_logout`、`cookies_list`、`cookies_upload`、`cookies_remove`、`ext_devices`、`ext_revoke`、`ext_approve`、`extension_status`、`library_delete`、`library_trash`、
+`phone_status`、`phone_enable`、`phone_pairing`、`phone_revoke`（手机，17.11）。
 其中 `extension_status`、`library_trash` 和桌面端的命令同名（界面调的就是这两个名字）：服务器先查自己的，回的是服务器上的意思（有没有插件拿着设备令牌连着；直接删文件）。
 返回的形状见 `apps/desktop/src/web/types.ts`，演示数据（`src/dev/mock-web.ts`）是同一个形状。
 另外四条 `captae-api` 的命令在这里多做一点：`boot`（页面带上浏览器的语言 `lang`，回的 `systemLang` 就是它；设置里没指定语言时服务器生成的文字也用它，记在库里）、
@@ -2030,7 +2033,7 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
 - **限速**（`limit.rs`，只数失败的）：按来源地址，15 分钟里 5 次就锁，60 秒起每次翻倍、最长 1 小时，成功清零，IPv6 按前 64 位算；
   全局（每个入口各算各的）15 分钟里 30 次锁 60 秒。通行密钥登录不进全局那一道：别人把恢复码、密码两个入口顶住，有通行密钥的主人照样进得来。
   锁着时直接回 429 和「等多少秒」，不去验。记在库里，重启不清零。
-- **设备令牌**（浏览器插件，以后还有手机）：插件自己生成一个验证值，带着它的 SHA-256 打开 `/connect?challenge=…&browser=…&os=…&version=…`；主人登录后在那一页点「允许」（`ext_approve`）；
+- **设备令牌**（浏览器插件；手机的是另一种范围，怎么发见 17.11）：插件自己生成一个验证值，带着它的 SHA-256 打开 `/connect?challenge=…&browser=…&os=…&version=…`；主人登录后在那一页点「允许」（`ext_approve`）；
   插件拿验证值 `POST /ext/v1/token` 取令牌（`cpd_…`），十分钟内、只取得到一次。令牌不经过网址和页面。库里只存哈希，能列出来、能吊销。
   范围 `extension` 只到得了 `/ext/v1/me`、`add`（标成插件来的，内网地址一律拦，带了保存位置、原始参数这类字段整个拒掉）、`jobs`、`downloaded`、`cookies`（只收它说的那一个网站的域名下面的）。
   拿令牌调 `/api/*`、`/files`、`/events`、`/upload` 都是 401。
@@ -2045,7 +2048,7 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
 | `server_kv` | 认领码和输错的次数、主人的编号、访问密码的哈希、页面告诉的浏览器语言、上次查新版的结果 |
 | `server_passkeys` | 通行密钥（只有公钥）、注册时的域名、名字、上次使用 |
 | `server_recovery` | 恢复码的哈希、用没用过 |
-| `server_sessions`、`server_devices` | 会话、设备令牌（令牌的哈希） |
+| `server_sessions`、`server_devices` | 会话、设备令牌（令牌的哈希；`scope` 是 `extension` 或 `phone`） |
 | `server_limits` | 限速的记录 |
 | `server_cookies` | 交上来的登录状态，按网站归好（`login::site_key`；google.com 的跟着 YouTube） |
 
@@ -2159,6 +2162,10 @@ Railway 的卷按 root 挂进来，所以要 `RAILWAY_RUN_UID=0`（容器里用 
 传不成留着本地那一份、分段传到一半断了接着传、那边的分段上传没了从头传、取回临时盘再清、临时盘不够、经网关、对账、后台补传）、`storage::s3::tests`（签名对着 AWS 文档里的例子）；
 服务器的 `storage_env_is_checked_at_startup`、`object_storage_gives_timed_urls_and_keeps_the_sandbox`、`gateway_storage_redirects_within_the_same_origin`、`uploads_move_on_to_object_storage`、
 `state_lives_in_the_library_not_in_files`、`busy_is_only_for_the_one_holding_the_key`。假 S3 只在测试里编进来（核心库的 `fake-s3` 特性，服务器的 dev-dependencies 打开）。
+手机（E 块加的，17.11）：`phones_pair_with_a_one_time_value_and_stay_in_their_lane`（配对值没开 / 猜错 / 限速 / 用过 / 过期各自的回应，手机的令牌到不了 `/api`、`/ext`、`/files`、`/events`、`/upload`、界面，
+反过来会话和插件的令牌到不了 `/v1`，白名单以外一律 403，加任务带了不许带的字段整个拒掉，开关关着是 503，断开以后 401，重启以后还在）、
+`a_phone_client_talks_to_the_server_over_https`（拿手机那头真的客户端经 https 连：配对、调接口、取文件、实时事件、关开关、断开；证书不认、不是 Captae、连不上各自的错误代码）、
+`phones_are_sent_to_the_timed_url_when_files_live_in_object_storage`。https 用的是 `captae-remote` 的 `testing`（测试现造的根证书，特性 `test-roots`，只在 dev-dependencies 里开）。
 
 ### 17.9 存到哪：本地卷和对象存储（`crates/captae-core/src/storage/`）
 
@@ -2264,6 +2271,37 @@ S6 量到取回固定占 2.5 秒左右，这次查了：Litestream 取回时要�
 从浏览器上传的文件最多 95 MB（Cloudflare 对一个请求的正文有 100 MB 的上限，容器的 `CAPTAE_UPLOAD_MAX_MB` 默认设成 95）；下载引擎不在容器里自动更新（`CAPTAE_ENGINE_UPDATE=off`，更新留不住），靠换镜像；
 复刻的整站不传 R2（17.9）；换了镜像以后正在运行的容器不会马上换，下一次被叫醒时用新的；没有任何管理接口（验证时用的那一层不在仓库里）。
 
+### 17.11 给手机的入口（`phone.rs`，1.0 第 3 阶段 E 块）
+
+iPhone、Android 上的 Captae 配上这台服务器以后，出门在外也能发任务、看素材、边下边播、存到手机（App Store 版的手机自己下不了 YouTube 这类网站，交给服务器）。
+手机对服务器说的是它对局域网里的电脑说的**同一套话**（`/v1/*`，`crates/captae-remote`），手机 App 里连电脑和连服务器是同一份代码（`RemoteHub`，第 18.9 节）。
+
+**路由只有一份。** `captae-remote` 多了一个特性 `host`：只有白名单路由和实时事件（`server` = `host` 加自签证书、Bonjour、局域网地址那几样，桌面端照旧开 `server`）。
+`Remote::hosted` 建一个不监听、不生成证书、不读写 `<数据目录>/remote/` 的实例，`hosted_router()` 没有配对那三条、也不认人：
+服务器的门认过设备令牌以后把 `Phone { id, name }` 放进请求再交过去，没放的一律 401。能做什么就是那份路由列出来的（和 `captae-api` 的 `Lan` 那张表是同一批事），
+没列的 403；加任务照旧只认那几个字段（`deny_unknown_fields`），来源记成 `remote:<手机名>`。`/v1/info` 的 `caps` 照实情给（`ops::lan::caps`：搜画面只在现在真的搜得了时才报）。
+
+**`/v1/` 下面的请求在门里就回答完**（`gate` 里一段，直接调 `phone::serve`，不往后面的路由走）：拿着手机的令牌碰不到界面的文件和任何别的处理函数；
+`/api/*`、`/ext/*`、`/files`、`/events`、`/upload` 不认这种令牌（401），反过来会话 Cookie 和插件的令牌到不了 `/v1/*`（401）。`/v1/info` 在服务器上也要令牌（不登录的人不用知道这台服务器是哪一版）。
+
+| 事 | 做法 |
+|---|---|
+| 令牌 | `cpp_` 加 64 位十六进制，库里只存 SHA-256（`server_devices`，`scope = phone`，`name` 是手机名、`os` 是 `ios` / `android`）。内存里和插件的设备是两张表：`ext_devices` 不列手机，`ext_revoke` 管不到手机 |
+| 开关 | 「让手机连接这台服务器」，`server_kv` 的 `phones`，**默认关**。关着时不出二维码、`POST /v1/pair` 回 `PAIR_CLOSED`、带着有效令牌的请求回 503（手机那头当成「离线」，令牌留着），连着的实时事件马上断开 |
+| 只认 https | `phone_status` 的 `available` 就是「这个请求对应的对外地址是不是 https」。不是时 `reason` 是 `http`，`phone_enable`、`phone_pairing` 都拒掉，界面写明原因、指到部署文档配 https 的那一节。手机那头也只认 https 的地址（`ServerLink::parse`） |
+| 配对 | `phone_pairing` 出 `captae://server?u=<对外地址>&c=<配对值>&n=<主机名>`。配对值是 128 位随机数，十分钟有效、用一次就作废，只在内存里（重启了就再出一个）。手机 `POST /v1/pair {code, name, platform}`，回 `{token, device, name, id}` |
+| 配对值的几种回应 | 开关关着、没有在显示、用过了：409 `PAIR_CLOSED`；不对：403 `PAIR_WRONG`，记一次失败（`limit.rs` 的 `Gate::Pair`，按来源 15 分钟 5 次就锁、全局 30 次锁 60 秒）；锁着：429 `LOCKED`；对了但过期：410 `PAIR_EXPIRED` |
+| 服务器的编号 | `server_kv` 的 `server_id`（随机，第一次配对时生成），在配对的回应里给手机。手机按它认「是不是配对过的那台」：换了域名再扫一次，还是原来那一台 |
+| 断开 | `phone_revoke`：删掉库里那一行，令牌马上是 401，连着的实时事件用关闭码 4001 断开（手机那头据此删令牌、显示「要重新配对」）。`CAPTAE_RESET_LOGIN=all` 把手机一起清掉 |
+| 页面跟着变 | 配对了、断开了、手机连上 / 断开、开关变了：往页面推 `{"type": "remote"}`（`Api::push`），「设置 › 手机」重新取一次。「连着」= 这台手机现在开着实时事件 |
+| 对象存储 | 文件、封面本地没有、在对象存储里时，`/v1/library/{id}/file`、`/thumb` 回 302 指到限时地址（`Core::file_url`，文件按下载给），手机的客户端跟着跳，换了主机时不带令牌；素材的 `hasThumb` 把对象存储里的也算上。「能不能放」让 ffprobe 直接读对象存储（`Core::tool_url`），不把整个文件取回来；换封装前才 `Core::hold`，缓存的名字按库里记的修改时间起（本地那一份清掉前后是同一个名字） |
+
+**为什么没有 6 位数**：局域网里的 6 位数靠的是「错 5 次作废」和「人就在电脑旁边」。公网上谁都能来试，十分钟里一个 6 位数顶不住，所以服务器只有二维码（128 位）。
+**为什么只认 https**：令牌和素材不走明文。只有局域网 http 地址（NAS 上用访问密码登录的那种）的服务器现在配不了手机，文档里指到配 https 的几条路（反向代理、Cloudflare Tunnel、Tailscale）。
+
+**没做的**：局域网 http 的服务器配手机（上面那条）；页面上直接点开手机上的 Captae（现在只能扫码或者从相册选截图）；手机的名字在服务器上改不了；
+按用量计费的平台上，手机 App 开在前台时一直连着实时事件，实例不会休眠（和页面看得见时一样；App 到后台就断开）。
+
 ## 18. 手机端 1.0：电脑上的素材边下边播、剪辑方案、导出（`captae-remote`、`crates/captae-mobile`、`apps/ios`，2026-12-03）
 
 1.0 第 4 阶段。手机 App（iOS；Android 照着接，`crates/captae-mobile/REMOTE.md` 第 13 节）里 1.0 新加的页面连到真数据：电脑上的素材边下边播、逐句字幕、搜台词、分类、只下一段、简单剪辑。
@@ -2335,8 +2373,7 @@ iPhone Duo 上灵动岛沿侧边竖着放，compact 的两半一上一下；模�
 
 ### 18.7 没做的
 
-- 配对自己的服务器（等网页版的服务器程序）：`RemoteHub` 现在假设电脑在局域网里的地方有三处：发现靠 Bonjour / NSD；连接按配对时记下的证书指纹认（自签证书，不看域名、不走系统证书）；
-  不走手机上设的代理、连接 4 秒超时、地址是配对时电脑报的局域网地址加发现到的。服务器要的是域名、公网证书、登录后的会话。
+- 配对自己的服务器：1.0 第 3 阶段 E 块做了，见 18.9。
 - 画面搜索两头在合并时对上了（`ops::lan::frames_search`、`captae-remote` 的 `/v1/frames/search`，回去的东西里没有路径和小图，小图按「素材 + 第几秒」走时间轴的那条取），有接口的测试；**手机上真的搜一次画面还没做过**（要电脑上有模型和索引）。图片素材的命中在手机上垫的是封面、时间写 0:00。能力是连上时读的：手机连着的时候电脑才下好模型，要重连才出现。
 - Android 的剪辑页（时间轴、逐句剪、导出）、平板和折叠屏的大屏布局、本机素材的导出。Android 这一版做了什么见 18.8。
 
@@ -2367,4 +2404,37 @@ iPhone Duo 上灵动岛沿侧边竖着放，compact 的两半一上一下；模�
   播放 ↔ 暂停是图标互换 100ms。进度条 1:1 跟手、松手不带惯性，拖的时候圆点大一点（160ms ease-out-quad）。封面换成画面是第一帧出来时 200ms 淡出。等数据超过 300ms 才出转圈，状态文字用扫光不用转圈。
   跟着字幕滚是弹簧 0.3s 不回弹。「只下一段」那一行展开 270ms、收起 200ms（`--ease-height`）。筛选、排序、搜索结果跟着打字变的都不做动画。系统「移除动画」时照系统直接到位，扫光和转圈停住。
 - **演示数据只编进 debug 包**：`DemoData`、启动参数的对照表和演示剧照在 `app/src/debug`，release 用 `app/src/release` 里同名的空对象，包里没有演示用的标题和图。
+
+### 18.9 手机配自己部署的服务器（`captae-remote` 的客户端、`RemoteHub`、两个 App，2026-12-04）
+
+服务器那头见 17.11。手机这头的原则是**连电脑和连服务器走同一份代码**：`RemoteHub` 的设备列表里服务器和电脑并列，任务、素材库、能力开关、边下边播、存到手机、「等它上线」的队列都不分种类，
+只在三处分开。
+
+| | 局域网里的电脑 | 自己部署的服务器 |
+|---|---|---|
+| 二维码 | `captae://pair?h=…&p=…&fp=…&c=…`（`PairLink`） | `captae://server?u=<https 地址>&c=…&n=…`（`ServerLink`）。扫码页两种都认：`parsePairLink` 回的 `PairLinkInfo.server` 说是哪一种 |
+| 设备 id | 证书指纹 | `srv-<服务器的编号>`（配对时服务器给的，只许字母、数字、`-`、`_`：它会进缓存目录的名字）。钥匙串 / Keystore 里的键照旧是 `captae.remote.token.<设备 id>` |
+| 连接 | `Client::new`：按指纹钉自签证书，不看域名；不走代理；连接 4 秒超时；地址挨个试；实时事件自己接 TLS | `Client::for_server`：只发 https（跟着跳转时也是），**系统的证书校验**，走手机上设的代理，连接 12 秒超时；实时事件用同一个 HTTP 客户端发升级请求 |
+| 找它 | Bonjour / NSD、6 位数 | 只有扫码 |
+
+- **系统的证书校验**：iOS、Android 上是 `rustls-platform-verifier`（和核心库下载时用的同一个 0.7.1，Android 上由 App 先初始化）；别的系统（电脑上跑的测试）是 reqwest 带的那份根证书。
+  所以服务器的证书要是公开签发的，或者签它的根证书装在系统里。iOS 上用户装并且打开了完全信任的根证书，系统校验本来就认。
+- **Android 上用户装的根证书：debug 包认，release 包不认**。这不是白来的：`rustls-platform-verifier` 在 Android 上拿 `AndroidCAStore`（系统证书加用户装的证书）直接建信任管理器，
+  **不看 App 的网络安全配置**，光靠它 release 包也会认用户装的根证书（实测过：release 包拿 Caddy 的本地根证书照样连上了）。所以连服务器时多一道：
+  系统的校验过了以后，`captae-remote` 的 `AlsoAsk` 再问一遍 App（`client::set_server_trust_check`，`captae-mobile` 的 `android.rs` 在初始化时接上），
+  App 那头是 `CaptaeTls.appTrusts(证书链, 主机名)`，用 Android 默认的信任管理器（`TrustManagerFactory.init(null)`，照网络安全配置来的那个）判。两道都过才算过，问不成一律算不认。
+  配置：release 用库自带的 `xml/network_security_config`（没有加信任的证书，按系统默认只认系统自带的）；debug 在 `app/src/debug/res/xml/` 放一份同名的把它换掉，
+  `debug-overrides` 里加上用户装的。以后要让 release 也认（自己造根证书的人），在 `app/src/main/res/xml/` 放一份带 `<certificates src="user" />` 的同名文件就行，代码不用动。
+  **只管连服务器**：下载（核心库的 `net.rs`）不过这一道，照旧跟着系统走，公司代理的根证书那种情况下载还是通的。iOS 上不设这一道。
+- **实时事件**不自己接 TLS：`reqwest` 发一个带 `Upgrade: websocket` 的请求（单独一个只说 HTTP/1.1 的客户端），升级好的连接交给 tungstenite。证书校验和代理就和别的请求是同一套。
+  只有服务器自己回的 `UNAUTHORIZED`（JSON 里带着代码）才算「被断开」；中间那层回的 401、502、503、504 只算这次没连上（反向代理的登录墙、实例正在被叫醒时不会把令牌删掉）。
+- **错误的说法分两套**（代码和下一步按钮不变，`convert::for_server`）：连不上服务器不提「同一个 Wi-Fi」；被断开、过期、太旧各有服务器的说法。新代码两个：
+  `cert_untrusted`（服务器的证书这台手机不认）、`not_captae`（那个地址上不是能和手机配对的 Captae，或者太旧）。
+- **存什么**：`computers.json` 里服务器那一条多 `server: true` 和 `origin`，`hosts` 只有主机名。`MobileDevice`、`PairLinkInfo` 各多一个带默认值的 `server`，别的类型和方法没变。
+- **对象存储**：按素材编号取文件时服务器回 302，`reqwest` 自己跟；换了主机不带 `Authorization`。续传用的 `ETag` 是最后回数据的那一头给的：
+  同一个文件一会儿从服务器的临时盘给、一会儿从对象存储给时两个 `ETag` 不一样，这时续传会从头来（不会接错）。
+- **界面**：「管理电脑」改名「管理设备」（桌面端设置里引用它的那句一起改）。iOS 是系统控件：两组（「已配对的电脑」「服务器」）、两行「添加电脑」「添加服务器」，设备菜单里并列；
+  Android 是 `:glass` 的分组和玻璃菜单，同一个结构。服务器那一行的图标是机架（iOS `server.rack`，Android Hugeicons 的 ServerStack01）。没有新加动效。
+- **新旧搭配**：绑定和协议都是加出来的。新 App 连 0.5.0 的电脑端照旧（实测见 `work/1.0/p3/e/RESULT.md`）；旧 App 不认服务器的二维码，扫了说「这不是 Captae 的配对二维码」。
+- **没做的**：iPad、iPhone Duo 没有为服务器另做版式；Live Activity 没有新内容；服务器的地址换了要重新扫一次（没有在 App 里改地址的入口）。
 

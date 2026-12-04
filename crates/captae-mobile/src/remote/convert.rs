@@ -237,6 +237,10 @@ pub mod code {
     pub const TOO_OLD: &str = "too_old";
     /// 和电脑通信出错（别的原因，`raw` 里有原文）
     pub const FAILED: &str = "remote_failed";
+    /// 服务器的证书这台手机不认（过期了、不是签给这个域名的、签它的机构系统不信）
+    pub const CERT_UNTRUSTED: &str = "cert_untrusted";
+    /// 那个地址上不是能和手机配对的 Captae 服务器（地址不对，或者服务器上的 Captae 太旧）
+    pub const NOT_CAPTAE: &str = "not_captae";
 }
 
 /// 固定代码 → 失败详情（`errors::coded` 生成，`types::to_mobile` 转换），按代码配上下一步按钮
@@ -281,6 +285,8 @@ fn from_remote(r: &RemoteError) -> MobileError {
         client::code::CERT_MISMATCH => coded(code::CERT_MISMATCH, tr!("连上的不是配对过的那台电脑，或者电脑重新生成过证书，要重新配对")),
         client::code::PAIR_MISMATCH => coded(code::PAIR_MISMATCH, tr!("配对码不对，再看一眼电脑上的 6 位数")),
         client::code::BAD_LINK => coded(code::BAD_LINK, tr!("这不是 Captae 的配对二维码")),
+        client::code::CERT_UNTRUSTED => coded(code::CERT_UNTRUSTED, tr!("服务器的证书这台手机不认：可能过期了、不是签给这个域名的，或者签它的机构这台手机不认识")),
+        client::code::NOT_CAPTAE => coded(code::NOT_CAPTAE, tr!("这个地址上的 Captae 还不能和手机配对：可能版本太旧，先把服务器更新到最新")),
         proto::code::UNAUTHORIZED => coded(code::UNAUTHORIZED, tr!("这台手机在电脑上被撤销了，要重新配对")),
         proto::code::NOT_ALLOWED => coded(code::NOT_ALLOWED, tr!("电脑不允许手机做这件事")),
         proto::code::NOT_FOUND => coded(code::NOT_FOUND, tr!("电脑上没有这个任务或素材了")),
@@ -293,6 +299,30 @@ fn from_remote(r: &RemoteError) -> MobileError {
         proto::code::BAD_REQUEST => coded(code::BAD_REQUEST, server_msg().unwrap_or_else(|| tr!("电脑没有接受这个请求"))),
         _ => coded(code::FAILED, server_msg().unwrap_or_else(|| tr!("和电脑通信出错了"))),
     }
+}
+
+/// 同一种错，对着自己部署的服务器时换一种说法（没有「同一个 Wi-Fi」「电脑上的设置」这回事）。代码和下一步按钮不变
+pub fn for_server(mut e: MobileError) -> MobileError {
+    let MobileError::Failed { detail } = &mut e;
+    let msg = match detail.code.as_str() {
+        code::UNREACHABLE => tr!("连不上服务器：看一下手机的网络，服务器是不是开着"),
+        code::UNAUTHORIZED => tr!("这台手机在服务器上被断开了，要重新配对"),
+        code::NEEDS_PAIRING => tr!("这台服务器要重新配对"),
+        code::NO_DEVICE => tr!("没有这台服务器，可能已经删掉了"),
+        code::NOT_ALLOWED => tr!("服务器不允许手机做这件事"),
+        code::NOT_FOUND => tr!("服务器上没有这个任务或素材了"),
+        code::PAIR_EXPIRED => tr!("这个二维码过期了，在服务器的网页上换一个新的"),
+        code::PAIR_WRONG => tr!("这个二维码已经换过了，扫服务器网页上现在显示的"),
+        code::PAIR_CLOSED => tr!("服务器的网页上现在没有在显示配对二维码：打开 设置 › 手机，打开「让手机连接这台服务器」"),
+        code::RANGE => tr!("服务器上的文件变了，要从头再存一次"),
+        code::TOO_OLD => tr!("这台服务器上的 Captae 版本太旧，做不了这件事。先把服务器更新到最新"),
+        // 没有给人看的原话时才换（服务器自己说了原因的照用）
+        code::FAILED if detail.message == tr!("和电脑通信出错了") => tr!("和服务器通信出错了"),
+        code::BAD_REQUEST if detail.message == tr!("电脑没有接受这个请求") => tr!("服务器没有接受这个请求"),
+        _ => return e,
+    };
+    detail.message = msg;
+    e
 }
 
 #[cfg(test)]

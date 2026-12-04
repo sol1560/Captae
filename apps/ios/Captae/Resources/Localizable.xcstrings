@@ -458,6 +458,16 @@
         }
       }
     },
+    "以后打开 Captae 会自动连上，在哪都行。链接可以直接发给这台服务器下" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Captae connects automatically from now on, wherever you are. You can send links straight to this server."
+          }
+        }
+      }
+    },
     "会保存为" : {},
     "位置" : {},
     "保存成" : {},
@@ -474,23 +484,23 @@
       }
     },
     "停止读取" : {},
-    "先在「管理电脑」里配对一台电脑" : {
+    "先在「管理设备」里配对一台电脑" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pair a computer in Manage Computers first"
+            "value" : "Pair a computer in Manage Devices first"
           }
         }
       }
     },
     "先存着" : {},
-    "先存着。在 Captae 的「管理电脑」里配对一台电脑以后发过去" : {
+    "先存着。在 Captae 的「管理设备」里配对一台电脑以后发过去" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Saved for later. It's sent once you pair a computer in Captae › Manage Computers."
+            "value" : "Saved for later. It's sent once you pair a computer in Captae › Manage Devices."
           }
         }
       }
@@ -640,6 +650,16 @@
     },
     "去配对" : {},
     "发到" : {},
+    "发到服务器" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send to Server"
+          }
+        }
+      }
+    },
     "发到电脑" : {},
     "发现到 %lld 台" : {},
     "取消" : {},
@@ -839,6 +859,22 @@
         }
       }
     },
+    "在服务器的网页上，这台%@叫「%@」，可以在那里的「设置 › 手机」里撤销" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On the server’s web page, this %1$@ is called “%2$@”. You can remove it there under “Settings › Phones”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "在服务器的网页上，这台%1$@叫「%2$@」，可以在那里的「设置 › 手机」里撤销"
+          }
+        }
+      }
+    },
     "在电脑上下" : {},
     "在电脑上导出" : {
       "localizations" : {
@@ -850,18 +886,18 @@
         }
       }
     },
-    "在电脑上打开 Captae › 设置 › 手机，打开「让手机连接」" : {},
-    "在电脑上打开 Captae › 设置 › 手机，打开「让手机连接」就能看到" : {},
-    "在电脑上打开 Captae › 设置 › 手机，扫那里的二维码" : {
+    "在电脑上打开 Captae › 设置 › 手机，或者在服务器的网页上打开 设置 › 手机，扫那里的二维码" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "On your computer, open Captae › Settings › Phones and scan the QR code there"
+            "value" : "On your computer, open Captae › Settings › Phones, or open Settings › Phones on your server’s web page, and scan the QR code there"
           }
         }
       }
     },
+    "在电脑上打开 Captae › 设置 › 手机，打开「让手机连接」" : {},
+    "在电脑上打开 Captae › 设置 › 手机，打开「让手机连接」就能看到" : {},
     "在电脑上的浏览器里打开，用 Captae 插件下" : {},
     "在电脑上看到的 6 位数" : {},
     "在电脑上，这台%@叫「%@」，可以在电脑的「设置 › 手机」里撤销配对" : {
@@ -971,7 +1007,16 @@
       }
     },
     "存成一个 MP4" : {},
-    "对准电脑上 Captae「设置 › 手机」里的二维码" : {},
+    "对准电脑上 Captae「设置 › 手机」里的二维码，或者服务器网页上「设置 › 手机」里的" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Point at the QR code under “Settings › Phones” in Captae on your computer, or on your server’s web page"
+          }
+        }
+      }
+    },
     "导出" : {
       "localizations" : {
         "en" : {
@@ -1291,6 +1336,16 @@
         }
       }
     },
+    "撤销以后，这台%@不能再把链接发给这台服务器，也看不到它的素材库，等它上线的任务一起去掉。要再用就重新扫码配对。服务器那边「已配对的手机」里还留着它，到服务器网页的「设置 › 手机」里撤销" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After you remove it, this %@ can’t send links to this server or see its library, and tasks waiting for it are dropped. Scan its QR code again to use it. It still appears under “Paired phones” on the server; remove it under “Settings › Phones” on the server’s web page"
+          }
+        }
+      }
+    },
     "撤销以后，这台%@不能再把链接发给这台电脑，也看不到它的素材库，等它上线的任务一起去掉。要再用就重新配对。电脑那边「已配对的手机」里还留着它，到电脑的「设置 › 手机」里撤销" : {
       "localizations" : {
         "en" : {
@@ -1428,6 +1483,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The server can’t be reached. Check that it is running and its address hasn’t changed"
+          }
+        }
+      }
+    },
+    "服务器连上以后自动发过去。急着要的话，可以改成在这台%@上下" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sent automatically once the server is reachable. In a hurry? Download on this %@ instead"
           }
         }
       }
@@ -1851,6 +1916,16 @@
       }
     },
     "现在连不上，回到同一个 Wi-Fi 后自动发过去" : {},
+    "现在连不上，连上以后自动发过去" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can’t be reached right now. Sent automatically once it’s back"
+          }
+        }
+      }
+    },
     "生成视频文件" : {},
     "用这台%@扫电脑上的二维码" : {
       "localizations" : {
@@ -1880,6 +1955,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Computers and Servers"
+          }
+        }
+      }
+    },
+    "电脑回到同一个 Wi-Fi、服务器连上以后自动发过去。急着要的话，可以改成在这台%@上下" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sent automatically once the computer is on the same Wi-Fi and the server is reachable. In a hurry? Download on this %@ instead"
           }
         }
       }
@@ -1995,95 +2080,43 @@
     },
     "离线 · 上次在线 %@" : {},
     "等你选清晰度" : {},
-    "等电脑上线" : {},
-    "管理电脑" : {
+    "等它们上线" : {
       "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Computer verwalten"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Manage Computers"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gestionar equipos"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gérer les ordinateurs"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "コンピュータを管理"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "컴퓨터 관리"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "管理電腦"
+            "value" : "Waiting for Them"
           }
         }
       }
     },
-    "管理电脑…" : {
+    "等服务器上线" : {
       "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Computer verwalten…"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Manage Computers…"
+            "value" : "Waiting for Server"
           }
-        },
-        "es" : {
+        }
+      }
+    },
+    "等电脑上线" : {},
+    "管理设备" : {
+      "localizations" : {
+        "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gestionar equipos…"
+            "value" : "Manage Devices"
           }
-        },
-        "fr" : {
+        }
+      }
+    },
+    "管理设备…" : {
+      "localizations" : {
+        "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gérer les ordinateurs…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "コンピュータを管理…"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "컴퓨터 관리…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "管理電腦…"
+            "value" : "Manage Devices…"
           }
         }
       }
@@ -2174,6 +2207,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Needs pairing again"
+          }
+        }
+      }
+    },
+    "要重新配对：在「管理设备」里重新扫服务器网页上的二维码" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pair again: in Manage Devices, scan the QR code on the server’s web page again"
+          }
+        }
+      }
+    },
+    "要重新配对：在「管理设备」里重新扫电脑上的二维码" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pair again: in Manage Devices, scan the QR code on the computer again"
+          }
+        }
+      }
+    },
+    "要重新配对：在服务器的网页上被撤销了，或者这台%@的钥匙串清掉了" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pair again: it was removed on the server’s web page, or this %@’s keychain was cleared"
           }
         }
       }
@@ -2309,6 +2372,16 @@
         }
       }
     },
+    "这台服务器配对过，会换一个新的令牌" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This server was paired before. It will get a new token."
+          }
+        }
+      }
+    },
     "这台电脑配对过，会换一个新的令牌" : {
       "localizations" : {
         "en" : {
@@ -2319,12 +2392,12 @@
         }
       }
     },
-    "这台设备用不了相机扫码。可以把电脑上的二维码截图，从相册里选" : {
+    "这台设备用不了相机扫码。可以把电脑上或者服务器网页上的二维码截图，从相册里选" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This device can't scan with the camera. Take a screenshot of the QR code on your computer and choose it from Photos."
+            "value" : "This device can't scan with the camera. Take a screenshot of the QR code on your computer or your server’s web page and choose it from Photos."
           }
         }
       }
@@ -2410,6 +2483,16 @@
         }
       }
     },
+    "连上以后自动发过去" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sent automatically once it’s back"
+          }
+        }
+      }
+    },
     "连接" : {
       "localizations" : {
         "en" : {
@@ -2480,6 +2563,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Once paired, you can hand links on this %@ to your computer and browse the computer’s library"
+          }
+        }
+      }
+    },
+    "配好以后，在哪都能把链接发给这台服务器下，也能看它的素材库" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Once paired, you can send links to this server and browse its library from anywhere."
           }
         }
       }

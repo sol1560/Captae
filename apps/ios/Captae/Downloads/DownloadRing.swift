@@ -38,7 +38,7 @@ struct DownloadRingButton: View {
             open(.computer, c.id)
           } label: {
             Label(c.name, systemImage: c.icon)
-            if !c.online { Text("现在连不上，回到同一个 Wi-Fi 后自动发过去") }
+            if !c.online { Text(verbatim: c.queueHint) }
           }
         }
       }

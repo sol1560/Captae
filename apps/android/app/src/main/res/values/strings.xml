@@ -20,10 +20,11 @@
   <string name="device_count">%1$d 台设备</string>
   <string name="device_online">在线</string>
   <string name="device_offline">离线</string>
+  <string name="device_needs_pairing">要重新配对</string>
   <string name="device_running">正在下 %1$d 个</string>
   <string name="device_last_seen">上次在线 %1$s</string>
-  <string name="device_add">添加电脑…</string>
-  <string name="device_manage">管理电脑…</string>
+  <string name="device_add">添加电脑或服务器…</string>
+  <string name="device_manage">管理设备…</string>
   <string name="device_menu_a11y">%1$s，切换设备</string>
 
   <!-- 右上角「更多」 -->
@@ -221,7 +222,7 @@
   <string name="search_none">没有找到「%1$s」</string>
 
   <!-- ───── 管理电脑（原来的「电脑」标签，BRIEF 2.1） ───── -->
-  <string name="computers_title">管理电脑</string>
+  <string name="computers_title">管理设备</string>
   <string name="computers_illus_a11y">电脑上 Captae 的设置</string>
   <string name="computers_connect">和电脑配对</string>
   <string name="computers_connect_sub">配好以后，手机上的链接可以交给电脑下，也能看电脑上的素材库</string>
@@ -241,11 +242,26 @@
   <string name="computers_lan_footer">在电脑上，这台手机叫「%1$s」，配对过的手机可以在电脑的「设置 › 手机」里撤销</string>
   <string name="computers_waiting_count">%1$d 个</string>
   <string name="computers_add">添加电脑</string>
+  <string name="computers_servers">服务器</string>
+  <string name="computers_add_sub">扫电脑上 Captae › 设置 › 手机里的二维码</string>
+  <string name="computers_add_server">添加服务器</string>
+  <string name="computers_add_server_sub">扫服务器网页上 设置 › 手机里的二维码，在哪都连得上</string>
+  <string name="server_unreachable_hint">服务器现在连不上，检查一下它是不是开着、网址有没有变</string>
+  <string name="computers_server_needs_pairing">要重新配对：在服务器的网页上打开 设置 › 手机，再扫一次</string>
+  <string name="computers_server_footer">在服务器的网页上，这台手机叫「%1$s」，配对过的手机可以在那里的「设置 › 手机」里撤销</string>
+  <string name="computers_waiting_server">等服务器上线</string>
+  <string name="computers_waiting_server_footer">服务器连上以后自动发过去。急着要的话，可以改成在这台手机上下</string>
+  <string name="computers_remove_server">删除这台服务器</string>
+  <string name="computers_remove_server_text">这台手机不再连它，等它上线的链接也一起去掉。服务器网页的「设置 › 手机」里还会有这台手机，可以在那里撤销</string>
+  <string name="composer_server_offline_sub">现在连不上，连上以后自动发过去</string>
+  <string name="composer_server_offline_hint">%1$s现在连不上，连上以后自动发过去</string>
+  <string name="share_offline_server">%1$s现在连不上，先存着，连上以后自动发过去</string>
+  <string name="job_waiting_server">等服务器上线 · 连上以后自动发过去</string>
 
   <!-- ───── 配对（BRIEF 06） ───── -->
   <string name="pair_back">返回</string>
-  <string name="pair_scan_hint">扫电脑上 Captae › 设置 › 手机 里的二维码</string>
-  <string name="pair_same_wifi">手机和电脑要在同一个 Wi-Fi 下</string>
+  <string name="pair_scan_hint">扫电脑上 Captae › 设置 › 手机 里的二维码，或者服务器网页上 设置 › 手机 里的</string>
+  <string name="pair_same_wifi">配电脑时手机和电脑要在同一个 Wi-Fi 下；服务器在哪都行</string>
   <string name="pair_enter_code">输入 6 位数配对</string>
   <!-- 输入配对码 sheet（BRIEF 2.8 第 6 条，照 iOS）：导航标题是电脑名 -->
   <string name="pair_code_title">输入配对码</string>

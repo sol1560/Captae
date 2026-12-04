@@ -166,6 +166,7 @@ fun uniffi.captae_mobile.MobileDevice.toComputer(): app.captae.app.model.Compute
   lastSeen = lastSeen?.let { shortWhen(it) }.orEmpty(),
   id = id,
   needsPairing = status == uniffi.captae_mobile.DeviceStatus.REVOKED || status == uniffi.captae_mobile.DeviceStatus.NEEDS_PAIRING,
+  server = server,
 )
 
 /** 一台电脑上的任务 + 等它上线的 → 下载页的行（新的在上面；等上线的排在最上面，它们是这台手机刚交过去的） */
@@ -179,7 +180,8 @@ fun computerItems(g: uniffi.captae_mobile.JobGroup): List<DownloadItem> {
         fail = p.error?.toFailure(),
       ),
       Where.Computer,
-      note = p.error?.message ?: Str.get(R.string.job_waiting_mac),
+      // 等的是自己部署的服务器：没有「同一个 Wi-Fi」这回事
+      note = p.error?.message ?: Str.get(if (g.device.server) R.string.job_waiting_server else R.string.job_waiting_mac),
       noteWarn = p.error != null,
       device = g.device.id,
       pendingId = p.id.toLong(),

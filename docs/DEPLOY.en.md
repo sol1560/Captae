@@ -24,6 +24,7 @@ This document covers how to get it running and how to keep it safe on the public
 11. [Connecting the browser extension](#extension)
 12. [Security: what it defends against, what it doesn't, what's on you](#security)
 13. [Building the image yourself](#build)
+14. [Connecting your phone](#phone)
 
 <a id="choose"></a>
 
@@ -515,6 +516,7 @@ The situation assumed: the server is on the public internet and has one owner. A
 | Have a downloaded file misbehave in your browser | Saved web pages are served in a sandbox (no access to your session); every other type that could run as a page is served as a download |
 | Break the server with uploads | Only video, audio and images are accepted, with size limits; only the last segment of the file name is used; partial uploads are deleted |
 | Use a leaked extension token | The token can only do the four things in the previous section, and it can be listed and disconnected |
+| Use a leaked phone token | The token can only do what [Connecting your phone](#phone) lists (no settings, no deleting, no sign-ins), and it can be listed and removed; the pairing QR code expires after ten minutes, works once, and wrong guesses are rate-limited |
 | Find passwords in logs or pages | The contents of site sign-ins never go to the log or back to the page; the proxy password is returned to the page as `***` |
 
 ### What it doesn't defend against
@@ -535,6 +537,7 @@ The situation assumed: the server is on the public internet and has one owner. A
 - Treat the data volume and backups as secrets.
 - Don't show the log to anyone before claiming; remove `CAPTAE_RESET_LOGIN` once used.
 - Only click Allow when you started the connection from the extension.
+- Don't send a screenshot of the phone pairing QR code to anyone; keep “Let phones connect to this server” off when you don't use a phone.
 - Update the image every now and then.
 
 <a id="build"></a>
@@ -552,3 +555,24 @@ Images are loaded into the local Docker with tags like `captae-server:<version>-
 The first build takes around ten minutes (it compiles the Rust program and aria2); the other architecture compiles aria2 under emulation and is slower. `deploy/docker/build.sh --help` lists all options.
 
 Third-party programs in the image and their licenses are listed in `licenses/server-image.md` (inside the image, under `/opt/captae/licenses/`).
+
+<a id="phone"></a>
+
+## 14. Connecting your phone
+
+Captae on iPhone and Android can connect to your server: away from home you can still send links to the server, browse what's on it and save items to the phone. The App Store build can't download sites like YouTube by itself, so it hands those to the server.
+
+1. Open the server's web page over its **https address** and sign in. Phones only accept https: if the server only has an address like `http://192.168.x.x:8787`, Settings › Phones shows no QR code. Follow [Giving it https](#https) first.
+2. Under Settings › Phones, turn on “Let phones connect to this server”. A QR code appears. It works once and expires after ten minutes; the page replaces it when it does.
+3. On the phone, open Captae, tap the device menu at the top left › Manage Devices › Add Server, and scan the code. If scanning isn't possible, save a screenshot of the code to the phone's photo library and tap “Choose from Photos” on the scan screen.
+4. Once paired, the server sits next to your home computers in the phone's device menu and is reachable from anywhere.
+
+Things to know:
+
+- The phone receives a token of its own, kept in the phone's keychain (iPhone) or Keystore (Android). It can add downloads, pause and resume them, browse the library, play, save to the phone and export by an edit plan. It cannot change settings, delete items or read site sign-ins.
+- Paired phones are listed under Settings › Phones and can be removed at any time. Turning the switch off keeps every phone out (pairings stay, and work again once you turn it back on).
+- The server's certificate must be one the phone already trusts (Let's Encrypt, Cloudflare and Tailscale all are). With your own certificate authority: on iPhone, install its root certificate and turn on full trust first. The Android app ignores root certificates you install yourself and only accepts the ones built into the system, so on Android the certificate has to be a publicly issued one.
+- Changed the domain? Show a new QR code on the web page at the new address and scan it again. It stays the same device on the phone; no duplicate appears.
+- After `CAPTAE_RESET_LOGIN=all`, paired phones are cleared along with everything else and need pairing again.
+- Deployed on Cloudflare (billed by running time): while Captae is in the foreground on a phone it stays connected, so the instance doesn't sleep. It disconnects when the app goes to the background or the phone locks.
+- With files in object storage, playback and saving to the phone fetch data straight from object storage (the server hands out a time-limited address), so `CAPTAE_S3_PUBLIC_ENDPOINT` (or `CAPTAE_S3_ENDPOINT` when unset) must be https as well.

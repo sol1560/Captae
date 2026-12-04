@@ -816,3 +816,210 @@ fn nothing_new_is_sent_to_an_old_computer() {
     assert!(p.hub.move_to_phone(vec![]).moved.is_empty(), "只下一段的不挪到手机上");
     assert_eq!(p.hub.pending().len(), 1);
 }
+
+// ------------------------------------------------------------------ 自己部署的服务器（1.0 第 3 阶段）
+
+/// 「服务器」那一头：寄在里面的那份白名单路由（`Remote::hosted`，和正式的服务器程序用的是同一份），
+/// 加一个配对的地址和认令牌的一层，经 https 给出去（证书由测试现造的根证书签，手机这头另外信它）。
+/// 正式的服务器程序怎么认人、怎么限速在 `crates/captae-server` 的测试里；这里测的是手机这头
+struct Cloud {
+    _dir: tempfile::TempDir,
+    rt: tokio::runtime::Runtime,
+    core: Core,
+    st: Arc<CloudState>,
+    https: Option<captae_remote::testing::TestHttps>,
+}
+
+struct CloudState {
+    /// 现在显示的配对值
+    code: Mutex<Option<String>>,
+    /// 配对过的手机：令牌 → 设备编号
+    phones: Mutex<HashMap<String, String>>,
+    remote: Mutex<Option<Remote>>,
+}
+
+const CLOUD_ID: &str = "0123456789abcdef01234567";
+
+impl Cloud {
+    fn new() -> Cloud {
+        use axum::extract::{Request, State};
+        use axum::http::StatusCode;
+        use axum::response::{IntoResponse, Response};
+        use axum::Json;
+        use captae_remote::server::{Hosted, Phone as Paired};
+        use serde_json::json;
+        let dir = tempfile::tempdir().unwrap();
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let core = {
+            let _g = crate::tests::lang_lock();
+            rt.block_on(Core::open_with(Options { paths: Paths::portable(dir.path()), sidecar_dir: None, restore: false }, Arc::new(InProcessRunner))).unwrap()
+        };
+        let st = Arc::new(CloudState { code: Mutex::new(None), phones: Mutex::new(HashMap::new()), remote: Mutex::new(None) });
+        let s2 = st.clone();
+        let remote = Remote::hosted(core.clone(), Hosted { name: "测试服务器".into(), on_change: None, has_device: Arc::new(move |id| s2.phones.lock().unwrap().values().any(|d| d == id)) });
+        *st.remote.lock().unwrap() = Some(remote.clone());
+        fn refuse(status: StatusCode, code: &str) -> Response {
+            (status, Json(json!({"error": code, "code": code}))).into_response()
+        }
+        async fn pair(State(st): State<Arc<CloudState>>, Json(b): Json<Value>) -> Response {
+            let right = st.code.lock().unwrap().take_if(|c| b["code"].as_str() == Some(c.as_str()));
+            if right.is_none() {
+                return refuse(StatusCode::CONFLICT, "PAIR_CLOSED");
+            }
+            let n = st.phones.lock().unwrap().len();
+            let (token, device) = (format!("cpp_test_{n}"), format!("dev{n}"));
+            st.phones.lock().unwrap().insert(token.clone(), device.clone());
+            Json(json!({"token": token, "device": device, "name": "测试服务器", "id": CLOUD_ID})).into_response()
+        }
+        async fn auth(State(st): State<Arc<CloudState>>, mut req: Request, next: axum::middleware::Next) -> Response {
+            let token = req.headers().get("authorization").and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).unwrap_or_default().to_string();
+            let Some(id) = st.phones.lock().unwrap().get(&token).cloned() else { return refuse(StatusCode::UNAUTHORIZED, "UNAUTHORIZED") };
+            req.extensions_mut().insert(Paired { id, name: PHONE.into() });
+            next.run(req).await
+        }
+        let hosted = remote.hosted_router().layer(axum::middleware::from_fn_with_state(st.clone(), auth));
+        let app = axum::Router::new().route("/v1/pair", axum::routing::post(pair)).with_state(st.clone()).merge(hosted);
+        let https = rt.block_on(captae_remote::testing::https(app));
+        Cloud { _dir: dir, rt, core, st, https: Some(https) }
+    }
+
+    fn origin(&self) -> String {
+        self.https.as_ref().unwrap().origin.clone()
+    }
+
+    /// 网页上「设置 › 手机」出的二维码
+    fn qr(&self) -> String {
+        let code = captae_remote::proto::random_b64(16);
+        *self.st.code.lock().unwrap() = Some(code.clone());
+        let origin = self.origin();
+        captae_remote::proto::ServerLink { name: captae_remote::proto::server_host(&origin), origin, code }.to_uri()
+    }
+
+    /// 在网页上断开这台手机
+    fn revoke_all(&self) {
+        self.st.phones.lock().unwrap().clear();
+        self.st.remote.lock().unwrap().as_ref().unwrap().devices_changed();
+    }
+
+    fn add_asset(&self, title: &str) -> i64 {
+        let p = self._dir.path().join(format!("{title}.mp4"));
+        std::fs::write(&p, b"0123456789").unwrap();
+        self.core.lib.add(&captae_core::library::NewAsset { kind: "video".into(), title: title.into(), path: p, format: "MP4".into(), size: 10, ..Default::default() }).unwrap()
+    }
+}
+
+/// 扫服务器的二维码配对：和电脑并列在设备列表里，各看各的数据；令牌只在安全存储里；发任务、取文件、能力开关走的是同一份代码；
+/// 再扫一次还是这一台；服务器上断开以后是「被断开」；服务器不在时任务排着等它
+#[test]
+fn a_server_pairs_by_qr_and_sits_next_to_the_computers() {
+    let cloud = Cloud::new();
+    let d = Desk::new();
+    let p = phone_with(Platform::IosStore);
+    p.hub.set_active(true);
+
+    // ---- 扫码页认两种码
+    let uri = cloud.qr();
+    let host = cloud.origin().trim_start_matches("https://").to_string();
+    let info = p.hub.parse_pair_link(uri.clone()).unwrap();
+    assert!(info.server && !info.known && info.fingerprint.is_empty());
+    assert_eq!((info.name.as_str(), info.hosts.clone(), info.port), (host.as_str(), vec!["localhost".to_string()], cloud.origin().rsplit(':').next().unwrap().parse::<u16>().unwrap()));
+    let desk_info = p.hub.parse_pair_link(d.qr()).unwrap();
+    assert!(!desk_info.server && !desk_info.fingerprint.is_empty());
+    // 服务器只认 https 的地址；别的二维码都不是
+    for bad in ["captae://server?u=http%3A%2F%2Fexample.com&c=x", "captae://server?c=x", "https://example.com", ""] {
+        assert!(p.hub.parse_pair_link(bad.into()).is_none(), "{bad}");
+    }
+    let e = block(p.hub.pair_qr("captae://server?u=http%3A%2F%2Fexample.com&c=x".into())).unwrap_err();
+    assert_eq!(convert::code_of(&e), code::BAD_LINK);
+
+    // ---- 配对：设备 id 是 srv-<服务器的编号>，令牌只在安全存储里
+    let srv = block(p.hub.pair_qr(uri.clone())).unwrap();
+    assert!(srv.server && !srv.local);
+    assert_eq!((srv.id.as_str(), srv.name.as_str(), srv.hosts.clone()), (format!("srv-{CLOUD_ID}").as_str(), "测试服务器", vec!["localhost".to_string()]));
+    assert_eq!(p.secure.read(store::token_key(&srv.id)).as_deref(), Some("cpp_test_0"));
+    let file = std::fs::read_to_string(p.core.data_dir().join("remote/computers.json")).unwrap();
+    assert!(file.contains("\"server\": true") && file.contains(&cloud.origin()) && !file.contains("cpp_test"), "{file}");
+    online(&p, &srv.id);
+    // 用过的二维码不能再用；说法是服务器的
+    let e = block(p.hub.pair_qr(uri)).unwrap_err();
+    assert_eq!(convert::code_of(&e), code::PAIR_CLOSED);
+    assert!(e.detail().message.contains("服务器"), "{}", e.detail().message);
+
+    // ---- 再配一台电脑：两台并列，各看各的
+    let comp = pair(&p, &d);
+    online(&p, &comp.id);
+    let all = p.hub.devices();
+    assert_eq!(all.iter().map(|x| (x.local, x.server)).collect::<Vec<_>>(), [(true, false), (false, true), (false, false)]);
+    cloud.add_asset("服务器上的片子");
+    let (_, _) = desk_asset(&p, &d, &comp.id, 2048);
+    let on_server = block(p.hub.remote_library(srv.id.clone(), LibraryQuery::default())).unwrap();
+    let on_desk = block(p.hub.remote_library(comp.id.clone(), LibraryQuery::default())).unwrap();
+    assert_eq!(on_server.items.iter().map(|a| a.title.as_str()).collect::<Vec<_>>(), ["服务器上的片子"]);
+    assert_eq!((on_desk.total, on_desk.items[0].title.contains("服务器")), (1, false));
+    assert!(on_server.items[0].path.is_empty());
+    let merged = block(p.hub.merged_library(LibraryQuery::default(), None));
+    assert_eq!(merged.iter().map(|s| (s.device.server, s.items.len(), s.error.is_none())).collect::<Vec<_>>(), [(true, 1, true), (false, 1, true), (false, 0, true)]);
+
+    // ---- 能力、发任务（带只下一段）、取文件的一段：和连电脑是同一份代码
+    wait("问到服务器会什么", 10, || p.hub.has_capability(srv.id.clone(), Capability::Section));
+    assert!(p.hub.has_capability(srv.id.clone(), Capability::Playable) && !p.hub.has_capability(srv.id.clone(), Capability::FramesSearch));
+    assert_eq!(p.hub.computer_version(srv.id.clone()), env!("CARGO_PKG_VERSION"));
+    let (fport, _) = files(1024);
+    let opts = SendOptions { url: format!("http://127.0.0.1:{fport}/clip.mp4"), section: Some(ClipRange { start: 10.0, end: Some(25.0) }), ..Default::default() };
+    let SendResult::Sent { job } = block(p.hub.send(srv.id.clone(), opts.clone())).unwrap() else { panic!("服务器在线时应该直接发") };
+    let j = cloud.core.job(job.id).unwrap();
+    assert_eq!((j.req.origin.as_deref(), j.req.section.as_ref().map(|s| (s.start, s.end))), (Some("remote:测试手机"), Some((10.0, Some(25.0)))));
+    assert!(d.core.jobs().iter().all(|x| x.req.section.is_none()), "发给服务器的任务没有跑到电脑上去");
+    wait("服务器上的任务推到了手机", 10, || p.hub.remote_jobs(srv.id.clone()).iter().any(|x| x.id == job.id));
+    assert!(p.hub.remote_jobs(comp.id.clone()).iter().all(|x| x.url != opts.url));
+    let aid = on_server.items[0].id;
+    let chunk = block(p.hub.remote_media_range(srv.id.clone(), aid, false, 2, 4)).unwrap();
+    assert_eq!((chunk.data.as_slice(), chunk.total), (&b"2345"[..], 10));
+
+    // ---- 同一台再扫一次：还是这一台（known），令牌换新的
+    let uri2 = cloud.qr();
+    assert!(p.hub.parse_pair_link(uri2.clone()).unwrap().known);
+    let again = block(p.hub.pair_qr(uri2)).unwrap();
+    assert_eq!(again.id, srv.id);
+    assert_eq!(p.hub.devices().len(), 3);
+    assert_eq!(p.secure.read(store::token_key(&srv.id)).as_deref(), Some("cpp_test_1"));
+    online(&p, &srv.id);
+
+    // ---- 重新打开 App：还是服务器，连得上
+    let reopened = RemoteHub::new(p.core.clone(), opts_of(&p), p.secure.clone()).unwrap();
+    let dev = reopened.device(srv.id.clone()).unwrap();
+    assert!(dev.server && dev.status == DeviceStatus::Idle);
+    drop(reopened);
+
+    // ---- 在服务器的网页上断开：手机这头是「被断开」，令牌删掉；电脑不受影响；说法是服务器的
+    cloud.revoke_all();
+    wait("手机看到被断开", 20, || p.hub.status_of(&srv.id) == Some(DeviceStatus::Revoked));
+    assert!(p.secure.read(store::token_key(&srv.id)).is_none());
+    assert_eq!(p.hub.status_of(&comp.id), Some(DeviceStatus::Online));
+    let e = block(p.hub.remote_library(srv.id.clone(), LibraryQuery::default())).unwrap_err();
+    assert_eq!((convert::code_of(&e), e.detail().action.as_str()), (code::UNAUTHORIZED, "pair"));
+    assert!(e.detail().message.contains("服务器") && !e.detail().message.contains("电脑"), "{}", e.detail().message);
+
+    // ---- 重新配对以后服务器不在了：是「离线」，发的任务排着等它；说法里没有「同一个 Wi-Fi」
+    let back = block(p.hub.pair_qr(cloud.qr())).unwrap();
+    online(&p, &back.id);
+    let mut cloud = cloud;
+    // 停掉监听，再把已经连着的实时事件断开（停监听只是不收新连接，升级过的长连接不归它管；真的服务器停了连接也就断了）
+    cloud.https.take();
+    cloud.st.remote.lock().unwrap().as_ref().unwrap().drop_connections();
+    wait("手机看到服务器离线", 30, || p.hub.status_of(&back.id) == Some(DeviceStatus::Offline));
+    let r = block(p.hub.send(back.id.clone(), SendOptions { url: "https://example.com/later.mp4".into(), ..Default::default() })).unwrap();
+    assert!(matches!(r, SendResult::Queued { .. }));
+    assert_eq!(p.hub.device(back.id.clone()).unwrap().waiting, 1);
+    let e = block(p.hub.remote_library(back.id.clone(), LibraryQuery::default())).unwrap_err();
+    assert_eq!(convert::code_of(&e), code::UNREACHABLE);
+    assert!(e.detail().message.contains("服务器") && !e.detail().message.contains("Wi-Fi"), "{}", e.detail().message);
+    // 删掉这台服务器：等它的任务一起去掉
+    p.hub.remove(back.id.clone()).unwrap();
+    assert!(p.hub.pending().is_empty() && p.hub.devices().len() == 2);
+    cloud.rt.block_on(async {});
+}
+
+fn opts_of(p: &Phone) -> RemoteOptions {
+    opts(p._dir.path())
+}
