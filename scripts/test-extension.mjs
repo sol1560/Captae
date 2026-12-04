@@ -431,4 +431,17 @@ test('连接没成的几种：地址上不是 Captae、还没有主人、主人�
   globalThis.fetch = async () => { throw new TypeError('fetch failed'); };
   assert.equal((await srv.status(true)).st, 'offline');
   await assert.rejects(srv.add({ url: 'https://example.com/a.mp4' }), { code: 'SRV_OFFLINE' });
+
+  // 状态记着不反复问：连着的时候 10 分钟里只问一次（网页部件每次加载都要问「这次下到哪」）；一次请求没发成马上记成连不上
+  let me = 0;
+  globalThis.fetch = async url => { if (String(url).endsWith('/ext/v1/me')) me++; return { ok: true, status: 200, url: String(url), json: async () => ({ server: { free: 2e9 } }) }; };
+  assert.equal((await srv.status(true)).st, 'ok');
+  for (let i = 0; i < 5; i++) assert.equal((await srv.status()).st, 'ok');
+  assert.equal(me, 1);
+  t.mock.timers.tick(10 * 60e3 + 1000);
+  await srv.status();
+  assert.equal(me, 2);
+  globalThis.fetch = async () => { throw new TypeError('fetch failed'); };
+  await assert.rejects(srv.jobs([server.SRV_BASE + 1]), { code: 'SRV_OFFLINE' });
+  assert.equal((await srv.status()).st, 'offline', '下载没发成以后不用再问就知道连不上了');
 });

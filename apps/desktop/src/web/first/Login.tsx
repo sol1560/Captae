@@ -427,7 +427,7 @@ export function Approve() {
     <Shell
       art={WEB_ART.extension}
       title={t("让这个浏览器的插件连接吗？")}
-      lead={t("{browser} 里的 Captae 插件想连到这台服务器。只在你自己刚从插件里发起连接的时候点「允许」。", { browser: x.browser })}
+      lead={t("{browser} 里的 Captae 插件想连到这台服务器。只在你自己刚从插件里发起连接、下面的配对码和插件面板上的一样时点「允许」。", { browser: x.browser })}
       onSubmit={allow}
       back={
         <Button type="button" variant="secondary" className="cp-pill" onClick={deny}>
@@ -447,22 +447,22 @@ export function Approve() {
           { icon: SquareLock02Icon, name: t("登录状态要你点了才交"), d: t("每个网站单独问你一次，交上来的在设置里能删") },
         ]}
       />
+      {/* 配对码放在「哪个浏览器」这一行的右边（不另起一块：卡片不变高，矮窗口里不用滚就看得到）。
+          别人发来的链接、自己没有发起的连接，插件面板上没有这个码，或者是另一个 */}
       <StatusRow
         icon={BrowserIcon}
         title={t("{os} 上的 {browser}", x)}
         tone={err ? "err" : undefined}
         sub={err || t("Captae 插件 {version} · 连到 {origin}", { version: x.version, origin: serverOrigin() })}
+        end={
+          <span className="wb-pair" role="group" aria-label={t("配对码")}>
+            <small>{t("配对码")}</small>
+            <code className="mono num" aria-live="polite">
+              {code ?? "··· ···"}
+            </code>
+          </span>
+        }
       />
-      {/* 配对码：和插件面板上的核对。别人发来的链接、自己没有发起的连接，插件面板上没有这个码 */}
-      <div className="wb-pair" role="group" aria-label={t("配对码")}>
-        <span>
-          <b>{t("配对码")}</b>
-          <small>{t("和插件面板上显示的一样才点「允许」。不一样，或者这一页不是你自己从插件里打开的，点「不允许」")}</small>
-        </span>
-        <code className="mono num" aria-live="polite">
-          {code ?? "··· ···"}
-        </code>
-      </div>
     </Shell>
   );
 }

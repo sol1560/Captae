@@ -487,14 +487,33 @@ Library items, settings and signed-in sites are untouched.
 
 Captae's browser extension can connect to your server: click on a web page and the **server** downloads it. It can also hand one site's sign-in to the server (the server has no sign-in window, and videos that need an account depend on this).
 
-Connecting involves no passwords to copy: the extension opens a confirmation page on the server, you (already signed in) click Allow, and the extension receives a token of its own. That token can do four things only:
-add download tasks, see the tasks it added, ask whether a video has been downloaded before, and hand over the sign-in for one site. It cannot read your library, your settings or other sites' sign-ins.
+Connecting involves no passwords to copy: the extension opens a confirmation page on the server, you (already signed in) click Allow, and the extension receives a token of its own. That token can do five things only:
+add download tasks, see the tasks it added, cancel the tasks it added, ask whether a video has been downloaded before, and hand over the sign-in for one site. It cannot read your library, your settings or other sites' sign-ins.
 Connected extensions are listed on the server's Browser extension page, and you can disconnect them at any time.
 
 - **Only click Allow when you started the connection from the extension yourself.** If someone sends you a link to a confirmation page and you click it, you've given them that token.
+  The confirmation page and the extension panel each show a **pairing code**: for a connection you started, the two are the same; for a link someone sent you, your panel shows no such code.
 - You can also hand over sign-ins without the extension: export a site's cookies to `cookies.txt` with a browser add-on, then upload it under Settings › Signed-in sites.
 
-(The buttons and pages for this ship with the 1.0 extension; step-by-step instructions will be added here then.)
+**How to connect** (once per browser):
+
+1. Install the Captae extension in that browser (if Captae is installed on the computer you already have it; see "Install the browser extension" in the README). Using only the server, without Captae on the computer, works too.
+2. Click the Captae icon in the toolbar, click "Connect my Captae server", enter the server's address (the one in your browser's address bar, for example `https://captae.example.com`) and click "Connect". A 6-character pairing code appears in the panel.
+3. Click "Open the server's page". Sign in on the page that opens and compare its pairing code with the one in the panel: click "Allow" if they match, "Don't allow" if they don't.
+4. Open the panel again. If it shows the server's address and free space, you're connected. After you click "Allow" the extension waits up to 10 minutes; after that, click "Connect" in the panel again.
+
+**Once connected**:
+
+- **Where downloads go**: under "Download to" in the panel choose "This computer" or "My server". It's remembered, and the last line of the quality menu on web pages says where this download will go.
+  Without Captae on the computer, the server is the only choice. If you chose the server and it can't be reached, downloads fall back to this computer and the panel says which server is unreachable.
+- **Handing over a sign-in**: on a page of the site in question open the panel, click "Send…" in the "Send my sign-in for this site to the server" row, read what the confirmation says (what is sent, to whom, what for), then click "Send to server".
+  Only cookies under that one site's domain are sent, and you can delete them under Settings › Signed-in sites on the server. Downloads sent to the server never carry your browser's sign-in on their own; you have to hand it over first.
+- **Disconnecting**: on the server's Browser extension page click "Remove" next to that browser. Its token stops working at once and the panel says the server removed this browser's connection.
+  "More › Disconnect this server" in the panel only deletes the token from this browser; the entry on the server still has to be removed there.
+- Send to AI, saving pages into the Library, cloning sites and reading the size of each quality are still done by Captae on the computer. With only the server, the menu offers the common qualities and the server picks the closest.
+
+It also connects when the server's address is a plain `http://` address on your local network (a NAS without https): the extension's background script requests that address directly, without the restrictions web pages have.
+But the token and any sign-in you hand over then cross the network unencrypted, so only do this on your own home network; away from home, set up https first ([2.1](#https)).
 
 <a id="security"></a>
 

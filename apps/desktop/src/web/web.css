@@ -197,53 +197,29 @@
   gap: 0 4px;
 }
 
-/* 浏览器插件来连接：配对码。左边是名字和一句怎么用，右边是码本身（等宽、字距拉开，一眼能和插件面板上的对上） */
+/* 浏览器插件来连接：配对码，在「哪个浏览器」那一行的右边。上面一行小字是名字，下面是码本身（等宽、字距拉开，一眼能和插件面板上的对上） */
 .wb-pair {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin: 8px -10px 0;
-  padding: 12px 16px 12px 14px;
-  border-radius: 16px;
-  background: rgba(0, 0, 0, 0.04);
-}
-.wb-pair > span {
-  flex: 1;
-  min-width: 0;
-}
-.wb-pair b {
-  display: block;
-  font-size: 14px;
-  font-weight: 600;
+  display: grid;
+  justify-items: end;
+  gap: 2px;
 }
 .wb-pair small {
-  display: block;
-  margin-top: 1px;
-  font-size: 12.5px;
-  line-height: 17px;
+  font-size: 11.5px;
+  line-height: 14px;
   color: var(--ink-3);
 }
 .wb-pair code {
-  flex: none;
-  padding: 7px 12px;
-  border-radius: 11px;
-  font-size: 19px;
+  padding: 4px 10px;
+  border-radius: 9px;
+  font-size: 17px;
   font-weight: 600;
+  line-height: 24px;
   letter-spacing: 0.08em;
+  white-space: nowrap;
   color: var(--ink);
   background: var(--card);
   box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04);
   user-select: all;
-}
-@media (max-width: 480px) {
-  .wb-pair {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-  }
-  .wb-pair code {
-    text-align: center;
-  }
 }
 
 /* 这个地址用不了通行密钥：三条路，前面是 1、2、3 */

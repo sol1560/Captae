@@ -25,7 +25,9 @@ const NOTE = 'srvNote';         // storage.session：上一次连接的结果，
 const GIVEN = 'srvGiven';       // storage.local：{<服务器地址>: {<网站>: 交的时刻}}
 const WAIT_MS = 10 * 60e3;
 const POLL_MS = 2000;
-const STATUS_TTL = 15e3;
+/* 服务器的状态记多久再问：连着的时候 10 分钟（网页部件每次加载都要知道「这次下到哪」，不能每开一个网页就去敲一次服务器：
+ * 按用量计费的平台上那会让它一直醒着），连不上、被撤销的时候 15 秒（等它回来）。面板打开时不看这个，当场问 */
+const STATUS_TTL_OK = 10 * 60e3, STATUS_TTL_DOWN = 15e3;
 /* 配对码的字母表：和服务器的认领码、恢复码同一张（去掉了容易看错的 0 O 1 I），正好 32 个 */
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -104,6 +106,12 @@ export function createServer({ browser, version, changed }) {
   /** 发给服务器的请求。不带浏览器里这台服务器的 Cookie（会话是主人在页面上用的，插件只认设备令牌），不跟跳转（带着令牌的请求不该被带到别处） */
   async function call(c, path, body, { method = 'POST', timeout = 15000 } = {}) {
     let r;
+    /** 记下这一次看到的样子；和上次不一样就叫一声（网页上那一行「下载到…」跟着换） */
+    const mark = st => {
+      const was = last && last.url === c.url ? last.st : null;
+      last = { ...(was === st ? last : {}), at: Date.now(), url: c.url, st };
+      if (was !== st) changed();
+    };
     try {
       r = await fetch(c.url + path, {
         method,
@@ -112,12 +120,14 @@ export function createServer({ browser, version, changed }) {
         credentials: 'omit', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(timeout),
       });
     } catch {
+      // 连不上：记下来，下一次下载就退回这台电脑（电脑上有 Captae 的话）
+      mark('offline');
       throw srvError('SRV_OFFLINE', tr('连不上你的 Captae 服务器（{host}）', { host: c.host }));
     }
     const data = await r.json().catch(() => null);
     if (r.status === 401) {
       // 令牌不认了：主人在服务器上撤销了这个浏览器，或者服务器重置过登录。记下来，面板上说清楚
-      last = { at: Date.now(), st: 'revoked' };
+      mark('revoked');
       throw srvError('SRV_REVOKED', tr('服务器（{host}）上撤销了这个浏览器的连接，要重新连接一次', { host: c.host }));
     }
     if (!r.ok) throw srvError('SRV_FAILED', (typeof data === 'string' && data) || (data && data.message) || `HTTP ${r.status}`);
@@ -126,13 +136,13 @@ export function createServer({ browser, version, changed }) {
 
   /** 服务器现在的样子，给面板和「下载交给谁」用：
    *  {st: none} 没连过；{st: pending, url, host, code, opened} 正在等主人点「允许」；
-   *  {st: ok | offline | revoked, url, host, free, version}。里面没有令牌。15 秒内问过就用上次的，force 重新问 */
+   *  {st: ok | offline | revoked, url, host, free, version}。里面没有令牌。不久前问过就用上次的（多久见 STATUS_TTL_*），force 重新问 */
   async function status(force) {
     const p = await session(PENDING);
     if (p && p.until > Date.now()) return { st: 'pending', url: p.url, host: p.host, code: p.code, opened: !!p.opened };
     const c = await cfg();
     if (!c) return { st: 'none' };
-    if (!force && last && last.url === c.url && Date.now() - last.at < STATUS_TTL) return { st: last.st, url: c.url, host: c.host, free: last.free || '', version: last.version || '' };
+    if (!force && last && last.url === c.url && Date.now() - last.at < (last.st === 'ok' ? STATUS_TTL_OK : STATUS_TTL_DOWN)) return { st: last.st, url: c.url, host: c.host, free: last.free || '', version: last.version || '' };
     let st = 'ok', free = '', ver = '';
     try {
       const me = await call(c, '/ext/v1/me', null, { method: 'GET', timeout: 4000 });
