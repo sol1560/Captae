@@ -507,5 +507,13 @@
   "字幕里写": "Untertitel zeigen",
   "只要译文": "Nur Übersetzung",
   "原文 + 译文": "Original + Übersetzung",
-  "另存一份新视频，原文件不变。译文在上，原文在下、小一号": "Speichert ein neues Video, das Original bleibt unverändert. Übersetzung oben, Original darunter etwas kleiner"
+  "另存一份新视频，原文件不变。译文在上，原文在下、小一号": "Speichert ein neues Video, das Original bleibt unverändert. Übersetzung oben, Original darunter etwas kleiner",
+  "图片§搜索结果里「画面相近的」那一组，图片素材的小标题": "Bilder",
+  "图片「{title}」，看这张图": "Bild „{title}“, dieses Bild zeigen",
+  "刚上传的": "Gerade hochgeladen",
+  "正在上传「{name}」…": "„{name}“ wird hochgeladen…",
+  "上传一个…": "Datei hochladen…",
+  "用素材库里的音乐，或者从这台设备上传一个": "Nimm Musik aus der Mediathek oder lade eine Datei von diesem Gerät hoch",
+  "网页版还不能回放复刻的网站": "Die Webversion kann geklonte Websites noch nicht abspielen",
+  "有定格版的话，可以在右边的详情里打开": "Gibt es eine Momentaufnahme, kannst du sie rechts in den Details öffnen"
 }

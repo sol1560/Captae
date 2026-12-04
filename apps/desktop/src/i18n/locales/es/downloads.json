@@ -325,5 +325,9 @@
   "{name}出新视频时，在「订阅」里告诉你": "Cuando {name} publique un vídeo nuevo, lo verás en Suscripciones",
   "没订阅上": "No se pudo suscribir",
   "订阅这个播客": "Suscribirse a este pódcast",
-  "已暂停 · 已下载的部分会保留": "En pausa · Se conserva lo ya descargado"
+  "已暂停 · 已下载的部分会保留": "En pausa · Se conserva lo ya descargado",
+  "把代理换成 http 的再试；只下一段的话，也可以整个下完再剪": "Cambia a un proxy HTTP y vuelve a intentarlo. Si solo quieres una parte, también puedes descargarlo entero y recortarlo después",
+  "正在传到对象存储 · {pct}%": "Subiendo al almacenamiento de objetos · {pct} %",
+  "传到对象存储的进度": "Progreso de la subida al almacenamiento de objetos",
+  "下载好了，正在传到对象存储": "Descargado, subiendo al almacenamiento de objetos"
 }

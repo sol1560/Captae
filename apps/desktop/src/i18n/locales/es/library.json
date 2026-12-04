@@ -510,5 +510,13 @@
   "字幕里写": "Los subtítulos muestran",
   "只要译文": "Solo la traducción",
   "原文 + 译文": "Original + traducción",
-  "另存一份新视频，原文件不变。译文在上，原文在下、小一号": "Guarda un vídeo nuevo y el original no cambia. La traducción va arriba y el original debajo, un poco más pequeño"
+  "另存一份新视频，原文件不变。译文在上，原文在下、小一号": "Guarda un vídeo nuevo y el original no cambia. La traducción va arriba y el original debajo, un poco más pequeño",
+  "图片§搜索结果里「画面相近的」那一组，图片素材的小标题": "Imágenes",
+  "图片「{title}」，看这张图": "Imagen “{title}”, ver esta imagen",
+  "刚上传的": "Recién subido",
+  "正在上传「{name}」…": "Subiendo “{name}”…",
+  "上传一个…": "Subir un archivo…",
+  "用素材库里的音乐，或者从这台设备上传一个": "Usa música de la Biblioteca o sube un archivo desde este dispositivo",
+  "网页版还不能回放复刻的网站": "La versión web todavía no puede reproducir sitios clonados",
+  "有定格版的话，可以在右边的详情里打开": "Si hay una instantánea, puedes abrirla en los detalles de la derecha"
 }
