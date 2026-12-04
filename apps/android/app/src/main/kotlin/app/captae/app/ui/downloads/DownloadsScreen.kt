@@ -44,7 +44,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.captae.app.R
-import app.captae.app.demo.DemoData
 import app.captae.app.demo.DeviceScope
 import app.captae.app.model.Computer
 import app.captae.app.model.DownloadItem
@@ -85,7 +84,9 @@ fun DownloadsScreen(
   trailing: @Composable RowScope.() -> Unit,
   onOpen: (DownloadItem) -> Unit,
   onConnect: () -> Unit,
-  onSubmit: (url: String, macId: String?, FmtChoice) -> Unit = { _, _, _ -> },
+  onSubmit: (url: String, macId: String?, FmtChoice, SectionRange?) -> Unit = { _, _, _, _ -> },
+  /** 发到这台电脑时能不能只下一段（1.0） */
+  sectionAllowed: (macId: String?) -> Boolean = { false },
   onTry: (url: String) -> Unit = {},
 ) {
   // 每台电脑一组（BRIEF 2.1）；演示数据的电脑任务没有设备 id，算第一台的
@@ -99,7 +100,7 @@ fun DownloadsScreen(
   }
   if (shown.isEmpty()) {
     GlassScaffold(navigation = navigation, trailing = trailing, topEdgeEffect = false) { padding ->
-      EmptyDownloads(macs, padding, onConnect, onSubmit, onTry)
+      EmptyDownloads(macs, padding, onConnect, onSubmit, onTry, sectionAllowed)
     }
     return
   }
@@ -182,7 +183,7 @@ private fun GroupHeader(title: String, status: String?, online: Boolean?) {
  所以是白卡不是玻璃）、「试试这些链接」三个胶囊。
  */
 @Composable
-private fun EmptyDownloads(macs: List<Computer>, padding: PaddingValues, onConnect: () -> Unit, onSubmit: (String, String?, FmtChoice) -> Unit, onTry: (String) -> Unit) {
+private fun EmptyDownloads(macs: List<Computer>, padding: PaddingValues, onConnect: () -> Unit, onSubmit: (String, String?, FmtChoice, SectionRange?) -> Unit, onTry: (String) -> Unit, sectionAllowed: (String?) -> Boolean) {
   Box(
     Modifier
       .fillMaxSize()
@@ -200,7 +201,7 @@ private fun EmptyDownloads(macs: List<Computer>, padding: PaddingValues, onConne
       Spacer(Modifier.height(6.dp))
       Text(str(R.string.empty_sub), style = CaptaeType.subheadline, color = Palette.ink3, textAlign = TextAlign.Center)
       Spacer(Modifier.height(24.dp))
-      ComposerCard(macs = macs, inSheet = false, onConnect = onConnect, onSubmit = onSubmit)
+      ComposerCard(macs = macs, inSheet = false, onConnect = onConnect, onSubmit = onSubmit, sectionAllowed = sectionAllowed)
       Spacer(Modifier.height(16.dp))
       Text(str(R.string.empty_tries), style = CaptaeType.footnote, color = Palette.ink3)
       Spacer(Modifier.height(8.dp))
@@ -208,7 +209,7 @@ private fun EmptyDownloads(macs: List<Computer>, padding: PaddingValues, onConne
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        for (t in DemoData.tries) TryChip(t) { onTry(t.url) }
+        for (t in TRIES) TryChip(t) { onTry(t.url) }
       }
     }
   }
@@ -216,7 +217,7 @@ private fun EmptyDownloads(macs: List<Computer>, padding: PaddingValues, onConne
 
 /** 「试试这些链接」的一个（桌面端 .cp-try、iOS 同款：灰色凹面胶囊、不描边不投影，站点图标或类型图标 + 名字） */
 @Composable
-private fun TryChip(t: DemoData.Try, onClick: () -> Unit) {
+private fun TryChip(t: Try, onClick: () -> Unit) {
   Row(
     Modifier
       .heightIn(min = 36.dp)
@@ -231,3 +232,12 @@ private fun TryChip(t: DemoData.Try, onClick: () -> Unit) {
     Text(t.label, style = CaptaeType.footnote.weight(FontWeight.Medium), color = Palette.ink, maxLines = 1)
   }
 }
+
+/** 空页面「试试这些链接」的一条（同桌面端 pages/Downloads.tsx 的 TRIES：Blender 开放电影）。正式页面上的内容，不是演示数据 */
+private class Try(val label: String, val url: String, val sf: String?, val site: String?)
+
+private val TRIES = listOf(
+  Try("Big Buck Bunny", "https://www.youtube.com/watch?v=aqz-KE-bpKQ", null, "youtube"),
+  Try("Sintel 预告片", "https://download.blender.org/durian/trailer/sintel_trailer-1080p.mp4", "film", null),
+  Try("M3U8 测试流", "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", "list.and.film", null),
+)

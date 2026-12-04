@@ -345,4 +345,58 @@
   <string name="asset_saved_phone">已存到手机</string>
   <string name="computers_rename">保存名字</string>
   <string name="computers_name_placeholder">在这台手机上显示的名字</string>
+  <!-- 1.0：素材详情里播放、逐句字幕 -->
+  <string name="play_preparing">正在准备播放…</string>
+  <string name="play_remuxing">电脑正在换成能放的封装…</string>
+  <string name="play_failed">没能播放</string>
+  <string name="play_failed_generic">播放出了问题，再试一次</string>
+  <string name="play_file_gone">文件已经不在了</string>
+  <string name="play_unplayable">这条在这台手机上放不了</string>
+  <string name="play_unplayable_remote">%1$s这台手机的播放器不认。可以存下来用别的 App 看，或者在电脑上转成 MP4 再放</string>
+  <string name="play_unplayable_local">%1$s这台手机的播放器不认。可以用别的 App 打开</string>
+  <string name="play_what_video">画面的编码（%1$s）</string>
+  <string name="play_what_audio">声音的编码（%1$s）</string>
+  <string name="play_what_container">%1$s这种封装</string>
+  <string name="play_open_other">用别的 App 打开</string>
+  <string name="play_back10">后退 10 秒</string>
+  <string name="play_forward10">前进 10 秒</string>
+  <string name="play_replay">从头播放</string>
+  <string name="play_progress">播放进度</string>
+  <string name="play_buffering">正在缓冲</string>
+  <string name="cue_title">字幕</string>
+  <string name="cue_detail">%1$d 句 · 点一句跳到那里</string>
+  <string name="asset_category">分类</string>
+  <!-- 1.0：搜索（标题、台词、画面相近的） -->
+  <string name="search_prompt_cues">搜标题、台词</string>
+  <string name="search_prompt_frames">搜标题、台词、画面</string>
+  <string name="search_hint_title">搜所有设备上的下载和素材</string>
+  <string name="search_hint_basic">标题、来源、标签</string>
+  <string name="search_hint_cues">台词：哪一句、第几秒</string>
+  <string name="search_hint_frames">画面：用一句话描述，比如「有猫的镜头」</string>
+  <string name="search_hint_remote_cues">台词交给%1$s去搜，它不在线时只搜标题</string>
+  <string name="search_hint_remote_all">台词和画面交给%1$s去搜，它不在线时只搜标题</string>
+  <string name="search_hint_pair">台词和画面要配对电脑以后才能搜</string>
+  <string name="search_cues">台词</string>
+  <string name="search_count_cues">%1$d 句</string>
+  <string name="search_frames">画面相近的</string>
+  <string name="search_frames_note">按画面内容找的，不一定都对</string>
+  <string name="search_note_cues">台词是%1$s搜的</string>
+  <string name="search_note_all">台词和画面是%1$s搜的</string>
+  <string name="search_frame_a11y">%1$s，%2$s</string>
+  <!-- 1.0：素材库的分类和排序 -->
+  <string name="library_all_categories">全部分类</string>
+  <string name="library_category_a11y">分类</string>
+  <string name="library_sort_a11y">排序</string>
+  <string name="library_sort_recent">最近下载</string>
+  <string name="library_sort_name">名字</string>
+  <string name="library_sort_size">大小</string>
+  <!-- 1.0：输入卡的「只下一段」 -->
+  <string name="composer_section">只下一段</string>
+  <string name="composer_section_label">只下这一段</string>
+  <string name="composer_section_from">从头</string>
+  <string name="composer_section_to">结尾</string>
+  <string name="composer_section_join">到</string>
+  <string name="composer_section_from_a11y">从第几分几秒开始</string>
+  <string name="composer_section_to_a11y">到第几分几秒为止</string>
+  <string name="composer_section_bad">时间写成 1:30 这样，结束要晚于开始</string>
 </resources>

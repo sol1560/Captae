@@ -2,7 +2,38 @@
 
 package app.captae.app.ui.library
 
+import android.os.SystemClock
+import androidx.annotation.OptIn
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
+import androidx.media3.common.util.UnstableApi
 import app.captae.app.R
+import app.captae.app.core.CaptaeRuntime
+import app.captae.app.core.RemoteRuntime
+import app.captae.app.model.Cue
+import app.captae.app.play.PlayBlock
+import app.captae.app.play.Stage
+import app.captae.app.ui.parts.Ease
+import app.captae.app.ui.parts.MetaFlow
+import app.captae.app.ui.parts.SectionLabel
+import app.captae.app.ui.parts.StatusLine
+import app.captae.app.ui.parts.Tone
+import app.captae.app.ui.parts.springOf
 import app.captae.app.ui.LocalAssetActions
 import app.captae.app.ui.parts.rememberCover
 import androidx.compose.runtime.remember
@@ -78,50 +109,161 @@ import app.captae.glass.theme.monospacedDigit
 import app.captae.glass.theme.weight
 
 /**
- 素材详情（BRIEF 04，桌面端素材库右栏的手机版）：推进来的一页。版式照 iOS（BRIEF 2.8 第 8 条）：
- - 封面贴到顶：16:9 封面铺满宽，从导航栏下沿开始；导航栏和状态栏那一段是封面顶边往上翻过来、模糊的延伸
+ 素材详情（BRIEF 04，桌面端素材库右栏的手机版）：推进来的一页。版式照 iOS（BRIEF 2.8 第 8 条；1.0 照 `AssetStage.swift` 普通手机的样子）：
+ - 顶上钉着一块预览（[PlayerBox]）：16:9 封面铺满宽，导航栏和状态栏那一段是封面顶边往上翻过来、模糊的延伸
    （iOS `backgroundExtensionEffect()` 的做法，颜色来自封面本身，BRIEF 2.6）；返回是左上的圆形玻璃按钮。
-   播放时换成系统播放器，画面上不放玻璃（播放钮是半透明深色圆，不是玻璃）。音频没有封面：波形占位，不加延伸。
- - 标题、简介；操作：
+   点播放就在这里放（1.0，以前是交给别的 App 打开）：电脑上的素材边下边播，这台手机上的放文件。放起来以后延伸收掉（和 iOS 一样），
+   画面上不放玻璃。音频没有封面：波形占位，不加延伸。
+ - 下面滚动：来源和格式一行、放不了时的说明、标题和简介、操作、逐句字幕、信息、标签。
    - remote = false：手机上的，一排四个方块：分享 / 发到电脑 / 在「文件」中查看 / 删除（删除红字）；
    - remote = true：电脑上的，「存到手机」（主按钮）+ 分享链接；saving 不为空时主按钮变成进度。
- - 信息、标签。
- 静止时顶部不做滚动边缘（会把封面的延伸糊掉），往上滚开始才渐渐出来（BRIEF 2.7）。
+ - 逐句字幕（1.0）：电脑上的向电脑要（电脑端太旧不会时就没有这一块），这台手机上的读自己的素材库。没有字幕时不出这一块。
+   播放时提到最上面，正在说的那一句标出来、列表跟着走；点一句跳到那里（没在放就从那一句开始放）。
+ Android 这一版没有剪辑页，所以没有 iOS 那颗「剪辑」按钮。
  */
+@OptIn(UnstableApi::class)
 @Composable
-fun AssetDetailScreen(asset: Asset, remote: Boolean, saving: Float?, macName: String?, onBack: () -> Unit, saved: Boolean = false) {
-  val scroll = rememberScrollState()
-  val density = LocalDensity.current
-  val edgeIn = with(density) { 60.dp.toPx() }
+fun AssetDetailScreen(
+  asset: Asset,
+  remote: Boolean,
+  saving: Float?,
+  macName: String?,
+  onBack: () -> Unit,
+  saved: Boolean = false,
+  /** 电脑上的素材：在哪台电脑上、它现在连不连得上 */
+  device: String? = null,
+  online: Boolean = true,
+  /** 一打开就从第几秒放（从搜索的台词、画面命中点进来） */
+  seek: Double? = null,
+  demo: Boolean = false,
+) {
+  val context = LocalContext.current
   val act = LocalAssetActions.current
-  GlassScaffold(
-    title = asset.title,
-    titleMode = TitleMode.Large,
-    scroll = rememberScrollPosition(scroll),
-    navigation = { BackButton(onBack) },
-    topEdgeAlpha = { (scroll.value / edgeIn).coerceIn(0f, 1f) },
-  ) { padding ->
-    Column(
-      Modifier
-        .fillMaxSize()
-        .verticalScroll(scroll)
-        .padding(bottom = padding.calculateBottomPadding() + 24.dp),
-      verticalArrangement = Arrangement.spacedBy(18.dp),
-    ) {
-      // 导航栏那一段（状态栏 + 按钮行）和下面的封面连在一起，中间不留缝
-      Column {
-        val top = padding.calculateTopPadding()
-        if (asset.kind == "audio") Spacer(Modifier.height(top)) else CoverExtension(asset.thumb, top)
-        Preview(asset, onPlay = { act.open(asset) })
-      }
-      Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(asset.title, style = CaptaeType.title3)
-        if (asset.desc.isNotEmpty()) Text(asset.desc, style = CaptaeType.subheadline, color = Palette.ink2)
-      }
-      if (remote) RemoteActions(asset, saving, saved, Modifier.padding(horizontal = 16.dp)) else LocalActions(asset, Modifier.padding(horizontal = 16.dp))
-      Info(asset)
-      if (asset.tags.isNotEmpty()) Tags(asset.tags)
+  val list = rememberLazyListState()
+  val key = remember(asset.id, device, remote) { Stage.Key(if (remote) device else null, asset.id) }
+  val here = Stage.current == key
+  val prep = Stage.prepOf(key)
+  val audio = asset.kind == "audio"
+  // 能不能点播放：演示数据不放；电脑上的要知道是哪台
+  val canPlay = !demo && (!remote || device != null)
+  val play: (Double?) -> Unit = { at -> if (canPlay) Stage.play(context, key.device, asset, at) }
+  // 从搜索的台词、画面命中点进来：从那一秒开始放
+  LaunchedEffect(key, seek) { if (seek != null) play(seek) }
+  // 离开这一页就停：不然声音还在响，却没有哪里能让它停
+  DisposableEffect(key) { onDispose { Stage.stop(key) } }
+
+  // 逐句字幕：能力变了（电脑端刚升级）、电脑刚连上时再问一次；问到过就不再问
+  val capsTick by RemoteRuntime.capsTick.collectAsState()
+  var cues by remember(key) { mutableStateOf<List<Cue>>(emptyList()) }
+  if (!demo) LaunchedEffect(key, capsTick, online) {
+    if (cues.isNotEmpty()) return@LaunchedEffect
+    val dev = key.device
+    cues = (if (dev == null) CaptaeRuntime.cues(asset.id) else RemoteRuntime.cues(dev, asset.id)).orEmpty()
+  }
+  // 说到哪一句了：正在说的；两句之间的空当里是刚说完的那一句
+  val speaking by remember(cues, here) {
+    derivedStateOf {
+      if (!here) null else (Stage.positionMs / 1000.0).let { t -> cues.indexOfLast { it.start <= t }.takeIf { it >= 0 } }
     }
+  }
+  val note = prep is Stage.Prep.Unplayable || prep is Stage.Prep.Failed
+  // 字幕的第一句是列表里的第几项（跟着滚要用）：前面是来源那一行、说明、标题、操作、小标题
+  val cueBase = 1 + (if (note) 1 else 0) + (if (here) 0 else 2) + 1
+  // 开始放：字幕提到了最上面，列表回到顶
+  LaunchedEffect(here) { if (here) list.scrollToItem(0) }
+  // 手指上一次动这个列表是什么时候：刚动过的 4 秒里不抢着滚回正在说的那一句（和 iOS 一样）
+  var touchedAt by remember { mutableLongStateOf(0L) }
+  LaunchedEffect(list) {
+    list.interactionSource.interactions.collect { if (it is DragInteraction.Start) touchedAt = SystemClock.uptimeMillis() }
+  }
+  // 正在说的一句跟着走：换了一句就把它带到中间，弹簧 0.3s、不回弹（MOTION 4.1「素材详情里正在说的一句跟着滚」）；
+  // 那一句不在屏幕上（拖了进度条、点了很远的一句）就直接到位。系统「移除动画」时都是直接到位
+  LaunchedEffect(speaking, cues) {
+    val i = speaking ?: return@LaunchedEffect
+    if (SystemClock.uptimeMillis() - touchedAt < 4000) return@LaunchedEffect
+    val info = list.layoutInfo
+    val visible = info.viewportSize.height - info.beforeContentPadding - info.afterContentPadding
+    val item = info.visibleItemsInfo.firstOrNull { it.index == cueBase + i }
+    if (item != null) list.animateScrollBy(item.offset + item.size / 2f - visible / 2f, springOf(0.3f))
+    else list.scrollToItem(cueBase + i, -(visible / 2 - 40).coerceAtLeast(0))
+  }
+
+  GlassScaffold(navigation = { BackButton(onBack) }, topEdgeEffect = false) { padding ->
+    Column(Modifier.fillMaxSize()) {
+      // 钉在上面的一块：导航栏那一段（状态栏 + 按钮行）和下面的预览连在一起，中间不留缝
+      val top = padding.calculateTopPadding()
+      // 放起来以后（有画面的）延伸收掉，导航栏那一段是页面的底色；200ms 淡出，只动透明度
+      val ext by animateFloatAsState(if (audio || (here && Stage.hasVideo)) 0f else 1f, tween(200, easing = Ease.OutQuint), label = "ext")
+      Box(Modifier.fillMaxWidth().height(top)) {
+        if (!audio && ext > 0f) CoverExtension(asset.thumb, top, Modifier.graphicsLayer { alpha = ext })
+      }
+      PlayerBox(asset, key, canPlay = canPlay, onPlay = { play(null) })
+      Box(Modifier.weight(1f).fillMaxWidth()) {
+        LazyColumn(
+          Modifier.fillMaxSize(),
+          state = list,
+          contentPadding = PaddingValues(top = 14.dp, bottom = padding.calculateBottomPadding() + 24.dp),
+        ) {
+          item(key = "meta") {
+            MetaFlow(listOf(asset.src, asset.fmt, asset.res, asset.dur), Modifier.padding(horizontal = 20.dp), style = CaptaeType.footnote.monospacedDigit())
+          }
+          if (note) item(key = "note") { PrepNote(prep, remote, onRetry = { play(null) }, onOpen = { act.open(asset) }, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp)) }
+          val cueSection: () -> Unit = {
+            if (cues.isNotEmpty()) {
+              item(key = "cue-head") {
+                SectionLabel(str(R.string.cue_title), str(R.string.cue_detail, cues.size), Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp))
+              }
+              cueItems(cues, speaking, horizontal = 16.dp) { cue -> if (here) Stage.seek(cue.start) else play(cue.start) }
+            }
+          }
+          if (here) cueSection()
+          item(key = "title") {
+            Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              Text(asset.title, style = CaptaeType.title3)
+              if (asset.desc.isNotEmpty()) Text(asset.desc, style = CaptaeType.subheadline, color = Palette.ink2)
+            }
+          }
+          item(key = "actions") {
+            val m = Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp)
+            if (remote) RemoteActions(asset, saving, saved, online || demo, m) else LocalActions(asset, m)
+          }
+          if (!here) cueSection()
+          item(key = "info") { Box(Modifier.padding(top = 18.dp)) { Info(asset) } }
+          if (asset.tags.isNotEmpty()) item(key = "tags") { Box(Modifier.padding(top = 18.dp)) { Tags(asset.tags) } }
+        }
+        // 内容从钉着的那一块下面滚过：靠边一小段淡进页面的底色，不留一条硬线（BRIEF 2.7）。没滚的时候不画
+        Box(
+          Modifier
+            .fillMaxWidth()
+            .height(14.dp)
+            .graphicsLayer { alpha = if (list.firstVisibleItemIndex > 0) 1f else (list.firstVisibleItemScrollOffset / 14.dp.toPx()).coerceIn(0f, 1f) }
+            .background(Brush.verticalGradient(listOf(Palette.paper, Palette.paper.copy(alpha = 0f)))),
+        )
+      }
+    }
+  }
+}
+
+/** 这条放不了、没放成：预览下面一行说清楚（电脑上的，「存到手机」就在下面；这台手机上的，给「用别的 App 打开」） */
+@OptIn(UnstableApi::class)
+@Composable
+private fun PrepNote(prep: Stage.Prep?, remote: Boolean, onRetry: () -> Unit, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+  when (prep) {
+    is Stage.Prep.Unplayable -> {
+      val what = when (prep.block) {
+        PlayBlock.Video -> str(R.string.play_what_video, prep.name)
+        PlayBlock.Audio -> str(R.string.play_what_audio, prep.name)
+        PlayBlock.Container -> str(R.string.play_what_container, prep.name)
+      }
+      StatusLine(
+        str(R.string.play_unplayable), Tone.Plain, Sym.playSlash, modifier.fillMaxWidth(),
+        sub = str(if (remote) R.string.play_unplayable_remote else R.string.play_unplayable_local, what),
+        action = if (remote) null else str(R.string.play_open_other),
+        onAction = onOpen,
+      )
+    }
+    is Stage.Prep.Failed -> StatusLine(str(R.string.play_failed), Tone.Err, Sym.exclamationmarkCircle, modifier.fillMaxWidth(), sub = prep.why, action = str(R.string.job_retry), onAction = onRetry)
+    else -> {}
   }
 }
 
@@ -130,11 +272,11 @@ fun AssetDetailScreen(asset: Asset, remote: Boolean, saving: Float?, macName: St
  这样接缝两边是同一排像素，往上越来越糊。安卓 12 以下没有模糊，只铺翻过来的图再盖一层淡淡的底色。
  */
 @Composable
-private fun CoverExtension(thumb: String?, height: Dp) {
+private fun CoverExtension(thumb: String?, height: Dp, modifier: Modifier = Modifier) {
   val res = stillRes(thumb)
   val cover = rememberCover(if (res == null) thumb else null).image
   Box(
-    Modifier
+    modifier
       .fillMaxWidth()
       .height(height)
       .clipToBounds()
@@ -159,31 +301,6 @@ private fun CoverExtension(thumb: String?, height: Dp) {
       )
     }
     if (Build.VERSION.SDK_INT < 31) Box(Modifier.matchParentSize().background(Palette.paper.copy(alpha = 0.35f)))
-  }
-}
-
-/** 预览：铺满宽的 16:9 封面（不圆角、不投影，贴着上面的延伸）+ 正中半透明深色圆里一个白色三角 + 时长角标 */
-@Composable
-private fun Preview(asset: Asset, onPlay: () -> Unit) {
-  val playLabel = str(R.string.asset_play)
-  val m = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-  if (asset.kind == "audio") {
-    WaveformCover(m.clickable(role = Role.Button, onClick = onPlay).semantics { contentDescription = playLabel }, dur = asset.dur, corner = 0.dp)
-    return
-  }
-  Thumb(asset.thumb, m, dur = asset.dur, plat = asset.plat, corner = 0.dp) {
-    Box(
-      Modifier
-        .align(Alignment.Center)
-        .size(56.dp)
-        .clip(CircleShape)
-        .background(Color.Black.copy(alpha = 0.32f))
-        .clickable(role = Role.Button, onClick = onPlay)
-        .semantics { contentDescription = playLabel },
-      contentAlignment = Alignment.Center,
-    ) {
-      Icon(Sym.playFill, size = 24.dp, tint = Color.White, modifier = Modifier.padding(start = 3.dp))
-    }
   }
 }
 
@@ -220,18 +337,18 @@ private fun RowScope.ActionTile(label: String, sf: String, danger: Boolean = fal
   }
 }
 
-/** 电脑上的素材：「存到手机」主按钮（存的时候变成进度）+ 分享链接 */
+/** 电脑上的素材：「存到手机」主按钮（存的时候变成进度；电脑连不上时点不了）+ 分享链接（有来源网页或下载链接才有） */
 @Composable
-private fun RemoteActions(asset: Asset, saving: Float?, saved: Boolean, modifier: Modifier = Modifier) {
+private fun RemoteActions(asset: Asset, saving: Float?, saved: Boolean, online: Boolean, modifier: Modifier = Modifier) {
   val act = LocalAssetActions.current
   Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
     when {
       // 存到手机：从电脑下载（RemoteHub.saveToPhone，断点续传），下完存进相册 / 音乐
       saved -> SecondaryButton(str(R.string.asset_saved_phone), onClick = {}, sf = Sym.checkmarkCircle, modifier = Modifier.fillMaxWidth())
-      saving == null -> PrimaryButton(str(R.string.ctx_save_phone), onClick = { act.transfer(asset, true) }, sf = Sym.squareAndArrowDown, modifier = Modifier.fillMaxWidth())
+      saving == null -> PrimaryButton(str(R.string.ctx_save_phone), onClick = { act.transfer(asset, true) }, sf = Sym.squareAndArrowDown, modifier = Modifier.fillMaxWidth(), enabled = online)
       else -> SavingProgress(saving, onCancel = { act.cancelSave(asset) })
     }
-    SecondaryButton(str(R.string.asset_share_link), onClick = {}, sf = Sym.link, modifier = Modifier.fillMaxWidth())
+    if (asset.link.isNotEmpty() || asset.url.isNotEmpty()) SecondaryButton(str(R.string.asset_share_link), onClick = { act.shareLink(asset) }, sf = Sym.link, modifier = Modifier.fillMaxWidth())
   }
 }
 
@@ -275,6 +392,7 @@ private fun Info(a: Asset) {
     a.res.takeIf { it.isNotEmpty() }?.let { str(R.string.asset_res) to it },
     a.dur.takeIf { it.isNotEmpty() }?.let { str(R.string.asset_dur) to it },
     str(R.string.asset_size) to a.size,
+    a.category?.let { str(R.string.asset_category) to it },
     a.downloadedAt.takeIf { it.isNotEmpty() }?.let { str(R.string.asset_when) to it },
     a.location.takeIf { it.isNotEmpty() }?.let { str(R.string.asset_where) to it },
   )

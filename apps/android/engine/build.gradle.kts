@@ -35,12 +35,12 @@ android {
   }
   sourceSets {
     getByName("main") {
-      jniLibs.srcDir(engineStage.dir("jniLibs"))
-      assets.srcDir(engineStage.dir("assets"))
+      jniLibs.directories.add(engineStage.dir("jniLibs").asFile.path)
+      assets.directories.add(engineStage.dir("assets").asFile.path)
     }
     getByName("androidTest") {
-      kotlin.srcDir(mobileOut.dir("kotlin"))
-      jniLibs.srcDir(mobileOut.dir("jniLibs"))
+      kotlin.directories.add(mobileOut.dir("kotlin").asFile.path)
+      jniLibs.directories.add(mobileOut.dir("jniLibs").asFile.path)
     }
   }
   packaging {
@@ -54,7 +54,7 @@ android {
 }
 
 // 编译前检查引擎在不在；缺了就停下，告诉人跑哪个脚本
-val checkEngine by tasks.registering {
+val checkEngine = tasks.register("checkEngine") {
   val files = listOf(
     engineStage.file("jniLibs/arm64-v8a/libytdlp.so").asFile,
     engineStage.file("jniLibs/x86_64/libytdlp.so").asFile,

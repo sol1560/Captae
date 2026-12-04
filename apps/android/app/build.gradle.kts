@@ -86,6 +86,10 @@ dependencies {
   implementation("androidx.camera:camera-lifecycle:1.5.0")
   implementation("androidx.camera:camera-view:1.5.0")
   implementation("com.google.zxing:core:3.5.3")
+  // 素材详情里播放（1.0）：电脑上的素材经 RemoteHub 一段段取着放，这台手机上的放文件。只要 exoplayer 一个模块，见 libs.versions.toml
+  implementation(libs.media3.exoplayer)
   // Rust 用系统证书校验的 Kotlin 部分（MIT / Apache-2.0），本地 Maven 仓库见 settings.gradle.kts
   implementation("org.rustls:rustls-platform-verifier:0.2.0")
+  // 纯计算的那几块（哪些封装直接放、只下一段的时间怎么读）在电脑上跑的测试：./gradlew :app:testDebugUnitTest。只在测试里用，不进包
+  testImplementation("junit:junit:4.13.2")
 }

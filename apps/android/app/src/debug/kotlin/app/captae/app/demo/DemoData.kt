@@ -1,5 +1,7 @@
 package app.captae.app.demo
 
+import android.content.Intent
+import app.captae.app.R
 import app.captae.app.model.Asset
 import app.captae.app.model.Computer
 import app.captae.app.model.DownloadItem
@@ -14,10 +16,10 @@ import app.captae.app.model.Where
 
 /**
  演示数据：照 work/mobile/design/BRIEF.md 第 3 节，和 iOS 版用同一套标题、数字和说法。
- 接上 Rust 核心以后这里只给设计稿和调试用。
+ 接上 Rust 核心以后这里只给设计稿和调试用，所以整个文件、演示用的剧照（res/drawable-nodpi/still_*.jpg）都放在 `app/src/debug`，只编进 debug 包。
+ release 包里是 `app/src/release` 的同名文件：一样的名字、全是空的。两份要一起改（名字对不上 release 就编不过）。
  */
 object DemoData {
-  const val PHONE_NAME = "Pixel 9"
 
   val mac = Computer(name = "Sol 的 MacBook Pro", online = true, version = "0.2.0", running = 3, lastSeen = "刚刚")
   val macOffline = mac.copy(online = false, running = 0, lastSeen = "今天 14:02")
@@ -172,13 +174,85 @@ object DemoData {
     "Sintel · 完整版短片" to "bilibili.com/video/BV1qJ411m7Sg",
   )
 
-  // ---------------- 空页面「试试这些链接」（同桌面端 pages/Downloads.tsx 的 TRIES：Blender 开放电影） ----------------
+  // ---------------- 启动参数、起始状态、剧照（只有 debug 包里这一份是真的） ----------------
 
-  data class Try(val label: String, val url: String, val sf: String?, val site: String?)
+  /** 「关于」里要不要写剧照的来源（包里带着剧照才写） */
+  const val HAS_STILLS = true
 
-  val tries = listOf(
-    Try("Big Buck Bunny", "https://www.youtube.com/watch?v=aqz-KE-bpKQ", null, "youtube"),
-    Try("Sintel 预告片", "https://download.blender.org/durian/trailer/sintel_trailer-1080p.mp4", "film", null),
-    Try("M3U8 测试流", "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", "list.and.film", null),
+  /** 启动参数的名字：`captaeDemo=<编号>-<状态>` */
+  const val EXTRA = "captaeDemo"
+  private const val DEFAULT = "01-list"
+
+  /** YouTube 的演示链接（输入卡、分享卡片） */
+  private const val YOUTUBE_URL = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+
+  /** 启动时带没带演示的参数；带了就是那一页的编号 */
+  fun launchId(intent: Intent?): String? = intent?.getStringExtra(EXTRA)
+
+  /** 演示剧照：`still:<名字>` → res/drawable-nodpi/still_<名字>.jpg。真数据（文件路径、网址）不走这里 */
+  fun stillRes(thumb: String?): Int? = when (thumb) {
+    "still:bbb_frank" -> R.drawable.still_bbb_frank
+    "still:ed_emo_proog" -> R.drawable.still_ed_emo_proog
+    "still:ed_platform" -> R.drawable.still_ed_platform
+    "still:sintel_1" -> R.drawable.still_sintel_1
+    "still:sintel_3" -> R.drawable.still_sintel_3
+    "still:tos_01" -> R.drawable.still_tos_01
+    "still:tos_05" -> R.drawable.still_tos_05
+    else -> null
+  }
+
+  val ALL = listOf(
+    "01-empty", "01-list", "01-list-mac", "01-list-scrolled", "01-errors", "01-list-large",
+    "09-menu",
+    "10-composer", "10-composer-reading", "10-composer-offline",
+    "11-context",
+    "03-grid", "03-grid-mac", "03-offline", "03-empty",
+    "05-none", "05-online", "05-offline",
+    "12-search",
+    "02-running", "02-pick", "02-failed",
+    "04-video", "04-remote", "04-saving",
+    "06-scan", "06-code", "06-failed",
+    "07-main", "07-proxy", "07-about",
+    "08-reading", "08-ready", "08-offline",
   )
+
+  /** 编号 → 一屏的起始状态；认不出的编号退回 01-list */
+  fun scene(id: String?): Scene = when (id ?: DEFAULT) {
+    // 第一次打开、没配对：只有这台手机，空状态里内嵌输入卡
+    "01-empty" -> Scene(downloads = DownloadsMode.Empty, computer = ComputerMode.None)
+    // 01-list-scrolled、01-list-large、09-menu、11-context 都从 01-list 开始（滚、改字号、点、长按交给截图脚本）
+    "01-list", "01-list-scrolled", "01-list-large", "09-menu", "11-context" -> Scene()
+    "01-list-mac" -> Scene(device = DeviceScope.Mac)
+    "01-errors" -> Scene(downloads = DownloadsMode.Errors)
+    "10-composer" -> Scene(sheet = Sheet.Composer(YOUTUBE_URL))
+    "10-composer-reading" -> Scene(sheet = Sheet.Composer(YOUTUBE_URL, ComposerMode.Reading))
+    // iOS 上架版的 10-composer-redirect 在安卓没有（完整版手机上能下 YouTube）；同一个位置换成「选了发到电脑、电脑连不上」的提示（BRIEF 2.8 第 9 条）
+    "10-composer-offline" -> Scene(computer = ComputerMode.Offline, sheet = Sheet.Composer(YOUTUBE_URL, ComposerMode.Offline))
+    "02-running" -> Scene(sheet = Sheet.JobDetail(sintelRunning))
+    "02-pick" -> Scene(sheet = Sheet.JobDetail(tosPicking))
+    "02-failed" -> Scene(downloads = DownloadsMode.Errors, sheet = Sheet.JobDetail(needLogin))
+    // 第一次用、什么都没有：没配对、没任务（下载条是「粘贴链接下载」）
+    "03-empty" -> Scene(tab = Tab.Library, library = LibraryMode.Empty, downloads = DownloadsMode.Empty, computer = ComputerMode.None)
+    "03-grid" -> Scene(tab = Tab.Library)
+    "03-grid-mac" -> Scene(tab = Tab.Library, device = DeviceScope.Mac)
+    "03-offline" -> Scene(tab = Tab.Library, device = DeviceScope.Mac, computer = ComputerMode.Offline)
+    "04-video" -> Scene(tab = Tab.Library, push = Screen.AssetDetail(bbb, remote = false))
+    "04-remote" -> Scene(tab = Tab.Library, device = DeviceScope.Mac, push = Screen.AssetDetail(remoteAsset, remote = true))
+    "04-saving" -> Scene(tab = Tab.Library, device = DeviceScope.Mac, push = Screen.AssetDetail(remoteAsset, remote = true, saving = 0.62f))
+    "05-none" -> Scene(downloads = DownloadsMode.Empty, computer = ComputerMode.None, sheet = Sheet.Computers)
+    "05-online" -> Scene(sheet = Sheet.Computers)
+    "05-offline" -> Scene(computer = ComputerMode.Offline, sheet = Sheet.Computers)
+    "06-scan" -> Scene(downloads = DownloadsMode.Empty, computer = ComputerMode.None, push = Screen.PairScan)
+    // 输入配对码是全高的 sheet，下面垫着没配对时的下载页
+    "06-code" -> Scene(downloads = DownloadsMode.Empty, computer = ComputerMode.None, sheet = Sheet.PairCode())
+    "06-failed" -> Scene(downloads = DownloadsMode.Empty, computer = ComputerMode.None, sheet = Sheet.PairCode(failed = true))
+    "07-main" -> Scene(push = Screen.Settings)
+    "07-proxy" -> Scene(push = Screen.SettingsProxy, proxyManual = true)
+    "07-about" -> Scene(push = Screen.SettingsAbout)
+    "08-reading" -> Scene(sheet = Sheet.Share(ShareMode.Reading))
+    "08-ready" -> Scene(sheet = Sheet.Share(ShareMode.Ready))
+    "08-offline" -> Scene(computer = ComputerMode.Offline, sheet = Sheet.Share(ShareMode.Offline))
+    "12-search" -> Scene(tab = Tab.Search, query = "Sintel")
+    else -> Scene()
+  }
 }

@@ -14,6 +14,9 @@ import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -157,8 +160,9 @@ fun ComposerSheet(
   macs: List<Computer>,
   onDismiss: () -> Unit,
   onConnect: () -> Unit,
-  onSubmit: (url: String, macId: String?, FmtChoice) -> Unit = { _, _, _ -> onDismiss() },
+  onSubmit: (url: String, macId: String?, FmtChoice, SectionRange?) -> Unit = { _, _, _, _ -> onDismiss() },
   onStop: () -> Unit = {},
+  sectionAllowed: (macId: String?) -> Boolean = { false },
 ) {
   // 关的时候 sheet 已经是 null，退场动画里还要画上一次的内容
   var last by remember { mutableStateOf(sheet) }
@@ -176,6 +180,7 @@ fun ComposerSheet(
       onConnect = onConnect,
       onSubmit = onSubmit,
       onStop = onStop,
+      sectionAllowed = sectionAllowed,
     )
   }
 }
@@ -188,6 +193,9 @@ fun ComposerSheet(
  mode：Reading 是点了发送、正在读取视频信息（版式照 iOS，见 [ReadingContent]；后面一层很淡的网站颜色的光，BRIEF 2.6；
  设计稿是静止帧，正式做动效时照全局规定先读动效课程）；
  Offline 是选了发到电脑、电脑连不上时，去向胶囊下面一行橙色小字（BRIEF 2.8 第 9 条；iOS 上架版这个位置是「改到电脑上下」的提示）。
+ 只下一段（1.0，照 iOS）：格式菜单最下面一项「只下一段」，打开以后输入框下面多一行起止时间（「只下这一段 0:10 到 0:25」，空着的那一头就是开头或结尾）。
+ 只有交给电脑下、那台电脑又会这件事时才有（sectionAllowed）：电脑端太旧、去向是这台手机时菜单里没有这一项，那一行也收起。
+ 那一行出现和收起是高度展开 270ms / 收起 200ms（--ease-height，MOTION 1.2），带着淡入淡出。
  */
 @Composable
 fun ComposerCard(
@@ -200,8 +208,10 @@ fun ComposerCard(
   startedAt: Long = 0,
   error: String? = null,
   onConnect: () -> Unit = {},
-  onSubmit: (url: String, macId: String?, FmtChoice) -> Unit = { _, _, _ -> },
+  onSubmit: (url: String, macId: String?, FmtChoice, SectionRange?) -> Unit = { _, _, _, _ -> },
   onStop: () -> Unit = {},
+  /** 发到这台电脑时能不能只下一段（它会不会）；去向是这台手机（null）时没有 */
+  sectionAllowed: (macId: String?) -> Boolean = { false },
 ) {
   // 去向：哪台电脑（id），空 = 这台手机。默认最近用过的那台（macs 按最近用过排）
   val mac = macs.firstOrNull()
@@ -209,6 +219,12 @@ fun ComposerCard(
   var destId by remember(mac?.id) { mutableStateOf(mac?.id) }
   val destMac = macs.firstOrNull { it.id == destId }
   var fmt by remember { mutableStateOf(FmtChoice.Best) }
+  // 只下一段：开没开、起止时间（写成 1:30 这样）、写得不对时的一句话
+  var sectionOn by remember { mutableStateOf(false) }
+  var sectionFrom by remember { mutableStateOf("") }
+  var sectionTo by remember { mutableStateOf("") }
+  var sectionBad by remember { mutableStateOf(false) }
+  val sectionOk = destMac != null && sectionAllowed(destMac.id)
   val clipboard = LocalClipboard.current
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
@@ -299,6 +315,23 @@ fun ComposerCard(
           },
         )
       }
+      // 只下一段：输入框下面一行起止时间
+      AnimatedVisibility(
+        visible = sectionOn && sectionOk,
+        enter = expandVertically(tween(270, easing = Ease.Height)) + fadeIn(tween(270, easing = Ease.Height)),
+        exit = shrinkVertically(tween(200, easing = Ease.Height)) + fadeOut(tween(200, easing = Ease.Height)),
+      ) {
+        Row(
+          Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Text(str(R.string.composer_section_label), style = CaptaeType.footnote, color = Palette.ink3, maxLines = 1)
+          SectionField(sectionFrom, { sectionFrom = it; sectionBad = false }, str(R.string.composer_section_from), str(R.string.composer_section_from_a11y))
+          Text(str(R.string.composer_section_join), style = CaptaeType.footnote, color = Palette.ink3, maxLines = 1)
+          SectionField(sectionTo, { sectionTo = it; sectionBad = false }, str(R.string.composer_section_to), str(R.string.composer_section_to_a11y))
+        }
+      }
       // 第二行：粘贴、去向、格式、发送
       Row(
         Modifier.fillMaxWidth().padding(start = 6.dp, end = 10.dp, top = 2.dp, bottom = 10.dp),
@@ -330,16 +363,30 @@ fun ComposerCard(
             listOf(
               menuPicker(FmtChoice.main, fmt, title = { label(it.label) }) { fmt = it },
               menuPicker(FmtChoice.more, fmt, title = { label(it.label) }) { fmt = it },
-            ),
+              // 只下一段：交给电脑下、电脑又会的时候才有这一项（太旧的不会：不出现，不是点了再报错）
+            ) + if (sectionOk) listOf(MenuSection(listOf(MenuAction(str(R.string.composer_section), Sym.scissors, checked = sectionOn) { sectionOn = !sectionOn; sectionBad = false }))) else emptyList(),
             contentDescription = str(R.string.composer_fmt_a11y),
             order = MenuOrder.Fixed,
           ) {
             Chip(fmtLabel)
           }
         }
-        SendButton(enabled = value.text.isNotBlank(), label = str(R.string.composer_send), onClick = { keyboard?.hide(); onSubmit(value.text.trim(), destMac?.id, fmt) })
+        SendButton(enabled = value.text.isNotBlank(), label = str(R.string.composer_send), onClick = {
+          // 只下一段：时间写得不对就留在这儿说清楚，不发出去
+          val section = if (sectionOn && sectionOk) Section.read(sectionFrom, sectionTo) else SectionInput.Whole
+          if (section == SectionInput.Bad) sectionBad = true
+          else {
+            keyboard?.hide()
+            onSubmit(value.text.trim(), destMac?.id, fmt, (section as? SectionInput.Range)?.range)
+          }
+        })
       }
-      if (error != null) {
+      if (sectionBad && sectionOn && sectionOk) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          Icon(Sym.exclamationmarkCircle, size = 14.dp, weight = FontWeight.Medium, tint = Palette.warn, modifier = Modifier.padding(top = 1.dp))
+          Text(str(R.string.composer_section_bad), style = CaptaeType.footnote, color = Palette.warn)
+        }
+      } else if (error != null) {
         // 加任务失败（链接不完整这类）：链接留着，下面一行说原因（橙色小字，和电脑连不上的提示同一个位置）
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           Icon(Sym.exclamationmarkCircle, size = 14.dp, weight = FontWeight.Medium, tint = Palette.warn, modifier = Modifier.padding(top = 1.dp))
@@ -438,6 +485,30 @@ private fun Chip(title: String) {
     Text(title, style = CaptaeType.footnote.weight(FontWeight.Medium), color = Palette.ink, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
     Icon(Sym.chevronDown, size = 13.dp, weight = FontWeight.SemiBold, tint = Palette.ink3)
   }
+}
+
+/** 只下一段的一个时间：浅灰凹面里的等宽数字，空着时灰字写「从头」「结尾」。凹面画出来 34 高，点按区 44 高（上下各多出来 5） */
+@Composable
+private fun SectionField(value: String, onChange: (String) -> Unit, placeholder: String, label: String) {
+  BasicTextField(
+    value = value,
+    // 只收数字、冒号、小数点（1:30、90、1:02:03）
+    onValueChange = { t -> onChange(t.filter { it.isDigit() || it == ':' || it == '：' || it == '.' }.take(10)) },
+    singleLine = true,
+    textStyle = CaptaeType.footnote.monospaced().copy(color = Palette.ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+    cursorBrush = SolidColor(Palette.accent),
+    // 数字键盘上没有冒号，用普通的英文键盘
+    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done),
+    modifier = Modifier.size(width = 72.dp, height = 44.dp).semantics { contentDescription = label },
+    decorationBox = { inner ->
+      Box(contentAlignment = Alignment.Center) {
+        Box(Modifier.size(width = 72.dp, height = 34.dp).clip(RoundedCornerShape(Radius.sm)).background(Palette.well).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+          if (value.isEmpty()) Text(placeholder, style = CaptaeType.footnote, color = Palette.ink4, maxLines = 1)
+          inner()
+        }
+      }
+    },
+  )
 }
 
 /** 36 的图标钮（粘贴） */

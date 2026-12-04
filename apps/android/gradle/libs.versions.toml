@@ -9,6 +9,9 @@ activityCompose = "1.13.0"
 coreKtx = "1.19.1"
 backdrop = "2.0.1"
 shapes = "1.2.1"
+# 素材详情里的播放器（Apache-2.0）。只用 exoplayer 这一个模块（它带着 common、datasource、decoder、extractor、container、database）：
+# 画面自己放一个 SurfaceView，控制条是 App 自己画的，所以不要 media3-ui；HLS / DASH / RTSP 那几个模块也不要（放的是整个文件）
+media3 = "1.11.1"
 
 [libraries]
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "kotlinx-coroutines" }
@@ -24,6 +27,7 @@ activity-compose = { group = "androidx.activity", name = "activity-compose", ver
 core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 backdrop = { group = "io.github.kyant0", name = "backdrop", version.ref = "backdrop" }
 shapes = { group = "io.github.kyant0", name = "shapes", version.ref = "shapes" }
+media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", version.ref = "media3" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

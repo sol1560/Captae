@@ -285,4 +285,58 @@
   <string name="asset_saved_phone">Saved to Phone</string>
   <string name="computers_rename">Save Name</string>
   <string name="computers_name_placeholder">Name shown on this phone</string>
+  <!-- 1.0: in-page playback, per-line subtitles -->
+  <string name="play_preparing">Getting ready to play…</string>
+  <string name="play_remuxing">The computer is repackaging it for playback…</string>
+  <string name="play_failed">Couldn’t play</string>
+  <string name="play_failed_generic">Something went wrong during playback. Try again</string>
+  <string name="play_file_gone">The file is no longer there</string>
+  <string name="play_unplayable">This can’t play on this phone</string>
+  <string name="play_unplayable_remote">This phone’s player can’t play %1$s. Save it to watch in another app, or convert it to MP4 on the computer</string>
+  <string name="play_unplayable_local">This phone’s player can’t play %1$s. Open it in another app instead</string>
+  <string name="play_what_video">the video codec (%1$s)</string>
+  <string name="play_what_audio">the audio codec (%1$s)</string>
+  <string name="play_what_container">the %1$s container</string>
+  <string name="play_open_other">Open in Another App</string>
+  <string name="play_back10">Back 10 seconds</string>
+  <string name="play_forward10">Forward 10 seconds</string>
+  <string name="play_replay">Play again</string>
+  <string name="play_progress">Playback position</string>
+  <string name="play_buffering">Buffering</string>
+  <string name="cue_title">Subtitles</string>
+  <string name="cue_detail">%1$d lines · tap a line to jump there</string>
+  <string name="asset_category">Category</string>
+  <!-- 1.0: search (titles, dialogue, similar frames) -->
+  <string name="search_prompt_cues">Titles, dialogue</string>
+  <string name="search_prompt_frames">Titles, dialogue, frames</string>
+  <string name="search_hint_title">Search downloads and assets on all devices</string>
+  <string name="search_hint_basic">Titles, sources, tags</string>
+  <string name="search_hint_cues">Dialogue: which line, at what second</string>
+  <string name="search_hint_frames">Frames: describe it, like “shots with a cat”</string>
+  <string name="search_hint_remote_cues">%1$s searches dialogue. When it is offline, only titles are searched</string>
+  <string name="search_hint_remote_all">%1$s searches dialogue and frames. When it is offline, only titles are searched</string>
+  <string name="search_hint_pair">Pair a computer to search dialogue and frames</string>
+  <string name="search_cues">Dialogue</string>
+  <string name="search_count_cues">%1$d lines</string>
+  <string name="search_frames">Similar Frames</string>
+  <string name="search_frames_note">Matched by what’s in the picture, so some may be off</string>
+  <string name="search_note_cues">%1$s ran the dialogue search</string>
+  <string name="search_note_all">%1$s ran the dialogue and frame search</string>
+  <string name="search_frame_a11y">%1$s, %2$s</string>
+  <!-- 1.0: library categories and sorting -->
+  <string name="library_all_categories">All Categories</string>
+  <string name="library_category_a11y">Category</string>
+  <string name="library_sort_a11y">Sort</string>
+  <string name="library_sort_recent">Recently Downloaded</string>
+  <string name="library_sort_name">Name</string>
+  <string name="library_sort_size">Size</string>
+  <!-- 1.0: download a section -->
+  <string name="composer_section">Download a Section</string>
+  <string name="composer_section_label">Only this section</string>
+  <string name="composer_section_from">Start</string>
+  <string name="composer_section_to">End</string>
+  <string name="composer_section_join">to</string>
+  <string name="composer_section_from_a11y">Start time, minutes and seconds</string>
+  <string name="composer_section_to_a11y">End time, minutes and seconds</string>
+  <string name="composer_section_bad">Write times like 1:30. The end must be later than the start</string>
 </resources>

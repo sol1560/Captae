@@ -57,8 +57,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
 import app.captae.app.R
+import app.captae.app.demo.DemoData
 import app.captae.glass.controls.Radius
 import app.captae.glass.icons.Icon
 import app.captae.glass.icons.Sym
@@ -97,17 +100,8 @@ fun CaptaeLogo(size: Dp = 44.dp, modifier: Modifier = Modifier) {
   }
 }
 
-/** 演示剧照：`still:<名字>` → res/drawable-nodpi/still_<名字>.jpg。真数据（文件路径、网址）走 [rememberCover] */
-fun stillRes(thumb: String?): Int? = when (thumb) {
-  "still:bbb_frank" -> R.drawable.still_bbb_frank
-  "still:ed_emo_proog" -> R.drawable.still_ed_emo_proog
-  "still:ed_platform" -> R.drawable.still_ed_platform
-  "still:sintel_1" -> R.drawable.still_sintel_1
-  "still:sintel_3" -> R.drawable.still_sintel_3
-  "still:tos_01" -> R.drawable.still_tos_01
-  "still:tos_05" -> R.drawable.still_tos_05
-  else -> null
-}
+/** 演示剧照（`still:<名字>`）对应的图：只有 debug 包里有（[DemoData.stillRes]），release 包里一律没有。真数据（文件路径、网址）走 [rememberCover] */
+fun stillRes(thumb: String?): Int? = DemoData.stillRes(thumb)
 
 /** 网站图标（Simple Icons，CC0；gen-icons.mts 从桌面端转的 VectorDrawable）：按 plat 找，找不到返回空（同桌面端 siteIconOf） */
 fun siteRes(plat: String?): Int? {
@@ -219,7 +213,7 @@ fun WaveformCover(modifier: Modifier = Modifier, dur: String = "", corner: Dp = 
 }
 
 /** 状态行的语气：要登录（橙）、失败（红）、成功（绿） */
-enum class Tone(val color: Color) { Warn(Palette.warn), Err(Palette.err), Ok(Palette.ok) }
+enum class Tone(val color: Color) { Warn(Palette.warn), Err(Palette.err), Ok(Palette.ok), /** 只是说明，不是出错（放不了、连不上）：灰色图标 */ Plain(Palette.ink3) }
 
 /**
  状态行（桌面端规矩第 4 条）：浅灰凹面 + 上了色的小图标 + 一句话 + 右边一个下一步按钮。不用彩色大底块。
@@ -306,6 +300,18 @@ fun MetaLine(text: String, plat: String?, modifier: Modifier = Modifier, showSit
   Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
     if (showSite) SiteMark(plat, size = 13.dp)
     Text(text, style = CaptaeType.footnote, color = Palette.ink3, maxLines = 1)
+  }
+}
+
+/** 一段的小标题：「下载 · 2 个」「字幕 · 76 句 · 点一句跳到那里」。detail 太长时自己换行 */
+@Composable
+fun SectionLabel(title: String, detail: String, modifier: Modifier = Modifier) {
+  Row(modifier.semantics(mergeDescendants = true) { heading() }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Text(title, style = CaptaeType.footnote.weight(FontWeight.SemiBold), color = Palette.ink2, maxLines = 1)
+    if (detail.isNotEmpty()) {
+      Text("·", style = CaptaeType.footnote, color = Palette.ink4)
+      Text(detail, style = CaptaeType.footnote.monospacedDigit(), color = Palette.ink3)
+    }
   }
 }
 

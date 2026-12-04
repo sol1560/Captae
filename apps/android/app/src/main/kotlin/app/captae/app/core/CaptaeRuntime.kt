@@ -5,6 +5,7 @@ import android.os.Build
 import android.util.Log
 import app.captae.core.CaptaeTls
 import app.captae.engine.CaptaeEngine
+import app.captae.app.model.Cue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -245,6 +246,11 @@ object CaptaeRuntime {
   }
 
   suspend fun asset(id: Long): MobileAsset? = withContext(Dispatchers.IO) { runCatching { core?.asset(id) }.getOrNull() }
+
+  /** 这台手机上一条素材的逐句字幕（1.0；没有就是空的） */
+  suspend fun cues(id: Long): List<Cue> = withContext(Dispatchers.IO) {
+    runCatching { core?.cues(id, null)?.cues?.map { Cue(it.start, it.end, it.text) } }.getOrNull().orEmpty()
+  }
 
   /** 删素材：素材库里去掉、核心那份文件删掉、MediaStore 里那份也删掉 */
   suspend fun deleteAsset(id: Long) = withContext(Dispatchers.IO) {

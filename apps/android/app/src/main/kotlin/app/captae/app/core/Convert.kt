@@ -147,6 +147,10 @@ fun MobileAsset.toAsset(remote: Boolean = false): Asset {
     downloadedAt = longWhen(createdAt),
     location = location,
     fileName = File(path).name,
+    bytes = bytes.toLong(),
+    seconds = duration ?: 0.0,
+    categoryId = categoryId,
+    link = pageUrl.ifEmpty { url },
   )
 }
 

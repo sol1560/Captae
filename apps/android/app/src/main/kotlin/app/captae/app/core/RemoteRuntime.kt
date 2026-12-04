@@ -7,6 +7,11 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
+import app.captae.app.model.Asset
+import app.captae.app.model.Cue
+import app.captae.app.model.CueHit
+import app.captae.app.model.FrameHit
+import app.captae.app.model.Category
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -17,14 +22,18 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import uniffi.captae_mobile.Capability
 import uniffi.captae_mobile.DeviceJob
 import uniffi.captae_mobile.DeviceStatus
 import uniffi.captae_mobile.DiscoveredService
 import uniffi.captae_mobile.JobGroup
+import uniffi.captae_mobile.LibraryQuery
 import uniffi.captae_mobile.MobileCore
 import uniffi.captae_mobile.MobileDevice
 import uniffi.captae_mobile.NearbyComputer
 import uniffi.captae_mobile.PendingTask
+import uniffi.captae_mobile.RemoteEditListener
+import uniffi.captae_mobile.RemoteExport
 import uniffi.captae_mobile.RemoteHub
 import uniffi.captae_mobile.RemoteListener
 import uniffi.captae_mobile.RemoteOptions
@@ -40,7 +49,9 @@ import java.util.concurrent.Executors
  - 令牌存 Android Keystore（[KeystoreStore]）；
  - App 在前台时 `setActive(true)` 并用 NSD 找 `_captae._tcp`（解析好交给 `discovered`，丢了 `lost`），到后台 `setActive(false)`、停止发现；
  - 事件进来以后重新取 `devices` / `mergedJobs` / `nearby` / `pending` / `saves`，放进 StateFlow 给界面（任务进度 250 毫秒一次，合并刷新）；
- - 存到手机下完：交给 [MediaSaver] 存进相册 / 音乐。
+ - 存到手机下完：交给 [MediaSaver] 存进相册 / 音乐；
+ - 1.0（REMOTE.md 第 13 节）：每台电脑会什么（[can]）。电脑端太旧（0.5.0，不报能力）时 1.0 的入口都不出现，不是点了再报错；
+   能力变了（刚连上问到、电脑端升级了）[capsTick] 加一，界面跟着重画。
  */
 object RemoteRuntime {
   private const val TAG = "CaptaeRemote"
@@ -73,6 +84,74 @@ object RemoteRuntime {
   /** 电脑的素材库变了 */
   val libraryTick: StateFlow<Int> = _libraryTick.asStateFlow()
 
+  private val _capsTick = MutableStateFlow(0)
+  /** 哪台电脑会什么变了（界面读了它再调 [can]，就会跟着重画） */
+  val capsTick: StateFlow<Int> = _capsTick.asStateFlow()
+
+  /**
+   这台电脑会不会这件事（最近一次连上时问到的，记在 computers.json 里，离线时也答得出；不联网）。
+   界面上每个 1.0 的入口都先问它：不会的不出现，RemoteHub 那头也不会把请求发出去
+   */
+  fun can(device: String?, capability: Capability): Boolean =
+    device != null && runCatching { hub?.hasCapability(device, capability) }.getOrNull() == true
+
+  /** 电脑上一条素材的逐句字幕。电脑不会（太旧）、不在线、没有字幕都是空的；null = 这次没问成，下次再问 */
+  suspend fun cues(device: String, id: Long): List<Cue>? {
+    if (!can(device, Capability.CUES)) return emptyList()
+    val h = hub ?: return null
+    return runCatching { h.remoteCues(device, id, null).cues.map { Cue(it.start, it.end, it.text) } }.getOrNull()
+  }
+
+  /** 这台电脑素材库的分类。电脑不会分类就是空的；null = 没问成 */
+  suspend fun categories(device: String): List<Category>? {
+    if (!can(device, Capability.CATEGORIES)) return emptyList()
+    val h = hub ?: return null
+    return runCatching { h.remoteCategories(device).items.map { Category(it.id, it.name, it.count.toInt()) } }.getOrNull()
+  }
+
+  /** 搜电脑那一半的结果：素材库里标题对得上的、台词（哪一句、第几秒）、画面相近的（第几秒） */
+  data class Found(val assets: List<Asset> = emptyList(), val cues: List<CueHit> = emptyList(), val frames: List<FrameHit> = emptyList())
+
+  /**
+   搜电脑那一半（照 iOS 的 `searchRemote`）：手机不建索引，标题、台词、画面都交给电脑去搜。[devices] 是在线的那几台。
+   台词、画面只问会的电脑（[can]）：电脑端太旧时这两样就没有，也不会发一个注定被拒的请求。某一样没搜成不影响别的
+   */
+  suspend fun search(query: String, devices: List<String>): Found {
+    val h = hub ?: return Found()
+    val assets = mutableListOf<Asset>()
+    val cues = mutableListOf<CueHit>()
+    val frames = mutableListOf<FrameHit>()
+    for (d in devices) {
+      runCatching { h.remoteLibrary(d, LibraryQuery(kind = null, search = query, limit = 30u, offset = 0u)) }.getOrNull()
+        ?.let { page -> assets += page.items.map { it.toAsset(remote = true).copy(device = d) } }
+      if (can(d, Capability.CUES_SEARCH)) runCatching { h.remoteCuesSearch(d, query, null, 3u) }.getOrNull()?.let { r ->
+        for (g in r.groups) {
+          val a = g.asset.toAsset(remote = true).copy(device = d)
+          cues += g.lines.map { CueHit(a, Cue(it.start, it.end, it.text)) }
+        }
+      }
+      if (can(d, Capability.FRAMES_SEARCH)) runCatching { h.remoteFramesSearch(d, query, null) }.getOrNull()?.let { r ->
+        for (g in r.groups) {
+          val a = g.asset.toAsset(remote = true).copy(device = d)
+          frames += g.hits.map { FrameHit(a, it.at) }
+        }
+      }
+    }
+    return Found(assets, cues, frames)
+  }
+
+  /** 电脑上一条素材的封面（缓存过的直接给路径）；没有封面、没取到是 null */
+  suspend fun thumbnail(device: String, id: Long): String? = runCatching { hub?.remoteThumbnail(device, id, false) }.getOrNull()
+
+  /**
+   画面命中的那一帧：时间轴一秒一级里离这一秒最近的那张小图（缓存在手机上，回来的是路径）。
+   电脑不会取时间轴的小图、片尾以后没有画面都是 null，界面上垫着封面
+   */
+  suspend fun frame(device: String, asset: Asset, at: Double): String? {
+    if (!can(device, Capability.TIMELINE)) return null
+    return runCatching { hub?.remoteFrame(device, asset.id, asset.bytes.coerceAtLeast(0).toULong(), 1000u, at.coerceAtLeast(0.0).toLong().toULong(), null) }.getOrNull()
+  }
+
   /** 一条只提示一次的话（「已发到 Sol 的 MacBook Pro」） */
   val toast = MutableStateFlow<String?>(null)
 
@@ -83,6 +162,7 @@ object RemoteRuntime {
     try {
       val h = RemoteHub(core, RemoteOptions(phoneName = phoneName(app), cacheDir = app.cacheDir.path), KeystoreStore(app))
       h.setListener(Listener)
+      h.setEditListener(EditListener)
       hub = h
       reloadAll()
       // 事件很密（进度每 250 毫秒），合并成最多 4 次 / 秒的刷新
@@ -147,6 +227,12 @@ object RemoteRuntime {
       // App 重开后找回上次没存完的：进度条显示回去，电脑连上会自动接着下（REMOTE.md 第 8 节）
       _saves.update { m -> m + saves.associateBy { it.device to it.assetId } }
     }
+  }
+
+  /** 1.0 加的事件。Android 这一版没有剪辑页、不从手机发起导出，导出的进度用不上 */
+  private object EditListener : RemoteEditListener {
+    override fun onExport(export: RemoteExport) {}
+    override fun onCapabilities(device: String) { _capsTick.update { it + 1 } }
   }
 
   // ------------------------------------------------------------------ 前台 / 后台

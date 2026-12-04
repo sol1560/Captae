@@ -183,6 +183,12 @@ object AssetOps {
     runCatching { context.startActivity(Intent.createChooser(i, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { Log.w("Captae", "打不开", it) }
   }
 
+  /** 分享一条链接（文字） */
+  fun shareText(context: Context, text: String) {
+    val i = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text) }
+    runCatching { context.startActivity(Intent.createChooser(i, context.getString(R.string.asset_share_link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+  }
+
   suspend fun share(context: Context, id: Long) {
     val i = intentFor(context, id, Intent.ACTION_SEND) ?: return
     runCatching { context.startActivity(Intent.createChooser(i, context.getString(R.string.ctx_share)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -199,6 +205,8 @@ interface AssetActions {
   fun transfer(a: app.captae.app.model.Asset, remote: Boolean) {}
   /** 取消存到手机（删掉下了一半的） */
   fun cancelSave(a: app.captae.app.model.Asset) {}
+  /** 电脑上的素材「分享链接」：分享它的来源网页（没有就是下载的链接），不是文件 */
+  fun shareLink(a: app.captae.app.model.Asset) {}
 }
 
 object NoAssetActions : AssetActions
