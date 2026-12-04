@@ -66,6 +66,79 @@ pub struct Config {
     pub probe: ProbeTargets,
     /// 订阅多久看一遍到期的（`CAPTAE_SUBS_EVERY_SECS`，默认 600；最小 5）。别的后台间隔照核心库的
     pub subs_every: Option<u64>,
+    /// 下完的文件存到哪：本地卷（默认），或者 S3 兼容的对象存储（`CAPTAE_S3_*`，见 [`storage_from_env`]）
+    pub storage: captae_core::storage::Config,
+    /// 对象存储下，取回临时盘的文件没人用以后留多久（`CAPTAE_SCRATCH_KEEP_SECS`，默认 600）
+    pub scratch_keep: u64,
+    /// 「忙不忙」那个内部入口的口令（`CAPTAE_INTERNAL_KEY`，至少 16 个字符）。没设就没有这个入口。
+    /// 按用量计费的平台上，外面的调度（Cloudflare 的 Durable Object）拿它来问现在能不能让实例睡
+    pub internal_key: Option<String>,
+    /// 库有别的程序在持续复制（`CAPTAE_DB_REPLICATED=1`，Cloudflare 上的 Litestream）：退出时不自己并预写日志，留给它做最后一次同步
+    pub db_replicated: bool,
+    /// 收到停止信号以后最多再等多久就退出（`CAPTAE_QUIT_MS`，默认 2500，200 到 10000）
+    pub quit_ms: u64,
+    /// 从闲变成忙的那一刻去叫一声的地址（`CAPTAE_BUSY_HOOK`，要同时有 `CAPTAE_INTERNAL_KEY`）。按用量计费的平台上，
+    /// 外面的调度只在有请求进来以后问一阵「忙不忙」；后台自己开始的活（订阅到点自动下载）要靠这一声让它接着问
+    pub busy_hook: Option<String>,
+    /// 订阅多久算到期（`CAPTAE_SUBS_DUE_SECS`，最小 60）。测试用：正式的是 6 小时
+    pub subs_due: Option<u64>,
+    /// 不自动更新下载引擎（`CAPTAE_ENGINE_UPDATE=off`）。磁盘是临时的平台上（Cloudflare）更新下来的引擎留不住，
+    /// 每次被叫醒都会重新下一遍；那里靠换镜像来更新
+    pub engine_update_off: bool,
+    /// 启动脚本记下的几样（`CAPTAE_BOOT_NOTE`，一段 JSON：取回库用了多久……），原样放进「忙不忙」的回答里
+    pub boot_note: Option<serde_json::Value>,
+}
+
+/// 对象存储的配置（都是环境变量，表在 docs/DESIGN.md 17.2）。设了 `CAPTAE_S3_BUCKET` 就是用对象存储：
+/// - 直接用密钥：`CAPTAE_S3_ENDPOINT`、`CAPTAE_S3_ACCESS_KEY_ID`、`CAPTAE_S3_SECRET_ACCESS_KEY`；
+/// - 经网关（这个进程里不放密钥）：`CAPTAE_S3_GATEWAY`（一个不验签名的 S3 兼容地址，Cloudflare 上是外面那个 Worker）。
+/// 别的：`CAPTAE_S3_REGION`（默认 auto）、`CAPTAE_S3_PREFIX`、`CAPTAE_S3_PATH_STYLE`（默认 1）、`CAPTAE_S3_PUBLIC_ENDPOINT`
+/// （浏览器用的地址，和服务器连的不一样时才设）、`CAPTAE_S3_PROVIDER`（界面上写的名字）、`CAPTAE_S3_PART_MB`（默认 32，5 到 512）、
+/// `CAPTAE_S3_URL_TTL_SECS`（限时地址的有效期，默认 21600）
+pub fn storage_from_env(val: &dyn Fn(&str) -> Option<String>) -> anyhow::Result<captae_core::storage::Config> {
+    use captae_core::storage::{Config as Storage, S3Config};
+    let Some(bucket) = val("CAPTAE_S3_BUCKET") else {
+        for k in ["CAPTAE_S3_ENDPOINT", "CAPTAE_S3_GATEWAY", "CAPTAE_S3_ACCESS_KEY_ID"] {
+            if val(k).is_some() {
+                anyhow::bail!("设了 {k} 但没有设 CAPTAE_S3_BUCKET（桶名）：要用对象存储的话两样都要有");
+            }
+        }
+        return Ok(Storage::Local);
+    };
+    let gateway = val("CAPTAE_S3_GATEWAY");
+    let endpoint = match (&gateway, val("CAPTAE_S3_ENDPOINT")) {
+        (Some(_), Some(_)) => anyhow::bail!("CAPTAE_S3_GATEWAY 和 CAPTAE_S3_ENDPOINT 只设一个：经网关，或者直接用密钥"),
+        (Some(g), None) => g.clone(),
+        (None, Some(e)) => e,
+        (None, None) => anyhow::bail!("用对象存储要设 CAPTAE_S3_ENDPOINT（它的接口地址，比如 https://<账号>.r2.cloudflarestorage.com），或者 CAPTAE_S3_GATEWAY"),
+    };
+    let num = |k: &str, default: u64| -> anyhow::Result<u64> {
+        match val(k) {
+            Some(v) => v.parse::<u64>().map_err(|_| anyhow::anyhow!("{k} 要是数字，现在是 {v}")),
+            None => Ok(default),
+        }
+    };
+    let is_gateway = gateway.is_some();
+    let cfg = S3Config {
+        public_endpoint: match val("CAPTAE_S3_PUBLIC_ENDPOINT") {
+            Some(v) => Some(normalize_origin(&v).ok_or_else(|| anyhow::anyhow!("CAPTAE_S3_PUBLIC_ENDPOINT 要写成 https://主机 或 http://主机:端口，现在是 {v}"))?),
+            None => None,
+        },
+        provider: val("CAPTAE_S3_PROVIDER").unwrap_or_else(|| S3Config::guess_provider(&endpoint, is_gateway)),
+        endpoint,
+        bucket,
+        region: val("CAPTAE_S3_REGION").unwrap_or_else(|| "auto".into()),
+        prefix: val("CAPTAE_S3_PREFIX").map(|p| p.trim_matches('/').to_string()).unwrap_or_default(),
+        path_style: !matches!(val("CAPTAE_S3_PATH_STYLE").as_deref(), Some("0" | "false" | "no" | "off")),
+        access_key: val("CAPTAE_S3_ACCESS_KEY_ID").unwrap_or_default(),
+        secret_key: val("CAPTAE_S3_SECRET_ACCESS_KEY").unwrap_or_default(),
+        gateway: is_gateway,
+        part_size: num("CAPTAE_S3_PART_MB", 32)?.clamp(5, 512) << 20,
+        url_ttl: num("CAPTAE_S3_URL_TTL_SECS", 21_600)?.clamp(60, 604_800),
+    };
+    // 地址、密钥缺不缺在这里就核对（建一次客户端），配错了启动时就说
+    captae_core::storage::s3::Client::new(cfg.clone())?;
+    Ok(Storage::S3(cfg))
 }
 
 pub const UPDATE_URL: &str = "https://github.com/sol1560/Captae/releases/latest/download/latest.json";
@@ -163,6 +236,26 @@ impl Config {
             update_url: UPDATE_URL.into(),
             probe: ProbeTargets::default(),
             subs_every: val("CAPTAE_SUBS_EVERY_SECS").and_then(|v| v.parse::<u64>().ok()).map(|n| n.max(5)),
+            storage: storage_from_env(&val)?,
+            scratch_keep: val("CAPTAE_SCRATCH_KEEP_SECS").and_then(|v| v.parse::<u64>().ok()).unwrap_or(600).clamp(5, 86_400),
+            internal_key: match val("CAPTAE_INTERNAL_KEY") {
+                Some(k) if k.len() >= 16 => Some(k),
+                Some(_) => {
+                    tracing::error!("CAPTAE_INTERNAL_KEY 至少要 16 个字符，现在这个不能用：「忙不忙」的内部入口没有打开");
+                    None
+                }
+                None => None,
+            },
+            db_replicated: on(val("CAPTAE_DB_REPLICATED")),
+            quit_ms: val("CAPTAE_QUIT_MS").and_then(|v| v.parse::<u64>().ok()).unwrap_or(2500).clamp(200, 10_000),
+            busy_hook: match val("CAPTAE_BUSY_HOOK") {
+                Some(u) if url::Url::parse(&u).is_ok_and(|x| matches!(x.scheme(), "http" | "https")) => Some(u),
+                Some(u) => anyhow::bail!("CAPTAE_BUSY_HOOK 要是一个 http(s) 地址，现在是 {u}"),
+                None => None,
+            },
+            subs_due: val("CAPTAE_SUBS_DUE_SECS").and_then(|v| v.parse::<u64>().ok()).map(|n| n.max(60)),
+            engine_update_off: matches!(val("CAPTAE_ENGINE_UPDATE").map(|v| v.to_ascii_lowercase()).as_deref(), Some("off" | "0" | "false" | "no")),
+            boot_note: val("CAPTAE_BOOT_NOTE").filter(|v| v.len() <= 2000).and_then(|v| serde_json::from_str(&v).ok()),
         })
     }
 }

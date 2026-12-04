@@ -14,6 +14,7 @@ Captae 以子进程方式调用它们（传命令行参数、读输出），不�
 | FFmpeg / ffprobe（静态构建） | 9.0.2 | GPL-3.0-or-later（`--enable-gpl --enable-version3`，带 libass、x264、x265 等） | macOS：martin-riedl.de 的 arm64 构建；Windows、Linux：BtbN/FFmpeg-Builds 的 GPL 构建（n9.0.2-39-g7adfbe40dc） | https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz | `licenses/ffmpeg/` |
 | aria2 | 1.37.0 | GPL-2.0-or-later，含 OpenSSL 例外；和 OpenSSL 3（Apache-2.0）链接的 macOS、Linux 构建整体按 GPL-3.0-or-later；所带的库各自的许可证见详情 | macOS：`scripts/fetch-sidecars.sh` 从源码编（静态链接 OpenSSL 3.5、c-ares、zlib、Expat、SQLite）；Windows：官方构建（静态链接 GMP、Expat、SQLite、zlib、c-ares、libssh2）；Linux：`scripts/fetch-sidecars-linux.sh` 从源码编（静态链接 OpenSSL 3.5、c-ares、zlib、Expat、SQLite） | https://github.com/aria2/aria2 | `licenses/aria2/` |
 | deno（yt-dlp 解 YouTube 的 JS 验证用） | 2.9.8 | MIT | 官方二进制 | https://github.com/denoland/deno | `licenses/deno/` |
+| Litestream（只在 Cloudflare Containers 的服务器镜像里：把素材库持续复制到对象存储） | 0.5.19 | Apache-2.0 | 官方二进制 | https://github.com/benbjohnson/litestream | `licenses/litestream/` |
 
 另有一个加载进 Captae 进程的动态库（macOS 版，素材库的播放器用）：
 

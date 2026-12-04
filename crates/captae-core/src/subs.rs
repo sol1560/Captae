@@ -482,9 +482,30 @@ pub fn view(core: &Core) -> Result<Value> {
     })
 }
 
+/// 多久算到期（毫秒）。正式用的是 EVERY_HOURS；服务器的测试开关可以调短（`set_due_after`），0 = 没调
+static DUE_AFTER_MS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// 把「多久算到期」调短（测试用：在真的平台上验证「实例睡着时订阅到点被叫醒」等不了 6 小时）。不调就是 EVERY_HOURS
+pub fn set_due_after(d: std::time::Duration) {
+    DUE_AFTER_MS.store(d.as_millis() as i64, std::sync::atomic::Ordering::SeqCst);
+}
+
+fn due_after_ms() -> i64 {
+    match DUE_AFTER_MS.load(std::sync::atomic::Ordering::SeqCst) {
+        0 => EVERY_HOURS * 3600 * 1000,
+        n => n,
+    }
+}
+
+/// 最早到期的那个订阅什么时候到期（毫秒时间戳）。没有订阅是 None。
+/// 按用量计费的平台上，外面的调度拿它决定什么时候把睡着的实例叫醒（没有订阅就不用叫）
+pub fn next_due(core: &Core) -> Option<i64> {
+    core.lib.with_db(|db| Ok(db.query_row("SELECT MIN(last_check) FROM subs", [], |r| r.get::<_, Option<i64>>(0))?)).ok().flatten().map(|t| t + due_after_ms())
+}
+
 /// 到期的订阅（上次查是 EVERY_HOURS 以前）
 pub fn due(core: &Core) -> Result<Vec<i64>> {
-    let before = now() - EVERY_HOURS * 3600 * 1000;
+    let before = now() - due_after_ms();
     core.lib.with_db(|db| {
         let mut st = db.prepare("SELECT id FROM subs WHERE last_check <= ?1 ORDER BY last_check ASC")?;
         let ids = st.query_map([before], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;

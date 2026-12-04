@@ -186,6 +186,15 @@ async fn stop(mut child: Child, sig: i32) {
     tokio::task::spawn_blocking(move || child.wait().unwrap()).await.unwrap();
 }
 
+/// 存下来的队列。服务器模式下不在 `queue.json` 里，在素材库的 `server_state` 表（键 `queue`，值是原来那个文件的内容，见核心库 `state.rs`）。
+/// 只读着开：第二次读的时候服务器还开着这个库
+fn saved_queue(home: &Path) -> Vec<Value> {
+    use captae_core::library::rusqlite::{Connection, OpenFlags};
+    let db = Connection::open_with_flags(home.join("data/library.sqlite"), OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let v: String = db.query_row("SELECT value FROM server_state WHERE key = 'queue'", [], |r| r.get(0)).unwrap();
+    serde_json::from_str(&v).unwrap()
+}
+
 #[tokio::test]
 async fn interrupted_downloads_continue_after_a_restart() {
     // 下完以后入库要 ffprobe 认这个文件；这台机器上没有就不测（和 src/tests.rs 里要 ffmpeg 的几条一样）
@@ -247,8 +256,8 @@ async fn interrupted_downloads_continue_after_a_restart() {
     c.cmd("add_job", json!({"req": {"url": url, "origin": "ui"}})).await;
     let (_, _, before) = c.wait_job(&url, "下到 4 MB 以上", |st, got| st == "run" && got >= 4.0).await;
     stop(child, libc::SIGTERM).await;
-    let q: Vec<Value> = serde_json::from_slice(&std::fs::read(home.join("data/queue.json")).unwrap()).unwrap();
-    assert!(q.iter().any(|x| x["req"]["url"] == url.as_str() && x["held"] == true), "停止时正在下的任务在 queue.json 里有记号：{q:?}");
+    let q = saved_queue(&home);
+    assert!(q.iter().any(|x| x["req"]["url"] == url.as_str() && x["held"] == true), "停止时正在下的任务在存下来的队列里有记号：{q:?}");
     let child = spawn(&home, port);
     c.wait_healthy().await;
     // 没有人点「继续」：它自己下完
@@ -258,7 +267,7 @@ async fn interrupted_downloads_continue_after_a_restart() {
     eprintln!("SIGTERM：停之前下了 {before:.1} MB，再起来以后任务最后是 {st}。记录：{log:?}");
     assert_eq!(st, "done", "{log:?}");
     assert_whole(&home);
-    let q: Vec<Value> = serde_json::from_slice(&std::fs::read(home.join("data/queue.json")).unwrap()).unwrap();
+    let q = saved_queue(&home);
     assert!(q.iter().all(|x| x.get("held").is_none()), "接着下以后记号去掉了：{q:?}");
 
     // ---- SIGKILL：没有记号，再起来暂停着；点「继续」以后接着下完

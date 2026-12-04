@@ -74,6 +74,10 @@ pub struct Inner {
     pub(crate) categorize: crate::categorize::State,
     /// 搜画面：模型下载的进度、读进内存的向量、后台队列的把手（vision/）
     pub(crate) vision: crate::vision::State,
+    /// 设置、队列、登录记录、预设存在哪：数据目录里的文件，还是素材库里（服务器模式，state.rs）
+    pub(crate) state: crate::state::State,
+    /// 下完的文件存到哪：本地卷，还是对象存储（服务器模式下由环境变量打开，storage/）
+    pub(crate) storage: crate::storage::Storage,
 }
 
 #[derive(Clone)]
@@ -206,27 +210,38 @@ impl Core {
 
     /// 指定外部程序怎么找、能不能跑（手机端：Android 的原生库目录、iOS 的进程内实现，见 `tools::Runner`）
     pub async fn open_with(o: Options, runner: Arc<dyn crate::tools::Runner>) -> Result<Core> {
-        Self::open_mode(o, runner, false).await
+        Self::open_mode(o, runner, false, crate::storage::Config::Local).await
     }
 
     /// 服务器模式（放在公网上的网页版）：默认不读这台机器上和内网里的地址（云平台的元数据地址也在里面），
     /// 设置里的 `blockInternal` 可以改；直链不交给 aria2c（它自己跟着跳转走，拦不住），用自己的下载器
     pub async fn open_server(o: Options, runner: Arc<dyn crate::tools::Runner>) -> Result<Core> {
-        Self::open_mode(o, runner, true).await
+        Self::open_mode(o, runner, true, crate::storage::Config::Local).await
     }
 
-    async fn open_mode(o: Options, runner: Arc<dyn crate::tools::Runner>, server: bool) -> Result<Core> {
+    /// 服务器模式，另外说明下完的文件存到哪（本地卷还是对象存储，`storage/`）
+    pub async fn open_server_with(o: Options, runner: Arc<dyn crate::tools::Runner>, storage: crate::storage::Config) -> Result<Core> {
+        Self::open_mode(o, runner, true, storage).await
+    }
+
+    async fn open_mode(o: Options, runner: Arc<dyn crate::tools::Runner>, server: bool, storage: crate::storage::Config) -> Result<Core> {
         o.paths.ensure()?;
-        let settings = Settings::load(&o.paths.settings());
+        let lib = Library::open(&o.paths.db())?;
+        // 服务器模式：设置、队列、登录记录、预设都在素材库里（旧的数据卷里那几个文件这时搬进去），别的照旧是文件
+        let state = if server { crate::state::State::open_db(&lib, &o.paths)?.0 } else { crate::state::State::Files };
+        let storage = crate::storage::Storage::open(&storage)?;
+        if storage.is_remote() {
+            crate::storage::ensure_schema(&lib)?;
+        }
+        let settings = state.settings(&lib, &o.paths);
         // 界面语言：这个进程里生成的任务记录、错误说法都用它（i18n.rs）
         crate::i18n::apply(&settings.language);
         let tools = Toolbox::from_settings(&settings, o.sidecar_dir.clone(), Some(o.paths.data.clone())).with_runner(runner.clone());
-        let lib = Library::open(&o.paths.db())?;
-        let presets = crate::presets::load(&o.paths.presets());
+        let presets = state.presets(&lib, &o.paths);
         let (tx, _) = broadcast::channel(1024);
         let eff = crate::net::effective(&settings);
         let http = crate::net::build_with(&eff);
-        let logins = login::Logins::load(&o.paths.logins());
+        let logins = state.logins(&lib, &o.paths);
         if o.restore {
             // 上次异常退出留下的临时 cookies 文件（正常情况下用完就删了）。只删 10 分钟以前的：
             // 这时可能正好有插件宿主在自己读取信息，它的临时文件只用几秒
@@ -265,6 +280,8 @@ impl Core {
             logins: Mutex::new(logins),
             categorize: Default::default(),
             vision: Default::default(),
+            state,
+            storage,
         }));
         if o.restore {
             core.restore_queue();
@@ -375,7 +392,7 @@ impl Core {
     }
     pub fn set_settings(&self, s: Settings) -> Result<()> {
         let s = s.with_hint();
-        s.save(&self.paths.settings())?;
+        self.state.save_settings(&self.lib, &self.paths, &s)?;
         crate::i18n::apply(&s.language);
         *self.tools.write().unwrap() = Toolbox::from_settings(&s, self.sidecar_dir.clone(), Some(self.paths.data.clone())).with_runner(self.runner.clone());
         *self.settings.write().unwrap() = s;
@@ -412,7 +429,7 @@ impl Core {
     }
     /// 其他进程（CLI / MCP）改过 settings.json 时重新读取
     pub fn reload_settings(&self) {
-        let s = Settings::load(&self.paths.settings());
+        let s = self.state.settings(&self.lib, &self.paths);
         crate::i18n::apply(&s.language);
         *self.tools.write().unwrap() = Toolbox::from_settings(&s, self.sidecar_dir.clone(), Some(self.paths.data.clone())).with_runner(self.runner.clone());
         *self.settings.write().unwrap() = s;
@@ -570,6 +587,7 @@ impl Core {
             v_idx: 0,
             pick_until: None,
             merge: 0.0,
+            storing: false,
             path: None,
             asset_id: None,
             tmp: None,
@@ -1612,6 +1630,7 @@ impl Core {
             }
         }
 
+        self.stash_for_job(&h, asset_id).await;
         self.finish_done(&h, &path, asset_id, media.as_ref());
         Ok(())
     }
@@ -1708,6 +1727,10 @@ impl Core {
             }
         });
         let _ = tokio::fs::remove_file(info_json).await;
+        // 图集：这个文件夹下面的每一张各是一条素材，一条条传
+        for id in self.lib.ids_under(&dir).unwrap_or_default() {
+            self.stash_for_job(h, id).await;
+        }
         self.finish_done(h, &dir, first, None);
         Ok(())
     }
@@ -1790,6 +1813,7 @@ impl Core {
         }
         let _ = tokio::fs::remove_file(info_json).await;
         let (asset_id, media) = self.check_and_ingest(h, &ctx.tools, &path).await?;
+        self.stash_for_job(h, asset_id).await;
         self.finish_done(h, &path, asset_id, media.as_ref());
         Ok(())
     }
@@ -1941,6 +1965,42 @@ impl Core {
         Ok((asset_id, media))
     }
 
+    /// 对象存储：下完、入了库的文件在「完成」之前传上去、删掉本地的（`storage/`）。传的时候任务是「处理中」，进度写在 `merge` 里，
+    /// 任务还算在忙（按用量计费的平台不会在这时让实例睡）。传不成不算下载失败：文件留在本地，任务照样完成，后台隔几分钟再传。
+    /// 本地卷什么都不做
+    async fn stash_for_job(&self, h: &JobHandle, asset_id: i64) {
+        let Some(info) = self.storage.info() else { return };
+        h.update(|j| {
+            j.phase = Phase::Post;
+            j.merge = 0.0;
+            j.storing = true;
+            j.log(tr!("正在传到对象存储（{provider}）", provider = info.provider));
+        });
+        let (h2, last) = (h.clone(), Arc::new(AtomicU64::new(0)));
+        let on: crate::storage::Progress = Arc::new(move |sent, total| {
+            let pct = if total == 0 { 100 } else { sent * 100 / total };
+            // 整百分点变了才通知界面
+            if last.swap(pct, Ordering::SeqCst) != pct {
+                h2.update(|j| j.merge = pct as f64);
+            }
+        });
+        let r = self.stash(asset_id, Some(on)).await;
+        h.update(|j| {
+            j.storing = false;
+            match &r {
+                Ok(true) => {
+                    j.merge = 100.0;
+                    j.log(tr!("已经传到对象存储"));
+                }
+                Ok(false) => {}
+                Err(e) => j.warn(tr!("这次没传到对象存储，文件先留在服务器的临时盘上，过几分钟自动再传：{err}", err = e)),
+            }
+        });
+        if let Err(e) = r {
+            tracing::error!("任务 {} 下完的文件没传到对象存储：{e:#}", h.id);
+        }
+    }
+
     /// 任务完成：记下完成时间，通知界面（下载完成的提示、素材库刷新）。录直播的写上录了多久；
     /// 录制被中断、这次打开才整理好的，另外提示一次放在哪
     fn finish_done(&self, h: &JobHandle, path: &Path, asset_id: i64, media: Option<&crate::ffmpeg::Probe>) {
@@ -1950,7 +2010,8 @@ impl Core {
         let phone = self.runner.kind() != "desktop";
         let secs = media.and_then(|m| m.duration);
         // 只认文件（图集传进来的是文件夹，大小在 run_gallery 里按整个文件夹算好了）
-        let bytes = std::fs::metadata(path).ok().filter(|m| m.is_file()).map(|m| m.len()).unwrap_or(0);
+        // 对象存储下本地那一份这时已经传上去删掉了：看那边记的大小
+        let bytes = self.file_len(path).unwrap_or(0);
         let mut interrupted = false;
         h.update(|j| {
             j.state = JobState::Done;
@@ -2041,6 +2102,7 @@ impl Core {
             aria2::tidy_stream(&ctx.tools, &raw).await?
         };
         let (asset_id, media) = self.check_and_ingest(h, &ctx.tools, &path).await?;
+        self.stash_for_job(h, asset_id).await;
         self.finish_done(h, &path, asset_id, media.as_ref());
         Ok(())
     }
@@ -2143,6 +2205,8 @@ impl Core {
             crate::categorize::on_added(self, id);
         }
         self.emit(Event::Library);
+        // 对象存储：转换、剪辑的产物、上传的文件入库以后放到后台去传（本地卷什么都不做）
+        self.stash_later(id);
         Ok(id)
     }
 
@@ -2243,7 +2307,7 @@ impl Core {
     pub fn login_mark(&self, key: &str, how: login::How, at: Option<i64>) {
         let mut l = self.logins.lock().unwrap();
         l.mark(key, how, at);
-        let _ = l.save(&self.paths.logins());
+        let _ = self.state.save_logins(&self.lib, &self.paths, &l);
     }
 
     /// 忘掉这个网站（退出、清除验证以后）
@@ -2251,7 +2315,7 @@ impl Core {
         let mut l = self.logins.lock().unwrap();
         let gone = l.forget(key);
         if gone {
-            let _ = l.save(&self.paths.logins());
+            let _ = self.state.save_logins(&self.lib, &self.paths, &l);
         }
         gone
     }
@@ -2334,7 +2398,7 @@ impl Core {
             let mut l = self.logins.lock().unwrap();
             let first = l.tell_once("youtube");
             if first {
-                let _ = l.save(&self.paths.logins());
+                let _ = self.state.save_logins(&self.lib, &self.paths, &l);
             }
             first
         };
@@ -2356,7 +2420,7 @@ impl Core {
         self.presets.read().unwrap().iter().find(|p| p.name == name).cloned()
     }
     pub fn set_presets(&self, v: Vec<Preset>) -> Result<()> {
-        crate::presets::save(&self.paths.presets(), &v)?;
+        self.state.save_presets(&self.lib, &self.paths, &v)?;
         *self.presets.write().unwrap() = v;
         Ok(())
     }
@@ -2382,10 +2446,6 @@ impl Core {
 
     // ------------------------------------------------------------------ 持久化
 
-    fn queue_file(&self) -> PathBuf {
-        self.paths.data.join("queue.json")
-    }
-
     /// 只存未完成任务的请求，重启后恢复成暂停状态，不自动开跑。
     fn persist_queue(&self) {
         if !self.owns_queue || self.restoring.load(Ordering::SeqCst) {
@@ -2408,7 +2468,9 @@ impl Core {
                 x
             })
             .collect();
-        let _ = std::fs::write(self.queue_file(), serde_json::to_vec(&v).unwrap_or_default());
+        if let Err(e) = self.state.save_queue(&self.lib, &self.paths, &serde_json::to_vec(&v).unwrap_or_default()) {
+            tracing::warn!("队列没存下来：{e:#}");
+        }
     }
 
     /// 恢复上次的队列。每一条先 `add` 再改回原来的状态：`add` 放进去时是「排队 / 读取」，
@@ -2423,7 +2485,7 @@ impl Core {
     }
 
     fn restore_queue_inner(&self) {
-        let Ok(b) = std::fs::read(self.queue_file()) else { return };
+        let Some(b) = self.state.queue(&self.lib, &self.paths) else { return };
         let Ok(v) = serde_json::from_slice::<Vec<serde_json::Value>>(&b) else { return };
         for x in v {
             let Ok(mut req) = serde_json::from_value::<AddRequest>(x["req"].clone()) else { continue };
@@ -2897,7 +2959,7 @@ mod tests {
         assert!(usable(&Probe { kind: "audio".into(), has_audio: true, duration: Some(30.0), ..Default::default() }));
         assert_eq!(not_media("x").code, crate::errors::ErrorCode::NoMedia);
         // mgtv-55e8de：网页说 80 分钟，下到的只有 5 分钟
-        let mut j = Job { id: 1, title: "我家那闺女2026".into(), src: String::new(), url: "https://www.mgtv.com/b/899395/24812225.html".into(), plat: None, eng: Engine::YtDlp, fmt: String::new(), dur: String::new(), thumb: None, audio: false, size: 0.0, got: 0.0, speed: 0.0, state: JobState::Run, phase: Phase::Dl, pri: 0, boost: false, err: None, fail: None, choose: false, entries: vec![], playlist: None, retry_at: None, auto_retries: 0, probe_args: vec![], needs_login: false, live: false, rec: None, when: None, untitled: false, probe_at: None, from: None, done_at: None, log: vec![], segs: vec![], tries: vec![], vars: vec![], v_idx: 0, pick_until: None, merge: 0.0, path: None, asset_id: None, tmp: None, section: None, gallery: None, list_kind: None, req: AddRequest::default(), meta: Some(crate::engine::MediaInfo { duration: Some(4849.0), ..Default::default() }) };
+        let mut j = Job { id: 1, title: "我家那闺女2026".into(), src: String::new(), url: "https://www.mgtv.com/b/899395/24812225.html".into(), plat: None, eng: Engine::YtDlp, fmt: String::new(), dur: String::new(), thumb: None, audio: false, size: 0.0, got: 0.0, speed: 0.0, state: JobState::Run, phase: Phase::Dl, pri: 0, boost: false, err: None, fail: None, choose: false, entries: vec![], playlist: None, retry_at: None, auto_retries: 0, probe_args: vec![], needs_login: false, live: false, rec: None, when: None, untitled: false, probe_at: None, from: None, done_at: None, log: vec![], segs: vec![], tries: vec![], vars: vec![], v_idx: 0, pick_until: None, merge: 0.0, storing: false, path: None, asset_id: None, tmp: None, section: None, gallery: None, list_kind: None, req: AddRequest::default(), meta: Some(crate::engine::MediaInfo { duration: Some(4849.0), ..Default::default() }) };
         let got = Probe { kind: "video".into(), width: Some(1280), height: Some(720), duration: Some(300.0), ..Default::default() };
         let f = preview_after(&j, &got).unwrap();
         assert_eq!((f.code, f.message.as_str()), (crate::errors::ErrorCode::NeedLogin, "这是会员内容，没登录只能下到 5 分钟的试看片段，完整版要登录开了会员的芒果TV 账号"));

@@ -4,9 +4,6 @@ use captae_server::config::Config;
 use captae_server::Srv;
 use std::time::{Duration, Instant};
 
-/// 收到停止信号以后最多再等多久就退出（平台只给 5 秒左右，留够余量）
-const QUIT_WITHIN: Duration = Duration::from_millis(2500);
-
 /// `captae-server healthcheck`：问一下本机正在跑的那个服务器的 `/healthz`，通了退出 0，不通退出 1。
 /// 给镜像的健康检查用（镜像里不另装 curl）。监听地址照同一组环境变量算
 fn healthcheck() -> i32 {
@@ -100,8 +97,11 @@ async fn run(started: Instant) -> anyhow::Result<()> {
         // 手上的请求给一点时间做完；开着的事件连接（WebSocket）不等
         let _ = tokio::time::timeout(Duration::from_millis(300), http).await;
     };
-    if tokio::time::timeout(QUIT_WITHIN, tidy).await.is_err() {
-        tracing::warn!("收尾没在 {} 毫秒里做完，直接退出", QUIT_WITHIN.as_millis());
+    // 收到停止信号以后最多再等多久就退出（`CAPTAE_QUIT_MS`，默认 2500：平台只给 5 秒左右，留够余量；
+    // 库另有程序在复制时它还要做最后一次同步，那边的镜像把这个数设得更小）
+    let quit_within = Duration::from_millis(srv.cfg.quit_ms);
+    if tokio::time::timeout(quit_within, tidy).await.is_err() {
+        tracing::warn!("收尾没在 {} 毫秒里做完，直接退出", quit_within.as_millis());
     }
     tracing::info!("收尾用了 {} 毫秒，退出", t0.elapsed().as_millis());
     Ok(())

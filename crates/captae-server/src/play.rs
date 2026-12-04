@@ -55,11 +55,27 @@ pub fn verdict(kind: &str, vcodec: Option<&str>, acodec: Option<&str>) -> Value 
     })
 }
 
-/// 文件的记号：大小和修改时间
-fn sig(p: &Path) -> Option<String> {
-    let m = std::fs::metadata(p).ok()?;
-    let t = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
-    Some(format!("{}-{t}", m.len()))
+/// 文件的记号：大小和修改时间。文件已经传到对象存储、本地没有时，用传之前记下的那两样（同一个文件算出来是同一个记号）
+fn sig(core: &Core, p: &Path) -> Option<String> {
+    match std::fs::metadata(p) {
+        Ok(m) => {
+            let t = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
+            Some(format!("{}-{t}", m.len()))
+        }
+        Err(_) => core.stored(p).map(|s| format!("{}-{}", s.size, s.mtime)),
+    }
+}
+
+/// 对象存储：本地那一份删掉之前看一眼编码、记下来（之后取素材时直接用，不用再去读对象存储）
+pub async fn look_before_evict(core: &Core, id: i64, path: &Path) {
+    let Ok(Some(a)) = core.lib.get(id) else { return };
+    if !matches!(a.kind.as_str(), "video" | "audio") {
+        return;
+    }
+    let Some(sig) = sig(core, path) else { return };
+    if cached(core, id, &sig).is_none() {
+        look(core, id, &a.kind, path, &sig).await;
+    }
 }
 
 fn cached(core: &Core, id: i64, sig: &str) -> Option<Value> {
@@ -69,8 +85,14 @@ fn cached(core: &Core, id: i64, sig: &str) -> Option<Value> {
 }
 
 async fn look(core: &Core, id: i64, kind: &str, path: &Path, sig: &str) -> Option<Value> {
-    let tools = core.toolbox();
-    let p = tokio::time::timeout(Duration::from_secs(15), captae_core::ffmpeg::probe(&tools, path)).await.ok()?.ok()?;
+    // 文件在对象存储里、本地没有：让 ffprobe 直接读那边（它只读文件头那几段），不把整个文件取回来。
+    // 这个地址是服务器自己配的对象存储，不是别人给的链接：不过内网地址那一道检查
+    let remote = if path.is_file() { None } else { core.tool_url(path) };
+    let (tools, src) = match &remote {
+        Some(u) => (core.toolbox_for(false), Path::new(u.as_str())),
+        None => (core.toolbox(), path),
+    };
+    let p = tokio::time::timeout(Duration::from_secs(if remote.is_some() { 30 } else { 15 }), captae_core::ffmpeg::probe(&tools, src)).await.ok()?.ok()?;
     let v = verdict(kind, p.vcodec.as_deref(), p.acodec.as_deref());
     let _ = core.lib.cache_set(id, KEY, &json!({"sig": sig, "play": v}).to_string());
     Some(v)
@@ -83,7 +105,7 @@ pub async fn attach(core: &Core, asset: &mut Value, wait: bool) {
     if !matches!(kind.as_str(), "video" | "audio") {
         return;
     }
-    let Some(sig) = sig(&path) else { return };
+    let Some(sig) = sig(core, &path) else { return };
     if let Some(v) = cached(core, id, &sig) {
         asset["play"] = v;
         return;

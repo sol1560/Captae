@@ -495,7 +495,8 @@ impl Library {
             size: human_size(size as u64),
             when: crate::util::when(created),
             day,
-            exists: path.exists(),
+            // 对象存储下文件不在本地盘上：在不在看库里记的（storage/ 的 server_objects 表）。本地有就不问
+            exists: path.exists() || crate::storage::in_object_store(db, &path),
             path,
         })
     }
@@ -1603,5 +1604,12 @@ impl Library {
             db.execute_batch(SERVER_SCHEMA)?;
         }
         f(&db)
+    }
+
+    /// 路径在这个文件夹下面的素材（图集下完以后一条条传到对象存储用，storage/）
+    pub fn ids_under(&self, dir: &Path) -> Result<Vec<i64>> {
+        let db = self.db.lock().unwrap();
+        let rows: Vec<(i64, String)> = db.prepare("SELECT id, path FROM assets ORDER BY id")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.filter_map(|x| x.ok()).collect();
+        Ok(rows.into_iter().filter(|(_, p)| Path::new(p).starts_with(dir)).map(|(id, _)| id).collect())
     }
 }

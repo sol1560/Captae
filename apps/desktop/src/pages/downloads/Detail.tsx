@@ -402,12 +402,15 @@ function SaveAs({ j, view, settings }: { j: Job; view: View; settings: Settings 
           </span>
         </div>
       </div>
-      {from && j.state !== "done" && (
-        <p className="cp-dnote">{view === "merge" ? t("正在转成{fmt} · {pct}%", { fmt: to, pct: Math.round(j.merge) }) : t("下载的是{from}，下完会自动转成{to}", { from, to })}</p>
+      {/* 网页版、存到对象存储时：下好以后还有「传到对象存储」这一步，进度条是同一条 */}
+      {j.storing && view === "merge" ? (
+        <p className="cp-dnote">{t("正在传到对象存储 · {pct}%", { pct: Math.round(j.merge) })}</p>
+      ) : (
+        from && j.state !== "done" && <p className="cp-dnote">{view === "merge" ? t("正在转成{fmt} · {pct}%", { fmt: to, pct: Math.round(j.merge) }) : t("下载的是{from}，下完会自动转成{to}", { from, to })}</p>
       )}
       {view === "merge" && (
         <div className="cp-gap">
-          <ProgressBar p={j.merge / 100} tick={500} label={t("转换进度")} />
+          <ProgressBar p={j.merge / 100} tick={500} label={j.storing ? t("传到对象存储的进度") : t("转换进度")} />
         </div>
       )}
     </>

@@ -50,6 +50,10 @@ pub mod sites;
 #[cfg(feature = "desktop")]
 pub mod site;
 pub mod sniff;
+// 服务器模式下设置、队列、登录记录、预设存进素材库（别的模式照旧是文件）
+pub mod state;
+// 「存到哪」：本地卷，或者 S3 兼容的对象存储（服务器模式下由环境变量打开）
+pub mod storage;
 pub mod subs;
 pub mod subtitle;
 pub mod tasks;

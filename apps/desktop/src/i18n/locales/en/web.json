@@ -308,5 +308,9 @@
   "换一个地址打开": "Open a different address",
   "这台服务器认的对外地址是 {origin}，你现在打开的是 {here}。两个对不上时登录不了。": "This server expects to be opened at {origin}, but you opened {here}. Sign-in doesn’t work when the two differ.",
   "用这个地址打开": "Open this address",
-  "现在这个地址才是对的话，让部署的人给服务器加上下面这个环境变量，重启以后再打开。": "If the address you’re on is the right one, ask whoever deployed the server to add this environment variable, restart it, then open it again."
+  "现在这个地址才是对的话，让部署的人给服务器加上下面这个环境变量，重启以后再打开。": "If the address you’re on is the right one, ask whoever deployed the server to add this environment variable, restart it, then open it again.",
+  "通行密钥只在现在这个域名下能用。把 workers.dev 的地址换成自己的域名以后，先用恢复码登录，再在新域名下加一把。": "Passkeys only work on the current domain. After you switch from the workers.dev address to your own domain, sign in with a recovery code first, then add a passkey on the new domain.",
+  "正在传到对象存储": "Uploading to object storage",
+  "把「{name}」传到对象存储": "Uploading “{name}” to object storage",
+  "已经在素材库里，正在传到对象存储": "In the Library, uploading to object storage"
 }

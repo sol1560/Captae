@@ -226,10 +226,19 @@ pub async fn run(s: &Srv, cmd: &str, args: Value, ctx: &Ctx) -> Result<Reply, Fa
 }
 
 /// 删文件：服务器上没有废纸篓，直接删掉文件（复刻的整站是整个文件夹）和素材库里这一条。
-/// 只删保存位置下面的；文件已经不在了就只去掉记录
+/// 只删保存位置下面的；文件已经不在了就只去掉记录。对象存储里的那一份（文件和封面）一起删
 async fn library_delete(s: &Srv, id: i64) -> Result<(), Fail> {
     let core = &s.core;
     let a = core.lib.get(id)?.ok_or_else(|| Fail::Failed(tr!("素材不存在")))?;
+    // 对象存储里的先删：那边没删掉就不动记录（不然桶里留下一个没人记着的文件）
+    if let Err(e) = core.file_delete(&a.path).await {
+        return Err(Fail::Failed(tr!("文件没删掉：{err}", err = e)));
+    }
+    if let Some(t) = &a.thumb {
+        if let Err(e) = core.file_delete(t).await {
+            tracing::warn!("对象存储里的封面没删掉：{e:#}");
+        }
+    }
     if let Ok(real) = a.path.canonicalize() {
         let p = &core.paths;
         let roots = [&p.movies, &p.music, &p.pictures, &p.documents];

@@ -324,5 +324,8 @@
   "没订阅上": "Couldn't subscribe",
   "订阅这个播客": "Subscribe to this podcast",
   "已暂停 · 已下载的部分会保留": "Paused · What's downloaded so far is kept",
-  "把代理换成 http 的再试；只下一段的话，也可以整个下完再剪": "Switch to an HTTP proxy and try again. For a section, you can also download the whole video and trim it afterward"
+  "把代理换成 http 的再试；只下一段的话，也可以整个下完再剪": "Switch to an HTTP proxy and try again. For a section, you can also download the whole video and trim it afterward",
+  "正在传到对象存储 · {pct}%": "Uploading to object storage · {pct}%",
+  "传到对象存储的进度": "Upload to object storage progress",
+  "下载好了，正在传到对象存储": "Downloaded, uploading to object storage"
 }

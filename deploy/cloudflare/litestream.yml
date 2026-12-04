@@ -1,0 +1,31 @@
+# Litestream 的配置（Cloudflare Containers 上：把素材库持续复制到 R2，启动时取回）。
+# 它的 S3 客户端不直连 R2，指向外面那个 Worker 里的网关（http://s3.captae，容器里发出去的请求被 Worker 接住，用 R2 绑定读写）：
+# 容器里没有任何密钥。下面那对「密钥」是随手写的，网关不看。
+
+# 平台让实例休眠时先发 SIGTERM，之后只有 5 秒左右：最后一次同步最多等 2 秒（默认是 30 秒）
+shutdown-sync-timeout: 2s
+shutdown-sync-interval: 200ms
+
+# 每天一份完整的快照，留一天（都是默认值，写出来好找）
+snapshot:
+  interval: 24h
+  retention: 24h
+
+logging:
+  level: warn
+
+dbs:
+  - path: /data/data/library.sqlite
+    replica:
+      type: s3
+      bucket: db
+      path: library
+      # 平常是 http://s3.captae；启动时取回库那一步换成 http://db-restore.captae（启动脚本设的）：
+      # Litestream 取回时要把 10 层目录各列两遍，一个接一个地问。那个地址只读，网关用一次 R2 列表回答这二十来个请求
+      endpoint: ${CAPTAE_DB_ENDPOINT}
+      region: auto
+      force-path-style: true
+      access-key-id: captae
+      secret-access-key: not-a-secret-the-gateway-does-not-check-it
+      # 每秒把新的改动传一次：不给信号的硬停最多丢最后 1 秒左右写进库的东西
+      sync-interval: 1s

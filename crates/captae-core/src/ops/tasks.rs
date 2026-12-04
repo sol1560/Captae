@@ -79,6 +79,11 @@ pub async fn cut_lines(core: &Core, lines: Vec<LineCut>) -> Result<Value> {
     let c2 = core.clone();
     let out = core
         .run_task("trim", title, Some(first), |rep| async move {
+            // 对象存储：每一句所在的素材都要先取回临时盘（第一句的 run_task 已经取了）
+            let mut held = vec![];
+            for l in lines.iter().skip(1) {
+                held.push(c2.hold_asset(l.id).await?);
+            }
             let o = crate::subtitle::cut_lines(&c2, &lines, |x| rep.pct(x)).await?;
             Ok(json!(o))
         })
@@ -104,8 +109,14 @@ pub async fn concat(core: &Core, ids: Vec<i64>) -> Result<Value> {
     let n = paths.len();
     // 任务标题先单独算好（同 subtitle）
     let title = tr!("拼接 {n} 段视频", n = n);
+    let c2 = core.clone();
     let out = core
         .run_task("concat", title, Some(first), |rep| async move {
+            // 对象存储：每一段都要先取回临时盘（第一段的 run_task 已经取了）
+            let mut held = vec![];
+            for p in paths.iter().skip(1) {
+                held.push(c2.hold(p).await?);
+            }
             let o = crate::ffmpeg::concat(&tools, &paths, None, |x| rep.pct(x)).await?;
             Ok(json!(o))
         })

@@ -14,6 +14,7 @@ Linux 在 `/usr/lib/Captae/licenses/`（AppImage 里在 `usr/lib/Captae/licenses
 | aria2 | 1.37.0 | GPL-2.0-or-later（含 OpenSSL 例外）；和 OpenSSL 3 链接的 macOS、Linux 构建按 GPL-3.0-or-later | macOS：本仓库脚本从源码编（静态链接 OpenSSL、c-ares、zlib、Expat、SQLite）；Windows：官方构建（静态链接 GMP、Expat、SQLite、zlib、c-ares、libssh2）；Linux：本仓库脚本从源码编（静态链接 OpenSSL、c-ares、zlib、Expat、SQLite） | `aria2/` |
 | yt-dlp | 2026.10.26 | 源码 Unlicense；官方打包的目录版含 GPL-3.0-or-later 组件 | 官方 `yt-dlp_macos.zip`、`yt-dlp_win.zip`、`yt-dlp_linux.zip` | `yt-dlp/` |
 | deno | 2.9.8 | MIT | 官方二进制 | `deno/` |
+| Litestream | 0.5.19 | Apache-2.0 | 官方二进制（Linux x86_64 / arm64）。只在 Cloudflare Containers 的服务器镜像里（`deploy/cloudflare/`），桌面端和别的镜像不带 | `litestream/` |
 
 另有一个不是独立程序的：**libmpv**（macOS 版，1.0 起）。它是动态库，Captae 的主程序在播放时把它加载进自己的进程（素材库里的播放器）。
 

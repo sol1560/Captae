@@ -16,6 +16,8 @@ clipboard = ["dep:clipboard-rs"]
 # 手机端、`default-features = false` 的 captae-api / captae-remote 不开。不开时 vision 模块照样在（表、队列、查询的算术都不依赖它），
 # 只是算不了向量：状态里 `available` 是假的，搜画面那一组不出现
 vision = ["dep:ort", "dep:tokenizers", "dep:image"]
+# 测试用的假 S3（storage/fake.rs）：只有别的 crate 的测试要对着它测对象存储时才开（captae-server 的 dev-dependencies），不进任何发布的程序
+fake-s3 = ["dep:axum"]
 
 [dependencies]
 anyhow.workspace = true
