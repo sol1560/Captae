@@ -84,7 +84,9 @@ enum ThisDevice {
   /// 去掉记号；词的那一头是字母或数字、外面紧挨着的又是汉字假名这类（不是空格、标点、字母）时补一个空格
   static func spaced(_ s: String) -> String {
     func latin(_ c: Character?) -> Bool { c.map { $0.isASCII && ($0.isLetter || $0.isNumber) } ?? false }
-    func wide(_ c: Character?) -> Bool { c.map { !$0.isASCII && ($0.isLetter || $0.isNumber) } ?? false }
+    // 韩文不算：助词要紧跟着前面的词（「iPhone에서」），中间不空格
+    func hangul(_ c: Character) -> Bool { c.unicodeScalars.first.map { (0xAC00...0xD7A3).contains($0.value) || (0x1100...0x11FF).contains($0.value) } ?? false }
+    func wide(_ c: Character?) -> Bool { c.map { !$0.isASCII && ($0.isLetter || $0.isNumber) && !hangul($0) } ?? false }
     let parts = s.components(separatedBy: mark)
     // 记号成对出现：奇数位上的是填进去的词
     guard parts.count >= 3, parts.count % 2 == 1 else { return parts.joined() }

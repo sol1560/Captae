@@ -74,11 +74,11 @@ struct StepTimeline: View {
 
   private func stateText(_ s: Step.State) -> String {
     switch s {
-    case .done: "已完成"
-    case .now: "正在进行"
-    case .todo: "还没开始"
-    case .err: "没有成功"
-    case .warn: "要登录或验证"
+    case .done: String(localized: "已完成")
+    case .now: String(localized: "正在进行")
+    case .todo: String(localized: "还没开始")
+    case .err: String(localized: "没有成功")
+    case .warn: String(localized: "要登录或验证")
     }
   }
 }

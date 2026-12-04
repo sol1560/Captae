@@ -561,7 +561,7 @@ private struct SavingProgress: View {
   @Environment(AppModel.self) private var model
 
   private var remaining: String {
-    progress.speed > 0 ? " · 剩余 \(Fmt.dur(total * (1 - progress.fraction) / progress.speed))" : ""
+    progress.speed > 0 ? " · " + String(localized: "剩余 \(Fmt.dur(total * (1 - progress.fraction) / progress.speed))") : ""
   }
 
   var body: some View {

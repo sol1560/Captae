@@ -17,7 +17,7 @@ struct ProgressBar: View {
   var tone: Tone = .accent
   /// 不知道总量（正在读取）：一道流光
   var indeterminate = false
-  var label = "下载进度"
+  var label = String(localized: "下载进度")
   /// 条的高度：任务卡里 4，下载条底边 2
   var height: CGFloat = 4
 
@@ -64,7 +64,7 @@ struct ProgressBar: View {
     }
     .accessibilityElement()
     .accessibilityLabel(label)
-    .accessibilityValue(indeterminate ? "正在读取" : Fmt.percent(value))
+    .accessibilityValue(indeterminate ? String(localized: "正在读取") : Fmt.percent(value))
   }
 }
 

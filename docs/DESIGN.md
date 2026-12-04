@@ -2548,7 +2548,7 @@ iPhone Duo 上灵动岛沿侧边竖着放，compact 的两半一上一下；模�
   句子里说「电脑」还是「服务器」看这一条要用到的那一台（电脑 / 服务器上的任务是它所在的那台，这台设备上的是现在选的那台）。长按菜单里有「复制错误信息」。
 - iOS 上给人看的错误文字一律用 `error.userMessage`（`CaptaeKit/ErrorText.swift`）：UniFFI 生成的 `MobileError` 自带的 `localizedDescription` 是把整个 Swift 结构打出来，不能直接放进提示。
 - iOS 的文字表：句子里要填名字的写成整句词条（`named { … }`、`ThisDevice.line { … }`），不拼半句；拿枚举原始值当键的（素材库的类型和排序、输入卡的格式、设置里的选项）编译器提取不到，
-  在文字表里标成 `manual`。`apps/ios/scripts/check-strings.py` 核对每条要翻的都有英文、占位符对得上。
+  在文字表里标成 `manual`。`apps/ios/scripts/check-strings.py` 核对每条要翻的 8 种语言都有、占位符对得上（见下面「iOS 的语言」）。
 
 **许可证全文随包发**，「设置 › 关于 › 开源许可」里点一项看全文，出处只有仓库的 `licenses/` 和 `LICENSE` 一份：
 Android 构建时把包里实际带着的那几样收进 `assets/licenses/`（`app/build.gradle.kts` 的 `collectLicenses`：引擎的 Python、yt-dlp、QuickJS、FFmpeg 和各自的 `SOURCE.md`，
@@ -2562,3 +2562,22 @@ Android 的面板和对话框的表面只吃掉点按（`swallowTaps`），不�
 **F-Droid 的元数据**在 `apps/android/app/fastlane/metadata/android/<语言>/`（`en-US`、`zh-CN`）。位置是照 fdroidserver 的规矩来的：
 构建配方里 `subdir` 写 `apps/android/app`，它就在 `<subdir>/fastlane/metadata/android/` 下找；放在别处（比如 `apps/android/fastlane/`）不认。
 更新说明的文件名是 `versionCode`，两个 ABI 的包各一个。图标由 `apps/android/scripts/render-store-icon.swift` 照自适应图标的三层画成一张 512 的方图。
+
+**iOS 的语言**（1.0 第 5 阶段 B1，2026-12-05）。和桌面端一样 8 种（`docs/I18N.md` 第 1 节），跟着系统走，App 里没有语言开关；系统「设置 › Captae › 语言」里可以单独给它选。
+- **用哪一种是系统定的**：系统按用户的首选语言顺序，在包里找第一个有 `.lproj` 目录的语言（带地区的先退到不带地区的：`es-MX` → `es`，`zh-HK`、`zh-MO` → `zh-Hant`）；
+  一个都没有时用包的开发语言（`CFBundleDevelopmentRegion`）。出处：Apple Technical Q&A QA1828「How iOS Determines the Language For Your App」、
+  `CFBundleDevelopmentRegion` 的文档（「The system uses this key as the language if it can’t locate a resource for the user’s preferred language」）。
+- **所以开发语言写英文**（`project.yml` 的 `developmentLanguage: en`，三个包的 `Info.plist` 都读 `$(DEVELOPMENT_LANGUAGE)`）：系统语言不在这 8 种里的用户看到英文。
+  以前写的是 `zh-Hans`，意大利语的用户看到的是中文。
+- **源码里的原文照旧是简体中文**，和开发语言是两回事：两份文字表（`Localizable.xcstrings`、`InfoPlist.xcstrings`）的 `sourceLanguage` 是 `zh-Hans`，
+  代码里 `String(localized: "…")`、`Text("…")` 的键就是中文。编出来 `en.lproj` 里是全部英文，`zh-Hans.lproj` 里只有键不是原文的那几条（`download.verb` 这类）；
+  简体中文的用户查不到的键显示键本身，就是原文。iOS 26.5、27.0、27.1 的模拟器上都看过：系统是简体中文时照旧是中文，没有被英文那一份抢走。
+- **某种语言缺一条时显示的是键（中文），不会退回英文**：系统选定一种语言以后只查那一种。所以 8 种语言必须条条都有，靠 `scripts/check-strings.py` 把关
+  （缺的、空的、状态不是 `translated` 的、占位符对不上的、过期的；英德西法里混着中文、韩文里混着汉字假名、繁体里漏转的简体字；多出来的第 9 种语言）。
+  Release 配置编 App 时会先跑它（`project.yml` 里 Captae 目标的「检查文字表」），有问题就停下；Debug 不拦，开发时可以先只写中文和英文。
+- **按数量变的句子**（德、西、法）用文字表的 plural variations，第一个参数是数量；有两个以上占位符的译文都写序号（`%1$lld`、`%2$@`）。
+  法文 0 和 1 都算 one 是系统的规则，和桌面端一致。中、日、韩只有一种写法。
+- **填进句子里的名字**（`named { … }`、`ThisDevice.line { … }`，`Model/Site.swift`）：名字是字母开头结尾、又紧挨着汉字或假名时两边各补一个空格；紧挨着韩文时不补，助词要贴着前面的词（「iPhone에서」）。
+  韩文的译文不在占位符后面接随前一个字变的助词（`docs/I18N.md` 第 7 节）。
+- **交给 Rust 核心的语言**用界面实际用的那一种（`Bundle.main.preferredLocalizations`，`LocalEngine.systemLanguage`、分享扩展的 `openCore`），核心给的出错说法、任务记录和界面是同一种。
+- 术语照 `docs/I18N.md` 第 8 节和桌面端各语言的词表；「照片」「文件」「灵动岛」「实时活动」这些系统的名字照 Apple 在那种语言里的叫法。新加一句的流程写在 `scripts/sync-strings.sh` 开头。

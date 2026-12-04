@@ -66,8 +66,8 @@ struct JobDetailBody: View {
 
   /// 「放进素材库」下面那行：电脑上的任务存在电脑的「影片 › Captae」，手机上的存相册或「文件」
   private var saveTo: String {
-    if item.placement == .computer { return "\(j.audio ? "音乐" : "影片") › Captae" }
-    return j.audio || model.settings.saveTo == .files ? "「文件」› Captae" : "相册"
+    if item.placement == .computer { return j.audio ? String(localized: "音乐 › Captae") : String(localized: "影片 › Captae") }
+    return j.audio || model.settings.saveTo == .files ? String(localized: "「文件」› Captae") : String(localized: "相册")
   }
 
   var body: some View {
@@ -357,7 +357,7 @@ struct JobDetailBody: View {
         Text(j.untitled ? "\(formatTo) · 读到以后再定" : "\(formatTo) · \(quality)")
           .font(.cpSecondaryMedium)
           .foregroundStyle(Palette.ink)
-        Text(item.placement == .computer ? "\(model.computerName ?? "电脑") · \(saveTo)" : saveTo)
+        Text(verbatim: item.placement == .computer ? "\(model.computerName ?? String(localized: "电脑")) · \(saveTo)" : saveTo)
           .font(.cpMeta)
           .foregroundStyle(Palette.ink3)
       }
