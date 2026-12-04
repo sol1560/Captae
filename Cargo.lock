@@ -955,6 +955,7 @@ name = "captae-mobile"
 version = "0.5.0"
 dependencies = [
  "anyhow",
+ "axum",
  "captae-core",
  "captae-remote",
  "jni 0.22.4",

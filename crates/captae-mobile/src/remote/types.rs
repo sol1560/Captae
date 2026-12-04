@@ -60,6 +60,10 @@ pub struct MobileDevice {
     /// 电脑的地址（按最近连上的排）和端口
     pub hosts: Vec<String>,
     pub port: u16,
+    /// 是自己部署的服务器（1.0）：扫服务器网页上「设置 › 手机」的二维码配的，在哪都连得上。这时 `id` 是 `srv-<服务器的编号>`，
+    /// `hosts` 只有它的主机名。界面上和电脑并列，图标和几句说明不一样（没有「同一个 Wi-Fi」这回事）
+    #[uniffi(default = false)]
+    pub server: bool,
 }
 
 /// 二维码内容解析出来的样子（扫到以后先给用户看「要连 Sol 的 MacBook Pro 吗」）
@@ -72,6 +76,9 @@ pub struct PairLinkInfo {
     pub fingerprint: String,
     /// 这台电脑已经配对过（再扫一次会换一个新令牌）
     pub known: bool,
+    /// 扫到的是服务器的二维码（1.0）：`name` 是它的主机名，`hosts` 只有这一个，`fingerprint` 是空的
+    #[uniffi(default = false)]
+    pub server: bool,
 }
 
 /// App 用 NWBrowser / NSD 发现的一个 `_captae._tcp` 服务

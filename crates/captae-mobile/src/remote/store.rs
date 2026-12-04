@@ -35,6 +35,13 @@ pub struct Computer {
     pub version: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub caps: Vec<String>,
+    /// 是自己部署的服务器，不是局域网里的电脑（1.0 第 3 阶段）。这时 `fp` 里放的不是证书指纹，是 `srv-<服务器自己的编号>`
+    /// （服务器用的是公开签发的证书，走系统的证书校验，没有指纹可钉），`hosts` 只有它的主机名
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub server: bool,
+    /// 服务器的对外地址（`https://主机[:端口]`）。电脑没有这一项
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub origin: String,
 }
 
 /// 队列里的一条（`PendingTask` 存盘的样子）
