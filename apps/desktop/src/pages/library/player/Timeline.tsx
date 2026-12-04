@@ -164,10 +164,12 @@ export function Timeline(p: TimelineProps) {
 
   /* ---------------- 指针：跳、标一段、拖两端 ---------------- */
 
-  const timeAt = (clientX: number) => {
+  /** 鼠标对着第几秒，不夹在片头片尾之间：把手挂在段的外侧，段顶着片头、片尾时把手在时间轴外面 */
+  const rawAt = (clientX: number) => {
     const r = track.current!.getBoundingClientRect();
-    return Math.max(0, Math.min(dur, from + ((clientX - r.left) / r.width) * span));
+    return from + ((clientX - r.left) / r.width) * span;
   };
+  const timeAt = (clientX: number) => Math.max(0, Math.min(dur, rawAt(clientX)));
   /** 起点：无损时落到最近的关键帧上 */
   const startAt = (s: number) => (p.lossless && video ? snapTo(keys, s) : s);
 
@@ -183,7 +185,8 @@ export function Timeline(p: TimelineProps) {
       const which = edge.dataset.edge as "start" | "end";
       const cur = segments.find((s) => s.id === id);
       p.onActive(id);
-      setDrag({ kind: "edge", id, edge: which, off: cur ? at - (which === "start" ? cur.start : cur.end) : 0 });
+      // 差距按没夹过的位置算：段顶着片尾时把手在时间轴右边外面，夹过以后差距成了 0，一拖端点又会先跳过去
+      setDrag({ kind: "edge", id, edge: which, off: cur ? rawAt(e.clientX) - (which === "start" ? cur.start : cur.end) : 0 });
       return;
     }
     if (p.edit && seg) {
@@ -222,7 +225,7 @@ export function Timeline(p: TimelineProps) {
     const cur = segments.find((s) => s.id === drag.id);
     if (!cur) return;
     // 端点 = 手现在的位置减去按下时差的那一点：1:1 跟手，没有缓动
-    const edgeAt = Math.max(0, Math.min(dur, at - drag.off));
+    const edgeAt = Math.max(0, Math.min(dur, rawAt(e.clientX) - drag.off));
     if (drag.edge === "start") {
       const s0 = Math.min(startAt(edgeAt), cur.end - 0.2);
       drawing(segments.map((s) => (s.id === cur.id ? { ...s, start: s0 } : s)));
