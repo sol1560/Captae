@@ -595,8 +595,11 @@ pub async fn trim(tools: &Toolbox, src: &Path, o: &TrimOpts, out_dir: Option<&Pa
     }
     let mut mid: Vec<String> = vec![];
     if replace.is_some() {
-        // 新声音从头开始；比画面短时补静音，比画面长时截掉
-        mid.extend(["-map", "0:v:0", "-map", "1:a:0", "-af", "apad", "-shortest"].map(String::from));
+        // 新声音从头开始；比画面短时补静音，比画面长时截掉。补静音补到正好这一段那么长、输出按这个时长截，
+        // 不用「一直补静音 + -shortest」：那种写法在有的 ffmpeg 上偶尔收不了尾，占着一个核空转、SIGTERM 也不退
+        // （2026-12-04 量的：Homebrew 的 8.0.1 上 1380 遍里 3 遍，附带的 9.0.2 上 2180 遍没碰到；这种写法两份各 2000 遍都是 0）
+        let len = info.duration.filter(|d| *d > o.start).map_or(o.end, |d| o.end.min(d)) - o.start;
+        mid.extend(["-map".into(), "0:v:0".into(), "-map".into(), "1:a:0".into(), "-af".into(), format!("apad=whole_dur={len:.3}"), "-t".into(), format!("{len:.3}")]);
     }
     if reencode_v {
         mid.extend(["-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p"].map(String::from));
