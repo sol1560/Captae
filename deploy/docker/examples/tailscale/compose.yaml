@@ -39,5 +39,7 @@ services:
     stop_grace_period: 10s
 
 volumes:
+  # 名字写死：不管这份文件放在哪个目录里，卷都叫 captae-data（备份、恢复的命令照抄就对；换一种示例来用，数据还是同一份）
   captae-data:
+    name: captae-data
   tailscale-state:

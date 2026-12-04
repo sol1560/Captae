@@ -16,7 +16,8 @@
 #   egress-proxy/       容器的出口全走一个不放行内网的代理（放在公网上时建议加）
 services:
   captae:
-    # 两种镜像：不带后缀的是默认的；带 -full 的多了语音转文字和搜画面（大 450 MB 上下）。
+    # 两种镜像：latest（或者 1.0.0 这样的版本号）是默认的；full（或者 1.0.0-full）多了语音转文字和搜画面，
+    # 下载多 110 到 150 MB、装好多 350 到 480 MB（docs/DEPLOY.md 第 6 节）。
     # 想自己从源码构建：在仓库根目录 deploy/docker/build.sh --platforms linux/amd64 --variants default，再把这里换成它打的标签
     image: ${CAPTAE_IMAGE:-ghcr.io/sol1560/captae-server:latest}
     restart: unless-stopped
@@ -47,4 +48,6 @@ services:
     # mem_limit: 768m
 
 volumes:
+  # 名字写死：不管这份文件放在哪个目录里，卷都叫 captae-data（备份、恢复的命令照抄就对；换一种示例来用，数据还是同一份）
   captae-data:
+    name: captae-data
