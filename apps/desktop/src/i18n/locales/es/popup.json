@@ -199,7 +199,7 @@
   "都在服务器上了": "Todo está en el servidor",
   "再打开一次": "Abrir otra vez",
   "在服务器的页面上点「允许」": "Haz clic en “Permitir” en la página del servidor",
-  "打开服务器的页面": "Abrir la página",
+  "打开服务器的页面": "Abrir la página del servidor",
   "断开这台服务器": "Desconectar este servidor",
   "服务器上撤销了这个浏览器的连接。要接着用，重新连接一次": "El servidor quitó este navegador. Vuelve a conectar para seguir",
   "服务器（{host}）的页面上会显示同一个配对码。两边一样才点「允许」。": "La página del servidor ({host}) muestra el mismo código de vinculación. Haz clic en “Permitir” solo si los dos coinciden.",
