@@ -1861,7 +1861,7 @@ svg { display: block; flex: none; }
 @keyframes nb-fade { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .ico[data-swap] > * { animation-name: nb-fade; }
-  .cx-ring .dot { animation: none; }
+  .cx-ring .dot { animation-play-state: paused; animation-delay: -0.4s; }
 }
 `;
   function nbIcon(style, done, fill) {

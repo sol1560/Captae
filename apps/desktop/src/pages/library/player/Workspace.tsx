@@ -19,9 +19,12 @@
 // - 剪辑时也能全屏：剪到一半想放大看一眼是常事，不该先切回「预览」。全屏时只是看，I / O、撤销重做这些不响应
 //   （时间轴看不见，改了也看不到）；退出全屏回到剪辑，段都还在。
 // - 只有视频能全屏，纯音频没有画面可铺。
-// 动效（docs/MOTION.md）：进出这一页将来照 e「右侧详情」的做法只做 120ms 透明度（键盘进来的不动）；窄窗口的浮卡照 e1 从右边滑进来。静态设计稿里都没加。
+// 动效（docs/MOTION.md 第 3 节 o）：进出这一页不做过渡（画面是原生层，没法跟着网页一起淡；侧栏的自动收起这时也是直接到位，见 shell/Window.tsx）。
+// 窄窗口里点开的那张浮卡（字幕 / 片段和导出）和素材库、下载页的详情浮卡同一组数（配方 e）：从右边滑进来 200ms --ease-out-quart，收起 150ms；
+// 位移写成整条 transform 字符串，减少动态效果时只淡入淡出。
 // 撤销、重做是键盘触发的，剪辑方案直接换成上一步的样子，不做动画。
 import { ArrowLeft01Icon, HelpCircleIcon, SubtitleIcon } from "@hugeicons/core-free-icons";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -55,6 +58,8 @@ export type WorkspaceProps = {
   onClose: () => void;
 };
 
+const EASE_OUT_QUINT = [0.23, 1, 0.32, 1] as const;
+
 export function Workspace({ a, mode, onMode, tab, onTab, at, wide, onClose }: WorkspaceProps) {
   const p = usePlayer(a, { at });
   const cues = useCues(a);
@@ -67,6 +72,8 @@ export function Workspace({ a, mode, onMode, tab, onTab, at, wide, onClose }: Wo
   const [markIn, setMarkIn] = useState<number | null>(null);
   const [help, setHelp] = useState(false);
   const [panel, setPanel] = useState(false);
+  // 浮卡的位移是 transform 字符串，不归 MotionConfig 管：减少动态效果时自己换成只淡入淡出
+  const reduce = useReducedMotion();
   const helpBtn = useRef<HTMLButtonElement>(null);
   const edit = mode === "edit";
   const video = a.type === "video";
@@ -345,11 +352,20 @@ export function Workspace({ a, mode, onMode, tab, onTab, at, wide, onClose }: Wo
           {side}
         </aside>
       ) : (
-        panel && (
-          <aside className="cp-detail float ws-detail" aria-label={edit ? t("片段和导出") : t("字幕")}>
-            {side}
-          </aside>
-        )
+        <AnimatePresence>
+          {panel && (
+            <motion.aside
+              key="panel"
+              className="cp-detail float ws-detail"
+              aria-label={edit ? t("片段和导出") : t("字幕")}
+              initial={reduce ? { opacity: 0 } : { transform: "translateX(110%)", opacity: 0 }}
+              animate={{ transform: "translateX(0%)", opacity: 1, transition: { duration: 0.2, ease: [0.165, 0.84, 0.44, 1] } }}
+              exit={reduce ? { opacity: 0, transition: { duration: 0.15, ease: EASE_OUT_QUINT } } : { transform: "translateX(110%)", opacity: 0, transition: { duration: 0.15, ease: EASE_OUT_QUINT } }}
+            >
+              {side}
+            </motion.aside>
+          )}
+        </AnimatePresence>
       )}
     </>
   );

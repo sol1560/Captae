@@ -11,9 +11,12 @@
 // 保存位置是对象存储时（server_status 的 storage.kind 是 s3）：文件传到服务器、进了素材库以后，服务器还要把它转存过去（后台任务，kind 是 store）。
 // 这一段卡片里那一行留着，进度条接着走，写「正在传到对象存储」；转存完才算传好。这时文件已经在素材库里，不能取消。
 //
-// 动效（这一步不加，将来照 docs/MOTION.md）：卡片从下边上来 200ms --ease-out-quart、收走 150ms（同插件的进度卡片，配方 l）；
-// 一行传完时进度条换成对勾用 IconSwap（100ms，配方 c7）；进度条本身是 parts 的 ProgressBar（配方 c5，匀速）。
+// 动效（docs/MOTION.md 第 3 节 q，数值和插件的进度卡片（配方 l）是同一组）：卡片从屏幕下边上来 200ms --ease-out-quart；
+// 收走 150ms --ease-out-quint，往下 8px、缩到 .95（从右下角）、淡出。位移写成整条 transform 字符串，减少动态效果时只淡入淡出。
+// 一行右边的那一颗（取消 → 对勾、再试一次 → 取消）用 IconSwap 互换（100ms，配方 c7）；进度条本身是 parts 的 ProgressBar（配方 c5，匀速）。
+// 一行传完时进度条直接拿掉、下一行的同时出来（跟着进度变的数据，不做高度动画）。
 import { Cancel01Icon, CheckmarkCircle02Icon, Download04Icon, RefreshIcon, Upload04Icon } from "@hugeicons/core-free-icons";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
@@ -23,7 +26,7 @@ import { bare, bytes, etaText } from "@/lib/format";
 import { notify } from "@/lib/notify";
 import { go } from "@/lib/route";
 import { addJob, getState, onEvent } from "@/lib/store";
-import { Icon, ProgressBar } from "@/parts";
+import { Icon, IconSwap, ProgressBar } from "@/parts";
 import { MOCK, webParam } from "./env";
 import { serverNow, size } from "./server";
 import type { UploadItem } from "./types";
@@ -299,12 +302,21 @@ export function useWebDrop(): Drag {
   return drag;
 }
 
-/** 蒙层和卡片：和桌面端同一块，文件那种的说法换成上传 */
-export function WebDropZone({ drag }: { drag: Drag }) {
+/** 蒙层和卡片：和桌面端同一块，文件那种的说法换成上传。
+ *  拖走、松手时留 120ms 淡出再卸掉，和桌面端的 DropZone 一样（配方 n；用定时器，不等 animationend：标签页在后台时浏览器可能不跑动画） */
+export function WebDropZone({ drag: now }: { drag: Drag }) {
+  const [drag, setShown] = useState<Drag>(now);
+  if (now && now !== drag) setShown(now);
+  const out = !now && !!drag;
+  useEffect(() => {
+    if (!out) return;
+    const id = window.setTimeout(() => setShown(null), 120);
+    return () => window.clearTimeout(id);
+  }, [out]);
   if (!drag) return null;
   const files = drag.kind === "files";
   return (
-    <div className="cp-drop" aria-live="polite">
+    <div className="cp-drop" data-out={out || undefined} aria-live="polite">
       <div className="cp-drop-card">
         <span className="ico">
           <Icon icon={files ? Upload04Icon : Download04Icon} size={22} />
@@ -331,7 +343,33 @@ export function UploadTray({ offset = 24 }: { offset?: number }) {
     },
     () => items,
   );
-  if (!list.length) return null;
+  // 位移写成整条 transform 字符串（交给浏览器跑）；它不归 MotionConfig 管，减少动态效果时自己换成只淡入淡出
+  const reduce = useReducedMotion();
+  return (
+    // 传完了、全部取消了：列表空了，卡片照着最后一次的样子收走（AnimatePresence 留着它上一次画的内容）
+    <AnimatePresence>
+      {list.length > 0 && (
+        <motion.section
+          key="tray"
+          className="cp glass wb-up"
+          style={{ bottom: offset }}
+          aria-label={t("上传")}
+          initial={reduce ? { opacity: 0 } : { opacity: 0, transform: "translateY(calc(100% + 20px)) scale(1)" }}
+          animate={reduce ? { opacity: 1 } : { opacity: 1, transform: "translateY(0px) scale(1)" }}
+          exit={reduce ? { opacity: 0, transition: { duration: 0.15, ease: EASE_OUT_QUINT } } : { opacity: 0, transform: "translateY(8px) scale(0.95)", transition: { duration: 0.15, ease: EASE_OUT_QUINT } }}
+          transition={{ duration: 0.2, ease: EASE_OUT_QUART }}
+        >
+          <Tray list={list} />
+        </motion.section>
+      )}
+    </AnimatePresence>
+  );
+}
+
+const EASE_OUT_QUART = [0.165, 0.84, 0.44, 1] as const;
+const EASE_OUT_QUINT = [0.23, 1, 0.32, 1] as const;
+
+function Tray({ list }: { list: UploadItem[] }) {
   const done = list.filter((x) => x.st === "done").length;
   const bad = list.filter((x) => x.st === "err").length;
   const busy = list.some((x) => x.st === "run" || x.st === "wait");
@@ -343,7 +381,7 @@ export function UploadTray({ offset = 24 }: { offset?: number }) {
   const eta = cur?.eta && cur.size > cur.sent ? Math.round((cur.eta * left) / (cur.size - cur.sent)) : null;
   const shown = list.slice(0, SHOW);
   return (
-    <section className="cp glass wb-up" style={{ bottom: offset }} aria-label={t("上传")}>
+    <>
       <header>
         <b>{busy ? t("正在上传 {done} / {total}", { done: Math.min(done + list.filter((x) => x.st === "store").length + 1, list.length), total: list.length }) : storing ? t("正在传到对象存储") : bad ? t("{n}个没传上", { n: bad }) : t("传完了")}</b>
         {busy && eta ? <span className="num">{etaText(eta)}</span> : null}
@@ -372,13 +410,16 @@ export function UploadTray({ offset = 24 }: { offset?: number }) {
               <span className="name" title={x.name}>
                 {x.name}
               </span>
-              {x.st === "done" ? (
-                <Icon icon={CheckmarkCircle02Icon} size={16} className="ok" />
-              ) : x.st === "store" ? null : x.st === "err" ? (
-                <IconButton icon={RefreshIcon} label={t("再试一次")} size="sm" onClick={() => retry(x.id)} />
-              ) : (
-                <IconButton icon={Cancel01Icon} label={t("取消上传「{name}」", { name: x.name })} size="sm" onClick={() => cancel(x.id)} />
-              )}
+              {/* 右边那一颗跟着这一行的状态换：在传、排着 → 取消；传好了 → 对勾；没传上 → 再试一次；正在转存 → 空着 */}
+              <IconSwap k={x.st === "done" ? "ok" : x.st === "store" ? "none" : x.st === "err" ? "retry" : "cancel"}>
+                {x.st === "done" ? (
+                  <Icon icon={CheckmarkCircle02Icon} size={16} className="ok" />
+                ) : x.st === "store" ? null : x.st === "err" ? (
+                  <IconButton icon={RefreshIcon} label={t("再试一次")} size="sm" onClick={() => retry(x.id)} />
+                ) : (
+                  <IconButton icon={Cancel01Icon} label={t("取消上传「{name}」", { name: x.name })} size="sm" onClick={() => cancel(x.id)} />
+                )}
+              </IconSwap>
             </div>
             {x.st === "run" && <ProgressBar p={x.sent / x.size} tick={300} label={t("上传「{name}」", { name: x.name })} />}
             {x.st === "store" && <ProgressBar p={x.stored ?? 0} tick={300} label={t("把「{name}」传到对象存储", { name: x.name })} />}
@@ -405,6 +446,6 @@ export function UploadTray({ offset = 24 }: { offset?: number }) {
         ))}
       </ul>
       {list.length > SHOW && <footer>{t("还有{n}个", { n: list.length - SHOW })}</footer>}
-    </section>
+    </>
   );
 }

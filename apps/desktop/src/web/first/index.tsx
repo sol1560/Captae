@@ -14,14 +14,33 @@
 //   approve          X1 浏览器插件来连接          st=done 允许以后
 //
 // 点按钮会照真的顺序走到下一页（认领 → 通行密钥 → 恢复码 → 代理 → 好了 → 主界面），演示里「进入主界面」是换成 ?mock&web 重新打开。
-import { MotionConfig } from "motion/react";
+//
+// 换页的动效（Shell.tsx 开头有全部的数）：这几页共用一张卡片（Frame），换页时卡片不动，里面的内容带方向地交叉淡化。
+// 旧的一页要留到淡出完，所以包一层 AnimatePresence；往后走还是往回走按下面 ORDER 里的先后算，经 custom 交给退场的那一页。
+import { AnimatePresence, MotionConfig } from "motion/react";
 import { useState, type ReactNode } from "react";
 import { MOCK, passkeyEnv } from "../env";
 import { setupPage } from "./api";
-import { Approve, Insecure, Login, LoginRecovery, Loopback, PasswordLogin, PasswordSetup } from "./Login";
+import { Approve, Approved, Insecure, Login, LoginRecovery, Loopback, PasswordLogin, PasswordSetup } from "./Login";
 import { Claim, Done, Passkey, ProxyStep, Recovery } from "./Setup";
+import { Frame } from "./Shell";
 
-export type FirstPage = "claim" | "passkey" | "recovery" | "proxy" | "done" | "login" | "login-recovery" | "insecure" | "loopback" | "password-setup" | "password-login" | "approve" | "main";
+export type FirstPage =
+  | "claim"
+  | "passkey"
+  | "recovery"
+  | "proxy"
+  | "done"
+  | "login"
+  | "login-recovery"
+  | "insecure"
+  | "loopback"
+  | "password-setup"
+  | "password-login"
+  | "approve"
+  | "approve-ok"
+  | "approve-no"
+  | "main";
 export type Go = (page: FirstPage) => void;
 
 const PAGES: Record<Exclude<FirstPage, "main">, (p: { go: Go }) => ReactNode> = {
@@ -37,12 +56,39 @@ const PAGES: Record<Exclude<FirstPage, "main">, (p: { go: Go }) => ReactNode> = 
   "password-setup": PasswordSetup,
   "password-login": PasswordLogin,
   approve: Approve,
+  // 点了「允许」「不允许」以后的那一页（从批准页走过来的；演示里 ?web=approve&st=done 是批准页自己直接画的）
+  "approve-ok": () => <Approved ok />,
+  "approve-no": () => <Approved />,
+};
+
+/** 各页的先后：换页时往后走（新的一页从右边来）还是往回走（从左边来）。同一步的几页（通行密钥和它用不了时的那几页）算一样 */
+const ORDER: Record<FirstPage, number> = {
+  claim: 0,
+  passkey: 1,
+  insecure: 1,
+  loopback: 1,
+  "password-setup": 1,
+  recovery: 2,
+  proxy: 3,
+  done: 4,
+  login: 0,
+  "login-recovery": 1,
+  "password-login": 1,
+  approve: 0,
+  "approve-ok": 1,
+  "approve-no": 1,
+  main: 9,
 };
 
 export const isFirstPage = (p: string): p is Exclude<FirstPage, "main"> => p in PAGES;
 
 export function FirstRun({ page }: { page: Exclude<FirstPage, "main"> }) {
   const [cur, setCur] = useState<FirstPage>(page);
+  const [dir, setDir] = useState(1);
+  const show = (next: FirstPage) => {
+    setDir(ORDER[next] < ORDER[cur] ? -1 : 1);
+    setCur(next);
+  };
   const go: Go = (next) => {
     if (next === "main" && !MOCK) {
       // 登录好了：整页重新打开，服务器这时才给主界面的文件。浏览器插件来连接的（/connect）回到原来的地址，接着问「允许吗」
@@ -58,16 +104,20 @@ export function FirstRun({ page }: { page: Exclude<FirstPage, "main"> }) {
     }
     // 认领以后该设通行密钥了：这个地址下浏览器不给用的话，换成说明页
     if (next === "passkey") {
-      if (!MOCK) return setCur(setupPage());
+      if (!MOCK) return show(setupPage());
       const env = passkeyEnv();
-      if (env !== "ok") return setCur(env);
+      if (env !== "ok") return show(env);
     }
-    setCur(next);
+    show(next);
   };
   const Page = PAGES[cur === "main" ? "login" : cur];
   return (
     <MotionConfig reducedMotion="user">
-      <Page key={cur} go={go} />
+      <Frame dir={dir}>
+        <AnimatePresence initial={false} custom={dir}>
+          <Page key={cur} go={go} />
+        </AnimatePresence>
+      </Frame>
     </MotionConfig>
   );
 }

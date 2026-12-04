@@ -1,6 +1,6 @@
 /* 网页版（1.0 设计稿 D2）自己的样式。颜色、圆角、投影都用 theme.css 的变量；卡片、要点、一行状态用 theme.css 和 onboarding.css 里现成的 .cp-ob*。
  * 这里只写：登录前那几页的页面外壳和手机上的排法、几块新内容（恢复码、三条路、可点的地址）、主界面里网页版才有的几块。
- * 这一步是静态设计稿，没有新加动效；将来要加的地方写在各组件开头的注释里。 */
+ * 动效的数值和出处写在各段注释里（「配方 p」「配方 q」= docs/MOTION.md 第 3 节对应的小节）。 */
 
 /* ================= 登录前的几页 ================= */
 
@@ -62,6 +62,61 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+/* 卡片进场：打开页面时一次，opacity + scale .98→1，200ms ease-out-quint，和上手引导的卡片同一组数（配方 p、i；关键帧在 onboarding.css）。
+   换页时卡片是同一张（first/Shell.tsx 的 Frame），不会重播。手机上卡片铺满整屏、就是页面本身，不做进场（见下面「手机」一段） */
+.wb-card {
+  animation: cp-ob-in 200ms var(--ease-out-quint);
+}
+@media (prefers-reduced-motion: reduce) {
+  .wb-card {
+    animation-name: cp-ob-fade;
+  }
+}
+/* 换页（配方 p）：头图的透明度由 Frame 里的 Motion 管，这里把 onboarding.css 给上手引导写的那几条透明度过渡关掉（两边一起管会打架）。
+   头图压矮的那几页（存恢复码、这个地址用不了通行密钥）：头图的高度和片段的位置 270ms 跟过去，和卡片内容的高度同一组数。
+   动的是高度：一张卡片、里面两三个小件，换页才有一次（docs/MOTION.md 第 4 节同类的取舍） */
+.wb-card .cp-ob-art {
+  transition: height 270ms var(--ease-height);
+}
+.wb-card .cp-ob-art > img[data-on] {
+  transition: none;
+}
+.wb-card .cp-ob-art > .cp-ob-scene[data-on] {
+  transition: transform 270ms var(--ease-height);
+  transition-delay: 0s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wb-card .cp-ob-art,
+  .wb-card .cp-ob-art > .cp-ob-scene[data-on] {
+    transition: none;
+  }
+}
+/* 装内容的那一层（Frame）：平时跟着内容的高度走，装不下时自己滚；换页的那一下由 Frame 把高度从上一页的动到这一页的。
+   里面是这一页的内容（.wb-body）；退场的那一页脱开布局叠在原处淡出（不占位置，新的一页同时进来），这期间不出滚动条 */
+.wb-card .wb-flip {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.wb-card .wb-flip[data-flip] {
+  overflow: hidden;
+}
+.wb-flip-in {
+  position: relative;
+}
+.wb-card .wb-flip .wb-body {
+  flex: none;
+  min-height: auto;
+  overflow: visible;
+}
+.wb-card .wb-flip .wb-body[data-leaving] {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+}
 /* 标题：上手引导的标题字号（24px、600） */
 .wb-body > h1 {
   margin: 0;
@@ -102,6 +157,12 @@
   letter-spacing: 0.06em;
 }
 
+/* 一行状态里标题和说明会互换（StatusRow 的 k）时，它们外面多了两层：标题的样子照 onboarding.css 的 .cp-ob-do .txt > b 再写一遍 */
+.wb-status .txt b {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+}
 /* 一行状态：说明最多两行；错误色也只上在小图标上 */
 .wb-status .sub[data-tone="err"] > svg {
   color: var(--err);
@@ -487,6 +548,8 @@
     height: 100%;
     border-radius: 0;
     box-shadow: none;
+    /* 铺满整屏的卡片就是页面本身：不做进场 */
+    animation: none;
   }
   .wb-card .cp-ob-art,
   .wb-card[data-art="low"] .cp-ob-art {
@@ -708,10 +771,12 @@
 }
 
 /* ---------------- 右下角的上传卡（浮在内容上：玻璃） ---------------- */
+/* 进出场在 Upload.tsx（配方 q）：从屏幕下边上来 200ms，收走时往右下角缩一点 150ms */
 .wb-up {
   position: fixed;
   right: 24px;
   z-index: 55;
+  transform-origin: bottom right;
   width: 332px;
   padding: 6px 6px 8px;
   border-radius: var(--r-xl);
@@ -768,8 +833,11 @@
   font-weight: 520;
   color: var(--ink);
 }
-.wb-up .row > svg.ok {
+/* 右边那一颗外面包着 IconSwap 的两层：不让它被长文件名挤扁 */
+.wb-up .row > span:last-child {
   flex: none;
+}
+.wb-up .row svg.ok {
   margin-right: 8px;
   color: var(--ok);
 }

@@ -71,6 +71,7 @@ export function Login({ go }: { go: Go }) {
     >
       {st === "failed" ? (
         <StatusRow
+          k="failed"
           icon={FingerPrintIcon}
           title={t("没有登录成功")}
           tone="warn"
@@ -78,6 +79,7 @@ export function Login({ go }: { go: Go }) {
         />
       ) : (
         <StatusRow
+          k={st}
           icon={FingerPrintIcon}
           title={st === "wait" ? t("正在等你确认") : t("这台服务器只有主人能进")}
           sub={st === "wait" ? t("在浏览器弹出的窗口里确认。没看到的话，看看是不是被别的窗口挡住了") : t("点「用通行密钥登录」以后浏览器会弹出窗口，用指纹、面容或屏幕锁确认")}
@@ -380,8 +382,7 @@ export function PasswordLogin({ go }: { go: Go }) {
 
 /** 插件里填了这台服务器的地址以后跳到这一页（已经登录过）：问一句让不让它连。
  *  这个网址谁都能拼一个发给主人（带着他自己的挑战值），所以页面上显示一个配对码，和主人自己的插件面板上那个一样才点「允许」（服务器 ext.rs 的说明） */
-export function Approve() {
-  const [st, setSt] = useState<"ask" | "ok" | "no">(WEB_ST === "done" ? "ok" : WEB_ST === "denied" ? "no" : "ask");
+export function Approve({ go }: { go: Go }) {
   const x = connecting();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -399,28 +400,20 @@ export function Approve() {
     setBusy(true);
     const r = await approveExtension();
     setBusy(false);
-    if (r.ok) setSt("ok");
+    // 允许了、没允许：换到结果那一页（换页，卡片里的内容交叉淡化；见 index.tsx）
+    if (r.ok) go("approve-ok");
     else setErr(r.message);
   };
   const deny = () => {
     void denyExtension();
-    setSt("no");
+    go("approve-no");
   };
+  // 演示里直接看结果（?web=approve&st=done、st=denied）
+  if (WEB_ST === "done" || WEB_ST === "denied") return <Approved ok={WEB_ST === "done"} />;
   if (code === null)
     return (
       <Shell art={WEB_ART.extension} title={t("这个连接请求不完整")} lead={t("这一页要从 Captae 插件里打开。回到插件面板，再点一次「连接」。")}>
         <StatusRow icon={BrowserIcon} title={t("没有连接任何浏览器")} tone="warn" sub={t("这个网址里缺了插件带来的那一段，不是从插件里打开的，或者被截断了")} />
-      </Shell>
-    );
-  if (st !== "ask")
-    return (
-      <Shell art={WEB_ART.extension} title={st === "ok" ? t("插件连上了") : t("没有让它连接")} lead={st === "ok" ? t("可以关掉这个标签页，回到刚才的网页接着用。") : t("可以关掉这个标签页。想连的话，在插件里再点一次「连接」。")}>
-        <StatusRow
-          icon={BrowserIcon}
-          title={t("{os} 上的 {browser}", x)}
-          tone={st === "ok" ? "ok" : undefined}
-          sub={st === "ok" ? t("已经连到 {host}。在「设置」里随时能撤销", { host: serverHost() }) : t("这个浏览器的插件没有拿到任何权限")}
-        />
       </Shell>
     );
   return (
@@ -450,6 +443,7 @@ export function Approve() {
       {/* 配对码放在「哪个浏览器」这一行的右边（不另起一块：卡片不变高，矮窗口里不用滚就看得到）。
           别人发来的链接、自己没有发起的连接，插件面板上没有这个码，或者是另一个 */}
       <StatusRow
+        k={err ? "err" : "ask"}
         icon={BrowserIcon}
         title={t("{os} 上的 {browser}", x)}
         tone={err ? "err" : undefined}
@@ -462,6 +456,21 @@ export function Approve() {
             </code>
           </span>
         }
+      />
+    </Shell>
+  );
+}
+
+/** 点了「允许」（ok）或者「不允许」以后的那一页 */
+export function Approved({ ok }: { ok?: boolean }) {
+  const x = connecting();
+  return (
+    <Shell art={WEB_ART.extension} title={ok ? t("插件连上了") : t("没有让它连接")} lead={ok ? t("可以关掉这个标签页，回到刚才的网页接着用。") : t("可以关掉这个标签页。想连的话，在插件里再点一次「连接」。")}>
+      <StatusRow
+        icon={BrowserIcon}
+        title={t("{os} 上的 {browser}", x)}
+        tone={ok ? "ok" : undefined}
+        sub={ok ? t("已经连到 {host}。在「设置」里随时能撤销", { host: serverHost() }) : t("这个浏览器的插件没有拿到任何权限")}
       />
     </Shell>
   );

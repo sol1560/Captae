@@ -57,6 +57,16 @@ export function Window() {
   useEffect(() => {
     if (!bigView) setBigSide(false);
   }, [bigView]);
+  // 进、出放大后的预览带来的这一下收起和放回不带过渡（data-snap，theme.css）：进出那一页本身不做过渡（docs/MOTION.md 第 3 节 o），
+  // 出来多半是按 Esc（键盘触发的不动）；侧栏要是照常用 250ms 变宽，画面那一块（原生层）就得跟着走 250ms，实测途中会错开几帧。
+  // 放大期间用户自己点侧栏按钮的那一下照常有过渡。标记留到这一次画完以后再拿掉（用定时器：窗口被挡住时 requestAnimationFrame 不来）
+  const [snapFor, setSnapFor] = useState(bigView);
+  const snap = snapFor !== bigView;
+  useEffect(() => {
+    if (!snap) return;
+    const id = window.setTimeout(() => setSnapFor(bigView), 80);
+    return () => window.clearTimeout(id);
+  }, [snap, bigView]);
 
   const collapsed = narrow ? !sideOpen : bigView ? !bigSide : sideOff;
   const toggle = () => {
@@ -146,7 +156,7 @@ export function Window() {
   // 弹窗和提示条放在网格外面：它们不是版面的一格（Sonner 的外框是普通元素，放进网格会多出一行）
   return (
     <>
-      <div className="cp cp-window" data-side={collapsed ? "off" : "on"} data-narrow={narrow || undefined}>
+      <div className="cp cp-window" data-side={collapsed ? "off" : "on"} data-narrow={narrow || undefined} data-snap={snap || undefined}>
         {/* Windows、Linux：窗口最上面一条，放「收起 / 展开侧栏」和窗口按钮（主窗口无边框，系统不画标题栏） */}
         {!isMac && !WEB && <TitleBar collapsed={collapsed} onToggle={toggle} />}
         <Sidebar onToggle={toggle} />

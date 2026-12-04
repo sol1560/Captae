@@ -2149,6 +2149,13 @@ button {
   visibility: hidden;
   transition: visibility 0s linear 250ms;
 }
+/* 进、出放大后的预览带来的那一下收起和放回：直接到位，不带过渡（shell/Window.tsx 的 data-snap；配方 o：进出那一页不做过渡，
+   出来多半是按 Esc；画面是原生层，侧栏慢慢变宽它就得跟着走）。用户自己点侧栏按钮的照常 250ms */
+.cp-window[data-snap],
+.cp-window[data-snap] .cp-topbar,
+.cp-window[data-snap][data-side="off"]:not([data-narrow]) .cp-side {
+  transition: none;
+}
 .cp-side-scroll {
   flex: 1;
   min-height: 0;
