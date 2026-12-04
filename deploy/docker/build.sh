@@ -15,10 +15,13 @@
 #   --platforms <列表>   默认 linux/amd64,linux/arm64
 #   --variants <列表>    默认 default,full
 #   --push               推到仓库（不给就是装进本机）
-#   --latest             只和 --push 一起用：再打 latest（default）和 full（full）两个标签
+#   --latest             只和 --push 或 --merge 一起用：再打 latest（default）和 full（full）两个标签
 #   --digests <目录>     只和 --push 一起用：不打标签、按摘要推（一个架构一台机器分开构建时用），摘要写进这个目录，之后用 --merge 合成清单
+#                        （要 docker-container 驱动的构建器：docker buildx create --name captae --driver docker-container --use；
+#                        Docker 自带的那个构建器不会按摘要推）
 #   --merge <目录>       把 --digests 攒下的摘要合成多架构的清单并打标签（不构建）
 # 环境变量 CARGO_MIRROR、NPM_REGISTRY：crates.io、npm 的镜像源，原样传给构建（正式的构建不设）。
+# 环境变量 CAPTAE_BUILDX_ARGS：另外给 docker buildx build 的参数（比如工作流里的 --cache-from / --cache-to）。
 #
 # 另一个架构的 sidecars 一段在模拟器里跑（要编 aria2）：Apple Silicon 上构建 amd64 第一次要十分钟上下，之后有缓存。
 # 不想等模拟器：一个架构一台机器各自 --push --digests，最后 --merge（工作流就是这样做的）。
@@ -43,7 +46,7 @@ while [[ $# -gt 0 ]]; do
     --latest) LATEST=1; shift ;;
     --digests) DIGESTS="$2"; shift 2 ;;
     --merge) MERGE="$2"; shift 2 ;;
-    -h | --help) sed -n '2,25p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,28p' "$0"; exit 0 ;;
     *) echo "不认识的选项：$1（--help 看用法）" >&2; exit 2 ;;
   esac
 done
@@ -52,8 +55,8 @@ if [[ -z "$VERSION" ]]; then
   [[ -n "$VERSION" ]] || { echo "读不到根 Cargo.toml 里的版本号，用 --version 给" >&2; exit 1; }
 fi
 REVISION="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || true)"
-if [[ ($LATEST == 1 || -n "$DIGESTS") && $PUSH == 0 ]]; then
-  echo "--latest、--digests 只和 --push 一起用" >&2
+if [[ -n "$DIGESTS" && $PUSH == 0 ]] || [[ $LATEST == 1 && $PUSH == 0 && -z "$MERGE" ]]; then
+  echo "--digests 只和 --push 一起用；--latest 只和 --push 或 --merge 一起用" >&2
   exit 2
 fi
 
@@ -83,7 +86,7 @@ if [[ -n "$MERGE" ]]; then
     done
     args=()
     while read -r t; do args+=(-t "$t"); done < <(tags_of "$v")
-    echo "合清单 $v：${refs[*]}"
+    echo "合清单 ${v}：${refs[*]}"
     docker buildx imagetools create "${args[@]}" "${refs[@]}"
   done
   exit 0
@@ -101,7 +104,8 @@ build() { # build <变体> <平台列表> <输出的参数…>
   )
   [[ -n "${CARGO_MIRROR:-}" ]] && args+=(--build-arg "CARGO_MIRROR=$CARGO_MIRROR")
   [[ -n "${NPM_REGISTRY:-}" ]] && args+=(--build-arg "NPM_REGISTRY=$NPM_REGISTRY")
-  docker buildx build "${args[@]}" "$@" "$ROOT"
+  # shellcheck disable=SC2086
+  docker buildx build "${args[@]}" ${CAPTAE_BUILDX_ARGS:-} "$@" "$ROOT"
 }
 
 for v in "${VARIANT_LIST[@]}"; do
@@ -111,12 +115,16 @@ for v in "${VARIANT_LIST[@]}"; do
     for p in "${PLATFORM_LIST[@]}"; do
       arch="${p##*/}"
       echo "== 构建并按摘要推 $v $p"
-      build "$v" "$p" --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true" --iidfile "$DIGESTS/$v-$arch.digest"
+      build "$v" "$p" --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true" --metadata-file "$DIGESTS/$v-$arch.json"
+      # 推上去的那份清单的摘要（containerimage.digest）
+      sed -n 's/.*"containerimage\.digest": *"\(sha256:[0-9a-f]*\)".*/\1/p' "$DIGESTS/$v-$arch.json" | head -1 > "$DIGESTS/$v-$arch.digest"
+      [[ -s "$DIGESTS/$v-$arch.digest" ]] || { echo "没读到 $v $p 推上去的摘要（$DIGESTS/$v-$arch.json）" >&2; exit 1; }
+      echo "   $(cat "$DIGESTS/$v-$arch.digest")"
     done
   elif [[ $PUSH == 1 ]]; then
     args=()
     while read -r t; do args+=(-t "$t"); done < <(tags_of "$v")
-    echo "== 构建并推 $v（$PLATFORMS）：$(tags_of "$v" | tr '\n' ' ')"
+    echo "== 构建并推 ${v}（${PLATFORMS}）：$(tags_of "$v" | tr '\n' ' ')"
     build "$v" "$PLATFORMS" "${args[@]}" --push
   else
     # 装进本机：经典的镜像存储一次只装得进一个架构，所以一个架构一个标签

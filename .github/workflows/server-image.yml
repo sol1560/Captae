@@ -1,0 +1,106 @@
+# 构建并发布 Captae 服务器（自己部署的网页版）的镜像：amd64、arm64 两个架构，default、full 两种变体。只能手动运行。
+#   两个架构各在自己架构的机器上构建（不用模拟器：模拟器里编 aria2 要十分钟以上），按摘要推上去；
+#   最后一个任务把两个架构合成多架构的清单并打标签：<镜像>:<版本>、<镜像>:<版本>-full，勾了「latest」再打 <镜像>:latest、<镜像>:full。
+# 构建都在仓库里的脚本里做（deploy/docker/build.sh，本机也是这一条命令），这里只准备环境和登录。
+# 发到 GitHub 的容器仓库（ghcr.io/<仓库主人>/captae-server）。第一次发完以后包默认是私有的，要到包的设置里改成公开，
+# 部署文档和 Railway、Cloudflare 的模板里写的镜像地址才拉得到。
+# 发版的顺序：先发镜像，再发桌面端的 latest.json（服务器查新版读的是那份清单，镜像还没发就会提示一个拉不到的新版）。
+name: Server image
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 从哪个标签或提交构建（比如 v1.0.0），留空就是运行时选的分支
+        required: false
+        default: ''
+      version:
+        description: 镜像的版本号（比如 1.0.0），留空就读 Cargo.toml 里的
+        required: false
+        default: ''
+      latest:
+        description: 同时打 latest（default 变体）和 full（full 变体）两个标签
+        type: boolean
+        default: false
+
+# 用到的 Actions 都钉在提交号上（后面的注释是当时对应的版本），手填的值经环境变量交给脚本、不直接拼进命令。
+# packages: write 是往 ghcr.io 推镜像要的
+permissions:
+  contents: read
+  packages: write
+
+env:
+  # ghcr.io 的镜像名要全小写：仓库主人的名字在下面的步骤里转
+  REGISTRY: ghcr.io
+  IMAGE_NAME: captae-server
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: 构建两种变体并按摘要推上去
+        env:
+          OWNER: ${{ github.repository_owner }}
+          VERSION: ${{ inputs.version }}
+          ARCH: ${{ matrix.arch }}
+          # 构建缓存放在 GitHub 的缓存里，按架构分开（aria2 的编译结果在里面，下次不用重编）
+          CAPTAE_BUILDX_ARGS: --cache-from type=gha,scope=server-${{ matrix.arch }} --cache-to type=gha,scope=server-${{ matrix.arch }},mode=max
+        run: |
+          image="$REGISTRY/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/$IMAGE_NAME"
+          args=(--image "$image" --platforms "linux/$ARCH" --push --digests "$RUNNER_TEMP/digests")
+          if [ -n "$VERSION" ]; then args+=(--version "$VERSION"); fi
+          deploy/docker/build.sh "${args[@]}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: digests-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*.digest
+          if-no-files-found: error
+          retention-days: 1
+
+  manifest:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digests-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: 合成多架构的清单并打标签
+        env:
+          OWNER: ${{ github.repository_owner }}
+          VERSION: ${{ inputs.version }}
+          LATEST: ${{ inputs.latest }}
+        run: |
+          image="$REGISTRY/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/$IMAGE_NAME"
+          args=(--image "$image" --merge "$RUNNER_TEMP/digests")
+          if [ -n "$VERSION" ]; then args+=(--version "$VERSION"); fi
+          if [ "$LATEST" = "true" ]; then args+=(--latest); fi
+          deploy/docker/build.sh "${args[@]}"
+          docker buildx imagetools inspect "$image:$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" || true
