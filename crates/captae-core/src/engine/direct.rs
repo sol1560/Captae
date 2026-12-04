@@ -27,6 +27,9 @@ use tokio::io::AsyncWriteExt;
 /// 网络断了最多接着试几次（和 aria2 的 `--max-tries=5` 一样），每次隔 2 秒。有进展就重新数
 const TRIES: u32 = 5;
 const RETRY_WAIT: Duration = Duration::from_secs(2);
+/// 对方连上了却一直不发数据（不回响应头，或者发到一半停住）等多久算断了：和 aria2c 的 `--timeout` 默认值一样。
+/// 客户端只有连接超时（15 秒，`net.rs`），没有这一条的话任务会一直停在「下载中」，不报错也不重试
+const STALL: Duration = Duration::from_secs(60);
 /// 进度最多每 250 毫秒报一次（每次报都会推一个任务事件给界面）
 const TICK: Duration = Duration::from_millis(250);
 /// 多路：最多几路；每一路至少多大；文件至少多大才分。测试里用小的（现做的测试片只有几百 KB）
@@ -35,6 +38,29 @@ const PART_MIN: u64 = if cfg!(test) { 16 * 1024 } else { 2 * 1024 * 1024 };
 const MULTI_MIN: u64 = if cfg!(test) { 64 * 1024 } else { 8 * 1024 * 1024 };
 /// 多路时各路下到了哪，多久往标记里记一次
 const MARK_EVERY: Duration = Duration::from_secs(1);
+
+/// 这个地址等数据最多等多久。测试里假网站的 `/stuck.mp4` 那一条用 1 秒；别的照 60 秒（有的测试故意让连接停着等暂停）
+fn stall_for(url: &str) -> Duration {
+    if cfg!(test) && url.contains("/stuck.mp4") {
+        Duration::from_secs(1)
+    } else {
+        STALL
+    }
+}
+
+/// 等到点了还没有数据：算一次网络错误（说法和别的读超时一样，「网络不稳定，连接超时了」），照断线的路隔一会儿接着要
+fn stalled(url: &str) -> crate::errors::Failure {
+    crate::errors::classify(&format!("no data for {} seconds: the read operation timed out", stall_for(url).as_secs()), url)
+}
+
+/// 发请求、等响应头，最多等 [`stall_for`]
+async fn send(r: reqwest::RequestBuilder, url: &str) -> std::result::Result<reqwest::Response, crate::errors::Failure> {
+    match tokio::time::timeout(stall_for(url), r.send()).await {
+        Ok(Ok(resp)) => Ok(resp),
+        Ok(Err(e)) => Err(crate::errors::from_reqwest(&e, url)),
+        Err(_) => Err(stalled(url)),
+    }
+}
 
 /// 标记文件里记的东西
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
@@ -232,10 +258,9 @@ pub async fn run(ctx: &Ctx, url: &str, target: &Path) -> Result<Output> {
                 r = r.header(reqwest::header::IF_RANGE, v);
             }
         }
-        let resp = match r.send().await {
+        let resp = match send(r, url).await {
             Ok(r) => r,
-            Err(e) => {
-                let f = crate::errors::from_reqwest(&e, url);
+            Err(f) => {
                 fails += 1;
                 if !matches!(f.code, crate::errors::ErrorCode::Network) || fails > TRIES {
                     return Err(f.into());
@@ -279,8 +304,16 @@ pub async fn run(ctx: &Ctx, url: &str, target: &Path) -> Result<Output> {
         let start = got;
         let mut last = Instant::now() - TICK;
         let mut stream = resp.bytes_stream();
-        let mut broke: Option<reqwest::Error> = None;
-        while let Some(chunk) = stream.next().await {
+        let mut broke: Option<crate::errors::Failure> = None;
+        loop {
+            let chunk = match tokio::time::timeout(stall_for(url), stream.next()).await {
+                Ok(Some(c)) => c,
+                Ok(None) => break,
+                Err(_) => {
+                    broke = Some(stalled(url));
+                    break;
+                }
+            };
             match chunk {
                 Ok(b) => {
                     file.write_all(&b).await.map_err(io_err)?;
@@ -295,7 +328,7 @@ pub async fn run(ctx: &Ctx, url: &str, target: &Path) -> Result<Output> {
                     }
                 }
                 Err(e) => {
-                    broke = Some(e);
+                    broke = Some(crate::errors::from_reqwest(&e, url));
                     break;
                 }
             }
@@ -314,7 +347,7 @@ pub async fn run(ctx: &Ctx, url: &str, target: &Path) -> Result<Output> {
         fails += 1;
         if fails > TRIES {
             return Err(match broke {
-                Some(e) => crate::errors::from_reqwest(&e, url).into(),
+                Some(f) => f.into(),
                 None => anyhow::anyhow!("{}", crate::tr!("服务器没把文件发完")),
             });
         }
@@ -347,7 +380,7 @@ fn request(ctx: &Ctx, url: &str, req: &crate::AddRequest, jar: &crate::login::Ja
 /// 问一下服务器认不认 Range（`bytes=0-0`）：回 206 并且说得出总大小，就回（总大小、ETag、Last-Modified）。
 /// 别的情况（不认、连不上、要登录……）都回 None：照原来的一路去下，该报什么错由那一路报
 async fn ask_range(ctx: &Ctx, url: &str, req: &crate::AddRequest, jar: &crate::login::Jar) -> Option<(u64, Option<String>, Option<String>)> {
-    let resp = request(ctx, url, req, jar).header(reqwest::header::RANGE, "bytes=0-0").send().await.ok()?;
+    let resp = send(request(ctx, url, req, jar).header(reqwest::header::RANGE, "bytes=0-0"), url).await.ok()?;
     if resp.status().as_u16() != 206 {
         return None;
     }
@@ -433,10 +466,9 @@ async fn one_part(ctx: &Ctx, url: &str, target: &Path, p: Part, got: &std::sync:
         if let Some(v) = validator {
             r = r.header(reqwest::header::IF_RANGE, v);
         }
-        let resp = match r.send().await {
+        let resp = match send(r, url).await {
             Ok(r) => r,
-            Err(e) => {
-                let f = crate::errors::from_reqwest(&e, url);
+            Err(f) => {
                 fails += 1;
                 if !matches!(f.code, crate::errors::ErrorCode::Network) || fails > TRIES {
                     return Err(f.into());
@@ -458,10 +490,10 @@ async fn one_part(ctx: &Ctx, url: &str, target: &Path, p: Part, got: &std::sync:
         let before = done;
         let mut left = p.len() - done;
         let mut stream = resp.bytes_stream();
-        let mut broke: Option<reqwest::Error> = None;
+        let mut broke: Option<crate::errors::Failure> = None;
         while left > 0 {
-            match stream.next().await {
-                Some(Ok(b)) => {
+            match tokio::time::timeout(stall_for(url), stream.next()).await {
+                Ok(Some(Ok(b))) => {
                     // 多给的不要（不写到下一路的地方去）
                     let n = (b.len() as u64).min(left) as usize;
                     file.write_all(&b[..n]).await.map_err(io_err)?;
@@ -470,11 +502,15 @@ async fn one_part(ctx: &Ctx, url: &str, target: &Path, p: Part, got: &std::sync:
                     left -= n as u64;
                     got.fetch_add(n as u64, Ordering::SeqCst);
                 }
-                Some(Err(e)) => {
-                    broke = Some(e);
+                Ok(Some(Err(e))) => {
+                    broke = Some(crate::errors::from_reqwest(&e, url));
                     break;
                 }
-                None => break,
+                Ok(None) => break,
+                Err(_) => {
+                    broke = Some(stalled(url));
+                    break;
+                }
             }
         }
         if left == 0 {
@@ -487,7 +523,7 @@ async fn one_part(ctx: &Ctx, url: &str, target: &Path, p: Part, got: &std::sync:
         fails += 1;
         if fails > TRIES {
             return Err(match broke {
-                Some(e) => crate::errors::from_reqwest(&e, url).into(),
+                Some(f) => f.into(),
                 None => anyhow::anyhow!("{}", crate::tr!("服务器没把文件发完")),
             });
         }
@@ -544,6 +580,7 @@ mod tests {
     /// - `/plain.mp4` 不认 Range，总是回整个文件；
     /// - `/flaky.mp4` 认 Range，但每一段第一次要的时候只发一半就断开；
     /// - `/picky.mp4` 问的时候（bytes=0-0）认 Range，真的分段来要时回 503（不让同时连几路），不带 Range 来要就给整个文件；
+    /// - `/stuck.mp4` 说好给这么多，只发一半就停住不动（连接不断）：不带 Range 的每次都这样；带 Range 的，同一个结尾的那一段只卡第一次；
     /// - `/gated.mp4` 认 Range；闸门（返回的第三样）关着时，不是从头开始的那几段只发 1000 个字节就停住不动，开了才发全
     async fn site(body: Vec<u8>) -> (std::net::SocketAddr, Seen, Arc<tokio::sync::watch::Sender<bool>>) {
         use axum::body::Body;
@@ -557,15 +594,34 @@ mod tests {
             async move {
                 let path = uri.path().to_string();
                 let range_h = headers.get(header::RANGE).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
-                let first_time = {
+                let (first_time, first_end) = {
                     let mut g = log.lock().unwrap();
                     let first = !g.iter().any(|(p, r)| *p == path && *r == range_h);
+                    // 这个文件里，结尾和这次一样的一段以前要过没有（/stuck.mp4 用）
+                    let end = |r: &str| r.rsplit('-').next().unwrap_or("").to_string();
+                    let first_end = !g.iter().any(|(p, r)| *p == path && !r.is_empty() && r != "bytes=0-0" && end(r) == end(&range_h));
                     g.push((path.clone(), range_h.clone()));
-                    first
+                    (first, first_end)
                 };
                 let n = body.len();
                 let whole = || ([(header::CONTENT_TYPE, "video/mp4")], body.as_ref().clone()).into_response();
                 let range = range_h.strip_prefix("bytes=").and_then(|v| v.split_once('-')).and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.parse::<usize>().ok().unwrap_or(n - 1).min(n - 1))));
+                if path == "/stuck.mp4" {
+                    let cut = match range {
+                        None => Some((0, n - 1, StatusCode::OK)),
+                        Some((a, b)) if b > a && first_end => Some((a, b, StatusCode::PARTIAL_CONTENT)),
+                        _ => None,
+                    };
+                    if let Some((a, b, st)) = cut {
+                        let half = body[a..a + (b - a) / 2].to_vec();
+                        let mut head = vec![(header::CONTENT_TYPE, "video/mp4".to_string()), (header::ETAG, "\"v1\"".to_string()), (header::CONTENT_LENGTH, (b - a + 1).to_string())];
+                        if st == StatusCode::PARTIAL_CONTENT {
+                            head.push((header::CONTENT_RANGE, format!("bytes {a}-{b}/{n}")));
+                        }
+                        let chunks = futures_util::stream::once(async move { Ok::<_, std::io::Error>(half) }).chain(futures_util::stream::pending());
+                        return (st, axum::response::AppendHeaders(head), Body::from_stream(chunks)).into_response();
+                    }
+                }
                 let (a, b) = match (path.as_str(), range) {
                     ("/plain.mp4", _) | (_, None) => return whole(),
                     ("/picky.mp4", Some((_, b))) if b != 0 => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
@@ -704,6 +760,49 @@ mod tests {
         let j = run_job(&core, format!("http://127.0.0.1:{port}/ranged.mp4")).await;
         assert_eq!(j.state, JobState::Failed);
         assert_eq!(seen.lock().unwrap().len(), before, "被拦的任务一个请求都不该到小网站");
+    }
+
+    /// 对方连上了、发到一半就停住不动（连接不断）：等到点自己断开，从停住的地方接着要，最后一个字节不差。
+    /// 一路的（不带 Range 的那一次和接着要的第一次各卡一回）和分几路的（每一路卡一回）都走一遍。
+    /// 没有这个限时的时候任务会一直停在「下载中」（12-04 archive.org 的一个节点就是这样）
+    #[tokio::test]
+    async fn stalled_connections_are_dropped_and_picked_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let Some(body) = clip(dir.path()) else {
+            eprintln!("没有 ffmpeg（或者不带 libx264），跳过");
+            return;
+        };
+        let (addr, seen, _gate) = site(body.clone()).await;
+        let port = addr.port();
+        crate::net::test_dns::set("pub-stuck.captae.test", &["127.0.0.1"], true);
+        let paths = Paths::portable(&dir.path().join("home"));
+        paths.ensure().unwrap();
+        let core = Core::open_server(Options { paths, sidecar_dir: None, restore: false }, Arc::new(crate::tools::DesktopRunner)).await.unwrap();
+        let ff = crate::tools::which("ffmpeg").unwrap().display().to_string();
+        let ranged = |from: usize| -> Vec<String> { seen.lock().unwrap()[from..].iter().filter(|(p, r)| p == "/stuck.mp4" && !r.is_empty()).map(|(_, r)| r.clone()).collect() };
+        let same = |j: &crate::Job| std::fs::read(j.path.as_ref().unwrap()).unwrap() == body;
+        let f = stalled(&format!("http://pub-stuck.captae.test:{port}/stuck.mp4"));
+        assert_eq!((f.code, f.code.action()), (crate::errors::ErrorCode::Network, "retry"), "等不到数据算网络问题：{}", f.message);
+
+        // ---- 一路：不带 Range 的那一次只来一半就停住；接着要剩下的，第一次又只来一半，再要一次才给全
+        core.patch_settings(&serde_json::json!({"autoUpdate": false, "proxyMode": "none", "ffmpegPath": ff, "threads": 1})).unwrap();
+        let t0 = Instant::now();
+        let j = run_job(&core, format!("http://pub-stuck.captae.test:{port}/stuck.mp4?one")).await;
+        assert_eq!(j.state, JobState::Done, "{:?} {:?}", j.fail, j.log);
+        assert!(same(&j), "停住过再接上的文件和原来的不一样");
+        let r = ranged(0);
+        assert!(r.len() == 2 && r.iter().all(|x| x.ends_with('-') && x != "bytes=0-"), "接着要了两次，都是从停住的地方起：{r:?}");
+        assert!(t0.elapsed() >= Duration::from_secs(2), "等过两回限时");
+
+        // ---- 分几路：每一路第一次只来一半就停住，各自断开、从停住的地方接着要
+        core.patch_settings(&serde_json::json!({"threads": 16})).unwrap();
+        let before = seen.lock().unwrap().len();
+        let j = run_job(&core, format!("http://pub-stuck.captae.test:{port}/stuck.mp4")).await;
+        assert_eq!(j.state, JobState::Done, "{:?} {:?}", j.fail, j.log);
+        assert!(same(&j), "分几路、停住过再接上的文件和原来的不一样");
+        let n = split(body.len() as u64, 8).len();
+        let r = ranged(before);
+        assert_eq!(r.len(), 1 + 2 * n, "问一次，每一路要了两次：{r:?}");
     }
 
     /// 分几路下到一半暂停，再继续：各路从标记里记的地方接着要，已经下完的那一路不重下，下到的文件一个字节不差
