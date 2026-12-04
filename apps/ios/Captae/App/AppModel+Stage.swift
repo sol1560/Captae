@@ -151,7 +151,7 @@ extension AppModel {
       } catch is CancellationError {
         // 换了别的素材
       } catch {
-        if ref.same(stage.prepFor) { stage.prep = .failed(error.localizedDescription) }
+        if ref.same(stage.prepFor) { stage.prep = .failed(error.userMessage) }
       }
     }
   }
@@ -365,7 +365,7 @@ extension AppModel {
       do {
         _ = try await hub.remoteExportCancel(device: device, task: task)
       } catch {
-        notice = AppNotice(title: String(localized: "没能取消"), text: error.localizedDescription)
+        notice = AppNotice(title: String(localized: "没能取消"), text: error.userMessage)
       }
     }
   }

@@ -1,5 +1,7 @@
 package app.captae.glass.overlay
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -104,3 +106,10 @@ class AnchorState {
 fun rememberAnchorState(): AnchorState = remember { AnchorState() }
 
 fun Modifier.anchor(state: AnchorState): Modifier = onGloballyPositioned { state.coordinates = it }
+
+/**
+ 面板、对话框的表面：点在空白处不要穿到底下那层「点外面关闭」上。
+ 只吃掉点按，不用 `clickable {}`：`clickable` 会把整块表面变成一个「可点」的读屏落点，还把里面所有不可点的文字
+ （标题、分组名、说明）并进它一个节点里，TalkBack 念出来是一长串，标题和说明各自落不到。
+ */
+fun Modifier.swallowTaps(): Modifier = pointerInput(Unit) { detectTapGestures { } }

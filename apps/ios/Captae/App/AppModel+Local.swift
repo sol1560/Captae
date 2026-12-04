@@ -51,8 +51,8 @@ extension AppModel {
       let info = core.info()
       Self.log.info("核心 \(info.version, privacy: .public) 平台 \(info.platform, privacy: .public) 语言 \(info.language, privacy: .public) 证书 \(info.tls, privacy: .public)")
     } catch {
-      coreError = error.localizedDescription
-      Self.log.error("打开核心失败：\(error.localizedDescription, privacy: .public)")
+      coreError = error.userMessage
+      Self.log.error("打开核心失败：\(error.userMessage, privacy: .public)")
       return
     }
     background.onExpire = { [weak self] in self?.pauseForInterruption() }
@@ -195,7 +195,7 @@ extension AppModel {
         } catch MobileError.Failed(let f) where f.code == "unsupported_here" {
           return true
         } catch {
-          failures.append(error.localizedDescription)
+          failures.append(error.userMessage)
           return false
         }
       }
@@ -219,7 +219,7 @@ extension AppModel {
           try await sendToComputer(url: p.pageURL ?? p.url, title: p.title, quality: p.quality, audioOnly: p.audioOnly)
           outbox = Outbox.update { $0.removeAll { $0.id == p.id } }
         } catch {
-          notice = AppNotice(title: String(localized: "没能发到电脑"), text: error.localizedDescription)
+          notice = AppNotice(title: String(localized: "没能发到电脑"), text: error.userMessage)
           break
         }
       }
@@ -294,7 +294,7 @@ extension AppModel {
           guard try await sendToComputer(url: item.job.url, title: item.job.untitled ? nil : item.job.title, quality: nil, audioOnly: item.job.audio) else { return }
           if item.hold == nil { try? core?.action(id: item.job.id, action: item.job.state.isActive ? .cancel : .remove) } else { dropPending(item) }
         } catch {
-          notice = AppNotice(title: String(localized: "没能发到电脑"), text: error.localizedDescription)
+          notice = AppNotice(title: String(localized: "没能发到电脑"), text: error.userMessage)
         }
       }
       return
@@ -307,7 +307,8 @@ extension AppModel {
       switch action {
       case .cancel: dropPending(item)
       case .copyLink: UIPasteboard.general.string = item.job.url
-      case .note: openPairing()
+      // 只能在电脑上下的那一条：配对着就发过去，没配对去配对
+      case .note: if note(for: item)?.act == .handOver { perform(.moveToComputer, on: item) } else { openPairing() }
       default: break
       }
       return
@@ -334,15 +335,19 @@ extension AppModel {
         break
       case .copyLink:
         UIPasteboard.general.string = j.url
+      case .copyError:
+        UIPasteboard.general.string = j.fail?.raw.isEmpty == false ? j.fail?.raw : j.fail?.message
       case .note:
-        switch j.failAction {
-        case .login, .verify, .useComputer, .useExtension: openPairing()
-        case .copyError: UIPasteboard.general.string = j.fail?.raw.isEmpty == false ? j.fail?.raw : j.fail?.message
-        default: try core.action(id: j.id, action: .retry)
+        // 按钮上写的是什么就做什么：说明、按钮、动作都出自 JobText.note
+        switch note(for: item)?.act {
+        case .retry: try core.action(id: j.id, action: .retry)
+        case .handOver: perform(.moveToComputer, on: item)
+        case .pair: openPairing()
+        case nil: break
         }
       }
     } catch {
-      notice = AppNotice(title: String(localized: "没能完成"), text: error.localizedDescription)
+      notice = AppNotice(title: String(localized: "没能完成"), text: error.userMessage)
     }
   }
 
@@ -351,7 +356,7 @@ extension AppModel {
     if let device = item.device, let hub {
       Task {
         do { _ = try await hub.remoteChooseEntries(device: device, id: item.job.id, ids: entryIDs) } catch {
-          notice = AppNotice(title: String(localized: "没能完成"), text: error.localizedDescription)
+          notice = AppNotice(title: String(localized: "没能完成"), text: error.userMessage)
         }
       }
       return
@@ -360,7 +365,7 @@ extension AppModel {
     do {
       for j in try core.chooseEntries(id: item.job.id, ids: entryIDs) { apply(.job(j)) }
     } catch {
-      notice = AppNotice(title: String(localized: "没能完成"), text: error.localizedDescription)
+      notice = AppNotice(title: String(localized: "没能完成"), text: error.userMessage)
     }
   }
 
@@ -491,7 +496,7 @@ extension AppModel {
       if searchSelection?.asset.id == asset.id, searchSelection?.source == .phone { searchSelection = nil }
       if stage.current?.asset.id == asset.id, stage.current?.source == .phone { stage.stop() }
     } catch {
-      notice = AppNotice(title: String(localized: "没能删掉"), text: error.localizedDescription)
+      notice = AppNotice(title: String(localized: "没能删掉"), text: error.userMessage)
     }
   }
 
@@ -527,7 +532,7 @@ extension AppModel {
     do {
       _ = try core.setSettings(s: s)
     } catch {
-      notice = AppNotice(title: String(localized: "设置没能保存"), text: error.localizedDescription)
+      notice = AppNotice(title: String(localized: "设置没能保存"), text: error.userMessage)
     }
   }
 }

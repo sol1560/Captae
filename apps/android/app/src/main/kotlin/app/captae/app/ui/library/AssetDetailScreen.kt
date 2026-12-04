@@ -85,6 +85,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import app.captae.app.model.Asset
 import app.captae.app.ui.parts.Thumb
@@ -396,9 +397,16 @@ private fun Info(a: Asset) {
     a.downloadedAt.takeIf { it.isNotEmpty() }?.let { str(R.string.asset_when) to it },
     a.location.takeIf { it.isNotEmpty() }?.let { str(R.string.asset_where) to it },
   )
+  // 标签那一列按最宽的那个标签量：中文两三个字是 64，英文的 Resolution、Downloaded 要宽些（定死 64 时从词中间折成两行），
+  // 系统字号放大也跟着；最多 140，再长的才折行
+  val measurer = rememberTextMeasurer()
+  val density = LocalDensity.current
+  val labelWidth = remember(rows, density.density, density.fontScale) {
+    with(density) { rows.maxOf { measurer.measure(it.first, CaptaeType.subheadline, maxLines = 1).size.width }.toDp() + 1.dp }.coerceIn(64.dp, 140.dp)
+  }
   GroupedSection(header = str(R.string.asset_info)) {
     Column(Modifier.padding(vertical = 8.dp)) {
-      for ((k, v) in rows) InfoRow(k, v, link = k == src && a.url.isNotEmpty())
+      for ((k, v) in rows) InfoRow(k, v, link = k == src && a.url.isNotEmpty(), labelWidth = labelWidth)
     }
   }
 }

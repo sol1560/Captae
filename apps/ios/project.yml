@@ -16,6 +16,12 @@ options:
     iOS: "26.0"
   developmentLanguage: zh-Hans
   createIntermediateGroups: true
+# 版本号（MARKETING_VERSION、CURRENT_PROJECT_VERSION）不写在这里：跟着仓库根 Cargo.toml 的 [workspace.package] version 走，
+# 由 scripts/mobile/version.sh 写成 target/mobile/CaptaeVersion.xcconfig（build-rust-ios.sh 每次顺手写一遍）。
+# 这个文件不入库，所以要先跑过 build-rust-ios.sh（或者 scripts/mobile/version.sh ios）再 xcodegen generate。
+configFiles:
+  Debug: ../../target/mobile/CaptaeVersion.xcconfig
+  Release: ../../target/mobile/CaptaeVersion.xcconfig
 settings:
   base:
     DEVELOPMENT_TEAM: ZA795Q8H86
@@ -25,8 +31,6 @@ settings:
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
     SWIFT_APPROACHABLE_CONCURRENCY: YES
     SWIFT_STRICT_CONCURRENCY: complete
-    MARKETING_VERSION: "0.3.0"
-    CURRENT_PROJECT_VERSION: "1"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
     # 编译时导出字符串字面量（.stringsdata），scripts/sync-strings.sh 用它更新 Localizable.xcstrings
@@ -57,6 +61,12 @@ targets:
           [ -f "$root/target/mobile/swift/captae_mobile.swift" ] || missing="$missing target/mobile/swift/captae_mobile.swift"
           if [ -n "$missing" ]; then
             echo "error: 缺少 Rust 核心的生成物：$missing。先在仓库根目录运行 scripts/mobile/build-rust-ios.sh，再 cd apps/ios && xcodegen generate"
+            exit 1
+          fi
+          # 版本号跟着仓库根 Cargo.toml 走：这次编译用的数（来自 target/mobile/CaptaeVersion.xcconfig）和 Cargo.toml 对不上就停下
+          want="$("$root/scripts/mobile/version.sh")" || exit 1
+          if [ "$MARKETING_VERSION" != "$want" ]; then
+            echo "error: App 的版本号是「$MARKETING_VERSION」，仓库根 Cargo.toml 里是「$want」。先运行 scripts/mobile/version.sh ios，再编一次"
             exit 1
           fi
     settings:
@@ -90,6 +100,13 @@ targets:
         buildPhase: resources
       - path: Captae/Resources/SITE-ICONS-CREDITS.md
         buildPhase: resources
+      # 出处只有仓库根那一份：Captae 自己的许可证（AGPL-3.0）、Rust 核心的依赖清单（scripts/gen-licenses.py 生成，文末附着许可证原文）
+      - path: ../../LICENSE
+        buildPhase: resources
+        group: Captae/Resources/Licenses
+      - path: ../../licenses/rust-crates-mobile.md
+        buildPhase: resources
+        group: Captae/Resources/Licenses
     dependencies:
       - target: CaptaeKit
         embed: true
@@ -114,7 +131,11 @@ targets:
         # 1.0：放开横屏，加 iPad（四个方向都支持，才能进多窗口和台前调度）。iPhone Duo 的内屏不理会这里声明的方向
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
-        ITSAppUsesNonExemptEncryption: false
+        # 出口合规（ITSAppUsesNonExemptEncryption）故意不写在这里。照实际情况：Rust 核心自己带着一套 TLS（rustls + ring）和配对用的 SPAKE2，
+        # 都是标准算法，但不是 Apple 系统里的那一套。Apple 的表（App Store Connect 帮助「Export compliance documentation for encryption」）里这属于
+        # 「industry standard algorithm, not provided within the Apple operating system」：在法国的 App Store 上架要交法国的加密申报，别的地区不用交文件。
+        # 写 false 等于声明「不用交任何文件」，只在不上法国区时才成立，所以先不写：每次上传时 App Store Connect 会问一遍，照当时的上架地区答。
+        # 定下来以后（不上法国区 → false；交了申报拿到编号 → true 加 ITSEncryptionExportComplianceCode）再写回来。docs/DESIGN.md 18.10。
         # 下载进度的 Live Activity（CaptaeLive 扩展画，App 更新）
         NSSupportsLiveActivities: true
         # 字体：Geist / Geist Mono（OFL 1.1，Vercel 官方 release v1.9.2 的静态字重）；中文交给系统苹方
@@ -127,7 +148,8 @@ targets:
           - GeistMono-Medium.ttf
           - GeistMono-SemiBold.ttf
         # 配对：扫电脑上的二维码；同一个 Wi-Fi 里找电脑（计划 5.3「系统权限」）
-        NSCameraUsageDescription: 扫电脑上 Captae「设置 › 手机」里的二维码，和电脑配对。
+        # 这三句权限说明的英文在 Captae/Resources/InfoPlist.xcstrings（键就是这里的键名），改了这里的中文要一起改那边
+        NSCameraUsageDescription: 扫电脑上 Captae「设置 › 手机」里的二维码，或者你自己的 Captae 服务器网页上的二维码，用来配对。
         NSLocalNetworkUsageDescription: 在同一个 Wi-Fi 里找到你电脑上的 Captae，把下载交给它、看它的素材库。
         NSBonjourServices: [_captae._tcp]
         # 保存（计划 5.4）：视频、图片存进相册只要「添加」权限；声音存「文件」› Captae（App 的 Documents 在「文件」里能看到）
@@ -150,7 +172,7 @@ targets:
       configs:
         Release:
           # 演示用的开放电影剧照、用剧照做的那段演示片子只在 Debug 里（演示路由也只在 Debug 编进去）
-          EXCLUDED_SOURCE_FILE_NAMES: "Demo.xcassets demo-clip.mp4"
+          EXCLUDED_SOURCE_FILE_NAMES: "Demo.xcassets demo-clip.mp4 DEMO-CREDITS.md"
 
   CaptaeShare:
     type: app-extension

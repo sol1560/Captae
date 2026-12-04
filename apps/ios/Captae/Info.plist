@@ -24,8 +24,6 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
-	<key>ITSAppUsesNonExemptEncryption</key>
-	<false/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>NSBonjourServices</key>
@@ -33,7 +31,7 @@
 		<string>_captae._tcp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>扫电脑上 Captae「设置 › 手机」里的二维码，和电脑配对。</string>
+	<string>扫电脑上 Captae「设置 › 手机」里的二维码，或者你自己的 Captae 服务器网页上的二维码，用来配对。</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>在同一个 Wi-Fi 里找到你电脑上的 Captae，把下载交给它、看它的素材库。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

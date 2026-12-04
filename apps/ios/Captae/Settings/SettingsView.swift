@@ -40,7 +40,7 @@ struct SettingsView: View {
     @Bindable var model = model
       Section {
         Picker("存到", selection: $model.settings.saveTo) {
-          ForEach(PhoneSettings.SaveTo.allCases) { Text($0.rawValue).tag($0) }
+          ForEach(PhoneSettings.SaveTo.allCases) { Text(LocalizedStringKey($0.rawValue)).tag($0) }
         }
         // 默认清晰度、格式只对网页链接有用（直链、M3U8 照原样下）
         Picker("默认清晰度", selection: $model.settings.quality) {
@@ -86,7 +86,7 @@ struct SettingsView: View {
 
       Section {
         Picker("代理", selection: $model.settings.proxy) {
-          ForEach(PhoneSettings.Proxy.allCases) { Text($0.rawValue).tag($0) }
+          ForEach(PhoneSettings.Proxy.allCases) { Text(LocalizedStringKey($0.rawValue)).tag($0) }
         }
         if model.settings.proxy == .manual {
           TextField("代理地址", text: $model.settings.proxyURL, prompt: Text("http://127.0.0.1:7890"))
@@ -98,7 +98,7 @@ struct SettingsView: View {
       } header: {
         Text("网络").font(.cpMeta)
       } footer: {
-        Text(verbatim: model.settings.proxy == .manual ? "要写成 协议://地址:端口，比如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080" : "不经过代理，直接连接。交给电脑下的不受这里影响")
+        Text(verbatim: proxyFooter)
           .font(.cpMeta)
       }
 
@@ -113,6 +113,22 @@ struct SettingsView: View {
       } header: {
         Text("关于").font(.cpMeta)
       }
+  }
+
+  /// 「网络」底下那句。这里的代理管的是这台设备自己发出去的请求：自己下载、连自己部署的服务器（经公网）；
+  /// 连局域网里的电脑不走代理；交给电脑、服务器下的，用的是它们自己的网络。配了哪种就说哪种
+  private var proxyFooter: String {
+    let servers = model.computers.contains { $0.kind == .server }
+    let computers = model.computers.contains { $0.kind == .computer }
+    if model.settings.proxy == .manual {
+      let format = String(localized: "要写成 协议://地址:端口，比如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080")
+      return servers ? format + String(localized: "。连服务器也走这个代理") : format
+    }
+    switch (computers, servers) {
+    case (_, false): return String(localized: "不经过代理，直接连接。交给电脑下的不受这里影响")
+    case (false, true): return String(localized: "不经过代理，直接连接，连服务器也是。交给服务器下的用服务器自己的网络")
+    case (true, true): return String(localized: "不经过代理，直接连接，连服务器也是。交给电脑、服务器下的用它们自己的网络")
+    }
   }
 
   private var appVersion: String {

@@ -4,6 +4,7 @@
 # 产物：
 #   target/mobile/CaptaeCore.xcframework   真机（aarch64-apple-ios）和 Apple 芯片模拟器（aarch64-apple-ios-sim）两份静态库 + C 头文件和 modulemap
 #   target/mobile/swift/captae_mobile.swift  UniFFI 生成的 Swift 绑定，放进 Xcode 工程一起编
+#   target/mobile/CaptaeVersion.xcconfig     App 的版本号（跟着仓库根 Cargo.toml 走，scripts/mobile/version.sh）
 #
 # 用法：scripts/mobile/build-rust-ios.sh [--debug]
 #   默认用 Cargo.toml 里的 mobile 配置（LTO、去符号、按大小优化），编译时去掉本机路径（common.sh）
@@ -64,8 +65,12 @@ xcodebuild -create-xcframework \
   -library "$LIB_SIM" -headers "$OUT/ios-headers" \
   -output "$OUT/CaptaeCore.xcframework" >/dev/null
 
+# 版本号：Xcode 读不了 Cargo.toml，写成一份 xcconfig 给工程用（scripts/mobile/version.sh）
+"$ROOT/scripts/mobile/version.sh" ios >/dev/null
+
 echo "完成："
 echo "  $OUT/CaptaeCore.xcframework"
+echo "  $OUT/CaptaeVersion.xcconfig（版本 $("$ROOT/scripts/mobile/version.sh")）"
 ls "$OUT/swift/" | sed "s|^|  $OUT/swift/|"
 echo "静态库大小（链接进 App 时没用到的会被去掉，App 里实际占的小得多）："
 mobile_size "$LIB_DEVICE"

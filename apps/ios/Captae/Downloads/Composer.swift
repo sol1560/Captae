@@ -24,6 +24,8 @@ enum FormatChoice: String, CaseIterable, Identifiable {
 
   /// 显示用的名字（进本地化）
   var title: LocalizedStringKey { LocalizedStringKey(rawValue) }
+  /// 同一个名字，已经译好的字符串：放进只收 String 的部件、拼进别的句子时用（直接用 rawValue 的话英文界面里是中文）
+  var label: String { String(localized: String.LocalizationValue(rawValue)) }
 }
 
 struct ComposerCard: View {
@@ -84,7 +86,7 @@ struct ComposerCard: View {
 
       if let site = redirectedSite {
         Label {
-          Text(verbatim: cjk("", site, String(localized: "的视频在电脑上下")))
+          Text(verbatim: named(site) { String(localized: "\($0)的视频在电脑上下") })
         } icon: {
           Image(systemName: "laptopcomputer")
         }
@@ -158,7 +160,7 @@ struct ComposerCard: View {
         Button {
           target = .computer
         } label: {
-          Label(cjk("发到", computer.name), systemImage: target == .computer ? "checkmark" : computer.icon)
+          Label(named(computer.name) { String(localized: "发到\($0)") }, systemImage: target == .computer ? "checkmark" : computer.icon)
           if !computer.online { Text(verbatim: computer.queueHint) }
         }
       }
@@ -166,7 +168,7 @@ struct ComposerCard: View {
         target = .phone
         redirectedSite = nil
       } label: {
-        Label(cjk("在", model.phoneLabel, "上下"), systemImage: target == .phone ? "checkmark" : model.deviceIcon)
+        Label(named(model.phoneName) { String(localized: "在这台\($0)上下") }, systemImage: target == .phone ? "checkmark" : model.deviceIcon)
       }
     } label: {
       // 放得下就写全「发到 Sol 的 MacBook Pro」；放不下换成电脑图标 + 名字；再不行截掉名字末尾
@@ -180,7 +182,7 @@ struct ComposerCard: View {
   }
 
   private var targetText: String {
-    target == .computer ? (model.computer.map { cjk("发到", $0.name) } ?? "") : cjk("在", model.phoneLabel, "上下")
+    target == .computer ? (model.computer.map { c in named(c.name) { String(localized: "发到\($0)") } } ?? "") : named(model.phoneName) { String(localized: "在这台\($0)上下") }
   }
 
   private var targetName: String {
@@ -211,10 +213,10 @@ struct ComposerCard: View {
         }
       }
     } label: {
-      Chip(icon: nil, text: format.rawValue)
+      Chip(icon: nil, text: format.label)
         .fixedSize()
     }
-    .accessibilityLabel(Text("保存成 \(format.rawValue)"))
+    .accessibilityLabel(Text("保存成 \(format.label)"))
   }
 
   private var sendButton: some View {
@@ -421,7 +423,7 @@ struct ComposerSheet: View {
       } catch MobileError.Failed(let f) {
         phase = .failed(Failure(f))
       } catch {
-        phase = .failed(Failure(code: .unknown, message: error.localizedDescription))
+        phase = .failed(Failure(code: .unknown, message: error.userMessage))
       }
     }
   }
@@ -466,7 +468,7 @@ struct ReadingCard: View {
             .layoutPriority(1)
           elapsed
           Spacer(minLength: 8)
-          Text(verbatim: target == .computer ? cjk("发到", model.computerName ?? "") : cjk("在", model.phoneLabel, "上下"))
+          Text(verbatim: target == .computer ? named(model.computerName ?? "") { String(localized: "发到\($0)") } : named(model.phoneName) { String(localized: "在这台\($0)上下") })
             .font(.cpSmall)
             .foregroundStyle(Palette.ink3)
             .lineLimit(1)

@@ -139,7 +139,7 @@ struct JobDetailBody: View {
 
   /// 标题下面一行：网站 · 在哪台设备（「哔哩哔哩 · 这台 iPhone」「YouTube · Sol 的 MacBook Pro」）
   private var whereLine: String {
-    let device = item.placement == .computer ? (model.computerName ?? String(localized: "电脑")) : model.phoneLabel
+    let device = item.placement == .computer ? (model.peer(of: item)?.name ?? String(localized: "电脑")) : model.phoneLabel
     return item.export != nil ? device : "\(j.siteName) · \(device)"
   }
 
@@ -216,7 +216,7 @@ struct JobDetailBody: View {
 
   @ViewBuilder
   private var note: some View {
-    if let info = JobText.note(for: item, computer: model.computerName) {
+    if let info = model.note(for: item) {
       StatusRow(tone: info.tone, icon: info.icon, title: info.title, hint: info.hint, stacked: info.stacked) {
         if let label = info.label {
           Button(label) { act(.note) }
@@ -376,9 +376,9 @@ struct JobDetailBody: View {
   }
 
   private var quality: String {
-    if j.isHLS { return j.vars.indices.contains(choice) ? j.vars[choice].p : "最清晰" }
+    if j.isHLS { return j.vars.indices.contains(choice) ? j.vars[choice].p : String(localized: "最清晰") }
     let parts = j.fmt.components(separatedBy: " · ")
-    return parts.count > 1 ? parts[1] : "原画质"
+    return parts.count > 1 ? parts[1] : String(localized: "原画质")
   }
 
   private func section<Content: View>(_ title: LocalizedStringKey, @ViewBuilder content: () -> Content) -> some View {

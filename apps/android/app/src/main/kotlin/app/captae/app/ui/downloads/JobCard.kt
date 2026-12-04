@@ -96,10 +96,10 @@ import app.captae.glass.theme.weight
  会变的数字都用等宽数字，不做动画。还没读到标题时标题是网址：最多两行，用等宽字（大字号时不挤坏）；元信息可以换行。
  */
 @Composable
-fun JobCard(item: DownloadItem, macName: String?, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+fun JobCard(item: DownloadItem, macName: String?, onOpen: () -> Unit, modifier: Modifier = Modifier, server: Boolean = false) {
   val j = item.job
   val view = viewOf(j)
-  val menu = jobMenu(item, view)
+  val menu = jobMenu(item, view, server)
   val actions = LocalJobActions.current
   Card(modifier.fillMaxWidth().contextMenu(menu), onClick = onOpen, padding = 12.dp) {
     Row {
@@ -163,14 +163,14 @@ fun JobCard(item: DownloadItem, macName: String?, onOpen: () -> Unit, modifier: 
       label = "jobBlock",
     ) { v ->
       // AnimatedContent 的内容放在 Box 里：状态块自己是一列，要包一层 Column，不然几行叠在一起
-      Column(Modifier.fillMaxWidth().then(if (reduced) Modifier else swapBlur())) { JobBlock(item, if (v.group() == view.group()) view else v, macName, onOpen) }
+      Column(Modifier.fillMaxWidth().then(if (reduced) Modifier else swapBlur())) { JobBlock(item, if (v.group() == view.group()) view else v, macName, server, onOpen) }
     }
   }
 }
 
 /** 卡片下半截：按状态换内容 */
 @Composable
-private fun JobBlock(item: DownloadItem, view: JobView, macName: String?, onOpen: () -> Unit) {
+private fun JobBlock(item: DownloadItem, view: JobView, macName: String?, server: Boolean, onOpen: () -> Unit) {
   val j = item.job
   val num = CaptaeType.footnote.monospacedDigit()
   val actions = LocalJobActions.current
@@ -246,8 +246,8 @@ private fun JobBlock(item: DownloadItem, view: JobView, macName: String?, onOpen
       }
     }
     JobView.Login, JobView.Verify, JobView.Fail -> {
-      val info = failInfo(item, macName)
-      StatusLine(info.title, info.tone, info.sf, Modifier.fillMaxWidth(), action = info.action, onAction = { actions.failAction(item) })
+      val info = failInfo(item, macName, server)
+      StatusLine(info.title, info.tone, info.sf, Modifier.fillMaxWidth(), action = info.action, onAction = { actions.failAction(item, info.act) })
     }
     JobView.Done -> Text(str(R.string.job_done, mb(j.size)), style = num, color = Palette.ink3)
   }
@@ -258,7 +258,7 @@ private fun JobBlock(item: DownloadItem, view: JobView, macName: String?, onOpen
  取消写全「取消下载」，录直播时「取消录制」（BRIEF 2.8 第 3 条，同桌面端）。出错的任务没有暂停，「取消」换成「移除」。
  */
 @Composable
-private fun jobMenu(item: DownloadItem, view: JobView): List<MenuSection> {
+private fun jobMenu(item: DownloadItem, view: JobView, server: Boolean): List<MenuSection> {
   val actions = LocalJobActions.current
   val first = buildList {
     if (item.pendingId != null) {} else when (view) {
@@ -268,9 +268,12 @@ private fun jobMenu(item: DownloadItem, view: JobView): List<MenuSection> {
       else -> if (item.job.recording) add(MenuAction(str(R.string.job_stop_record), Sym.stop) { actions.act(item, JobOp.Stop) })
       else add(MenuAction(str(R.string.job_pause), Sym.pauseFill) { actions.act(item, JobOp.Pause) })
     }
-    if (item.where == Where.Phone) add(MenuAction(str(R.string.ctx_on_mac), Sym.laptopcomputer) { actions.moveTo(item) })
+    if (item.where == Where.Phone) add(MenuAction(str(if (server) R.string.ctx_on_server else R.string.ctx_on_mac), if (server) Sym.serverRack else Sym.laptopcomputer) { actions.moveTo(item) })
     else add(MenuAction(str(R.string.ctx_on_phone), Sym.iphone) { actions.moveTo(item) })
     add(MenuAction(str(R.string.ctx_copy_link), Sym.link) { actions.copyLink(item) })
+    if (item.job.fail != null && (view == JobView.Login || view == JobView.Verify || view == JobView.Fail)) {
+      add(MenuAction(str(R.string.ctx_copy_error), Sym.docOnDoc) { actions.copyError(item) })
+    }
   }
   val failed = view == JobView.Login || view == JobView.Verify || view == JobView.Fail || view == JobView.Done
   return listOf(

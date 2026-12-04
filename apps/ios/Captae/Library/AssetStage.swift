@@ -48,6 +48,7 @@ private struct StageEmpty: View {
 }
 
 private struct StageContent: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   var ref: AssetRef
 
   @Environment(AppModel.self) private var model
@@ -121,7 +122,7 @@ private struct StageContent: View {
     }
     // 这条素材的逐句字幕：电脑上的向电脑要，这台设备上的读自己的素材库
     .task(id: model.key(ref)) { await model.loadCues(ref) }
-    .confirmationDialog(cjk("从这台", model.deviceNoun, "上删掉？"), isPresented: $confirmDelete, titleVisibility: .visible) {
+    .confirmationDialog(ThisDevice.line { String(localized: "从这台\($0)上删掉？") }, isPresented: $confirmDelete, titleVisibility: .visible) {
       Button("删除", role: .destructive) {
         model.deleteAsset(asset)
         model.librarySelection = nil
@@ -234,7 +235,8 @@ private struct StageContent: View {
         .font(.cpMeta)
         .monospacedDigit()
         .foregroundStyle(Palette.ink3)
-        .lineLimit(1)
+        // 辅助功能的大字号下一行只剩「本地 · M…」，给到三行
+        .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
       Spacer(minLength: 8)
       if model.canEdit(ref) {
         // 剪辑：标出几段、按字幕删几句（Edit/EditView.swift）。导出交给电脑或服务器，本机素材在本机导出。
@@ -312,7 +314,7 @@ private struct StageContent: View {
         SavingProgress(progress: p, total: Double(asset.bytes) / 1_000_000) { model.cancelSave(asset.id) }
       } else if model.isSavedToPhone(asset.id) {
         // 7 天内存到过（RemoteHub 的记录）：再存一次的按钮留着，但先说清楚已经存过
-        Label(cjk("已存到", model.deviceNoun), systemImage: "checkmark.circle.fill")
+        Label(ThisDevice.line { String(localized: "已存到\($0)") }, systemImage: "checkmark.circle.fill")
           .font(.cpSecondaryMedium)
           .foregroundStyle(Palette.ok)
           .frame(maxWidth: .infinity)
@@ -326,7 +328,7 @@ private struct StageContent: View {
             model.saveToPhone(asset, from: model.deviceID(of: ref))
           }
         } label: {
-          Label(cjk("存到", model.deviceNoun), systemImage: "arrow.down.to.line")
+          Label(ThisDevice.line { String(localized: "存到\($0)") }, systemImage: "arrow.down.to.line")
         }
         .buttonStyle(.primaryWide)
         .disabled(!model.online(ref) && !model.isDemo)
@@ -565,7 +567,7 @@ private struct SavingProgress: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 9) {
       HStack(alignment: .firstTextBaseline) {
-        Text(verbatim: cjk("正在存到", model.deviceNoun))
+        Text(verbatim: ThisDevice.line { String(localized: "正在存到\($0)") })
           .font(.cpBodyMedium)
           .foregroundStyle(Palette.ink)
         Spacer(minLength: 8)

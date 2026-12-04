@@ -210,6 +210,7 @@ extension View {
       switch route {
       case .settings: SettingsView()
       case .about: AboutView()
+      case let .license(title, file): LicenseTextView(title: title, file: file)
       case let .edit(ref): EditView(ref: ref)
       }
     }

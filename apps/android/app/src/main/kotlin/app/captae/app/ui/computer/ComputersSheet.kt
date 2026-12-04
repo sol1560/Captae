@@ -206,7 +206,13 @@ private fun Paired(macs: List<Computer>, waiting: List<Pair<String, String>>, on
   }
   if (waiting.isNotEmpty()) Waiting(waiting, onAllToPhone, servers = macs.all { it.server })
   // 添加：电脑和服务器都是扫二维码。最下面一句说这台手机在那一头叫什么、去哪撤销
-  GroupedSection(footer = str(if (macs.all { it.server }) R.string.computers_server_footer else R.string.computers_lan_footer, phoneName())) {
+  // 配了哪种说哪种，两种都配了就都说
+  val footer = when {
+    macs.any { it.server } && macs.any { !it.server } -> R.string.computers_both_footer
+    macs.all { it.server } -> R.string.computers_server_footer
+    else -> R.string.computers_lan_footer
+  }
+  GroupedSection(footer = str(footer, phoneName())) {
     GroupedRow(str(R.string.computers_add), sf = Sym.laptopcomputer, subtitle = str(R.string.computers_add_sub), onClick = onScan)
     GroupedDivider(54.dp)
     GroupedRow(str(R.string.computers_add_server), sf = Sym.serverRack, subtitle = str(R.string.computers_add_server_sub), onClick = onScan)

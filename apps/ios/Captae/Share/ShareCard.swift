@@ -68,7 +68,7 @@ struct ShareCard: View {
         header
         if let site = content.computerOnlySite {
           StatusRow(
-            tone: .info, icon: "laptopcomputer", title: cjk("", site, String(localized: "的视频在电脑上下")),
+            tone: .info, icon: "laptopcomputer", title: named(site) { String(localized: "\($0)的视频在电脑上下") },
             hint: computerName == nil
               ? String(localized: "先存着。在 Captae 的「管理设备」里配对一台电脑以后发过去")
               : holdNote ?? String(localized: "先存着，回到同一个 Wi-Fi 后自动发过去")) {}
@@ -85,7 +85,7 @@ struct ShareCard: View {
               StatusRow(tone: .plain, icon: "laptopcomputer", title: holdNote, hint: nil) {}
             } else {
               StatusRow(
-                tone: .plain, icon: "wifi.slash", title: cjk("", computer, String(localized: "现在连不上")),
+                tone: .plain, icon: "wifi.slash", title: named(computer) { String(localized: "\($0)现在连不上") },
                 hint: String(localized: "先存着，回到同一个 Wi-Fi 后自动发过去")) {}
             }
           }
@@ -98,7 +98,7 @@ struct ShareCard: View {
         Button {
           onConfirm(ShareChoice(target: effectiveTarget, quality: quality.value))
         } label: {
-          Text(holding ? "先存着" : "下载").frame(maxWidth: .infinity)
+          Text(holding ? String(localized: "先存着") : String(localized: "download.verb", defaultValue: "下载")).frame(maxWidth: .infinity)
         }
         .buttonStyle(.primaryWide)
         .disabled(reading || content.failure != nil)

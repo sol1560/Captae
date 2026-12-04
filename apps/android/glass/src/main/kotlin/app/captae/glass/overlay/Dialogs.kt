@@ -180,7 +180,7 @@ fun ConfirmationPopover(isPresented: Boolean, onDismiss: () -> Unit, anchor: () 
             }
             .width(240.dp)
             .glassEffect(GlassEffect.Panel, GlassShapes.rect(34.dp))
-            .clickable(interactionSource = null, indication = null) {}
+            .swallowTaps()
             .padding(top = 24.dp, bottom = 13.dp),
         ) {
           if (title != null) {
@@ -373,7 +373,7 @@ fun GlassAlert(
         .fillMaxSize()
         .graphicsLayer { alpha = progress.value.coerceIn(0f, 1f) }
         .background(Color.Black.copy(alpha = if (dark) 0.48f else 0.2f))
-        .clickable(interactionSource = null, indication = null) {},
+        .swallowTaps(),
     )
     val focus = remember { FocusRequester() }
     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.ime).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {

@@ -91,12 +91,18 @@ struct DownloadsView: View {
 
   /// 状态行按钮上用的电脑名：电脑上的任务用它那台，手机上的用现在看的那台
   private func computerName(_ item: DownloadItem) -> String? {
-    item.device.flatMap { id in model.computers.first { $0.id == id }?.name } ?? model.computerName
+    model.peer(of: item)?.name
+  }
+
+  /// 那一台是不是自己部署的服务器（菜单和状态行里说「服务器」不说「电脑」）
+  private func isServer(_ item: DownloadItem) -> Bool {
+    model.peer(of: item)?.kind == .server
   }
 
   private func card(_ item: DownloadItem) -> some View {
     JobCard(
-      item: item, computer: computerName(item), pickSeconds: model.settings.pickSeconds, savedNote: item.placement == .phone ? model.savedNote(for: item.job) : nil,
+      item: item, computer: computerName(item), server: isServer(item), pickSeconds: model.settings.pickSeconds,
+      savedNote: item.placement == .phone ? model.savedNote(for: item.job) : nil,
       still: model.isDemo
     ) { model.perform($0, on: item) }
     // 并排时右格里正看着的那一条：描一圈强调色（强调色只用在选中上）
@@ -110,10 +116,10 @@ struct DownloadsView: View {
     .transition(.listItem(reduce: reduce))
     // 长按菜单：菜单项和预览只看不随进度变的字段（.equatable()），菜单开着时进度刷新不会重建它，点得中（第二轮实测发现的）
     .contextMenu {
-      JobMenuItems(item: item, computer: computerName(item)) { model.perform($0, on: item) }
+      JobMenuItems(item: item, computer: computerName(item), server: isServer(item)) { model.perform($0, on: item) }
         .equatable()
     } preview: {
-      FrozenJobCard(item: item, computer: computerName(item), pickSeconds: model.settings.pickSeconds)
+      FrozenJobCard(item: item, computer: computerName(item), server: isServer(item), pickSeconds: model.settings.pickSeconds)
         .equatable()
         .frame(width: cardWidth)
         .background(Palette.main)
@@ -125,13 +131,15 @@ struct DownloadsView: View {
 private struct JobMenuItems: View, Equatable {
   var item: DownloadItem
   var computer: String?
+  /// 那一台是自己部署的服务器
+  var server = false
   var act: (JobCardAction) -> Void
 
   /// 菜单项只取决于这些（状态、去向、能不能录、链接），进度、速度变了不算变
   static func == (a: Self, b: Self) -> Bool {
     a.item.id == b.item.id && a.item.job.state == b.item.job.state && a.item.hold == b.item.hold
       && a.item.placement == b.item.placement && a.item.job.recording == b.item.job.recording && a.item.job.live == b.item.job.live
-      && a.item.job.url == b.item.job.url && a.computer == b.computer
+      && a.item.job.url == b.item.job.url && a.computer == b.computer && a.server == b.server
   }
 
   var body: some View {
@@ -149,10 +157,17 @@ private struct JobMenuItems: View, Equatable {
       if item.hold == .waitingComputer {
         Button(ThisDevice.line { String(localized: "在\($0)上下") }, systemImage: ThisDevice.icon) { act(.moveToPhone) }
       } else if item.placement == .phone && (j.state.isActive || j.state == .failed) {
-        Button("在电脑上下", systemImage: "laptopcomputer") { act(.moveToComputer) }
+        if server {
+          Button("在服务器上下", systemImage: "server.rack") { act(.moveToComputer) }
+        } else {
+          Button("在电脑上下", systemImage: "laptopcomputer") { act(.moveToComputer) }
+        }
       }
     }
     Button("复制链接", systemImage: "link") { act(.copyLink) }
+    if j.state == .failed, j.fail != nil {
+      Button("复制错误信息", systemImage: "doc.on.doc") { act(.copyError) }
+    }
     Section {
       // 「取消下载」，录直播时「取消录制」（BRIEF 2.8 第 3 条，和桌面端一样）；下完、失败的是「从列表里去掉」
       if j.state.isActive || item.hold != nil {
@@ -180,11 +195,13 @@ private struct EmptyDownloads: View {
     ("M3U8 测试流", "list.and.film", nil, "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"),
   ]
 
-  /// 副标题照桌面端写法，按版本说清楚能下什么：上架版 YouTube 这类网站只能交给电脑（计划 2）
+  /// 副标题照桌面端写法，按版本说清楚能下什么：上架版 YouTube 这类网站只能交给电脑（计划 2）。
+  /// 现在选的那台是自己部署的服务器时说服务器（只配了服务器的人没有「电脑」）
   private var subtitle: String {
-    model.appStoreBuild
-      ? ThisDevice.line { String(localized: "直链和 M3U8 在这台\($0)上下，YouTube、B 站这类网站交给电脑下") }
-      : String(localized: "YouTube、B 站、X、抖音等上千个网站都可以，M3U8 和直链也行")
+    guard model.appStoreBuild else { return String(localized: "YouTube、B 站、X、抖音等上千个网站都可以，M3U8 和直链也行") }
+    return model.computer?.kind == .server
+      ? ThisDevice.line { String(localized: "直链和 M3U8 在这台\($0)上下，YouTube、B 站这类网站交给服务器下") }
+      : ThisDevice.line { String(localized: "直链和 M3U8 在这台\($0)上下，YouTube、B 站这类网站交给电脑下") }
   }
 
   var body: some View {
@@ -324,6 +341,7 @@ struct CenteredFlow: Layout {
 private struct FrozenJobCard: View, Equatable {
   var item: DownloadItem
   var computer: String?
+  var server = false
   var pickSeconds: Int
 
   static func == (a: Self, b: Self) -> Bool {
@@ -331,6 +349,6 @@ private struct FrozenJobCard: View, Equatable {
   }
 
   var body: some View {
-    JobCard(item: item, computer: computer, pickSeconds: pickSeconds, still: true)
+    JobCard(item: item, computer: computer, server: server, pickSeconds: pickSeconds, still: true)
   }
 }

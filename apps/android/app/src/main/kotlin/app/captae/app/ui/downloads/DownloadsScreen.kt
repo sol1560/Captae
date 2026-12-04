@@ -136,11 +136,11 @@ fun DownloadsScreen(
         val onMac = shown.filter { it.where == Where.Computer && devOf(it) == m.id }
         if (onMac.isEmpty()) continue
         if (grouped) item(key = "h-mac-" + m.id) { GroupHeader(m.name, status = macStatus(m), online = m.online) }
-        items(onMac, key = { cardKey(it, m.id) }) { JobCard(it, m.name, onOpen = { onOpen(it) }, modifier = Modifier.animateItem(fadeInSpec = enter, placementSpec = if (many) null else place, fadeOutSpec = exit).enterFromAbove(seen, cardKey(it, m.id), reduced).padding(horizontal = 16.dp, vertical = 5.dp)) }
+        items(onMac, key = { cardKey(it, m.id) }) { JobCard(it, m.name, onOpen = { onOpen(it) }, modifier = Modifier.animateItem(fadeInSpec = enter, placementSpec = if (many) null else place, fadeOutSpec = exit).enterFromAbove(seen, cardKey(it, m.id), reduced).padding(horizontal = 16.dp, vertical = 5.dp), server = m.server) }
       }
       if (onPhone.isNotEmpty()) {
         if (grouped) item(key = "h-phone") { GroupHeader(str(R.string.device_phone), status = null, online = null) }
-        items(onPhone, key = { cardKey(it, null) }) { JobCard(it, mac?.name, onOpen = { onOpen(it) }, modifier = Modifier.animateItem(fadeInSpec = enter, placementSpec = if (many) null else place, fadeOutSpec = exit).enterFromAbove(seen, cardKey(it, null), reduced).padding(horizontal = 16.dp, vertical = 5.dp)) }
+        items(onPhone, key = { cardKey(it, null) }) { JobCard(it, mac?.name, onOpen = { onOpen(it) }, modifier = Modifier.animateItem(fadeInSpec = enter, placementSpec = if (many) null else place, fadeOutSpec = exit).enterFromAbove(seen, cardKey(it, null), reduced).padding(horizontal = 16.dp, vertical = 5.dp), server = mac?.server == true) }
       }
     }
     }
@@ -229,15 +229,15 @@ private fun TryChip(t: Try, onClick: () -> Unit) {
     horizontalArrangement = Arrangement.spacedBy(6.dp),
   ) {
     if (t.site != null) SiteMark(t.site, size = 14.dp) else if (t.sf != null) Icon(t.sf, size = 15.dp, tint = Palette.ink2)
-    Text(t.label, style = CaptaeType.footnote.weight(FontWeight.Medium), color = Palette.ink, maxLines = 1)
+    Text(str(t.label), style = CaptaeType.footnote.weight(FontWeight.Medium), color = Palette.ink, maxLines = 1)
   }
 }
 
 /** 空页面「试试这些链接」的一条（同桌面端 pages/Downloads.tsx 的 TRIES：Blender 开放电影）。正式页面上的内容，不是演示数据 */
-private class Try(val label: String, val url: String, val sf: String?, val site: String?)
+private class Try(@androidx.annotation.StringRes val label: Int, val url: String, val sf: String?, val site: String?)
 
 private val TRIES = listOf(
-  Try("Big Buck Bunny", "https://www.youtube.com/watch?v=aqz-KE-bpKQ", null, "youtube"),
-  Try("Sintel 预告片", "https://download.blender.org/durian/trailer/sintel_trailer-1080p.mp4", "film", null),
-  Try("M3U8 测试流", "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", "list.and.film", null),
+  Try(R.string.try_bunny, "https://www.youtube.com/watch?v=aqz-KE-bpKQ", null, "youtube"),
+  Try(R.string.try_sintel, "https://download.blender.org/durian/trailer/sintel_trailer-1080p.mp4", "film", null),
+  Try(R.string.try_m3u8, "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", "list.and.film", null),
 )

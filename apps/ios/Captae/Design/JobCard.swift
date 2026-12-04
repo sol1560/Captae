@@ -21,12 +21,16 @@ enum JobCardAction {
   case moveToPhone
   /// 手机上的改成交给电脑下
   case moveToComputer
+  /// 失败的：复制错误信息（原文）
+  case copyError
 }
 
 struct JobCard: View {
   var item: DownloadItem
   /// 配对过的电脑名字（没配对时为空）：状态行按钮上用
   var computer: String?
+  /// 那一台是自己部署的服务器：状态行里说「服务器」不说「电脑」
+  var server = false
   /// M3U8 选清晰度的倒计时一共几秒（设置里的值）
   var pickSeconds = 10
   /// 已完成后面那句：已存进相册 / 已存到「文件」
@@ -40,11 +44,12 @@ struct JobCard: View {
   @Environment(\.accessibilityReduceMotion) private var reduce
 
   init(
-    item: DownloadItem, computer: String?, pickSeconds: Int = 10, savedNote: String? = nil, still: Bool = false,
+    item: DownloadItem, computer: String?, server: Bool = false, pickSeconds: Int = 10, savedNote: String? = nil, still: Bool = false,
     onAction: @escaping (JobCardAction) -> Void = { _ in }
   ) {
     self.item = item
     self.computer = computer
+    self.server = server
     self.pickSeconds = pickSeconds
     self.savedNote = savedNote
     self.still = still
@@ -138,6 +143,8 @@ struct JobCard: View {
           .font(.cpMeta)
           .foregroundStyle(Palette.ink3)
           .lineLimit(large ? nil : 1)
+          // 右边两颗按钮的点按区是 44 点，这一列窄：「哔哩哔哩 · MP4 · 1080p」差几点放不下时略缩一点字，不截成「108…」
+          .minimumScaleFactor(0.88)
           .fixedSize(horizontal: false, vertical: large)
       }
     }
@@ -193,6 +200,9 @@ struct JobCard: View {
         }
         if item.export == nil {
           Button("复制链接", systemImage: "link") { onAction(.copyLink) }
+        }
+        if j.state == .failed, j.fail != nil {
+          Button("复制错误信息", systemImage: "doc.on.doc") { onAction(.copyError) }
         }
         if j.state.isActive || item.hold != nil {
           Button(j.cancelLabel, systemImage: "xmark", role: .destructive) { onAction(.cancel) }
@@ -294,7 +304,7 @@ struct JobCard: View {
       }
 
     case .login, .verify, .fail, .computerOnly, .waiting:
-      if let note = JobText.note(for: item, computer: computer) {
+      if let note = JobText.note(for: item, computer: computer, server: server) {
         StatusRow(tone: note.tone, icon: note.icon, title: note.title, hint: note.hint, stacked: note.stacked) {
           if let label = note.label {
             Button(label) { onAction(.note) }

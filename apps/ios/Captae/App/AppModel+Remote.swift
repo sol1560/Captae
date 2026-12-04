@@ -80,7 +80,7 @@ extension AppModel {
       // 1.0 加的事件：导出的进度、电脑会什么变了
       hub.setEditListener(listener: RemoteEditEvents { [weak self] e in self?.applyEdit(e) })
     } catch {
-      Self.remoteLog.error("打开遥控电脑失败：\(error.localizedDescription, privacy: .public)")
+      Self.remoteLog.error("打开遥控电脑失败：\(error.userMessage, privacy: .public)")
       return
     }
     browser.onFound = { [weak self] s in
@@ -212,7 +212,7 @@ extension AppModel {
       let d = try await hub.pairQr(text: text)
       paired(d)
     } catch {
-      notice = AppNotice(title: String(localized: "没能配对"), text: error.localizedDescription)
+      notice = AppNotice(title: String(localized: "没能配对"), text: error.userMessage)
     }
     pairLink = nil
     pairLinkText = nil
@@ -231,7 +231,7 @@ extension AppModel {
       paired(d)
       return nil
     } catch {
-      return error.localizedDescription
+      return error.userMessage
     }
   }
 
@@ -246,7 +246,7 @@ extension AppModel {
     // 没配对时存下的（分享进来的、只能在电脑上下的）现在发过去
     sendOutboxToComputer()
     notice = AppNotice(
-      title: cjk(String(localized: "连上了"), d.name),
+      title: named(d.name) { String(localized: "连上了\($0)") },
       text: d.server
         ? String(localized: "以后打开 Captae 会自动连上，在哪都行。链接可以直接发给这台服务器下")
         : String(localized: "以后打开 Captae 会自动连上。链接可以直接发给这台电脑下"))
@@ -261,7 +261,7 @@ extension AppModel {
       reloadDevices()
       reloadRemoteJobs()
     } catch {
-      notice = AppNotice(title: String(localized: "没能完成"), text: error.localizedDescription)
+      notice = AppNotice(title: String(localized: "没能完成"), text: error.userMessage)
     }
   }
 
@@ -306,7 +306,7 @@ extension AppModel {
         let r = hub.moveToPhone(ids: [j.id])
         for m in r.moved { apply(.job(m)) }
         if !r.kept.isEmpty {
-          notice = AppNotice(title: cjk("", j.siteName, String(localized: "的视频在电脑上下")), text: ThisDevice.line { String(localized: "这台\($0)只下直链和 M3U8，这一条留着等电脑") })
+          notice = AppNotice(title: named(j.siteName) { String(localized: "\($0)的视频在电脑上下") }, text: ThisDevice.line { String(localized: "这台\($0)只下直链和 M3U8，这一条留着等电脑") })
         }
       default: break
       }
@@ -320,9 +320,12 @@ extension AppModel {
     case .pickNow: mapped = .pickGo
     case .startNow: mapped = .now
     case .stop: mapped = .stop
-    case .note: mapped = j.failAction == .retry || j.failAction == .autoRetry ? .retry : nil
+    case .note: mapped = note(for: item)?.act == .retry ? .retry : nil
     case .copyLink:
       UIPasteboard.general.string = j.url
+      mapped = nil
+    case .copyError:
+      UIPasteboard.general.string = j.fail?.raw.isEmpty == false ? j.fail?.raw : j.fail?.message
       mapped = nil
     default: mapped = nil
     }
@@ -334,7 +337,7 @@ extension AppModel {
           try await hub.remoteAction(device: device, id: j.id, action: mapped)
         }
       } catch {
-        notice = AppNotice(title: String(localized: "没能完成"), text: error.localizedDescription)
+        notice = AppNotice(title: String(localized: "没能完成"), text: error.userMessage)
       }
     }
   }
@@ -399,7 +402,7 @@ extension AppModel {
         await loadThumbs(device: c.id)
       } catch {
         loadingMoreShelf = false
-        shelves[c.id]?.error = error.localizedDescription
+        shelves[c.id]?.error = error.userMessage
       }
     }
   }
@@ -453,7 +456,7 @@ extension AppModel {
       savingAssets[p.id] = a
       applySave(p)
     } catch {
-      notice = AppNotice(title: ThisDevice.line { String(localized: "没能开始存到\($0)") }, text: error.localizedDescription)
+      notice = AppNotice(title: ThisDevice.line { String(localized: "没能开始存到\($0)") }, text: error.userMessage)
     }
   }
 

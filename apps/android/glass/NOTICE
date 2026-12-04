@@ -1,5 +1,5 @@
 Captae Android :glass（app.captae.glass）
-Captae 本身是 MIT 许可（见仓库根目录 LICENSE）。这个模块里有下面这些第三方代码和素材。
+Captae 本身是 AGPL-3.0-or-later 许可（见仓库根目录 LICENSE）。这个模块里有下面这些第三方代码和素材。
 
 一、来自 Kyant0/AndroidLiquidGlass（Apache License 2.0）
     https://github.com/Kyant0/AndroidLiquidGlass

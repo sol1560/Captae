@@ -2484,3 +2484,77 @@ iPhone Duo 上灵动岛沿侧边竖着放，compact 的两半一上一下；模�
 - **新旧搭配**：绑定和协议都是加出来的。新 App 连 0.5.0 的电脑端照旧（实测见 `work/1.0/p3/e/RESULT.md`）；旧 App 不认服务器的二维码，扫了说「这不是 Captae 的配对二维码」。
 - **没做的**：iPad、iPhone Duo 没有为服务器另做版式；Live Activity 没有新内容；服务器的地址换了要重新扫一次（没有在 App 里改地址的入口）。
 
+### 18.10 发布准备：版本号、签名、隐私清单、许可、出错的说法（`apps/ios`、`apps/android`、`scripts/mobile`，2026-12-05）
+
+1.0 第 4 阶段 D 块。渠道是用户定的：iOS 上架版（`app.captae.mobile`）先 TestFlight 再交 App Store；Android 完整版（`app.captae`）在 GitHub 发 APK 并交 F-Droid。
+这一节只记做法和为什么，查到的规则原文、实测和发布那天的步骤在 `work/1.0/p4/d/RESULT.md`。
+
+**版本号只有一个出处**：仓库根 `Cargo.toml` 的 `[workspace.package] version`。
+- Android：`app/build.gradle.kts` 配置时直接读它。`versionCode = 主*10000 + 次*100 + 修订`，再乘 10 加一位 ABI（1 = arm64-v8a，2 = x86_64）：
+  按 ABI 分了包，F-Droid 这类仓库要每个包的 `versionCode` 都不一样。0.5.0 是 5001 / 5002，1.0.0 是 100001 / 100002。
+- iOS：Xcode 读不了 TOML，`scripts/mobile/version.sh ios` 写一份 `target/mobile/CaptaeVersion.xcconfig`（不入库，`build-rust-ios.sh` 每次顺手写），
+  `project.yml` 把它当工程的配置文件；CaptaeKit 编译前核对它和 `Cargo.toml` 是不是同一个数，不一样就停下。
+  构建号（`CFBundleVersion`）默认 1，同一个版本再传一次 TestFlight 时用 `CAPTAE_BUILD_NUMBER=2 scripts/mobile/version.sh ios` 或者在 `xcodebuild` 上写 `CURRENT_PROJECT_VERSION=2`。
+
+**Android 的发布签名在仓库外面**（`app/build.gradle.kts` 开头那一段）。两种给法，环境变量优先：
+`CAPTAE_ANDROID_KEYSTORE`（密钥库路径）、`CAPTAE_ANDROID_KEYSTORE_PASSWORD`、`CAPTAE_ANDROID_KEY_ALIAS`、`CAPTAE_ANDROID_KEY_PASSWORD`；
+或者 `~/.config/captae/android-signing.properties`（`storeFile`、`storePassword`、`keyAlias`、`keyPassword` 四行；放在别处时用 `CAPTAE_ANDROID_SIGNING_PROPERTIES` 指过去）。
+都没有时 `assembleRelease` 照旧出没签名的包、不报错（F-Droid 自己编、自己签，用的就是这种）；给了一半、密钥库文件不在时停下说清楚，不悄悄出没签名的包。
+这把密钥决定以后所有更新认不认：只由维护者自己建、自己保管，不进仓库、不进 CI。
+
+**release 开着 R8**（去代码、去资源）：arm64 的包从 34.9 MB 到 26.2 MB，省下的几乎都在 dex（29.5 → 4.9 MB，Media3 带进来的 Guava、Compose、CameraX 里用不到的）。
+「按名字找」的东西 R8 从 Kotlin 代码里看不出有人在用，写在 `app/proguard-rules.pro` 里留着：UniFFI 生成的绑定和 JNA（按名字反射接口方法、结构体字段、回调）、
+`CaptaeTls`（原生方法 `init`，和 Rust 按名字回调的 `appTrusts`）、`rustls-platform-verifier` 的 Kotlin 部分（它的 AAR 没有自带规则）。
+裁坏了是运行时才崩，所以加了新的 JNI 入口、新的反射用法要回来补，改完装 release 包把主路走一遍（配对、播放、存到手机、连服务器）。
+
+**权限只留真的在用的**：Media3 的清单带着 `WAKE_LOCK`（设了「播放时不让设备睡」才用得上），这里到后台就暂停，用 `tools:node="remove"` 从合并出来的清单里去掉。
+
+**连服务器时照网络安全配置的那一道（18.9）在低版本上**：`engine/src/androidTest/…/AppTrustTest.kt` 直接调 `CaptaeTls.appTrusts`，
+公开签发的认、自签的不认、用户装的根证书签的不认（带对照：同一条链拿「系统 + 用户」的证书库直接校验是过的）。Android 8.0（API 26）和 11（API 30）的模拟器上跑过。
+这一道不查主机名（实测 Android 的信任管理器拿主机名只去找这个域名的配置），主机名由前一道 `rustls-platform-verifier` 在 Rust 那头核对。
+
+**iOS 的隐私清单**（`PrivacyInfo.xcprivacy`）。Apple 的规矩是：App 里每个用了「要说明理由的接口」的程序文件或动态库，装它的那个包里都要有一份清单把那一类报上。
+所以按包放，依据是在程序文件里逐个查的引用（`scripts/check-privacy.py <Captae.app>` 拿编好的 App 核对「用了的都报了」，归档以后跑一遍）：
+
+| 包 | 报了什么 | 理由代码 | 实际是什么在用 |
+|---|---|---|---|
+| `Captae.app` | UserDefaults | `CA92.1`、`1C8F.1` | 「存到」哪、被系统打断的任务编号、存相册的记录（自己的）；给分享扩展看的电脑名字（App Group） |
+| `CaptaeKit.framework`（Rust 核心在里面） | 文件时间 | `C617.1` | `stat` / `fstat` / `lstat` / `fstatat`：Rust 标准库、tokio、zip、SQLite 读 App 自己目录里文件的大小和修改时间 |
+| | 磁盘空间 | `E174.1` | `statfs` / `fstatfs`：只有 SQLite 在用（看文件系统类型来选加锁方式），不读剩余空间。Apple 给的理由没有一条说的正是这个，填了最接近的；编 SQLite 时关掉 `SQLITE_ENABLE_LOCKING_STYLE` 只去得掉 `statfs`，`fstatfs` 还在，所以这一类去不掉 |
+| | UserDefaults | `CA92.1`、`1C8F.1` | `Outbox.swift` 的 App Group 那一份（取不到时退回自己的） |
+| `CaptaeShare.appex` | UserDefaults | `1C8F.1` | 读 App 写的电脑名字 |
+| `CaptaeLive.appex` | 没有清单 | | 正式版不用这几类接口（Debug 版里那一处是读启动参数的调试开关） |
+
+四类都没有的：系统开机时间（Rust 标准库现在用 `clock_gettime`，不是 `mach_absolute_time`）、键盘。不跟踪、不收集数据（没有统计、没有崩溃上报、不查新版：iOS 上 `auto_update` 恒为关）。
+
+**出口合规那一项故意不写进 `Info.plist`**。Rust 核心自己带着一套 TLS（rustls + ring）和配对用的 SPAKE2，都是标准算法，但不是 Apple 系统里的那一套；
+照 Apple 的表这属于「industry standard algorithm, not provided within the Apple operating system」，在法国的 App Store 上架要交法国的加密申报，别的地区不用交文件。
+`ITSAppUsesNonExemptEncryption = false` 等于声明「不用交任何文件」，只在不上法国区时才成立，所以先不写，每次上传时 App Store Connect 会问一遍、照当时的上架地区答；定下来再写回 `project.yml`。
+
+**权限说明的英文**在 `Captae/Resources/InfoPlist.xcstrings`（键就是 `Info.plist` 的键名）；改了 `project.yml` 里的中文要一起改。
+
+**上架版里没有 yt-dlp**，核对的是不签名的 Release 归档：包里没有 Python、yt-dlp、QuickJS、ffmpeg 的任何文件，程序文件里没有它们的入口符号，嵌进去的框架只有 CaptaeKit。
+但 CaptaeKit 里是整个共用的 Rust 核心：调用 yt-dlp 的那一层（拼参数、读输出）、yt-dlp 的更新器、几个网站自己的解析、桌面端的文字，字样都搜得到（「yt-dlp」两百多处）。
+上架版在运行时走不到它们：`MobileCore` 按平台拦（认得的网站回 `unsupported_here`，别的网页只找网页里直接写着的媒体地址，`crates/captae-mobile/src/lib.rs` 的 `store_rule`、`probe_inner`，有测试），
+外部程序在 iOS 上一律回 `tool`。要让程序文件里连字样都没有，得给核心库加编译开关把这几块拿掉，这一块没做。
+
+**出错时的说法**。
+- 任务失败的状态行：说明、按钮上的字、点了做什么出自一处（iOS `JobText.note` 回的 `NoteInfo.act`，Android `failInfo` 回的 `FailInfo.act`），界面和点按的处理都读它，三样不会对不上。
+  15 个错误码分三种情况写：这台设备上的任务、配对着电脑 / 服务器时能交过去的、已经在电脑 / 服务器上的（手机上只能让它重试，登录、换位置都要去那一头做）。
+  句子里说「电脑」还是「服务器」看这一条要用到的那一台（电脑 / 服务器上的任务是它所在的那台，这台设备上的是现在选的那台）。长按菜单里有「复制错误信息」。
+- iOS 上给人看的错误文字一律用 `error.userMessage`（`CaptaeKit/ErrorText.swift`）：UniFFI 生成的 `MobileError` 自带的 `localizedDescription` 是把整个 Swift 结构打出来，不能直接放进提示。
+- iOS 的文字表：句子里要填名字的写成整句词条（`named { … }`、`ThisDevice.line { … }`），不拼半句；拿枚举原始值当键的（素材库的类型和排序、输入卡的格式、设置里的选项）编译器提取不到，
+  在文字表里标成 `manual`。`apps/ios/scripts/check-strings.py` 核对每条要翻的都有英文、占位符对得上。
+
+**许可证全文随包发**，「设置 › 关于 › 开源许可」里点一项看全文，出处只有仓库的 `licenses/` 和 `LICENSE` 一份：
+Android 构建时把包里实际带着的那几样收进 `assets/licenses/`（`app/build.gradle.kts` 的 `collectLicenses`：引擎的 Python、yt-dlp、QuickJS、FFmpeg 和各自的 `SOURCE.md`，
+Rust 依赖的清单，Maven 依赖的清单，Apache-2.0 全文，Captae 的 AGPL-3.0）；FFmpeg 是 LGPL，对应源码和编译方法就是那份 `SOURCE.md`，点开第一屏就是。
+iOS 把 `LICENSE` 和 `licenses/rust-crates-mobile.md` 当资源打进去（iOS 不带引擎，也不用第三方 Swift 包）。
+
+**辅助功能**。iOS 的玻璃、减少透明度、增强对比度交给系统；辅助功能的大字号下几处并排的改成上下排（素材库放不下两列时一列、筛选的两颗、扫码页的两颗按钮、关于页的许可证名字）。
+iPhone Duo 展开横放时关于页和许可全文页用设置页同一个容器（`CreaseColumns`），字不压在折痕上。
+Android 的面板和对话框的表面只吃掉点按（`swallowTaps`），不用空的 `clickable`：那样读屏会把面板里所有不可点的文字并成一个落点。Android 没有系统级的「减少透明度」，玻璃只按系统版本分档。
+
+**F-Droid 的元数据**在 `apps/android/app/fastlane/metadata/android/<语言>/`（`en-US`、`zh-CN`）。位置是照 fdroidserver 的规矩来的：
+构建配方里 `subdir` 写 `apps/android/app`，它就在 `<subdir>/fastlane/metadata/android/` 下找；放在别处（比如 `apps/android/fastlane/`）不认。
+更新说明的文件名是 `versionCode`，两个 ABI 的包各一个。图标由 `apps/android/scripts/render-store-icon.swift` 照自适应图标的三层画成一张 512 的方图。

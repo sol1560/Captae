@@ -1,0 +1,6 @@
+First release on Android.
+
+- Download from pasted or shared links: YouTube, Bilibili, X and thousands of other sites, direct links and M3U8
+- Pair with Captae on your computer, or with your own Captae server, by scanning a QR code
+- Send downloads to the computer, browse and play its library, follow transcripts, search titles and spoken lines
+- Save items from the computer to the phone

@@ -15,6 +15,14 @@ import app.captae.app.ui.parts.str
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -113,6 +121,7 @@ fun SettingsScreen(onBack: () -> Unit, onProxy: () -> Unit, onAbout: () -> Unit,
   val qLabels = QUALITIES.associateWith { qualityLabel(it) }
   val fLabels = FORMATS.associateWith { formatLabel(it) }
   val cLabels = (1..5).associateWith { str(R.string.set_concurrency_value, it) }
+  val uri = LocalUriHandler.current
   SettingsPage(str(R.string.settings), onBack) {
     GroupedSection(header = str(R.string.set_downloads), footer = str(R.string.set_downloads_footer)) {
       GroupedRow(str(R.string.set_save_to), value = str(R.string.set_save_to_value))
@@ -143,14 +152,14 @@ fun SettingsScreen(onBack: () -> Unit, onProxy: () -> Unit, onAbout: () -> Unit,
       GroupedDivider()
       GroupedRow(str(R.string.set_licenses), chevron = true, onClick = onAbout)
       GroupedDivider()
-      GroupedRow(str(R.string.set_source), value = "GitHub", chevron = true, onClick = {})
+      GroupedRow(str(R.string.set_source), value = "GitHub", chevron = true, onClick = { runCatching { uri.openUri(SOURCE_URL) } })
     }
   }
 }
 
 /** 07-proxy：不用代理 / 手动填写（手机上没有「跟随系统」：安卓的系统代理 App 读不到也用不上，PLAN 1 只做手动）。离开这页时存 */
 @Composable
-fun ProxyScreen(onBack: () -> Unit, initialManual: Boolean, demo: Boolean = true) {
+fun ProxyScreen(onBack: () -> Unit, initialManual: Boolean, demo: Boolean = true, hasServer: Boolean = false) {
   val st = if (demo) null else CaptaeRuntime.settings.value
   var manual by rememberSaveable { mutableStateOf(st?.let { it.proxyMode == "manual" } ?: initialManual) }
   var addr by rememberSaveable { mutableStateOf(st?.proxyUrl ?: if (initialManual) "127.0.0.1:7890" else "") }
@@ -168,7 +177,12 @@ fun ProxyScreen(onBack: () -> Unit, initialManual: Boolean, demo: Boolean = true
     }
   }
   SettingsPage(str(R.string.set_proxy), onBack) {
-    GroupedSection(footer = str(if (manual) R.string.proxy_manual_footer else R.string.proxy_none_footer)) {
+    // 这里的代理管的是这台手机自己发出去的请求：自己下载、连自己部署的服务器（经公网）。配了服务器就把这一点说出来
+    val footer = when {
+      hasServer -> if (manual) R.string.proxy_manual_footer_server else R.string.proxy_none_footer_server
+      else -> if (manual) R.string.proxy_manual_footer else R.string.proxy_none_footer
+    }
+    GroupedSection(footer = str(footer)) {
       ChoiceRow(str(R.string.proxy_none), selected = !manual) { manual = false }
       GroupedDivider(52.dp)
       ChoiceRow(str(R.string.set_proxy_manual), selected = manual) { manual = true }
@@ -210,26 +224,35 @@ private fun ChoiceRow(title: String, selected: Boolean, onClick: () -> Unit) {
   }
 }
 
-/** 一个开源组件：名字、许可证、用在哪 */
-private data class License(val name: String, val license: String, @StringRes val use: Int)
+/** 一个开源组件：名字、许可证、用在哪，和点开以后看的全文（assets/licenses/ 下的文件，接在一起；没有就不能点） */
+private data class License(val name: String, val license: String, @StringRes val use: Int, val files: List<String> = emptyList())
 
+private const val APACHE = "Apache-2.0.txt"
+
+// 随 APK 发的东西逐条列出来。全文从仓库的 licenses/ 收进包里（app/build.gradle.kts 的 collectLicenses），字体和图标的两份在 :glass 里
 private val LICENSES = listOf(
-  License("Captae", "AGPL-3.0", R.string.lic_use_app),
-  License("yt-dlp", "Unlicense", R.string.lic_use_ytdlp),
-  License("FFmpeg", "LGPL 2.1", R.string.lic_use_ffmpeg),
-  License("Python", "PSF", R.string.lic_use_python),
-  License("QuickJS", "MIT", R.string.lic_use_quickjs),
-  License("backdrop, shapes", "Apache 2.0", R.string.lic_use_backdrop),
-  License("AndroidLiquidGlass", "Apache 2.0", R.string.lic_use_liquidglass),
-  License("Jetpack Compose", "Apache 2.0", R.string.lic_use_compose),
-  License("Geist, Geist Mono", "OFL 1.1", R.string.lic_use_fonts),
-  License("Hugeicons Free", "MIT", R.string.lic_use_icons),
+  License("Captae", "AGPL-3.0", R.string.lic_use_app, listOf("Captae-AGPL-3.0.txt")),
+  License("yt-dlp", "Unlicense", R.string.lic_use_ytdlp, listOf("yt-dlp-android/LICENSE.Unlicense", "yt-dlp-android/SOURCE.md")),
+  // 自己编的 LGPL 构建，链着 OpenSSL 3 所以是 3.0 版；源码和编译方法在 SOURCE.md 里
+  License("FFmpeg", "LGPL 3.0", R.string.lic_use_ffmpeg, listOf("ffmpeg-android/SOURCE.md", "ffmpeg-android/COPYING.LGPLv3", "ffmpeg-android/COPYING.GPLv3", "ffmpeg-android/COPYING.LAME", "ffmpeg-android/COPYING.dav1d")),
+  License("Python", "PSF", R.string.lic_use_python, listOf("python/LICENSE.txt", "python/SOURCE.md", "python/LICENSE.OpenSSL.txt")),
+  License("QuickJS", "MIT", R.string.lic_use_quickjs, listOf("quickjs/LICENSE", "quickjs/SOURCE.md")),
+  License("backdrop, shapes", "Apache 2.0", R.string.lic_use_backdrop, listOf(APACHE)),
+  License("AndroidLiquidGlass", "Apache 2.0", R.string.lic_use_liquidglass, listOf("glass-NOTICE.txt", APACHE)),
+  License("Jetpack Compose, Media3, CameraX…", "Apache 2.0", R.string.lic_use_libraries, listOf("android-libraries.md", APACHE)),
+  License("Rust crates", "MIT, Apache 2.0…", R.string.lic_use_rust, listOf("rust-crates-mobile.md")),
+  License("Geist, Geist Mono", "OFL 1.1", R.string.lic_use_fonts, listOf("Geist-OFL.txt")),
+  License("Hugeicons Free", "MIT", R.string.lic_use_icons, listOf("Hugeicons-MIT.md")),
+  // CC0 没有要附的文本
   License("Simple Icons", "CC0", R.string.lic_use_sites),
 )
 
-/** 07-about：logo、版本、许可证列表 */
+private const val SOURCE_URL = "https://github.com/sol1560/Captae"
+
+/** 07-about：logo、版本、许可证列表。点一项看全文 */
 @Composable
-fun AboutScreen(onBack: () -> Unit) {
+fun AboutScreen(onBack: () -> Unit, onLicense: (title: String, files: List<String>) -> Unit = { _, _ -> }) {
+  val uri = LocalUriHandler.current
   SettingsPage(str(R.string.set_about), onBack) {
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
       CaptaeLogo(size = 72.dp)
@@ -241,12 +264,42 @@ fun AboutScreen(onBack: () -> Unit) {
       Text(str(R.string.about_tagline), style = CaptaeType.footnote, color = Palette.ink3, textAlign = TextAlign.Center)
     }
     GroupedSection {
-      GroupedRow(str(R.string.set_source), sf = Sym.chevronLeftForwardslashChevronRight, value = "GitHub", chevron = true, onClick = {})
+      GroupedRow(str(R.string.set_source), sf = Sym.chevronLeftForwardslashChevronRight, value = "GitHub", chevron = true, onClick = { runCatching { uri.openUri(SOURCE_URL) } })
     }
     GroupedSection(header = str(R.string.set_licenses), footer = if (DemoData.HAS_STILLS) str(R.string.about_stills_footer) else null) {
       LICENSES.forEachIndexed { i, l ->
         if (i > 0) GroupedDivider()
-        GroupedRow(l.name, subtitle = str(l.use), value = l.license, chevron = true, onClick = {})
+        if (l.files.isEmpty()) GroupedRow(l.name, subtitle = str(l.use), value = l.license)
+        else GroupedRow(l.name, subtitle = str(l.use), value = l.license, chevron = true, onClick = { onLicense(l.name, l.files) })
+      }
+    }
+  }
+}
+
+/**
+ 许可证全文：assets/licenses/ 下的几个文件接在一起，按空行分成段，只画看得见的（Rust 依赖那一份有一千六百多行）。
+ 原文是排好版的纯文本，用等宽字、照原样换行。
+ */
+@Composable
+fun LicenseScreen(title: String, files: List<String>, onBack: () -> Unit) {
+  val context = LocalContext.current
+  val paragraphs by produceState<List<String>?>(null, files) {
+    value = withContext(Dispatchers.IO) {
+      files.flatMap { name ->
+        val text = runCatching { context.assets.open("licenses/$name").bufferedReader().use { it.readText() } }.getOrDefault("")
+        // 每个文件前面写上它的名字，文件之间看得出分界
+        listOf("── " + name.substringAfterLast('/') + " ──") + text.trim('\n').split(Regex("\\n\\s*\\n")).filter { it.isNotBlank() }
+      }
+    }
+  }
+  GlassScaffold(title = title, titleMode = TitleMode.Inline, navigation = { BackButton(onBack) }) { padding ->
+    LazyColumn(
+      Modifier.fillMaxSize(),
+      contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 24.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      items(paragraphs.orEmpty()) { p ->
+        Text(p, style = CaptaeType.caption.monospaced(), color = if (p.startsWith("── ")) Palette.ink3 else Palette.ink2)
       }
     }
   }

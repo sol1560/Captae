@@ -62,6 +62,12 @@ FFmpeg 静态链接的各个库的源码地址见 `ffmpeg/SOURCE.md` 里的构�
 | 手机端的 Rust 核心（iOS、Android 共用） | 见文件 | `rust-crates-mobile.md` |
 | iOS App | 不用第三方 Swift 包，只用系统框架 | — |
 
+这些文本随 App 一起发，在 App 的「设置 › 关于 › 开源许可」里点一项就能看全文：
+- **Android**：构建时（`apps/android/app/build.gradle.kts` 的 `collectLicenses`）把上面「Android 完整版的下载引擎」四个目录、`android-libraries.md`、`rust-crates-mobile.md`、
+  Apache-2.0 全文（就是 `python/LICENSE.OpenSSL.txt`）、仓库根的 `LICENSE`（Captae 自己的 AGPL-3.0）收进 APK 的 `assets/licenses/`；
+  字体和图标的两份在 `apps/android/glass/src/main/assets/licenses/`。FFmpeg 是 LGPL，对应源码和编译方法在 `ffmpeg-android/SOURCE.md`，App 里点 FFmpeg 那一项第一屏就是它。
+- **iOS**：仓库根的 `LICENSE` 和 `rust-crates-mobile.md` 当资源打进 App（`apps/ios/project.yml`），字体的 `OFL.txt` 和网站图标的出处说明本来就在包里。iOS 上架版不带下载引擎。
+
 ## Linux AppImage 里随带的系统库
 
 AppImage 要在不同的发行版上直接运行，打包时（linuxdeploy 和它的 GTK 插件）会把 Captae 用到的一部分系统库从打包机器

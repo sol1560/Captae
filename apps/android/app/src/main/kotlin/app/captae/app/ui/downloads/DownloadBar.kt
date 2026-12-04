@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -88,7 +89,16 @@ fun BoxScope.DownloadBar(
   onNew: () -> Unit,
   onPaste: () -> Unit,
 ) {
-  val open = Modifier.matchParentSize().clip(CircleShape).clickable(role = Role.Button, onClick = onOpen)
+  // 读屏：整条是一个按钮，名字就是条上写的那一句（点按区是垫在字下面的一层，字自己不再各算一个落点）
+  val spoken = when {
+    state.running > 0 -> listOfNotNull(
+      str(R.string.bar_running, state.running, speed(state.speed)),
+      state.current?.let { str(R.string.bar_current, it.job.title, it.job.percent()) },
+    ).joinToString("，")
+    state.allPaused -> str(R.string.bar_paused, state.paused)
+    else -> str(R.string.bar_idle)
+  }
+  val open = Modifier.matchParentSize().clip(CircleShape).clickable(role = Role.Button, onClick = onOpen).semantics { contentDescription = spoken }
   Box(open)
   Row(
     Modifier.fillMaxWidth().padding(start = if (state.running > 0 || state.allPaused) 8.dp else 16.dp, end = 7.dp, top = 5.dp, bottom = if (state.running > 0) 7.dp else 5.dp),
@@ -113,9 +123,9 @@ private fun RowScope.Running(state: BarState, collapsed: Boolean) {
   val thumb: Dp = if (collapsed) 28.dp else 32.dp
   Thumb(cur?.job?.thumb, Modifier.size(thumb), plat = cur?.job?.plat, corner = 6.dp)
   Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-    Text(line1, style = CaptaeType.footnote.weight(FontWeight.SemiBold).monospacedDigit(), maxLines = 1)
+    Text(line1, style = CaptaeType.footnote.weight(FontWeight.SemiBold).monospacedDigit(), maxLines = 1, modifier = Modifier.clearAndSetSemantics {})
     if (!collapsed && cur != null) {
-      Text(str(R.string.bar_current, cur.job.title, cur.job.percent()), style = CaptaeType.caption.monospacedDigit(), color = Palette.ink3, maxLines = 1)
+      Text(str(R.string.bar_current, cur.job.title, cur.job.percent()), style = CaptaeType.caption.monospacedDigit(), color = Palette.ink3, maxLines = 1, modifier = Modifier.clearAndSetSemantics {})
     }
   }
 }
@@ -125,14 +135,14 @@ private fun RowScope.Running(state: BarState, collapsed: Boolean) {
 private fun RowScope.Paused(state: BarState, collapsed: Boolean) {
   val p = state.firstPaused
   Thumb(p?.job?.thumb, Modifier.size(if (collapsed) 28.dp else 32.dp), plat = p?.job?.plat, corner = 6.dp)
-  Text(str(R.string.bar_paused, state.paused), style = CaptaeType.footnote.weight(FontWeight.SemiBold).monospacedDigit(), maxLines = 1, modifier = Modifier.weight(1f))
+  Text(str(R.string.bar_paused, state.paused), style = CaptaeType.footnote.weight(FontWeight.SemiBold).monospacedDigit(), maxLines = 1, modifier = Modifier.weight(1f).clearAndSetSemantics {})
 }
 
 /** 没有任务：链接图标 +「粘贴链接下载」+ 近黑「粘贴」胶囊（同 iOS 系统的 PasteButton） */
 @Composable
 private fun RowScope.Idle(collapsed: Boolean, onPaste: () -> Unit) {
   Icon(Sym.link, size = 20.dp, tint = Palette.ink2)
-  Text(str(R.string.bar_idle), style = (if (collapsed) CaptaeType.footnote else CaptaeType.subheadline).weight(FontWeight.Medium), maxLines = 1, modifier = Modifier.weight(1f))
+  Text(str(R.string.bar_idle), style = (if (collapsed) CaptaeType.footnote else CaptaeType.subheadline).weight(FontWeight.Medium), maxLines = 1, modifier = Modifier.weight(1f).clearAndSetSemantics {})
   Box(
     Modifier
       .heightIn(min = 32.dp)

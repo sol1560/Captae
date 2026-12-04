@@ -48,7 +48,7 @@ extension AppModel {
       edit.loaded = true
       edit.problem = nil
     } catch {
-      if edit.key == k { edit.problem = error.localizedDescription }
+      if edit.key == k { edit.problem = error.userMessage }
     }
   }
 
@@ -229,7 +229,7 @@ extension AppModel {
       }
       return true
     } catch {
-      if edit.key == key(ref) { edit.problem = String(localized: "剪辑方案没存上：\(error.localizedDescription)") }
+      if edit.key == key(ref) { edit.problem = String(localized: "剪辑方案没存上：\(error.userMessage)") }
       return false
     }
   }
@@ -262,7 +262,7 @@ extension AppModel {
         edit.export?.task = e.id
         applyExport((exports[device] ?? []).first { $0.id == e.id } ?? e)
       } catch {
-        edit.export = ExportProgress(phase: .failed(error.localizedDescription))
+        edit.export = ExportProgress(phase: .failed(error.userMessage))
       }
     }
   }
@@ -305,7 +305,7 @@ extension AppModel {
     } catch is CancellationError {
       edit.export = ExportProgress(phase: .cancelled)
     } catch {
-      edit.export = ExportProgress(phase: .failed(error.localizedDescription))
+      edit.export = ExportProgress(phase: .failed(error.userMessage))
     }
   }
 

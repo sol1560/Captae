@@ -69,7 +69,7 @@ struct ShareRoot: View {
     } catch MobileError.Failed(let f) {
       content = ShareCardContent(url: url, reading: false, failure: f.message)
     } catch {
-      content = ShareCardContent(url: url, reading: false, failure: error.localizedDescription)
+      content = ShareCardContent(url: url, reading: false, failure: error.userMessage)
     }
   }
 

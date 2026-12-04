@@ -1,0 +1,25 @@
+Captae downloads videos, audio and images from links you paste or share to it. It is the Android companion to Captae for Mac, Windows and Linux, and it works on its own too.
+
+<b>On this phone</b>
+<ul>
+<li>Paste a link, or share one to Captae from another app</li>
+<li>Works with YouTube, Bilibili, X and thousands of other sites through the bundled yt-dlp, plus direct links and M3U8 streams</li>
+<li>Pick the quality and format, or keep only the audio</li>
+<li>Downloads keep going in the background and are saved to your gallery or music folder</li>
+</ul>
+
+<b>With Captae on your computer, or on a server you host yourself</b>
+<ul>
+<li>Pair by scanning a QR code: over the same Wi-Fi with a computer, or over HTTPS with your own Captae server</li>
+<li>Send links to the computer and follow their progress from the phone</li>
+<li>Browse the computer's library and play items straight from it, with the transcript following along line by line</li>
+<li>Search titles and spoken lines, filter by category, and download only a section of a video</li>
+<li>Save anything from the computer to the phone</li>
+</ul>
+
+<b>Good to know</b>
+<ul>
+<li>No account, no ads, no analytics. Captae only talks to the sites you download from and to the computers and servers you paired</li>
+<li>Free software under AGPL-3.0-or-later. It bundles Python, yt-dlp, QuickJS and an LGPL build of FFmpeg. Their licenses and where to get their source are listed under Settings › About › Open source licenses</li>
+<li>Download only what you have the right to save</li>
+</ul>

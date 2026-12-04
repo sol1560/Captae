@@ -96,7 +96,7 @@ import app.captae.glass.theme.weight
  sheet 是玻璃，里面的白卡是内容，不再套玻璃。
  */
 @Composable
-fun JobDetailSheet(item: DownloadItem?, macName: String?, onDismiss: () -> Unit) {
+fun JobDetailSheet(item: DownloadItem?, macName: String?, onDismiss: () -> Unit, server: Boolean = false) {
   // 关的时候 item 已经是 null，退场动画里还要画上一次的内容
   var last by remember { mutableStateOf(item) }
   if (item != null) last = item
@@ -142,7 +142,7 @@ fun JobDetailSheet(item: DownloadItem?, macName: String?, onDismiss: () -> Unit)
               when (v) {
                 JobView.Pick -> PickSection(shown)
                 JobView.Choose -> EntriesSection(shown)
-                JobView.Login, JobView.Verify, JobView.Fail -> FailSection(shown, macName)
+                JobView.Login, JobView.Verify, JobView.Fail -> FailSection(shown, macName, server)
                 else -> {}
               }
             }
@@ -312,11 +312,11 @@ private fun EntriesSection(item: DownloadItem) {
 
 /** 出错（02-failed）：状态行（浅灰凹面 + 上了色的小图标 + 一句话 + 右边下一步）+ 一句补充 */
 @Composable
-private fun FailSection(item: DownloadItem, macName: String?) {
-  val info = failInfo(item, macName)
+private fun FailSection(item: DownloadItem, macName: String?, server: Boolean) {
+  val info = failInfo(item, macName, server)
   val actions = LocalJobActions.current
   Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-    StatusLine(info.title, info.tone, info.sf, Modifier.fillMaxWidth(), action = info.action, onAction = { actions.failAction(item) })
+    StatusLine(info.title, info.tone, info.sf, Modifier.fillMaxWidth(), action = info.action, onAction = { actions.failAction(item, info.act) })
     if (info.hint != null) Text(info.hint, style = CaptaeType.footnote, color = Palette.ink3, modifier = Modifier.padding(horizontal = 4.dp))
   }
 }
