@@ -14,6 +14,7 @@ import {
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ShimmerText } from "@/components/ui/shimmer-loader";
 import { TextField } from "@/components/ui/text-field";
 import { t } from "@/i18n";
 import { Icon } from "@/parts";
@@ -131,17 +132,20 @@ export function Passkey({ go }: { go: Go }) {
           { icon: Key01Icon, name: t("之后还能再加"), d: t("换了电脑或手机，在设置里再加一把") },
         ]}
       />
+      {/* 一行状态：等你点 → 正在等确认 → 没成功，是同一行，内容互换（StatusRow 的 k） */}
       {st === "failed" ? (
         <StatusRow
+          k="failed"
           icon={FingerPrintIcon}
           title={t("没有创建成功")}
           tone="warn"
           sub={reason || t("你在弹出的窗口里点了取消，或者等得太久。再点一次试试；这台设备不行的话，在弹出的窗口里选用手机扫码")}
         />
       ) : st === "wait" ? (
-        <StatusRow icon={FingerPrintIcon} title={t("正在等你确认")} sub={t("在浏览器弹出的窗口里确认。没看到的话，看看是不是被别的窗口挡住了")} />
+        <StatusRow k="wait" icon={FingerPrintIcon} title={t("正在等你确认")} sub={t("在浏览器弹出的窗口里确认。没看到的话，看看是不是被别的窗口挡住了")} />
       ) : (
         <StatusRow
+          k="idle"
           icon={FingerPrintIcon}
           title={local ? t("这台设备可以直接用") : t("这台设备没有屏幕锁")}
           sub={local ? t("点「创建通行密钥」以后浏览器会弹出窗口，用指纹、面容或屏幕锁确认") : t("点「创建通行密钥」以后浏览器会弹出窗口，选用手机扫码，或者插上安全密钥")}
@@ -255,7 +259,8 @@ export function ProxyStep({ go }: { go: Go }) {
           onTest={test}
         />
       </div>
-      <StatusRow icon={PROXY_ICON} title={line.title} sub={line.sub} tone={line.tone} />
+      {/* 没测 → 正在测试 → 结果，同一行里互换。测试中没有进度数字，让那几个字自己扫光（配方 m；测一次要一两秒，不等 300ms） */}
+      <StatusRow k={r.st} icon={PROXY_ICON} title={r.st === "run" ? <ShimmerText className="cp-wait">{line.title}</ShimmerText> : line.title} sub={line.sub} tone={line.tone} />
       <Note>{t("代理只用来读取和下载视频，之后在设置的「网络」里随时能改。")}</Note>
     </Shell>
   );
