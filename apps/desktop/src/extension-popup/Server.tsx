@@ -163,27 +163,30 @@ export function ServerCard({
                 : t("连不上。服务器可能关着，或者这台电脑断网了")}
           </small>
         </span>
-        {ok ? (
-          <button type="button" className="xp-link" onClick={onOpen}>
-            {t("打开")}
-            <Icon icon={ArrowRight01Icon} size={13} />
-          </button>
-        ) : revoked ? (
-          <Button size="sm" variant="secondary" onClick={onReconnect}>
-            {t("重新连接")}
-          </Button>
-        ) : (
-          <Button size="sm" variant="secondary" icon={<Icon icon={RefreshIcon} size={14} />} onClick={onRetry}>
-            {t("再试一次")}
-          </Button>
-        )}
-        {/* 不再用这台服务器：收在「更多」里，不占一个常驻的按钮 */}
-        <DropdownMenu
-          align="end"
-          aria-label={t("这台服务器的更多操作")}
-          items={[{ label: t("断开这台服务器"), description: t("这个浏览器不再把下载交给它"), icon: Unlink03Icon, danger: true, onSelect: onForget }]}
-          trigger={({ triggerProps }) => <IconButton icon={MoreHorizontalIcon} label={t("更多")} size="sm" {...triggerProps} />}
-        />
+        {/* 右边那一组包在一起：这一行放不下主机名时整组折到下一行（popup.css 的 .xp-srv-h） */}
+        <span className="acts">
+          {ok ? (
+            <button type="button" className="xp-link" onClick={onOpen}>
+              {t("打开")}
+              <Icon icon={ArrowRight01Icon} size={13} />
+            </button>
+          ) : revoked ? (
+            <Button size="sm" variant="secondary" onClick={onReconnect}>
+              {t("重新连接")}
+            </Button>
+          ) : (
+            <Button size="sm" variant="secondary" icon={<Icon icon={RefreshIcon} size={14} />} onClick={onRetry}>
+              {t("再试一次")}
+            </Button>
+          )}
+          {/* 不再用这台服务器：收在「更多」里，不占一个常驻的按钮 */}
+          <DropdownMenu
+            align="end"
+            aria-label={t("这台服务器的更多操作")}
+            items={[{ label: t("断开这台服务器"), description: t("这个浏览器不再把下载交给它"), icon: Unlink03Icon, danger: true, onSelect: onForget }]}
+            trigger={({ triggerProps }) => <IconButton icon={MoreHorizontalIcon} label={t("更多")} size="sm" {...triggerProps} />}
+          />
+        </span>
       </div>
       {local ? (
         <div className="xp-dest">

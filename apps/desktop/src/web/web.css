@@ -170,6 +170,19 @@
 .wb-status .sub[data-tone="err"] {
   color: var(--ink-2);
 }
+/* 说明两行以内的还是 76px 高；别的语言里要三四行的，这一行跟着长高、不截（原来固定高度、只显示两行，后面的被裁掉）。
+   留一个上限（6 行）防着特别长的报错把卡片撑坏。这一行里内容互换时（Swap）高度直接到位，卡片的高度照旧跟着内容过渡（docs/MOTION.md 的 p） */
+.wb-card .wb-status {
+  height: auto;
+  min-height: 76px;
+  /* 上下的留白从 9px 收到 6px：内容不到 64px 高的（标题一行、说明两行以内）照旧在 76px 里居中，样子不变；
+     内容多的少长高 6px（法文「标题两行 + 说明两行」在 1280×800 下正好不用滚动） */
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.wb-card .wb-status .sub .line {
+  -webkit-line-clamp: 6;
+}
 /* 右边没有按钮时不占一列 */
 .wb-status .acts:empty {
   display: none;
@@ -250,6 +263,33 @@
 /* 登录页底栏左边的「用恢复码登录」「用访问密码登录」 */
 .wb-alt {
   padding: 6px 12px;
+  white-space: nowrap;
+}
+/* 没有步骤点的底栏（登录那几页）：左边换登录方式的链接，右边主按钮。链接、按钮上的字都不折、不截：
+   - 一行放得下：和原来一样，链接在左、按钮在右
+   - 放不下：主按钮换到上面一行、铺满，链接在它下面（倒着折行 wrap-reverse：元素的先后不变，键盘走的顺序和原来一样）
+   「放不放得下」按最宽的那条链接算（两条链接先自己上下排），不是按两条并排算 */
+.wb-card .cp-ob-foot[data-plain] {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  align-items: center;
+  gap: 10px 12px;
+}
+.wb-card .cp-ob-foot[data-plain] > span:not(.cp-ob-back) {
+  display: none;
+}
+.wb-card .cp-ob-foot[data-plain] > .cp-ob-back {
+  flex: 100000 1 0;
+  min-width: min-content;
+}
+.wb-card .cp-ob-foot[data-plain] > .end {
+  flex: 1 0 auto;
+  display: flex;
+  justify-content: flex-end;
+}
+.wb-card .cp-ob-foot[data-plain] > .end > .ui-button,
+.wb-card .cp-ob-foot[data-plain] > .end > .wb-next-link {
+  flex: 1 1 auto;
 }
 .wb-alts {
   display: flex;
@@ -585,6 +625,11 @@
   .wb-card .cp-ob-next {
     min-height: 40px;
   }
+  /* 手机上换登录方式的两条链接一直上下排、靠左（原来是挤不下才折，中文正好折成上下两条；别的语言里一条链接自己还会再折成两行） */
+  .wb-card .wb-alts {
+    flex-direction: column;
+    align-items: flex-start;
+  }
   .wb-codes ol {
     padding: 14px 16px 10px;
     font-size: 13.5px;
@@ -596,13 +641,11 @@
     margin-top: 0;
     justify-self: start;
   }
-  /* 一行状态：手机上说明可能三行，不固定高度 */
+  /* 一行状态不固定高度、说明不只两行：现在宽的窗口里也是这样，规则在上面「说明两行以内的还是 76px 高」那一段。
+     手机上页面本身能滚，上下的留白照原来的 9px */
   .wb-card .wb-status {
-    height: auto;
-    min-height: 76px;
-  }
-  .wb-card .wb-status .sub .line {
-    -webkit-line-clamp: 4;
+    padding-top: 9px;
+    padding-bottom: 9px;
   }
 }
 @media (prefers-reduced-transparency: reduce) {
@@ -790,14 +833,33 @@
   height: 36px;
   padding: 0 4px 0 10px;
 }
+/* 标题行：「正在上传 2 / 3」和右边的按钮不折、不截；中间的剩余时间整句放得下才显示，放不下就不显示
+   （日文、西班牙文里原来三样挤在一行，各自折成两行）。做法：剩余时间那一格占掉中间剩下的地方，里面是一行高的折行盒子，
+   前面垫一个零宽的块：整句放不下时字折到第二行、被裁掉 */
 .wb-up header b {
+  flex: none;
   font-weight: 600;
+  white-space: nowrap;
 }
 .wb-up header .num {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  max-height: 1.45em;
+  max-height: 1lh;
+  overflow: hidden;
   font-size: 12px;
   color: var(--ink-3);
+  white-space: nowrap;
+}
+.wb-up header .num::before {
+  content: "";
+  width: 0;
+  height: 1lh;
 }
 .wb-up header .end {
+  flex: none;
   display: flex;
   margin-left: auto;
   color: var(--ink-3);

@@ -13,15 +13,15 @@
   "不留": "Nichts",
   "逐句字幕": "Untertitel zeilenweise",
   "跳到这一句": "Zu dieser Zeile springen",
-  "恢复": "Zurückholen",
+  "恢复": "Wiederherstellen",
   "选中的句子": "Ausgewählte Zeilen",
   "选中<b>{n}</b>句": {
-    "one": "<b>{n}</b> gewählt",
-    "other": "<b>{n}</b> gewählt"
+    "one": "<b>{n}</b> Zeile ausgewählt",
+    "other": "<b>{n}</b> Zeilen ausgewählt"
   },
   "这几句一共 {time}": "Insgesamt {time}",
-  "删掉选中的": "Löschen",
-  "只留选中的": "Nur diese",
+  "删掉选中的": "Auswahl löschen",
+  "只留选中的": "Nur Auswahl behalten",
   "还没有标出片段": "Noch keine Ausschnitte markiert",
   "在时间轴上拖一下标出一段；或者播到想要的地方，按 {i} 标起点、{o} 标终点。可以标很多段": "Ziehe auf der Zeitleiste, um einen Ausschnitt zu markieren. Oder spiele bis zur gewünschten Stelle und drücke {i} für den Anfang und {o} für das Ende. Du kannst beliebig viele markieren",
   "标出的片段": "Markierte Ausschnitte",
@@ -50,10 +50,10 @@
   "拼成一条": "Eine Datei",
   "各自导出": "Einzelne Dateien",
   "共 {time}": "Insgesamt {time}",
-  "先标出要留的片段，或者按字幕删几句": "Markieren oder Zeilen löschen",
+  "先标出要留的片段，或者按字幕删几句": "Markiere zuerst Ausschnitte, die bleiben sollen, oder lösche Untertitelzeilen",
   "导出{n}段": {
-    "one": "Exportieren ({n})",
-    "other": "Exportieren ({n})"
+    "one": "{n} Ausschnitt exportieren",
+    "other": "{n} Ausschnitte exportieren"
   },
   "导出": "Exportieren",
   "时间轴": "Zeitleiste",

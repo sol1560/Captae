@@ -1123,10 +1123,27 @@
   box-shadow: var(--glass-edge), var(--glass-shadow);
   white-space: nowrap;
 }
+/* 一行放不下「选中 N 句 + 两颗按钮」时（英文「Delete selected」「Keep only selected」在 1280 宽里就放不下，原来两颗都被截）：
+   两颗按钮整组折到第二行，再放不下就一颗一行；按钮上的字不截。放得下的照旧一行 */
+.ws-linebar {
+  flex-wrap: wrap;
+}
 .ws-linebar .n {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
   margin-right: auto;
   font-size: 12.5px;
   color: var(--ink-2);
+}
+.ws-linebar .acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+.ws-linebar .ui-button {
+  flex: none;
 }
 .ws-linebar .n b {
   margin: 0 2px;
@@ -1295,8 +1312,14 @@
   font-size: 13px;
   color: var(--ink);
 }
+/* 说法后面跟着小字「剪辑时」：放不下时小字整个折到下一行，说法自己不从中间断（德文「Widerrufen, wiederholen」） */
+.ws-keys dt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+}
 .ws-keys dt small {
-  margin-left: 6px;
   font-size: 11.5px;
   color: var(--ink-3);
 }

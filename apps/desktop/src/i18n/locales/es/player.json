@@ -16,12 +16,12 @@
   "恢复": "Restaurar",
   "选中的句子": "Líneas seleccionadas",
   "选中<b>{n}</b>句": {
-    "one": "<b>{n}</b> seleccionada",
-    "other": "<b>{n}</b> seleccionadas"
+    "one": "<b>{n}</b> línea seleccionada",
+    "other": "<b>{n}</b> líneas seleccionadas"
   },
   "这几句一共 {time}": "{time} en total",
-  "删掉选中的": "Eliminar",
-  "只留选中的": "Solo estas",
+  "删掉选中的": "Eliminar selección",
+  "只留选中的": "Conservar solo la selección",
   "还没有标出片段": "Aún no hay fragmentos marcados",
   "在时间轴上拖一下标出一段；或者播到想要的地方，按 {i} 标起点、{o} 标终点。可以标很多段": "Arrastra en la línea de tiempo para marcar un fragmento, o reproduce hasta el punto que quieras y pulsa {i} para el inicio y {o} para el fin. Puedes marcar todos los que quieras",
   "标出的片段": "Fragmentos marcados",
@@ -50,7 +50,7 @@
   "拼成一条": "Un archivo",
   "各自导出": "Separados",
   "共 {time}": "{time} en total",
-  "先标出要留的片段，或者按字幕删几句": "Marca fragmentos o elimina líneas",
+  "先标出要留的片段，或者按字幕删几句": "Marca primero los fragmentos que quieres conservar, o elimina líneas de los subtítulos",
   "导出{n}段": {
     "one": "Exportar {n} fragmento",
     "other": "Exportar {n} fragmentos"

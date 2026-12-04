@@ -492,6 +492,38 @@ button {
   min-width: 0;
   height: 32px;
 }
+/* 侧栏里右边带一个状态或按钮的两种行：底部那一行（「AI 助手 / 服务器」+ 状态，只有约 134px）、「有新版本 x.y.z」+「更新」。
+   别的语言里右边的字长（「Connexion impossible」）、左边的句子长（「Version 0.5.0 is available」），原来左边被挤成「S…」「Version 0.5.0 is avai…」：
+   两边的字都不截；一行放不下时右边那个折到下一行（靠右，和一行时在同一条右边线上），这一行跟着变高。放得下的照旧一行 */
+.cp-side-foot .cp-side-row,
+.cp-side-update .cp-side-row {
+  flex-wrap: wrap;
+  row-gap: 0;
+  height: auto;
+  /* 行高不动（动了以后一行的字会挪半个像素）：一行的字连上下各 4px 不到 28px，照旧在原来的高度里居中 */
+  padding-top: 4px;
+  padding-bottom: 4px;
+  text-align: left;
+}
+.cp-side-foot .cp-side-row {
+  min-height: 32px;
+}
+.cp-side-update .cp-side-row {
+  min-height: 28px;
+}
+/* 左边那句最宽占满这一行里图标右边的地方（图标 16px + 间距 10px），再长就自己折行 */
+.cp-side-foot .cp-side-row .t,
+.cp-side-update .cp-side-row .t {
+  flex: 1 0 auto;
+  max-width: calc(100% - 26px);
+  overflow: visible;
+  white-space: normal;
+}
+.cp-side-foot .cp-side-row .trail,
+.cp-side-update .cp-side-row .trail {
+  margin-left: auto;
+  white-space: nowrap;
+}
 /* AI 助手的连接点：和上面各行的图标同一列（16px 宽） */
 .cp-live {
   width: 7px;
@@ -572,6 +604,47 @@ button {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+/* 顶栏放不下时按内容让位（shell/Topbar.tsx 的 fit，素材库、下载页用；2026-12-05）。
+   标题、分段控件、右边按钮上的字不截、不互相压；按这个顺序让：
+   1. 那句状态（「34 / 130 项」「4 个下载中 · 11.2 MB/s」）收起来：整句放得下才显示；放不下先丢掉后半句（速度，data-short），
+      再放不下就整句不显示（data-nosub）。不留半句带省略号的
+   2. 还放不下：右边一组整组换到第二行（data-rows="2"），顶栏变成两行高
+   都是按内容算的，没有写死只够中文的宽度。两行时元素的先后和一行时一样，键盘走的顺序不变。 */
+.cp-topbar[data-fit] {
+  flex-wrap: wrap;
+  height: auto;
+  min-height: 56px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+  row-gap: 8px;
+}
+.cp-topbar[data-fit] h1,
+.cp-topbar[data-fit] .sub,
+.cp-topbar[data-fit] .mid {
+  flex: none;
+  white-space: nowrap;
+}
+.cp-topbar[data-fit][data-short] .sub .more,
+.cp-topbar[data-fit][data-nosub] .sub {
+  display: none;
+}
+/* 分段控件比圆按钮矮 4px：垫到一样高，换成两行以后第一行还和红绿灯在一条线上 */
+.cp-topbar[data-fit] .mid {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+}
+/* 右边一组：排版时按它最窄能缩到多少算，这么窄也放不下才换行；有空就长满（里面的东西靠右） */
+.cp-topbar[data-fit] .end {
+  flex: 1 1 0;
+  min-width: min-content;
+  justify-content: flex-end;
+}
+/* 右边的按钮外面可能包着一层（菜单、提示的外壳），真正排在这一行里的是那层外壳：外壳也不许缩，
+   不然外壳被挤窄、里面的按钮伸出来，压到旁边的按钮底下（素材库的「筛选」在中文 640 宽时也这样） */
+.cp-topbar[data-fit] .end > * {
+  flex: none;
 }
 /* 顶栏右边的圆形玻璃按钮（参考 m4 右上角、i1 顶部圆钮） */
 .cp-round {
@@ -680,6 +753,24 @@ button {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* 空着时的「回车开始 · 输入 @ 选预设」是两句：一行放不下时后一句整句不显示（折到第二行，被 .cp-hint 的固定高度裁掉），
+   不留半句带省略号的（原来别的语言里是「Mit Return starten · Voreinstellung mit…」）。前一句自己也放不下时照旧末尾省略 */
+.cp-hint[data-k="idle"] .cp-hint-row {
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 0;
+  line-height: 24px;
+}
+.cp-hint[data-k="idle"] .cp-hint-row > span {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cp-hint[data-k="idle"] .cp-hint-row > .more {
+  flex: none;
+  white-space: pre;
 }
 .cp-hint-row[data-tone="warn"] > svg {
   color: var(--warn);
@@ -1172,9 +1263,14 @@ button {
 }
 .cp-dactions {
   display: flex;
+  /* 按钮上的字不截（德文、法文里「马上开始」原来被挤成「Jetz…」）：一行放不下时后面的折到下一行 */
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin: 11px 2px 12px;
+}
+.cp-dactions > * {
+  flex: none;
 }
 .cp-dactions .end {
   margin-left: auto;
@@ -1776,7 +1872,10 @@ button {
 }
 .cp-ob-foot {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  /* 两边一样宽、步骤点在正中；哪一边的按钮比半边宽（别的语言里的「先跳过」「用 localhost 打开」），那一边就照内容的宽度来、
+     步骤点往另一边让，按钮不压到点上（原来两边写死各占一半，宽的那一边会盖住步骤点） */
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+  column-gap: 12px;
   align-items: center;
   padding: 22px 24px 24px;
 }
@@ -2050,7 +2149,9 @@ button {
 .cp-set-row b {
   display: flex;
   align-items: center;
-  gap: 8px;
+  /* 名字后面跟着状态（「连着」「已登录」）：一行放不下时状态整个折到下一行，不把名字挤成两行（德文「Chrome auf Mac」+「Verbunden」） */
+  flex-wrap: wrap;
+  gap: 0 8px;
   font-size: 13.5px;
   font-weight: 520;
 }
@@ -2063,15 +2164,19 @@ button {
 .cp-set-sw {
   padding: 10px 0;
 }
+/* 设置里的下拉框：至少这么宽（一组里几个一样宽、对得齐）；选中的那一项比它长时跟着内容变宽，不截
+   （原来写死 108px，日文「選択してください」放不下）。再长也不超过 240px，超了才末尾省略 */
 .cp-set-select {
-  width: 108px;
+  width: max-content;
+  min-width: 108px;
+  max-width: 240px;
 }
 .cp-set-select.wide {
-  width: 150px;
+  min-width: 150px;
 }
 /* 语言：「跟随系统（简体中文）」「System (English)」放得下 */
 .cp-set-select.lang {
-  width: 196px;
+  min-width: 196px;
 }
 .cp-site .who {
   display: flex;
@@ -2493,6 +2598,15 @@ button {
 }
 .cp-pickfoot .cp-countdown {
   margin-top: 0;
+  min-width: 0;
+}
+/* 左边那句长了自己折行；「马上开始」是按钮，不缩、不折（法文里原来两边各折成两行） */
+.cp-pickfoot .cp-countdown svg {
+  flex: none;
+}
+.cp-pickfoot .cp-link {
+  flex: none;
+  white-space: nowrap;
 }
 /* 文字按钮：「马上开始」「在访达中显示」 */
 .cp-link {
@@ -2958,6 +3072,12 @@ button {
   white-space: nowrap;
   font-size: 12.5px;
   color: var(--ink-3);
+}
+/* 下面那一行是一句话（不是网址）时：一行放不下就折行、不截（别的语言里「视频、声音和图片；传完放进素材库」比卡片宽）。网址照旧一行、末尾省略 */
+.cp-drop-card span[data-say]:last-child {
+  overflow: visible;
+  white-space: normal;
+  text-wrap: balance;
 }
 @keyframes cp-drop-in {
   from {

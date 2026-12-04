@@ -501,6 +501,8 @@ export function Library() {
     <Topbar
       title={catTitle || t("素材库")}
       sub={sub}
+      fit
+      fitKey={`${filterLabel(filters)}|${cats.length ? 1 : 0}`}
       mid={
         <SegmentedControl
           aria-label={t("素材类型")}

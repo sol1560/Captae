@@ -177,7 +177,7 @@ export function DropZone({ drag }: { drag: DragKind }) {
           <Icon icon={shown.kind === "files" ? FolderLibraryIcon : Download04Icon} size={22} />
         </span>
         <b>{shown.kind === "files" ? t("松手放进素材库") : t("松手开始下载")}</b>
-        <span>{shown.kind === "files" ? t("视频、声音和图片；文件留在原来的位置") : bare(shown.url)}</span>
+        <span data-say={shown.kind === "files" || undefined}>{shown.kind === "files" ? t("视频、声音和图片；文件留在原来的位置") : bare(shown.url)}</span>
       </div>
     </div>
   );

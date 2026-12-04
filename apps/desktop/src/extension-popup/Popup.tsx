@@ -554,7 +554,7 @@ export function Popup() {
             </div>
           )}
           {/* 复刻整站、存进素材库要这台电脑上的 Captae：只有服务器时「复刻整站」那一项点不了 */}
-          <PageCard title={title} sub={`${host_}${items.length ? ` · ${t("在这个页面找到{n}个", { n: items.length })}` : ""}`} canClone={local} />
+          <PageCard title={title} sub={host_} found={items.length ? t("在这个页面找到{n}个", { n: items.length }) : undefined} canClone={local} />
           {items.length ? (
             <>
               {kinds.length > 1 && (
@@ -650,7 +650,7 @@ export function Popup() {
 
 /** 这个网页：标题、网站名，右边「存下」菜单（交给网页部件做，面板关掉，进度在网页右下角的卡片里）。
  *  复刻整站要 Captae 开着（录下的文件交给它、打开时由它回放），没开时那一项不能点 */
-function PageCard({ title, sub, canClone }: { title: string; sub: string; canClone: boolean }) {
+function PageCard({ title, sub, found, canClone }: { title: string; sub: string; found?: string; canClone: boolean }) {
   const run = (cmd: "ctx-page" | "ctx-md" | "ctx-clone") => {
     tellPage({ t: cmd }).catch(() => undefined);
     closePopup();
@@ -664,7 +664,11 @@ function PageCard({ title, sub, canClone }: { title: string; sub: string; canClo
     <section className="xp-page" aria-label={t("这个网页")}>
       <div className="xp-page-t">
         <strong title={title}>{title}</strong>
-        <span>{sub}</span>
+        {/* 网站名可以省略，「找到几个」那句不截：放不下时折到下一行（popup.css） */}
+        <span>
+          <span className="h">{sub}</span>
+          {found && <span className="n">{found}</span>}
+        </span>
       </div>
       <DropdownMenu
         align="end"

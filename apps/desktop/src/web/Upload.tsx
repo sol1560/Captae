@@ -322,7 +322,7 @@ export function WebDropZone({ drag: now }: { drag: Drag }) {
           <Icon icon={files ? Upload04Icon : Download04Icon} size={22} />
         </span>
         <b>{files ? t("松手上传到服务器") : t("松手开始下载")}</b>
-        <span>{files ? t("视频、声音和图片；传完放进素材库") : drag.url ? bare(drag.url) : t("拖进来的链接")}</span>
+        <span data-say={files || !drag.url || undefined}>{files ? t("视频、声音和图片；传完放进素材库") : drag.url ? bare(drag.url) : t("拖进来的链接")}</span>
       </div>
     </div>
   );
