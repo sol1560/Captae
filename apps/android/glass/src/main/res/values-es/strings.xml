@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Español（西班牙和拉美都看得懂的中性说法）。原文是 values-b+zh+Hans/ 的简体中文，英文在 values/（默认资源）。
+     译法和术语照 docs/I18N.md 第 7、8 节，和桌面端同一种语言的词表一致；系统自己的叫法照 Android 在这种语言里的官方叫法。
+     改了跑 python3 apps/android/scripts/check-strings.py -->
+<resources>
+  <string name="glass_back">Atrás</string>
+  <string name="glass_close">Cerrar</string>
+  <string name="glass_cancel">Cancelar</string>
+  <string name="glass_done">Listo</string>
+  <string name="glass_ok">Aceptar</string>
+  <string name="glass_resize">Cambiar tamaño</string>
+  <!-- 标签栏角标的读屏：「下载，3 条未读」 -->
+  <string name="glass_tab_badge">%1$s, %2$d sin leer</string>
+</resources>

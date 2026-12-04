@@ -1,0 +1,435 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 한국어。原文是 values-b+zh+Hans/ 的简体中文，英文在 values/（默认资源）。
+     译法和术语照 docs/I18N.md 第 7、8 节，和桌面端同一种语言的词表一致；系统自己的叫法照 Android 在这种语言里的官方叫法。
+     改了跑 python3 apps/android/scripts/check-strings.py -->
+<resources>
+  <string name="share_label">Captae로 다운로드</string>
+  <!-- 这份资源是哪种语言（docs/I18N.md 第 1 节的代码）。不是给人看的字：CaptaeRuntime 读它来定 Rust 核心用哪种语言，
+       保证核心给的说法和界面取到的资源是同一种。每种语言的文件里都要有，各写各的代码 -->
+  <string name="core_lang">ko</string>
+
+  <!-- ───── 标签（BRIEF 2.2：只有图标，读屏念这些） ───── -->
+  <string name="tab_downloads">다운로드</string>
+  <string name="tab_library">라이브러리</string>
+  <string name="tab_search">검색</string>
+
+  <!-- ───── 设备（BRIEF 2.1：标题即设备菜单） ───── -->
+  <string name="device_all">모든 기기</string>
+  <string name="device_phone">이 휴대폰</string>
+  <string name="device_count">기기 %1$d대</string>
+  <string name="device_online">온라인</string>
+  <string name="device_offline">오프라인</string>
+  <string name="device_needs_pairing">다시 페어링 필요</string>
+  <string name="device_running">%1$d개 다운로드 중</string>
+  <string name="device_last_seen">마지막 접속: %1$s</string>
+  <string name="device_add">컴퓨터 또는 서버 추가…</string>
+  <string name="device_manage">기기 관리…</string>
+  <string name="device_menu_a11y">%1$s, 기기 전환</string>
+
+  <!-- 右上角「更多」 -->
+  <string name="more">더 보기</string>
+  <string name="pause_all">모두 일시 정지</string>
+  <string name="resume_all">모두 재개</string>
+  <string name="clear_done">완료된 항목 지우기</string>
+  <string name="settings">설정</string>
+
+  <!-- ───── 下载条（BRIEF 2.3） ───── -->
+  <string name="bar_running">%1$d개 다운로드 중 · %2$s</string>
+  <!-- 收起成一行时：个数 + 总进度（同 iOS） -->
+  <string name="bar_running_short">%1$d개 다운로드 중 · %2$d%%</string>
+  <string name="bar_paused">모두 일시 정지됨 · %1$d개</string>
+  <string name="bar_idle">링크로 다운로드</string>
+  <string name="bar_paste">붙여넣기</string>
+  <!-- 下载条右边一直在的「+」（BRIEF 2.3 末尾：开始下载的入口必须一直看得见） -->
+  <string name="bar_new">새 다운로드</string>
+
+  <!-- ───── 下载页 ───── -->
+  <string name="empty_title">링크를 붙여넣고 다운로드를 시작하세요</string>
+  <!-- 按版本说清楚能下什么（BRIEF 2.8 第 1 条）；安卓是完整版 -->
+  <string name="empty_sub">YouTube, Bilibili, X, Douyin 등 수천 개의 사이트를 지원하며, M3U8 및 직접 링크도 가능합니다</string>
+  <string name="try_sintel">Sintel 예고편</string>
+  <string name="try_m3u8">M3U8 테스트 스트림</string>
+  <string name="empty_tries">다음 링크로 해 보세요</string>
+
+  <!-- 任务卡 -->
+  <string name="job_reading">동영상 정보를 불러오는 중…</string>
+  <string name="job_reading_a11y">동영상 정보를 불러오는 중</string>
+  <string name="job_auto_pick">%1$d초 후 자동 선택: %2$s</string>
+  <string name="job_start_now">지금 시작</string>
+  <string name="job_downloaded_a11y">%1$s 다운로드됨</string>
+  <string name="job_eta">%1$s 남음</string>
+  <string name="job_paused">일시 정지됨</string>
+  <string name="job_queued">대기 중</string>
+  <string name="job_queued_ahead">대기 중 · 앞에 %1$d개</string>
+  <string name="job_starting">시작하는 중…</string>
+  <string name="job_done">다운로드됨 · %1$s</string>
+  <string name="job_pause">일시 정지</string>
+  <string name="job_resume">재개</string>
+  <string name="job_retry">다시 시도</string>
+  <string name="job_cancel">취소</string>
+  <string name="job_remove">제거</string>
+  <string name="job_more">추가 작업</string>
+
+  <!-- 长按菜单（BRIEF 2.5：和左滑操作一致） -->
+  <string name="ctx_on_mac">컴퓨터에서 다운로드</string>
+  <string name="ctx_on_phone">휴대폰에서 다운로드</string>
+  <string name="ctx_copy_link">링크 복사</string>
+  <string name="ctx_on_server">서버에서 다운로드</string>
+  <string name="ctx_copy_error">오류 정보 복사</string>
+  <string name="ctx_share">공유</string>
+  <string name="ctx_save_phone">휴대폰에 저장</string>
+  <string name="ctx_send_mac">컴퓨터로 보내기</string>
+  <string name="ctx_show_files">‘파일’에서 보기</string>
+  <string name="ctx_delete">삭제</string>
+  <!-- BRIEF 2.8 第 3 条：取消写全，同桌面端 -->
+  <string name="ctx_cancel_download">다운로드 취소</string>
+  <string name="ctx_cancel_record">녹화 취소</string>
+
+  <!-- 网站名（中文名；YouTube、X 这类英文名不翻） -->
+  <string name="site_bilibili">Bilibili</string>
+  <string name="site_douyin">Douyin</string>
+
+  <!-- 清晰度说明（桌面端 variantNote） -->
+  <string name="variant_best">최고 화질</string>
+  <string name="variant_saver">데이터 절약</string>
+  <string name="variant_hd">고화질</string>
+  <string name="variant_sd">표준 화질</string>
+
+  <!-- 保存到哪（桌面端 saveDirOf 的手机版） -->
+  <string name="dir_music">음악 › Captae</string>
+  <string name="dir_movies">동영상 › Captae</string>
+  <string name="dir_files">파일 › Captae</string>
+  <string name="dir_photos">포토 › Captae</string>
+
+  <!-- 步骤（桌面端 flowOf / stepsOf） -->
+  <string name="step_probe">동영상 정보 불러오기</string>
+  <string name="step_pick_variant">화질 선택</string>
+  <string name="step_pick_quality">화질 선택</string>
+  <string name="step_download">다운로드</string>
+  <string name="step_download_video">동영상 다운로드</string>
+  <string name="step_download_audio">오디오 다운로드</string>
+  <string name="step_merge_hls">동영상 파일 만들기</string>
+  <string name="step_merge_hls_sub">MP4 파일 하나로 저장</string>
+  <string name="step_merge_video">동영상 파일로 정리</string>
+  <string name="step_convert">%1$s 형식으로 변환</string>
+  <string name="step_library">라이브러리에 추가</string>
+  <string name="step_connect">서버에 연결</string>
+  <string name="step_resumable">일시 정지 후 재개할 수 있습니다</string>
+  <string name="step_verify">파일이 온전한지 확인</string>
+  <string name="step_failed">실패했습니다</string>
+  <string name="step_queued">대기 중 · 최대 %1$d개 동시 다운로드</string>
+  <string name="step_paused">일시 정지됨 · 다운로드한 %1$s 유지됨</string>
+  <string name="step_opening">웹 페이지를 여는 중</string>
+  <string name="step_pick_hint">화질을 선택하세요. 카운트다운이 끝나면 자동 선택: %1$s</string>
+
+  <!-- 出错（桌面端 failInfo） -->
+  <string name="fail_generic">다운로드 실패</string>
+  <string name="fail_login_on_mac_hint">컴퓨터에서 %1$s에 로그인되어 있으니 %2$s에 맡기세요</string>
+  <string name="fail_drm_hint">저작권으로 보호되는 동영상이라 어떤 다운로드 도구로도 다운로드할 수 없습니다</string>
+  <string name="fail_geo_hint">다른 네트워크를 사용하거나 프록시를 켜고 다시 시도하세요</string>
+  <string name="fail_network_hint">네트워크가 복구되면 다시 시도하세요. 멈춘 곳부터 이어서 다운로드합니다</string>
+  <string name="fail_rate_hint">몇 분 후 자동으로 다시 시도하며, 지금 다시 시도할 수도 있습니다</string>
+  <string name="fail_disk_hint">공간을 확보한 후 다시 시도하세요</string>
+  <string name="fail_tool_hint">Captae Engine 구성 요소에 문제가 있습니다. 설정에서 확인하세요</string>
+  <string name="fail_tool_action">설정 열기</string>
+  <string name="fail_unknown_hint">다시 시도할 수 있습니다. 이 항목을 길게 누르면 오류 정보를 복사할 수 있습니다</string>
+  <string name="fail_pair_action">페어링하기</string>
+  <string name="fail_login_there">컴퓨터의 Captae에서 %1$s에 한 번 로그인한 후 다시 시도하세요</string>
+  <string name="fail_verify_there">컴퓨터의 Captae에서 인증을 완료한 후 다시 시도하세요</string>
+  <string name="fail_login_there_server">서버 웹 페이지의 ‘설정 › 로그인한 사이트’에서 로그인 정보를 올린 후 다시 시도하세요</string>
+  <string name="fail_login_hand_server">여기서는 로그인할 수 없으니 서버에 맡기세요</string>
+  <string name="fail_login_pair_hint">컴퓨터를 페어링하고 컴퓨터에서 %1$s에 로그인하면 다운로드할 수 있습니다</string>
+  <string name="fail_blocked_hint">네트워크에서 연결이 차단되었습니다. 프록시를 확인하고 다시 시도하세요</string>
+  <string name="fail_disk_there">컴퓨터에 저장할 수 없습니다. 컴퓨터에서 공간을 확보하거나 저장 위치를 바꾼 후 다시 시도하세요</string>
+  <string name="fail_disk_there_server">서버에 저장할 수 없습니다. 공간을 확보한 후 다시 시도하세요</string>
+  <string name="fail_unsupported_hint">컴퓨터의 브라우저에서 이 페이지를 열고 Captae 확장 프로그램으로 다운로드할 수 있습니다</string>
+  <string name="fail_live_upcoming_hint">라이브 방송이 시작된 후에 다운로드하세요</string>
+  <string name="fail_live_upcoming_at">라이브 방송 시작: %1$s. 시작된 후에 다운로드하세요</string>
+  <string name="fail_live_there">녹화하려면 컴퓨터의 Captae에서 ‘지금부터 녹화’를 클릭하세요</string>
+  <string name="fail_live_there_server">녹화하려면 서버의 웹 페이지에서 ‘지금부터 녹화’를 클릭하세요</string>
+  <string name="fail_live_hand">여기서는 라이브 방송을 녹화할 수 없습니다. 컴퓨터에 맡긴 후 컴퓨터에서 ‘지금부터 녹화’를 클릭하세요</string>
+  <string name="fail_live_hand_server">여기서는 라이브 방송을 녹화할 수 없습니다. 서버에 맡긴 후 웹 페이지에서 ‘지금부터 녹화’를 클릭하세요</string>
+  <string name="fail_live_pair_hint">여기서는 라이브 방송을 녹화할 수 없습니다. 컴퓨터를 페어링하면 컴퓨터에서 녹화할 수 있습니다</string>
+  <string name="fail_tool_there">컴퓨터의 다운로드 구성 요소에 문제가 있습니다. 컴퓨터에서 Captae 설정을 확인한 후 다시 시도하세요</string>
+  <string name="fail_tool_there_server">서버의 다운로드 구성 요소에 문제가 있습니다. 서버 로그를 확인한 후 다시 시도하세요</string>
+
+  <!-- 剩余时间（桌面端 format.ts dur） -->
+  <string name="dur_hm">%1$d시간 %2$d분</string>
+  <string name="dur_ms">%1$d분 %2$d초</string>
+  <string name="dur_s">%1$d초</string>
+
+  <!-- ───── 任务详情（BRIEF 02） ───── -->
+  <string name="detail_title">다운로드 세부 정보</string>
+  <string name="detail_untitled">아직 제목 없음</string>
+  <string name="detail_on_mac">컴퓨터에서</string>
+  <string name="detail_steps">진행 상황</string>
+  <string name="detail_save_as">저장될 파일</string>
+  <string name="detail_pick">화질 선택</string>
+  <string name="detail_decide_later">불러온 후 결정</string>
+
+  <!-- ───── 输入卡（BRIEF 2.4） ───── -->
+  <string name="composer_placeholder">동영상, 음악 또는 이미지 링크를 붙여넣으세요</string>
+  <string name="composer_paste">붙여넣기</string>
+  <string name="composer_dest_a11y">다운로드 위치</string>
+  <string name="composer_fmt_a11y">저장 형식</string>
+  <string name="composer_to_mac">%1$s에 보내기</string>
+  <string name="composer_to_phone">이 휴대폰에서</string>
+  <string name="composer_mac_offline_sub">지금은 연결할 수 없습니다. 같은 Wi-Fi로 돌아오면 자동으로 보냅니다</string>
+  <string name="composer_mac_offline_hint">지금은 %1$s에 연결할 수 없습니다. 같은 Wi-Fi로 돌아오면 자동으로 보냅니다</string>
+  <string name="composer_connect">컴퓨터 연결…</string>
+  <string name="composer_send">다운로드 시작</string>
+  <string name="composer_reading">동영상 정보를 불러오는 중</string>
+  <string name="composer_stop">중지</string>
+  <string name="composer_site_a11y">%1$s 링크</string>
+
+  <!-- 格式（桌面端 pages/downloads/model.ts 的 FMT） -->
+  <string name="fmt_best">MP4 · 최고 화질</string>
+  <string name="fmt_mp3">오디오만 · MP3</string>
+  <string name="fmt_webm">WebM · 최고 화질</string>
+  <string name="fmt_mkv">MKV · 최고 화질</string>
+  <string name="fmt_keep">원래 형식 유지</string>
+  <string name="fmt_aac">오디오만 · AAC</string>
+  <string name="fmt_flac">오디오만 · FLAC</string>
+
+  <!-- ───── 素材库（BRIEF 03） ───── -->
+  <string name="kind_all">전체</string>
+  <string name="kind_video">동영상</string>
+  <string name="kind_audio">오디오</string>
+  <string name="kind_image">이미지</string>
+  <string name="library_count">%1$d개</string>
+  <string name="library_section">%1$s · %2$d개</string>
+  <string name="library_last_seen">마지막으로 확인한 %1$d개 · %2$s</string>
+  <string name="library_see_all">%1$d개 모두 보기</string>
+  <string name="library_empty_title">라이브러리가 비어 있습니다</string>
+  <string name="library_empty_sub">다운로드가 완료된 항목이 여기에 표시됩니다</string>
+  <string name="library_go_downloads">다운로드 페이지로 이동</string>
+  <string name="mac_unreachable">지금은 %1$s에 연결할 수 없습니다</string>
+  <string name="mac_unreachable_hint">같은 Wi-Fi로 돌아와 컴퓨터에서 Captae를 여세요</string>
+
+  <!-- ───── 素材详情（BRIEF 04） ───── -->
+  <string name="asset_play">재생</string>
+  <string name="asset_send_mac">%1$s에 보내기</string>
+  <string name="asset_share_link">링크 공유</string>
+  <string name="asset_saving">휴대폰에 저장하는 중</string>
+  <string name="asset_saving_a11y">휴대폰에 저장하는 중 %1$d%%</string>
+  <string name="asset_info">정보</string>
+  <string name="asset_src">출처</string>
+  <string name="asset_fmt">형식</string>
+  <string name="asset_res">해상도</string>
+  <string name="asset_dur">길이</string>
+  <string name="asset_size">크기</string>
+  <string name="asset_when">다운로드 일시</string>
+  <string name="asset_where">위치</string>
+  <string name="asset_tags">태그</string>
+
+  <!-- ───── 搜索（BRIEF 5.1 的 12） ───── -->
+  <string name="search_placeholder">제목, 출처, 태그 검색</string>
+  <string name="search_hint">모든 기기의 다운로드와 라이브러리 검색: 제목, 출처, 태그</string>
+  <string name="search_state_pick">화질 선택 대기 중</string>
+  <string name="search_state_probe">불러오는 중</string>
+  <string name="search_state_done">완료됨</string>
+  <string name="search_state_failed">실패했습니다</string>
+  <string name="search_clear">지우기</string>
+  <string name="search_downloads">다운로드</string>
+  <string name="search_library">라이브러리</string>
+  <string name="search_title">검색</string>
+  <string name="search_count_jobs">%1$d개</string>
+  <string name="search_count_assets">%1$d개</string>
+  <string name="search_none">‘%1$s’에 대한 결과가 없습니다</string>
+
+  <!-- ───── 管理电脑（原来的「电脑」标签，BRIEF 2.1） ───── -->
+  <string name="computers_title">기기 관리</string>
+  <string name="computers_illus_a11y">컴퓨터의 Captae 설정</string>
+  <string name="computers_connect">컴퓨터와 페어링</string>
+  <string name="computers_connect_sub">페어링하면 휴대폰의 링크를 컴퓨터에서 다운로드하고, 컴퓨터의 라이브러리도 볼 수 있습니다</string>
+  <string name="computers_step1">컴퓨터에서 Captae › 설정 › 휴대폰을 열고 ‘휴대폰이 이 컴퓨터에 연결하도록 허용’을 켜세요</string>
+  <string name="computers_step2">이 휴대폰으로 컴퓨터의 QR 코드를 스캔하세요</string>
+  <string name="computers_step3">완료되었습니다. 앞으로 Captae를 열면 자동으로 연결됩니다</string>
+  <string name="computers_scan">스캔하여 페어링</string>
+  <string name="computers_nearby">근처의 컴퓨터</string>
+  <string name="computers_nearby_footer">이 휴대폰과 같은 Wi-Fi에 있고 ‘휴대폰이 이 컴퓨터에 연결하도록 허용’이 켜진 컴퓨터</string>
+  <string name="computers_enter_code">같은 Wi-Fi · 컴퓨터에 표시된 6자리 코드를 입력해 페어링</string>
+  <string name="computers_paired">페어링된 컴퓨터</string>
+  <string name="computers_waiting">컴퓨터 접속 대기 중</string>
+  <string name="computers_waiting_footer">같은 Wi-Fi로 돌아오면 자동으로 보냅니다. 급하다면 이 휴대폰에서 다운로드하도록 바꿀 수 있습니다</string>
+  <string name="computers_all_to_phone">모두 이 휴대폰에서 다운로드</string>
+  <!-- BRIEF 2.8 第 5 条原话；安卓手机名是「Pixel 9」（BRIEF 第 3 节） -->
+  <string name="computers_lan_footer">컴퓨터에는 이 휴대폰이 ‘%1$s’ 이름으로 표시됩니다. 페어링된 휴대폰은 컴퓨터의 ‘설정 › 휴대폰’에서 제거할 수 있습니다</string>
+  <string name="computers_waiting_count">%1$d개</string>
+  <string name="computers_add">컴퓨터 추가</string>
+  <string name="computers_servers">서버</string>
+  <string name="computers_add_sub">컴퓨터의 Captae › 설정 › 휴대폰에 있는 QR 코드를 스캔하세요</string>
+  <string name="computers_add_server">서버 추가</string>
+  <string name="computers_add_server_sub">서버 웹 페이지의 설정 › 휴대폰에 있는 QR 코드를 스캔하세요. 어디서나 연결할 수 있습니다</string>
+  <string name="server_unreachable_hint">지금은 서버에 연결할 수 없습니다. 서버가 켜져 있는지, 주소가 바뀌지 않았는지 확인하세요</string>
+  <string name="computers_server_needs_pairing">다시 페어링 필요: 서버 웹 페이지에서 설정 › 휴대폰을 열고 다시 스캔하세요</string>
+  <string name="computers_server_footer">서버 웹 페이지에는 이 휴대폰이 ‘%1$s’ 이름으로 표시됩니다. 페어링된 휴대폰은 그곳의 ‘설정 › 휴대폰’에서 제거할 수 있습니다</string>
+  <string name="computers_both_footer">컴퓨터와 서버 모두에 이 휴대폰이 ‘%1$s’ 이름으로 표시됩니다. 페어링된 휴대폰은 컴퓨터의 ‘설정 › 휴대폰’과 서버 웹 페이지의 ‘설정 › 휴대폰’에서 각각 제거할 수 있습니다</string>
+  <string name="computers_waiting_server">서버 접속 대기 중</string>
+  <string name="computers_waiting_server_footer">서버에 연결되면 자동으로 보냅니다. 급하다면 이 휴대폰에서 다운로드하도록 바꿀 수 있습니다</string>
+  <string name="computers_remove_server">이 서버 삭제</string>
+  <string name="computers_remove_server_text">이 휴대폰이 더 이상 이 서버에 연결하지 않으며, 접속을 기다리던 링크도 함께 제거됩니다. 서버 웹 페이지의 ‘설정 › 휴대폰’에는 이 휴대폰이 남아 있으며 그곳에서 제거할 수 있습니다</string>
+  <string name="composer_server_offline_sub">지금은 연결할 수 없습니다. 연결되면 자동으로 보냅니다</string>
+  <string name="composer_server_offline_hint">지금은 %1$s에 연결할 수 없습니다. 연결되면 자동으로 보냅니다</string>
+  <string name="share_offline_server">지금은 %1$s에 연결할 수 없습니다. 일단 저장해 두고 연결되면 자동으로 보냅니다</string>
+  <string name="job_waiting_server">서버 접속 대기 중 · 연결되면 자동으로 보냅니다</string>
+
+  <!-- ───── 配对（BRIEF 06） ───── -->
+  <string name="pair_back">뒤로</string>
+  <string name="pair_scan_hint">컴퓨터의 Captae › 설정 › 휴대폰 또는 서버 웹 페이지의 설정 › 휴대폰에 있는 QR 코드를 스캔하세요</string>
+  <string name="pair_same_wifi">컴퓨터와 페어링할 때는 휴대폰과 컴퓨터가 같은 Wi-Fi에 있어야 합니다. 서버는 어디서나 됩니다</string>
+  <string name="pair_enter_code">6자리 코드를 입력해 페어링</string>
+  <!-- 输入配对码 sheet（BRIEF 2.8 第 6 条，照 iOS）：导航标题是电脑名 -->
+  <string name="pair_code_title">페어링 코드 입력</string>
+  <string name="pair_code_sub">컴퓨터에 표시된 6자리 숫자</string>
+  <string name="pair_code_where">컴퓨터에서 Captae › 설정 › 휴대폰을 열고 ‘휴대폰이 이 컴퓨터에 연결하도록 허용’을 켜면 표시됩니다</string>
+  <string name="pair_expired">페어링 코드가 만료되었습니다. 컴퓨터에서 QR 코드를 다시 여세요</string>
+  <string name="pair_expired_sub">페어링 코드는 5분 동안 유효하며 한 번만 쓸 수 있습니다</string>
+  <string name="pair_rescan">다시 스캔</string>
+  <string name="pair_code_a11y">페어링 코드, %1$d자리 입력됨</string>
+
+  <!-- ───── 设置（BRIEF 07） ───── -->
+  <string name="set_downloads">다운로드</string>
+  <string name="set_downloads_footer">동영상과 이미지는 포토의 Captae에, 오디오는 음악의 Captae 폴더에 저장됩니다</string>
+  <string name="set_save_to">저장 위치</string>
+  <string name="set_save_to_value">포토 및 음악</string>
+  <string name="set_quality">기본 화질</string>
+  <string name="set_format">형식</string>
+  <string name="set_concurrency">동시 다운로드</string>
+  <string name="set_concurrency_value">%1$d개</string>
+  <string name="set_computers">컴퓨터 및 서버</string>
+  <string name="set_paired">페어링된 컴퓨터 및 서버</string>
+  <string name="set_paired_value">%1$d대</string>
+  <string name="set_network">네트워크</string>
+  <string name="set_proxy">프록시</string>
+  <string name="set_proxy_manual">수동 입력</string>
+  <string name="set_proxy_off">사용 안 함</string>
+  <string name="set_about">정보</string>
+  <string name="set_version">버전</string>
+  <string name="set_licenses">오픈 소스 라이선스</string>
+  <string name="set_source">소스 코드</string>
+  <string name="proxy_none">프록시 사용 안 함</string>
+  <string name="proxy_manual_footer">아래에 입력한 주소 사용</string>
+  <string name="proxy_none_footer">프록시 없이 직접 연결</string>
+  <string name="proxy_none_footer_server">프록시 없이 직접 연결하며, 서버에 연결할 때도 같습니다. 서버에 맡긴 다운로드는 서버 자체의 네트워크를 사용합니다</string>
+  <string name="proxy_manual_footer_server">아래에 입력한 주소를 사용하며, 서버에 연결할 때도 이 프록시를 거칩니다. 서버에 맡긴 다운로드는 서버 자체의 네트워크를 사용합니다</string>
+  <string name="proxy_addr">프록시 주소</string>
+  <string name="proxy_addr_footer">주소:포트 형식으로 입력하세요(예: 127.0.0.1:7890). SOCKS 프록시는 앞에 socks5://를 붙이세요</string>
+  <string name="about_version">버전 %1$s</string>
+  <string name="about_tagline">오픈 소스 동영상 다운로드 도구, AGPL-3.0 라이선스</string>
+  <string name="about_stills_footer">데모용 스틸 이미지는 Blender Foundation의 오픈 무비(CC BY)에서 가져왔습니다</string>
+  <string name="lic_use_app">이 앱</string>
+  <string name="lic_use_ytdlp">웹 페이지의 동영상 읽기</string>
+  <string name="lic_use_ffmpeg">오디오와 동영상 병합, 동영상 파일 만들기</string>
+  <string name="lic_use_python">yt-dlp 실행</string>
+  <string name="lic_use_quickjs">사이트의 JS 인증</string>
+  <string name="lic_use_backdrop">유리 효과</string>
+  <string name="lic_use_liquidglass">탭 바와 눌렀을 때의 하이라이트</string>
+  <string name="lic_use_libraries">화면, 재생, 스캔 및 기타 Android 라이브러리</string>
+  <string name="lic_use_rust">Captae 코어에서 사용하는 Rust 라이브러리</string>
+  <string name="lic_use_fonts">글꼴</string>
+  <string name="lic_use_icons">아이콘</string>
+  <string name="lic_use_sites">사이트 아이콘</string>
+
+  <!-- ───── 分享卡片（BRIEF 08） ───── -->
+  <string name="share_to">다운로드 위치</string>
+  <string name="share_to_mac">컴퓨터</string>
+  <string name="share_to_phone">휴대폰</string>
+  <string name="share_offline">지금은 %1$s에 연결할 수 없습니다. 일단 저장해 두고 같은 Wi-Fi로 돌아오면 자동으로 보냅니다</string>
+  <string name="share_fmt_a11y">화질 및 형식</string>
+  <string name="share_quality">화질</string>
+  <string name="share_later">일단 저장</string>
+  <string name="share_download">다운로드</string>
+
+  <!-- M3：接上真数据以后加的 -->
+  <string name="job_auto_retry">네트워크가 불안정하여 자동으로 다시 시도하는 중</string>
+  <string name="job_choose">재생목록 · %1$d개, 다운로드할 항목 선택</string>
+  <string name="job_choose_action">항목 선택</string>
+  <string name="job_merging">동영상 파일 만드는 중 · %1$d%%</string>
+  <string name="job_stop_record">중지 후 저장</string>
+  <string name="search_state_choose">항목 선택 대기 중</string>
+  <string name="detail_quality">화질</string>
+  <string name="detail_entries">재생목록 · %1$d개</string>
+  <string name="detail_entries_go">선택한 %1$d개 다운로드</string>
+  <string name="library_none_kind">이 종류는 아직 없습니다</string>
+  <string name="time_today">오늘 %1$s</string>
+  <string name="time_yesterday">어제 %1$s</string>
+  <string name="computers_nearby_found">%1$d대 찾음</string>
+  <string name="computers_nearby_searching">찾는 중</string>
+  <string name="computers_nearby_none">아직 컴퓨터를 찾지 못했습니다</string>
+  <string name="set_paired_none">없음</string>
+  <string name="set_engine_missing">아직 설치되지 않음</string>
+  <string name="set_engine_missing_footer">이 버전에는 아직 Captae Engine이 포함되어 있지 않아 YouTube 같은 사이트는 당분간 다운로드할 수 없습니다. 직접 링크와 M3U8은 평소대로 다운로드할 수 있습니다</string>
+  <string name="notify_channel">다운로드 진행률</string>
+  <string name="notify_queued">대기 중 · %1$d개</string>
+  <string name="notify_quota_title">오늘의 백그라운드 다운로드 시간을 모두 사용했습니다</string>
+  <string name="notify_quota_text">Android는 백그라운드 다운로드를 하루 6시간만 허용합니다. Captae를 열면 이어서 다운로드하며, 다운로드한 부분은 유지됩니다</string>
+  <!-- 遥控电脑 -->
+  <string name="job_waiting_mac">컴퓨터 접속 대기 중 · 같은 Wi-Fi로 돌아오면 자동으로 보냅니다</string>
+  <string name="pair_no_camera">카메라 권한이 없습니다. 시스템 설정에서 켜거나, 이미지에서 읽거나, 6자리 코드를 입력하세요</string>
+  <string name="pair_from_image">이미지에서 읽기</string>
+  <string name="pair_not_captae">Captae 페어링 QR 코드가 아닙니다</string>
+  <string name="pair_pairing">%1$s 페어링 중…</string>
+  <string name="pair_no_nearby">아직 이 컴퓨터를 찾지 못했습니다. 같은 Wi-Fi로 돌아와 다시 시도하세요</string>
+  <string name="computers_remove">이 컴퓨터 삭제</string>
+  <string name="computers_remove_title">%1$s 삭제할까요?</string>
+  <string name="computers_remove_text">이 휴대폰이 더 이상 이 컴퓨터에 연결하지 않으며, 접속을 기다리던 링크도 함께 제거됩니다. 컴퓨터의 ‘설정 › 휴대폰’에는 이 휴대폰이 남아 있으며 그곳에서 제거할 수 있습니다</string>
+  <string name="computers_needs_pairing">다시 페어링 필요: 컴퓨터에서 페어링 코드를 열고 다시 스캔하세요</string>
+  <string name="asset_saved_phone">휴대폰에 저장됨</string>
+  <string name="computers_rename">이름 저장</string>
+  <string name="computers_name_placeholder">이 휴대폰에 표시할 이름</string>
+  <!-- 1.0：素材详情里播放、逐句字幕 -->
+  <string name="play_preparing">재생 준비 중…</string>
+  <string name="play_remuxing">컴퓨터에서 재생할 수 있는 컨테이너로 바꾸는 중…</string>
+  <string name="play_failed">재생하지 못했습니다</string>
+  <string name="play_failed_generic">재생 중 문제가 발생했습니다. 다시 시도하세요</string>
+  <string name="play_file_gone">파일을 찾을 수 없습니다</string>
+  <string name="play_unplayable">이 항목은 이 휴대폰에서 재생할 수 없습니다</string>
+  <string name="play_unplayable_remote">이 휴대폰의 플레이어는 %1$s 재생을 지원하지 않습니다. 저장해서 다른 앱으로 보거나, 컴퓨터에서 MP4로 변환한 후 재생하세요</string>
+  <string name="play_unplayable_local">이 휴대폰의 플레이어는 %1$s 재생을 지원하지 않습니다. 다른 앱으로 여세요</string>
+  <string name="play_what_video">비디오 코덱(%1$s)</string>
+  <string name="play_what_audio">오디오 코덱(%1$s)</string>
+  <string name="play_what_container">컨테이너 형식(%1$s)</string>
+  <string name="play_open_other">다른 앱으로 열기</string>
+  <string name="play_back10">10초 뒤로</string>
+  <string name="play_forward10">10초 앞으로</string>
+  <string name="play_replay">처음부터 재생</string>
+  <string name="play_progress">재생 위치</string>
+  <string name="play_buffering">버퍼링 중</string>
+  <string name="cue_title">자막</string>
+  <string name="cue_detail">%1$d줄 · 한 줄을 탭하면 그 위치로 이동</string>
+  <string name="asset_category">카테고리</string>
+  <!-- 1.0：搜索（标题、台词、画面相近的） -->
+  <string name="search_prompt_cues">제목, 대사 검색</string>
+  <string name="search_prompt_frames">제목, 대사, 장면 검색</string>
+  <string name="search_hint_title">모든 기기의 다운로드와 라이브러리 검색</string>
+  <string name="search_hint_basic">제목, 출처, 태그</string>
+  <string name="search_hint_cues">대사: 어느 줄인지, 몇 초인지</string>
+  <string name="search_hint_frames">장면: 한 문장으로 설명하세요(예: ‘고양이가 나오는 장면’)</string>
+  <string name="search_hint_remote_cues">대사 검색은 %1$s에서 합니다. 오프라인일 때는 제목만 검색합니다</string>
+  <string name="search_hint_remote_all">대사와 장면 검색은 %1$s에서 합니다. 오프라인일 때는 제목만 검색합니다</string>
+  <string name="search_hint_pair">대사와 장면을 검색하려면 컴퓨터를 페어링하세요</string>
+  <string name="search_cues">대사</string>
+  <string name="search_count_cues">%1$d줄</string>
+  <string name="search_frames">비슷한 장면</string>
+  <string name="search_frames_note">화면 내용으로 찾은 결과라 정확하지 않을 수 있습니다</string>
+  <string name="search_note_cues">대사는 %1$s에서 검색했습니다</string>
+  <string name="search_note_all">대사와 장면은 %1$s에서 검색했습니다</string>
+  <string name="search_frame_a11y">%1$s, %2$s</string>
+  <!-- 1.0：素材库的分类和排序 -->
+  <string name="library_all_categories">모든 카테고리</string>
+  <string name="library_category_a11y">카테고리</string>
+  <string name="library_sort_a11y">정렬</string>
+  <string name="library_sort_recent">최근 다운로드</string>
+  <string name="library_sort_name">이름</string>
+  <string name="library_sort_size">크기</string>
+  <!-- 1.0：输入卡的「只下一段」 -->
+  <string name="composer_section">일부 구간만 다운로드</string>
+  <string name="composer_section_label">이 구간만 다운로드</string>
+  <string name="composer_section_from">처음부터</string>
+  <string name="composer_section_to">끝까지</string>
+  <string name="composer_section_join">~</string>
+  <string name="composer_section_from_a11y">시작 시간(분, 초)</string>
+  <string name="composer_section_to_a11y">종료 시간(분, 초)</string>
+  <string name="composer_section_bad">시간은 1:30처럼 입력하세요. 종료는 시작보다 늦어야 합니다</string>
+</resources>

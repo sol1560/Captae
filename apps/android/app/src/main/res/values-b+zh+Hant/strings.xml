@@ -1,0 +1,435 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 繁體中文（台湾用语，不是简转繁）。原文是 values-b+zh+Hans/ 的简体中文，英文在 values/（默认资源）。
+     译法和术语照 docs/I18N.md 第 7、8 节，和桌面端同一种语言的词表一致；系统自己的叫法照 Android 在这种语言里的官方叫法。
+     改了跑 python3 apps/android/scripts/check-strings.py -->
+<resources>
+  <string name="share_label">用 Captae 下載</string>
+  <!-- 这份资源是哪种语言（docs/I18N.md 第 1 节的代码）。不是给人看的字：CaptaeRuntime 读它来定 Rust 核心用哪种语言，
+       保证核心给的说法和界面取到的资源是同一种。每种语言的文件里都要有，各写各的代码 -->
+  <string name="core_lang">zh-TW</string>
+
+  <!-- ───── 标签（BRIEF 2.2：只有图标，读屏念这些） ───── -->
+  <string name="tab_downloads">下載</string>
+  <string name="tab_library">素材庫</string>
+  <string name="tab_search">搜尋</string>
+
+  <!-- ───── 设备（BRIEF 2.1：标题即设备菜单） ───── -->
+  <string name="device_all">所有裝置</string>
+  <string name="device_phone">這台手機</string>
+  <string name="device_count">%1$d 台裝置</string>
+  <string name="device_online">線上</string>
+  <string name="device_offline">離線</string>
+  <string name="device_needs_pairing">需要重新配對</string>
+  <string name="device_running">正在下載 %1$d 個</string>
+  <string name="device_last_seen">上次上線 %1$s</string>
+  <string name="device_add">新增電腦或伺服器…</string>
+  <string name="device_manage">管理裝置…</string>
+  <string name="device_menu_a11y">%1$s，切換裝置</string>
+
+  <!-- 右上角「更多」 -->
+  <string name="more">更多</string>
+  <string name="pause_all">全部暫停</string>
+  <string name="resume_all">全部繼續</string>
+  <string name="clear_done">清除已完成</string>
+  <string name="settings">設定</string>
+
+  <!-- ───── 下载条（BRIEF 2.3） ───── -->
+  <string name="bar_running">正在下載 %1$d 個 · %2$s</string>
+  <!-- 收起成一行时：个数 + 总进度（同 iOS） -->
+  <string name="bar_running_short">正在下載 %1$d 個 · %2$d%%</string>
+  <string name="bar_paused">已全部暫停 · %1$d 個</string>
+  <string name="bar_idle">貼上連結下載</string>
+  <string name="bar_paste">貼上</string>
+  <!-- 下载条右边一直在的「+」（BRIEF 2.3 末尾：开始下载的入口必须一直看得见） -->
+  <string name="bar_new">新增下載</string>
+
+  <!-- ───── 下载页 ───── -->
+  <string name="empty_title">貼上連結，開始下載</string>
+  <!-- 按版本说清楚能下什么（BRIEF 2.8 第 1 条）；安卓是完整版 -->
+  <string name="empty_sub">YouTube、B 站、X、抖音等上千個網站都可以，M3U8 和直接連結也行</string>
+  <string name="try_sintel">Sintel 預告片</string>
+  <string name="try_m3u8">M3U8 測試串流</string>
+  <string name="empty_tries">試試這些連結</string>
+
+  <!-- 任务卡 -->
+  <string name="job_reading">正在讀取影片資訊…</string>
+  <string name="job_reading_a11y">正在讀取影片資訊</string>
+  <string name="job_auto_pick">%1$d 秒後自動用 %2$s</string>
+  <string name="job_start_now">立即開始</string>
+  <string name="job_downloaded_a11y">已下載 %1$s</string>
+  <string name="job_eta">剩餘 %1$s</string>
+  <string name="job_paused">已暫停</string>
+  <string name="job_queued">排隊中</string>
+  <string name="job_queued_ahead">排隊中 · 前面還有 %1$d 個</string>
+  <string name="job_starting">正在開始…</string>
+  <string name="job_done">已下載 · %1$s</string>
+  <string name="job_pause">暫停</string>
+  <string name="job_resume">繼續</string>
+  <string name="job_retry">重試</string>
+  <string name="job_cancel">取消</string>
+  <string name="job_remove">移除</string>
+  <string name="job_more">更多操作</string>
+
+  <!-- 长按菜单（BRIEF 2.5：和左滑操作一致） -->
+  <string name="ctx_on_mac">在電腦上下載</string>
+  <string name="ctx_on_phone">在手機上下載</string>
+  <string name="ctx_copy_link">複製連結</string>
+  <string name="ctx_on_server">在伺服器上下載</string>
+  <string name="ctx_copy_error">複製錯誤訊息</string>
+  <string name="ctx_share">分享</string>
+  <string name="ctx_save_phone">儲存到手機</string>
+  <string name="ctx_send_mac">傳到電腦</string>
+  <string name="ctx_show_files">在「檔案」中顯示</string>
+  <string name="ctx_delete">刪除</string>
+  <!-- BRIEF 2.8 第 3 条：取消写全，同桌面端 -->
+  <string name="ctx_cancel_download">取消下載</string>
+  <string name="ctx_cancel_record">取消錄製</string>
+
+  <!-- 网站名（中文名；YouTube、X 这类英文名不翻） -->
+  <string name="site_bilibili">嗶哩嗶哩</string>
+  <string name="site_douyin">抖音</string>
+
+  <!-- 清晰度说明（桌面端 variantNote） -->
+  <string name="variant_best">最高畫質</string>
+  <string name="variant_saver">省流量</string>
+  <string name="variant_hd">高畫質</string>
+  <string name="variant_sd">標準畫質</string>
+
+  <!-- 保存到哪（桌面端 saveDirOf 的手机版） -->
+  <string name="dir_music">音樂 › Captae</string>
+  <string name="dir_movies">影片 › Captae</string>
+  <string name="dir_files">檔案 › Captae</string>
+  <string name="dir_photos">相簿 › Captae</string>
+
+  <!-- 步骤（桌面端 flowOf / stepsOf） -->
+  <string name="step_probe">讀取影片資訊</string>
+  <string name="step_pick_variant">選擇畫質</string>
+  <string name="step_pick_quality">選擇畫質</string>
+  <string name="step_download">下載</string>
+  <string name="step_download_video">下載影片</string>
+  <string name="step_download_audio">下載音訊</string>
+  <string name="step_merge_hls">產生影片檔案</string>
+  <string name="step_merge_hls_sub">存成一個 MP4</string>
+  <string name="step_merge_video">整理成影片檔案</string>
+  <string name="step_convert">轉成 %1$s</string>
+  <string name="step_library">放進素材庫</string>
+  <string name="step_connect">連線到伺服器</string>
+  <string name="step_resumable">暫停後可以繼續</string>
+  <string name="step_verify">檢查檔案是否完整</string>
+  <string name="step_failed">沒有成功</string>
+  <string name="step_queued">排隊中 · 最多同時下載 %1$d 個</string>
+  <string name="step_paused">已暫停 · 已下載的 %1$s 會保留</string>
+  <string name="step_opening">正在打開網頁</string>
+  <string name="step_pick_hint">選一個畫質，倒數結束後自動用 %1$s</string>
+
+  <!-- 出错（桌面端 failInfo） -->
+  <string name="fail_generic">下載失敗</string>
+  <string name="fail_login_on_mac_hint">電腦上登入過%1$s，交給%2$s下載</string>
+  <string name="fail_drm_hint">受版權保護的影片，所有下載工具都無法下載</string>
+  <string name="fail_geo_hint">換個網路或者打開代理伺服器再試</string>
+  <string name="fail_network_hint">網路恢復以後重試，會從停下的地方繼續</string>
+  <string name="fail_rate_hint">過幾分鐘會自動再試，也可以現在重試</string>
+  <string name="fail_disk_hint">清出一些空間再試</string>
+  <string name="fail_tool_hint">Captae Engine 的元件出了問題，到設定裡檢查一下</string>
+  <string name="fail_tool_action">打開設定</string>
+  <string name="fail_unknown_hint">可以再試一次；按住這一項可以複製錯誤訊息</string>
+  <string name="fail_pair_action">去配對</string>
+  <string name="fail_login_there">在電腦上的 Captae 裡登入一次%1$s，再重試</string>
+  <string name="fail_verify_there">在電腦上的 Captae 裡完成驗證，再重試</string>
+  <string name="fail_login_there_server">到伺服器網頁的「設定 › 已登入的網站」把登入狀態交上去，再重試</string>
+  <string name="fail_login_hand_server">這裡無法登入，交給伺服器下載</string>
+  <string name="fail_login_pair_hint">配對一台電腦，在電腦上登入%1$s以後就能下載</string>
+  <string name="fail_blocked_hint">連線被網路擋住了，檢查一下代理伺服器再試</string>
+  <string name="fail_disk_there">電腦上存不進去了，在電腦上清出空間或者換個儲存位置，再重試</string>
+  <string name="fail_disk_there_server">伺服器上存不進去了，清出空間以後再重試</string>
+  <string name="fail_unsupported_hint">可以在電腦的瀏覽器裡打開這個頁面，用 Captae 擴充功能下載</string>
+  <string name="fail_live_upcoming_hint">直播開始以後再下載</string>
+  <string name="fail_live_upcoming_at">直播在 %1$s 開始，開始以後再下載</string>
+  <string name="fail_live_there">要錄下來，在電腦上的 Captae 裡按「從現在開始錄」</string>
+  <string name="fail_live_there_server">要錄下來，在伺服器的網頁上按「從現在開始錄」</string>
+  <string name="fail_live_hand">這裡不能錄直播，交給電腦以後在電腦上按「從現在開始錄」</string>
+  <string name="fail_live_hand_server">這裡不能錄直播，交給伺服器以後在網頁上按「從現在開始錄」</string>
+  <string name="fail_live_pair_hint">這裡不能錄直播。配對一台電腦，可以在電腦上錄</string>
+  <string name="fail_tool_there">電腦上的下載元件出了問題，在電腦上打開 Captae 的設定檢查一下，再重試</string>
+  <string name="fail_tool_there_server">伺服器上的下載元件出了問題，看一下伺服器的記錄，再重試</string>
+
+  <!-- 剩余时间（桌面端 format.ts dur） -->
+  <string name="dur_hm">%1$d 小時 %2$d 分</string>
+  <string name="dur_ms">%1$d 分 %2$d 秒</string>
+  <string name="dur_s">%1$d 秒</string>
+
+  <!-- ───── 任务详情（BRIEF 02） ───── -->
+  <string name="detail_title">下載詳細資訊</string>
+  <string name="detail_untitled">還沒讀到標題</string>
+  <string name="detail_on_mac">在電腦上</string>
+  <string name="detail_steps">進行到哪一步</string>
+  <string name="detail_save_as">會儲存為</string>
+  <string name="detail_pick">選擇畫質</string>
+  <string name="detail_decide_later">讀到以後再決定</string>
+
+  <!-- ───── 输入卡（BRIEF 2.4） ───── -->
+  <string name="composer_placeholder">貼上影片、音樂或圖片的連結</string>
+  <string name="composer_paste">貼上</string>
+  <string name="composer_dest_a11y">下載到哪裡</string>
+  <string name="composer_fmt_a11y">儲存格式</string>
+  <string name="composer_to_mac">傳到%1$s</string>
+  <string name="composer_to_phone">這台手機</string>
+  <string name="composer_mac_offline_sub">現在無法連線，回到同一個 Wi-Fi 後自動傳過去</string>
+  <string name="composer_mac_offline_hint">%1$s現在無法連線，回到同一個 Wi-Fi 後自動傳過去</string>
+  <string name="composer_connect">連上電腦…</string>
+  <string name="composer_send">開始下載</string>
+  <string name="composer_reading">正在讀取影片資訊</string>
+  <string name="composer_stop">停止</string>
+  <string name="composer_site_a11y">%1$s的連結</string>
+
+  <!-- 格式（桌面端 pages/downloads/model.ts 的 FMT） -->
+  <string name="fmt_best">MP4 · 最高畫質</string>
+  <string name="fmt_mp3">只要音訊 · MP3</string>
+  <string name="fmt_webm">WebM · 最高畫質</string>
+  <string name="fmt_mkv">MKV · 最高畫質</string>
+  <string name="fmt_keep">保持原本的格式</string>
+  <string name="fmt_aac">只要音訊 · AAC</string>
+  <string name="fmt_flac">只要音訊 · FLAC</string>
+
+  <!-- ───── 素材库（BRIEF 03） ───── -->
+  <string name="kind_all">全部</string>
+  <string name="kind_video">影片</string>
+  <string name="kind_audio">音訊</string>
+  <string name="kind_image">圖片</string>
+  <string name="library_count">%1$d 項</string>
+  <string name="library_section">%1$s · %2$d 項</string>
+  <string name="library_last_seen">上次看到的 %1$d 項 · %2$s</string>
+  <string name="library_see_all">查看全部 %1$d 項</string>
+  <string name="library_empty_title">素材庫還是空的</string>
+  <string name="library_empty_sub">下載完成的會出現在這裡</string>
+  <string name="library_go_downloads">前往下載</string>
+  <string name="mac_unreachable">%1$s現在無法連線</string>
+  <string name="mac_unreachable_hint">回到同一個 Wi-Fi，打開電腦上的 Captae</string>
+
+  <!-- ───── 素材详情（BRIEF 04） ───── -->
+  <string name="asset_play">播放</string>
+  <string name="asset_send_mac">傳到%1$s</string>
+  <string name="asset_share_link">分享連結</string>
+  <string name="asset_saving">正在儲存到手機</string>
+  <string name="asset_saving_a11y">正在儲存到手機 %1$d%%</string>
+  <string name="asset_info">資訊</string>
+  <string name="asset_src">來源</string>
+  <string name="asset_fmt">格式</string>
+  <string name="asset_res">解析度</string>
+  <string name="asset_dur">長度</string>
+  <string name="asset_size">大小</string>
+  <string name="asset_when">下載於</string>
+  <string name="asset_where">位置</string>
+  <string name="asset_tags">標籤</string>
+
+  <!-- ───── 搜索（BRIEF 5.1 的 12） ───── -->
+  <string name="search_placeholder">搜尋標題、來源、標籤</string>
+  <string name="search_hint">搜尋所有裝置上的下載和素材：標題、來源、標籤</string>
+  <string name="search_state_pick">等你選畫質</string>
+  <string name="search_state_probe">正在讀取</string>
+  <string name="search_state_done">已完成</string>
+  <string name="search_state_failed">沒有成功</string>
+  <string name="search_clear">清除</string>
+  <string name="search_downloads">下載</string>
+  <string name="search_library">素材庫</string>
+  <string name="search_title">搜尋</string>
+  <string name="search_count_jobs">%1$d 個</string>
+  <string name="search_count_assets">%1$d 項</string>
+  <string name="search_none">找不到「%1$s」</string>
+
+  <!-- ───── 管理电脑（原来的「电脑」标签，BRIEF 2.1） ───── -->
+  <string name="computers_title">管理裝置</string>
+  <string name="computers_illus_a11y">電腦上 Captae 的設定</string>
+  <string name="computers_connect">和電腦配對</string>
+  <string name="computers_connect_sub">配對好以後，手機上的連結可以交給電腦下載，也能看電腦上的素材庫</string>
+  <string name="computers_step1">在電腦上打開 Captae › 設定 › 手機，開啟「讓手機連線到這台電腦」</string>
+  <string name="computers_step2">用這台手機掃描電腦上的 QR 碼</string>
+  <string name="computers_step3">好了。以後打開 Captae 會自動連上</string>
+  <string name="computers_scan">掃描配對</string>
+  <string name="computers_nearby">附近的電腦</string>
+  <string name="computers_nearby_footer">和這台手機在同一個 Wi-Fi 下、開啟了「讓手機連線到這台電腦」的電腦</string>
+  <string name="computers_enter_code">在同一個 Wi-Fi 裡 · 輸入電腦上的 6 位數來配對</string>
+  <string name="computers_paired">已配對的電腦</string>
+  <string name="computers_waiting">等電腦上線</string>
+  <string name="computers_waiting_footer">回到同一個 Wi-Fi 後自動傳過去。急著要的話，可以改成在這台手機上下載</string>
+  <string name="computers_all_to_phone">都改成在這台手機上下載</string>
+  <!-- BRIEF 2.8 第 5 条原话；安卓手机名是「Pixel 9」（BRIEF 第 3 节） -->
+  <string name="computers_lan_footer">在電腦上，這台手機叫「%1$s」，配對過的手機可以在電腦的「設定 › 手機」裡撤銷</string>
+  <string name="computers_waiting_count">%1$d 個</string>
+  <string name="computers_add">新增電腦</string>
+  <string name="computers_servers">伺服器</string>
+  <string name="computers_add_sub">掃描電腦上 Captae › 設定 › 手機裡的 QR 碼</string>
+  <string name="computers_add_server">新增伺服器</string>
+  <string name="computers_add_server_sub">掃描伺服器網頁上 設定 › 手機裡的 QR 碼，在哪裡都連得上</string>
+  <string name="server_unreachable_hint">伺服器現在無法連線，檢查一下它是不是開著、網址有沒有變</string>
+  <string name="computers_server_needs_pairing">需要重新配對：在伺服器的網頁上打開 設定 › 手機，再掃描一次</string>
+  <string name="computers_server_footer">在伺服器的網頁上，這台手機叫「%1$s」，配對過的手機可以在那裡的「設定 › 手機」裡撤銷</string>
+  <string name="computers_both_footer">在電腦和伺服器上，這台手機都叫「%1$s」，配對過的手機可以在電腦的「設定 › 手機」、伺服器網頁的「設定 › 手機」裡各自撤銷</string>
+  <string name="computers_waiting_server">等伺服器上線</string>
+  <string name="computers_waiting_server_footer">伺服器連上以後自動傳過去。急著要的話，可以改成在這台手機上下載</string>
+  <string name="computers_remove_server">刪除這台伺服器</string>
+  <string name="computers_remove_server_text">這台手機不再連它，等它上線的連結也一起移除。伺服器網頁的「設定 › 手機」裡還會有這台手機，可以在那裡撤銷</string>
+  <string name="composer_server_offline_sub">現在無法連線，連上以後自動傳過去</string>
+  <string name="composer_server_offline_hint">%1$s現在無法連線，連上以後自動傳過去</string>
+  <string name="share_offline_server">%1$s現在無法連線，先存著，連上以後自動傳過去</string>
+  <string name="job_waiting_server">等伺服器上線 · 連上以後自動傳過去</string>
+
+  <!-- ───── 配对（BRIEF 06） ───── -->
+  <string name="pair_back">返回</string>
+  <string name="pair_scan_hint">掃描電腦上 Captae › 設定 › 手機 裡的 QR 碼，或者伺服器網頁上 設定 › 手機 裡的</string>
+  <string name="pair_same_wifi">配對電腦時手機和電腦要在同一個 Wi-Fi 下；伺服器在哪裡都行</string>
+  <string name="pair_enter_code">輸入 6 位數配對</string>
+  <!-- 输入配对码 sheet（BRIEF 2.8 第 6 条，照 iOS）：导航标题是电脑名 -->
+  <string name="pair_code_title">輸入配對碼</string>
+  <string name="pair_code_sub">在電腦上看到的 6 位數</string>
+  <string name="pair_code_where">在電腦上打開 Captae › 設定 › 手機，開啟「讓手機連線到這台電腦」就能看到</string>
+  <string name="pair_expired">配對碼過期了，在電腦上重新打開 QR 碼</string>
+  <string name="pair_expired_sub">配對碼 5 分鐘內有效，用一次就失效</string>
+  <string name="pair_rescan">重新掃描</string>
+  <string name="pair_code_a11y">配對碼，已輸入 %1$d 位</string>
+
+  <!-- ───── 设置（BRIEF 07） ───── -->
+  <string name="set_downloads">下載</string>
+  <string name="set_downloads_footer">影片和圖片存進相簿裡的 Captae，音訊存進音樂裡的 Captae 資料夾</string>
+  <string name="set_save_to">存到</string>
+  <string name="set_save_to_value">相簿和音樂</string>
+  <string name="set_quality">預設畫質</string>
+  <string name="set_format">格式</string>
+  <string name="set_concurrency">同時下載</string>
+  <string name="set_concurrency_value">%1$d 個</string>
+  <string name="set_computers">電腦和伺服器</string>
+  <string name="set_paired">已配對的電腦和伺服器</string>
+  <string name="set_paired_value">%1$d 台</string>
+  <string name="set_network">網路</string>
+  <string name="set_proxy">代理伺服器</string>
+  <string name="set_proxy_manual">手動填寫</string>
+  <string name="set_proxy_off">不用</string>
+  <string name="set_about">關於</string>
+  <string name="set_version">版本</string>
+  <string name="set_licenses">開放原始碼授權</string>
+  <string name="set_source">原始碼</string>
+  <string name="proxy_none">不用代理伺服器</string>
+  <string name="proxy_manual_footer">用下面填的位址</string>
+  <string name="proxy_none_footer">不經過代理伺服器，直接連線</string>
+  <string name="proxy_none_footer_server">不經過代理伺服器，直接連線，連伺服器也是。交給伺服器下載的用伺服器自己的網路</string>
+  <string name="proxy_manual_footer_server">用下面填的位址，連伺服器也走這個代理伺服器。交給伺服器下載的用伺服器自己的網路</string>
+  <string name="proxy_addr">代理伺服器位址</string>
+  <string name="proxy_addr_footer">寫成 位址:連接埠，例如 127.0.0.1:7890。SOCKS 代理伺服器前面加 socks5://</string>
+  <string name="about_version">版本 %1$s</string>
+  <string name="about_tagline">開放原始碼的影片下載工具，AGPL-3.0 授權</string>
+  <string name="about_stills_footer">示範用的劇照來自 Blender 基金會的開放電影（CC BY）</string>
+  <string name="lic_use_app">這個 App</string>
+  <string name="lic_use_ytdlp">讀取網頁裡的影片</string>
+  <string name="lic_use_ffmpeg">合併音訊和影片、產生影片檔案</string>
+  <string name="lic_use_python">執行 yt-dlp</string>
+  <string name="lic_use_quickjs">網站的 JS 驗證</string>
+  <string name="lic_use_backdrop">玻璃效果</string>
+  <string name="lic_use_liquidglass">標籤列和按下時的高光</string>
+  <string name="lic_use_libraries">介面、播放、掃描和其他 Android 函式庫</string>
+  <string name="lic_use_rust">Captae 核心用到的 Rust 函式庫</string>
+  <string name="lic_use_fonts">字體</string>
+  <string name="lic_use_icons">圖示</string>
+  <string name="lic_use_sites">網站圖示</string>
+
+  <!-- ───── 分享卡片（BRIEF 08） ───── -->
+  <string name="share_to">下載到</string>
+  <string name="share_to_mac">電腦</string>
+  <string name="share_to_phone">手機</string>
+  <string name="share_offline">%1$s現在無法連線，先存著，回到同一個 Wi-Fi 後自動傳過去</string>
+  <string name="share_fmt_a11y">畫質和格式</string>
+  <string name="share_quality">畫質</string>
+  <string name="share_later">先存著</string>
+  <string name="share_download">下載</string>
+
+  <!-- M3：接上真数据以后加的 -->
+  <string name="job_auto_retry">網路有點不穩，正在自動重試</string>
+  <string name="job_choose">播放清單 · %1$d 項，選要下載的</string>
+  <string name="job_choose_action">選項目</string>
+  <string name="job_merging">正在產生影片檔案 · %1$d%%</string>
+  <string name="job_stop_record">停止並儲存</string>
+  <string name="search_state_choose">等你選項目</string>
+  <string name="detail_quality">畫質</string>
+  <string name="detail_entries">播放清單 · %1$d 項</string>
+  <string name="detail_entries_go">下載選取的 %1$d 項</string>
+  <string name="library_none_kind">這一類還沒有</string>
+  <string name="time_today">今天 %1$s</string>
+  <string name="time_yesterday">昨天 %1$s</string>
+  <string name="computers_nearby_found">找到 %1$d 台</string>
+  <string name="computers_nearby_searching">正在尋找</string>
+  <string name="computers_nearby_none">還沒找到電腦</string>
+  <string name="set_paired_none">還沒有</string>
+  <string name="set_engine_missing">還沒安裝</string>
+  <string name="set_engine_missing_footer">這個版本還沒附上 Captae Engine，YouTube 這類網站暫時無法下載；直接連結和 M3U8 照常能下載</string>
+  <string name="notify_channel">下載進度</string>
+  <string name="notify_queued">排隊中 · %1$d 個</string>
+  <string name="notify_quota_title">今天的背景下載時間用完了</string>
+  <string name="notify_quota_text">Android 每天只給背景下載 6 小時。打開 Captae 會接著下載，下載好的部分都會保留</string>
+  <!-- 遥控电脑 -->
+  <string name="job_waiting_mac">等電腦上線 · 回到同一個 Wi-Fi 後自動傳過去</string>
+  <string name="pair_no_camera">沒有相機權限：可以在系統設定裡開啟，或者從圖片辨識、輸入 6 位數</string>
+  <string name="pair_from_image">從圖片辨識</string>
+  <string name="pair_not_captae">這不是 Captae 的配對 QR 碼</string>
+  <string name="pair_pairing">正在和%1$s配對…</string>
+  <string name="pair_no_nearby">還沒找到這台電腦，回到同一個 Wi-Fi 再試</string>
+  <string name="computers_remove">刪除這台電腦</string>
+  <string name="computers_remove_title">刪除%1$s？</string>
+  <string name="computers_remove_text">這台手機不再連它，等它上線的連結也一起移除。電腦上的「設定 › 手機」裡還會有這台手機，可以在那裡撤銷</string>
+  <string name="computers_needs_pairing">需要重新配對：在電腦上打開配對碼，再掃描一次</string>
+  <string name="asset_saved_phone">已儲存到手機</string>
+  <string name="computers_rename">儲存名稱</string>
+  <string name="computers_name_placeholder">在這台手機上顯示的名稱</string>
+  <!-- 1.0：素材详情里播放、逐句字幕 -->
+  <string name="play_preparing">正在準備播放…</string>
+  <string name="play_remuxing">電腦正在換成能播放的封裝格式…</string>
+  <string name="play_failed">無法播放</string>
+  <string name="play_failed_generic">播放出了問題，再試一次</string>
+  <string name="play_file_gone">檔案已經不在了</string>
+  <string name="play_unplayable">這一項在這台手機上無法播放</string>
+  <string name="play_unplayable_remote">%1$s這台手機的播放器不支援。可以存下來用別的 App 看，或者在電腦上轉成 MP4 再播放</string>
+  <string name="play_unplayable_local">%1$s這台手機的播放器不支援。可以用別的 App 打開</string>
+  <string name="play_what_video">畫面的編碼（%1$s）</string>
+  <string name="play_what_audio">聲音的編碼（%1$s）</string>
+  <string name="play_what_container">%1$s這種封裝格式</string>
+  <string name="play_open_other">用別的 App 打開</string>
+  <string name="play_back10">倒轉 10 秒</string>
+  <string name="play_forward10">快轉 10 秒</string>
+  <string name="play_replay">從頭播放</string>
+  <string name="play_progress">播放進度</string>
+  <string name="play_buffering">正在緩衝</string>
+  <string name="cue_title">字幕</string>
+  <string name="cue_detail">%1$d 句 · 點一句跳到那裡</string>
+  <string name="asset_category">分類</string>
+  <!-- 1.0：搜索（标题、台词、画面相近的） -->
+  <string name="search_prompt_cues">搜尋標題、台詞</string>
+  <string name="search_prompt_frames">搜尋標題、台詞、畫面</string>
+  <string name="search_hint_title">搜尋所有裝置上的下載和素材</string>
+  <string name="search_hint_basic">標題、來源、標籤</string>
+  <string name="search_hint_cues">台詞：哪一句、第幾秒</string>
+  <string name="search_hint_frames">畫面：用一句話描述，例如「有貓的鏡頭」</string>
+  <string name="search_hint_remote_cues">台詞交給%1$s去搜尋，它不在線上時只搜尋標題</string>
+  <string name="search_hint_remote_all">台詞和畫面交給%1$s去搜尋，它不在線上時只搜尋標題</string>
+  <string name="search_hint_pair">台詞和畫面要配對電腦以後才能搜尋</string>
+  <string name="search_cues">台詞</string>
+  <string name="search_count_cues">%1$d 句</string>
+  <string name="search_frames">畫面相近的</string>
+  <string name="search_frames_note">按畫面內容找的，不一定都對</string>
+  <string name="search_note_cues">台詞是%1$s搜尋的</string>
+  <string name="search_note_all">台詞和畫面是%1$s搜尋的</string>
+  <string name="search_frame_a11y">%1$s，%2$s</string>
+  <!-- 1.0：素材库的分类和排序 -->
+  <string name="library_all_categories">全部分類</string>
+  <string name="library_category_a11y">分類</string>
+  <string name="library_sort_a11y">排序</string>
+  <string name="library_sort_recent">最近下載</string>
+  <string name="library_sort_name">名稱</string>
+  <string name="library_sort_size">大小</string>
+  <!-- 1.0：输入卡的「只下一段」 -->
+  <string name="composer_section">只下載一段</string>
+  <string name="composer_section_label">只下載這一段</string>
+  <string name="composer_section_from">從頭</string>
+  <string name="composer_section_to">結尾</string>
+  <string name="composer_section_join">到</string>
+  <string name="composer_section_from_a11y">從第幾分幾秒開始</string>
+  <string name="composer_section_to_a11y">到第幾分幾秒為止</string>
+  <string name="composer_section_bad">時間寫成 1:30 這樣，結束要晚於開始</string>
+</resources>
