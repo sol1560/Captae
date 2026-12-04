@@ -8,7 +8,7 @@
   哪些文件是哪种见 `mpv-Copyright.txt`（mpv 源码里的 `Copyright`）。
 - 上游源码：https://github.com/mpv-player/mpv/archive/refs/tags/v0.42.0.tar.gz
   （SHA256 `bcfebbfa2b65a6d88dc97ea18117831072373e38b5785a2afb874ed4df5070dd`）
-- 怎么编的：`scripts/fetch-sidecars.sh` 的 `build_libmpv`，从下面的官方源码包编，按 macOS 12.0、arm64；脚本里写死了每个源码包的校验值和全部编译参数，
+- 怎么编的：`scripts/fetch-sidecars.sh` 的 `build_libmpv`，从下面的官方源码包编，按 macOS 12.3（脚本里的 `MACOS_MIN`）、arm64；脚本里写死了每个源码包的校验值和全部编译参数，
   照着运行就能得到同样的库。下面这些库都编成静态库链进 `libmpv.2.dylib`，它只动态依赖 macOS 自带的库和框架
   （libSystem、libc++、libiconv、libz、CoreAudio、VideoToolbox、OpenGL、CoreText 等）。
 - 只带播放要的东西：FFmpeg 只留解码器、解封装器和 VideoToolbox 硬解，没有编码器（除了截一帧用的 PNG）、封装器、网络、设备；
