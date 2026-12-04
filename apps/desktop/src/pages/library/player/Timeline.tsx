@@ -20,7 +20,8 @@ import type { Asset } from "../model";
 import type { SetOpts } from "./edit";
 import { keyBefore, keyNext, mmss, mmssd, nextId, snapTo, sorted, type Cue, type Segment } from "./model";
 
-type Drag = { kind: "seek" } | { kind: "new"; from: number; id: number | null; x0: number } | { kind: "edge"; id: number; edge: "start" | "end" };
+/** edge 的 off：按下时鼠标离这一端差多少秒（把手挂在段的外侧，抓的地方不在端点上）。拖的时候一直减掉它，端点跟着手走、按下的那一下不跳 */
+type Drag = { kind: "seek" } | { kind: "new"; from: number; id: number | null; x0: number } | { kind: "edge"; id: number; edge: "start" | "end"; off: number };
 
 export type TimelineProps = {
   a: Asset;
@@ -179,8 +180,10 @@ export function Timeline(p: TimelineProps) {
     e.currentTarget.setPointerCapture(e.pointerId);
     if (p.edit && edge && seg) {
       const id = Number(seg.dataset.seg);
+      const which = edge.dataset.edge as "start" | "end";
+      const cur = segments.find((s) => s.id === id);
       p.onActive(id);
-      setDrag({ kind: "edge", id, edge: edge.dataset.edge as "start" | "end" });
+      setDrag({ kind: "edge", id, edge: which, off: cur ? at - (which === "start" ? cur.start : cur.end) : 0 });
       return;
     }
     if (p.edit && seg) {
@@ -218,13 +221,15 @@ export function Timeline(p: TimelineProps) {
     }
     const cur = segments.find((s) => s.id === drag.id);
     if (!cur) return;
+    // 端点 = 手现在的位置减去按下时差的那一点：1:1 跟手，没有缓动
+    const edgeAt = Math.max(0, Math.min(dur, at - drag.off));
     if (drag.edge === "start") {
-      const s0 = Math.min(startAt(at), cur.end - 0.2);
+      const s0 = Math.min(startAt(edgeAt), cur.end - 0.2);
       drawing(segments.map((s) => (s.id === cur.id ? { ...s, start: s0 } : s)));
       p.onSeek(s0, true);
       setTip({ at: s0, snapped: p.lossless && video && !!keys?.length, len: cur.end - s0 });
     } else {
-      const e0 = Math.max(at, cur.start + 0.2);
+      const e0 = Math.max(edgeAt, cur.start + 0.2);
       drawing(segments.map((s) => (s.id === cur.id ? { ...s, end: e0 } : s)));
       // 画面跟着端点走（靠 libmpv 的精确跳转）
       p.onSeek(e0, true);
