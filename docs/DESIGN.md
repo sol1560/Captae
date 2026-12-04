@@ -1364,7 +1364,8 @@ assets/               字体（Geist）、上手引导的剧照、站点图标
     `CAPTAE_TEST_FAKE_FULLSCREEN`：播放器的全屏不真的动窗口，只把状态照系统的顺序走一遍（藏着窗口的测试版用：藏着的窗口一进全屏就会被系统显示出来、占掉一整块屏幕）。
     `CAPTAE_TEST_PLAYER_KEEP_BG`：全屏时原生层钉着也不把窗口底色换成黑的（量全屏的位置同步时窗口底色是洋红，要留着才数得出露没露）。
     要看画面的验证还要留意两件事（2026-12-04 碰到的）：用户在别的应用的全屏空间里时，测试窗口不在当前桌面上，WebKit 不画、量出来的都不作数（先看窗口的 `onActiveSpace`、页面的 `document.hidden`）；
-    窗口不激活时 WebKit 不给页面悬停（`:hover` 不变，合成的鼠标移动也一样），按下、拖动、抬起照常。
+    窗口不激活时 WebKit 不给页面悬停（`:hover` 不变，合成的鼠标移动也一样），`:focus-visible` 也不认（`document.activeElement` 照常跟着 Tab 走），按下、拖动、抬起照常。
+    `testMouse`、`hit`、`testWindow`、`testMini` 挂在播放器的引擎上，播放器从没开过时什么都不做、也不报错：要用之前先开一次播放器。
     前端构建时 `VITE_PLAYER_BACKEND=video npm run build`：在 Mac 上强行用 Windows、Linux 的 `<video>` 版播放器壳（`player/engine.ts`），不设就按系统定。
     藏着的窗口里要注意两件事：网页的过渡动画不走（控制条收没收起看 `pointer-events`，别看透明度；换素材时旧的详情卡不退场），页面没在播放时脚本会被系统挂起到下一次 `eval.js`。
   - `<数据目录>/eval.js`：写进去的 JS 会在主窗口里执行一次（自动化走查界面用；结果用 `invoke('js_log', …)` 写进日志再读）。
