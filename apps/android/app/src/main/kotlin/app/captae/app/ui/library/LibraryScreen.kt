@@ -186,6 +186,8 @@ fun LibraryScreen(
             online = if (grouped) mac.online else null,
           )
         }
+        // 全部设备时，连不上的那台在它这一段里说一句（照 iOS：每台电脑的段里一行「现在连不上」）；只看这一台时那张说明卡在最上面
+        if (offline && !singleOffline) full("off-" + mac.id) { OfflineNotice(mac) }
         val list = sortAssets(filter(sec.assets), sort).let { if (grouped) it.take(4) else it }
         items(list, key = { "m" + mac.id + ":" + it.id }) { a ->
           AssetTile(a, remote = true, macName = mac.name, dim = offline, onClick = if (offline) null else ({ onOpen(a, true, mac.id) }))
