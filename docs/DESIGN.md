@@ -2071,5 +2071,33 @@ iPhone Duo 上灵动岛沿侧边竖着放，compact 的两半一上一下；模�
 - 配对自己的服务器（等网页版的服务器程序）：`RemoteHub` 现在假设电脑在局域网里的地方有三处：发现靠 Bonjour / NSD；连接按配对时记下的证书指纹认（自签证书，不看域名、不走系统证书）；
   不走手机上设的代理、连接 4 秒超时、地址是配对时电脑报的局域网地址加发现到的。服务器要的是域名、公网证书、登录后的会话。
 - 画面搜索两头在合并时对上了（`ops::lan::frames_search`、`captae-remote` 的 `/v1/frames/search`，回去的东西里没有路径和小图，小图按「素材 + 第几秒」走时间轴的那条取），有接口的测试；**手机上真的搜一次画面还没做过**（要电脑上有模型和索引）。图片素材的命中在手机上垫的是封面、时间写 0:00。能力是连上时读的：手机连着的时候电脑才下好模型，要重连才出现。
-- Android 的页面。绑定（`captae-mobile`）是共用的，`apps/android` 现在照样编得过（`:app:assembleDebug`）。
+- Android 的剪辑页（时间轴、逐句剪、导出）、平板和折叠屏的大屏布局、本机素材的导出。Android 这一版做了什么见 18.8。
+
+### 18.8 Android 跟上这套协议（`apps/android`，手机竖屏，2026-12-04）
+
+接的是同一份绑定（`RemoteHub`），没有改绑定和协议。做了：能力开关、素材详情里播放、逐句字幕、搜台词和「画面相近的」、素材库的分类和排序、输入卡的「只下一段」。没有剪辑页，素材详情里没有「剪辑」的入口。
+
+- **能力**（`core/RemoteRuntime.kt` 的 `can`）：连上以后 `setEditListener`，`onCapabilities` 来了界面重画。每个 1.0 的入口先问 `hasCapability`：
+  分类那一颗（`categories`）、字幕那一块（`cues`）、搜索里台词和画面两组以及搜索框里的提示（`cues_search`、`frames_search`）、格式菜单里的「只下一段」（`section`）、播放前问封装和编码（`playable`）、
+  画面命中的小图（`timeline`）。电脑端是 0.5.0 时这些都不出现，实测电脑端的调试日志里没有被拒的请求。
+- **播放器是 Media3（ExoPlayer）**，只带 `media3-exoplayer` 一个模块（它带着 common、datasource、decoder、extractor、container、database 和 Guava；不带 `media3-ui`，控制条是自己画的；不带 HLS / DASH）。
+  整个 App 一个播放器（`play/Stage.kt`）。电脑上的素材经 `play/RemoteMediaDataSource.kt`（Media3 的 `DataSource`）一段段调 `remoteMediaRange`，头一块 256 KB、之后 1 MB，
+  拖进度条就是播放器换个位置重新 open；令牌和钉证书照旧在 Rust 里。这台手机上的素材放存进系统相册的那一份。
+- **哪些直接放**（`play/PlayRules.kt`，`app/src/test` 里有例子）。电脑端的 `playable` 是按 iOS 判断的，同时带着封装和编码的名字；Android 按 Media3 自己的能力重判一遍：
+  - 封装：MP4 / MOV、Matroska / WebM、Ogg、WAV、FLAC、MP3、ADTS AAC 直接取原文件放（Media3 有对应的 Extractor、拖得动）。所以 **MKV 里的 H.264 加 AAC 在 iOS 上要等电脑换封装，在 Android 上直接放**；
+    WebM 里的 VP9、MKV 里的 AV1 加 Opus 这些 iOS 放不了的，Android 也直接放。
+  - FLV（Media3 文档写明不能拖）、MPEG-TS / PS、AVI（能放，但隔着网络拖要按时间戳二分着找）：电脑肯换封装时（编码 iOS 也认）等它换好、取那份 MP4；电脑不肯换时 TS / PS / AVI 直接放原文件，FLV 说放不了。
+  - 编码：问系统有没有这种类型的解码器（`MediaCodecList`），不写死一张表；没有的（ProRes、ALAC……）说明是画面还是声音的哪种编码，给「存到手机」。
+    一个例外：电脑说 H.264 / HEVC 的画面不行，那只可能是像素格式（10 位的 H.264 这类），MediaCodec 只按类型答「有」，这种信电脑的。
+  - 电脑端太旧（问不了）时按扩展名试：MP4、MOV、M4V、M4A、MP3、AAC、WAV、MKV、WEBM、OGG、OPUS、FLAC。
+- **电脑端换封装的写法不用改**：换出来的 MP4 实测是 `ftyp → moov → free → mdat`（`+faststart`，`moov` 在文件头，不是分段式），Media3 按 Range 拖动只靠文件头里的索引，拖得动。
+- **解码器卡住时换软解**（`Stage.watch`）。ffmpeg 封的 MKV 会把「非 IDR 的 I 帧」也标成关键帧、写进索引（MP4 的同步帧表里只有 IDR），Media3 拖动时会从这种帧起解。
+  Android 17 模拟器的硬解（`c2.goldfish.h264.decoder`）从它起解时收下十几帧就不吐也不收，一直转圈；同一个落点换成系统的软解（`c2.android.avc.decoder`）一秒多就出画面。
+  所以：在等画面、后面至少 1.5 秒的数据已经在手里、解码器 5 秒一帧都没出，就把这一条换成软解从原位置重新起，一条只换一次。真机的硬解有没有同样的毛病没有验证过。
+- **界面**：画面是一个 `SurfaceView`，玻璃采不到它，所以控制条是画面上不带玻璃的一层（半透明深色圆、底下一条暗角）：退 10 秒、播放 / 暂停、进 10 秒，下面是时间和进度条。
+  预览钉在页面上面，下面的内容滚动；播放时字幕提到最上面，正在说的一句标出来、列表跟着走（手指刚动过列表的 4 秒里不跟）。到后台就暂停，没有后台播放和通知栏的控制。
+- **动效**（数值照 `docs/MOTION.md`，o「播放器」和 4.1 手机端）：控制条出现和收起只动透明度，进 150ms、退 120ms，`ease`；暂停着、正在拖、点过画面以后的 3 秒里、读屏开着时显示。
+  播放 ↔ 暂停是图标互换 100ms。进度条 1:1 跟手、松手不带惯性，拖的时候圆点大一点（160ms ease-out-quad）。封面换成画面是第一帧出来时 200ms 淡出。等数据超过 300ms 才出转圈，状态文字用扫光不用转圈。
+  跟着字幕滚是弹簧 0.3s 不回弹。「只下一段」那一行展开 270ms、收起 200ms（`--ease-height`）。筛选、排序、搜索结果跟着打字变的都不做动画。系统「移除动画」时照系统直接到位，扫光和转圈停住。
+- **演示数据只编进 debug 包**：`DemoData`、启动参数的对照表和演示剧照在 `app/src/debug`，release 用 `app/src/release` 里同名的空对象，包里没有演示用的标题和图。
 

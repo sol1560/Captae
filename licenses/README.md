@@ -57,7 +57,7 @@ FFmpeg 静态链接的各个库的源码地址见 `ffmpeg/SOURCE.md` 里的构�
 
 | 是什么 | 许可证 | 文件 |
 |---|---|---|
-| Android App 打进 APK 的 Maven 依赖（Jetpack Compose、CameraX、ZXing core、JNA、backdrop、rustls-platform-verifier 的 Kotlin 部分……） | 大多 Apache-2.0；JNA 按 Apache-2.0 用；CameraX core 另含 BSD 许可的 libyuv | `android-libraries.md`（`scripts/gen-licenses.py` 生成） |
+| Android App 打进 APK 的 Maven 依赖（Jetpack Compose、CameraX、ZXing core、JNA、backdrop、Media3 ExoPlayer 和它带进来的 Guava、rustls-platform-verifier 的 Kotlin 部分……） | 大多 Apache-2.0；JNA 按 Apache-2.0 用；CameraX core 另含 BSD 许可的 libyuv | `android-libraries.md`（`scripts/gen-licenses.py` 生成） |
 | 手机端的 Rust 核心（iOS、Android 共用） | 见文件 | `rust-crates-mobile.md` |
 | iOS App | 不用第三方 Swift 包，只用系统框架 | — |
 

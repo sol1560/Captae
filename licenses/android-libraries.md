@@ -70,7 +70,7 @@
 | androidx.customview:customview-poolingcontainer | 1.0.0 | Apache-2.0 | https://cs.android.com/androidx/platform/frameworks/support |
 | androidx.drawerlayout:drawerlayout | 1.0.0 | Apache-2.0 | http://source.android.com |
 | androidx.emoji2:emoji2 | 1.4.0 | Apache-2.0 | https://cs.android.com/androidx/platform/frameworks/support |
-| androidx.exifinterface:exifinterface | 1.3.2 | Apache-2.0 | https://cs.android.com/androidx/platform/frameworks/support |
+| androidx.exifinterface:exifinterface | 1.3.6 | Apache-2.0 | https://cs.android.com/androidx/platform/frameworks/support |
 | androidx.fragment:fragment | 1.1.0 | Apache-2.0 | http://source.android.com |
 | androidx.graphics:graphics-path | 1.0.1 | Apache-2.0 | https://cs.android.com/androidx/platform/frameworks/support |
 | androidx.interpolator:interpolator | 1.0.0 | Apache-2.0 | http://source.android.com |
@@ -92,6 +92,13 @@
 | androidx.lifecycle:lifecycle-viewmodel-savedstate | 2.10.0 | Apache-2.0 | https://cs.android.com/androidx/platform/frameworks/support |
 | androidx.lifecycle:lifecycle-viewmodel-savedstate-android | 2.10.0 | Apache-2.0 | https://cs.android.com/androidx/platform/frameworks/support |
 | androidx.loader:loader | 1.0.0 | Apache-2.0 | http://source.android.com |
+| androidx.media3:media3-common | 1.11.1 | Apache-2.0 | https://github.com/androidx/media |
+| androidx.media3:media3-container | 1.11.1 | Apache-2.0 | https://github.com/androidx/media |
+| androidx.media3:media3-database | 1.11.1 | Apache-2.0 | https://github.com/androidx/media |
+| androidx.media3:media3-datasource | 1.11.1 | Apache-2.0 | https://github.com/androidx/media |
+| androidx.media3:media3-decoder | 1.11.1 | Apache-2.0 | https://github.com/androidx/media |
+| androidx.media3:media3-exoplayer | 1.11.1 | Apache-2.0 | https://github.com/androidx/media |
+| androidx.media3:media3-extractor | 1.11.1 | Apache-2.0 | https://github.com/androidx/media |
 | androidx.navigationevent:navigationevent | 1.0.0 | Apache-2.0 | https://cs.android.com/androidx/platform/frameworks/support |
 | androidx.navigationevent:navigationevent-android | 1.0.0 | Apache-2.0 | https://cs.android.com/androidx/platform/frameworks/support |
 | androidx.navigationevent:navigationevent-compose | 1.0.0 | Apache-2.0 | https://cs.android.com/androidx/platform/frameworks/support |
@@ -113,7 +120,9 @@
 | androidx.window:window-core | 1.5.0 | Apache-2.0 | https://cs.android.com/androidx/platform/frameworks/support |
 | androidx.window:window-core-android | 1.5.0 | Apache-2.0 | https://cs.android.com/androidx/platform/frameworks/support |
 | com.google.auto.value:auto-value-annotations | 1.6.3 | Apache-2.0 | http://github.com/google/auto |
-| com.google.guava:listenablefuture | 1.0 | Apache-2.0 | https://github.com/google/guava |
+| com.google.guava:failureaccess | 1.0.2 | Apache-2.0 | https://github.com/google/guava |
+| com.google.guava:guava | 33.3.1-android | Apache-2.0 | https://github.com/google/guava |
+| com.google.guava:listenablefuture | 9999.0-empty-to-avoid-conflict-with-guava | Apache-2.0 | https://github.com/google/guava |
 | com.google.zxing:core | 3.5.3 | Apache-2.0 | https://github.com/zxing/zxing |
 | io.github.kyant0:backdrop | 2.0.1 | Apache-2.0 | https://github.com/Kyant0/AndroidLiquidGlass |
 | io.github.kyant0:backdrop-android | 2.0.1 | Apache-2.0 | https://github.com/Kyant0/AndroidLiquidGlass |
