@@ -2562,3 +2562,17 @@ Android 的面板和对话框的表面只吃掉点按（`swallowTaps`），不�
 **F-Droid 的元数据**在 `apps/android/app/fastlane/metadata/android/<语言>/`（`en-US`、`zh-CN`）。位置是照 fdroidserver 的规矩来的：
 构建配方里 `subdir` 写 `apps/android/app`，它就在 `<subdir>/fastlane/metadata/android/` 下找；放在别处（比如 `apps/android/fastlane/`）不认。
 更新说明的文件名是 `versionCode`，两个 ABI 的包各一个。图标由 `apps/android/scripts/render-store-icon.swift` 照自适应图标的三层画成一张 512 的方图。
+
+**Android 的 8 种语言，系统语言不支持时显示英文**（1.0 第 5 阶段 B2）。和桌面端同一条规矩（`docs/I18N.md` 第 1 节）。
+- **默认资源是英文**（`res/values/strings.xml`），简体中文原文在 `values-b+zh+Hans/`，繁體中文在 `values-b+zh+Hant/`，另外五种在 `values-ja/`、`-ko/`、`-de/`、`-es/`、`-fr/`（`app`、`glass` 两个模块各一套；`engine` 没有给人看的字）。
+  Android 找资源的顺序是：用户语言列表里的每一种，先找一样的、再找父语言、再找同一父语言下的别的地区；都没有才用默认资源。所以「不支持时显示什么」只能由默认资源定，原来默认是中文，意大利语的手机看到的就是中文。
+  中文按文字分目录（`b+zh+Hans` / `b+zh+Hant`）、不用 `values-zh/`：Android 不跨文字回退，光写 `zh` 会被当成简体，台湾、香港、澳门的手机落不到它；按文字分以后 `zh-Hant-HK`、`zh-Hans-SG` 这些都落得到。
+  出处：<https://developer.android.com/guide/topics/resources/multilingual-support>（「Improvements to resource-resolution strategy」「Multi-script languages」两节）。
+- **每种语言一条都不缺**，不靠回退：缺一条时 Android 退回默认资源（英文），繁体缺了也是退到英文、退不到简体（不跨文字）。
+  `python3 apps/android/scripts/check-strings.py` 核对 8 种语言的键一样多、占位符的序号和类型对得上、没有会出错的写法；加一条、改一条以后跑它。各语言写法都一样的（名字、纯格式）在默认资源里标 `translatable="false"`，别的语言不放。
+- **包里只留这 8 种**：`app/build.gradle.kts` 的 `androidResources.localeFilters`。不筛的话依赖库（Compose、Media3、CameraX）带的几十种语言都在包里，系统是意大利语时界面是英文、读屏念的「已选中」「关闭」却是意大利语。
+  中文除了 `b+zh+Hans`、`b+zh+Hant` 还要列 `zh-rCN`、`zh-rTW`、`zh-rHK`：依赖库的中文是按地区放的，不列会被筛掉。
+- **核心库用哪种语言跟着资源走**：每种语言的 `strings.xml` 里有一条 `core_lang`，写着核心库认的代码（`en`、`zh-CN`、`zh-TW`、`ja`……），`CaptaeRuntime.systemLanguage()` 读它传给 `MobileCore`。
+  原来是拿系统的第一种语言另判一遍，语言列表是「意大利语、中文」时界面取到的是中文资源、核心给的说法却是英文；读同一份资源就不会对不上。
+- **名字占位符的自动空格**（`Str.kt` 的 `cjkFormat`）汉字、假名都算，和核心库 `i18n.rs` 的 `is_cjk` 一条；日文、中文的模板里 `%1$s` 两边不手写空格。数量没有用 `plurals`（界面取字都走 `str()` / `Str.fmt()`），带数量的句子各语言写成不随单复数变的样子（德文「Objekte: 5」）。
+- F-Droid 的元数据（上一条）还是只有 `en-US`、`zh-CN` 两套。
