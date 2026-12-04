@@ -11,6 +11,7 @@ import app.captae.glass.icons.Icon
 import app.captae.glass.overlay.MenuButton
 import app.captae.glass.overlay.MenuOrder
 import app.captae.glass.overlay.menuPicker
+import app.captae.app.ui.parts.plural
 import app.captae.app.ui.parts.str
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -139,7 +140,7 @@ fun SettingsScreen(onBack: () -> Unit, onProxy: () -> Unit, onAbout: () -> Unit,
       }
     }
     GroupedSection(header = str(R.string.set_computers)) {
-      GroupedRow(str(R.string.set_paired), value = if (pairedCount > 0) str(R.string.set_paired_value, pairedCount) else str(R.string.set_paired_none), chevron = true, onClick = onComputers)
+      GroupedRow(str(R.string.set_paired), value = if (pairedCount > 0) plural(R.plurals.set_paired_value, pairedCount) else str(R.string.set_paired_none), chevron = true, onClick = onComputers)
     }
     GroupedSection(header = str(R.string.set_network)) {
       GroupedRow(str(R.string.set_proxy), value = str(if (manual) R.string.set_proxy_manual else R.string.set_proxy_off), chevron = true, onClick = onProxy)

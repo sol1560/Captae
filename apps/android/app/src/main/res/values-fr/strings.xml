@@ -16,7 +16,11 @@
   <!-- ───── 设备（BRIEF 2.1：标题即设备菜单） ───── -->
   <string name="device_all">Tous les appareils</string>
   <string name="device_phone">Ce téléphone</string>
-  <string name="device_count">%1$d appareils</string>
+  <plurals name="device_count">
+    <item quantity="one">%1$d appareil</item>
+    <item quantity="many">%1$d appareils</item>
+    <item quantity="other">%1$d appareils</item>
+  </plurals>
   <string name="device_online">En ligne</string>
   <string name="device_offline">Hors ligne</string>
   <string name="device_needs_pairing">Jumelage à refaire</string>
@@ -34,9 +38,17 @@
   <string name="settings">Réglages</string>
 
   <!-- ───── 下载条（BRIEF 2.3） ───── -->
-  <string name="bar_running">%1$d en cours · %2$s</string>
+  <plurals name="bar_running">
+    <item quantity="one">%1$d en cours · %2$s</item>
+    <item quantity="many">%1$d en cours · %2$s</item>
+    <item quantity="other">%1$d en cours · %2$s</item>
+  </plurals>
   <!-- 收起成一行时：个数 + 总进度（同 iOS） -->
-  <string name="bar_running_short">%1$d en cours · %2$d%%</string>
+  <plurals name="bar_running_short">
+    <item quantity="one">%1$d en cours · %2$d%%</item>
+    <item quantity="many">%1$d en cours · %2$d%%</item>
+    <item quantity="other">%1$d en cours · %2$d%%</item>
+  </plurals>
   <string name="bar_paused">Tout est en pause · %1$d</string>
   <string name="bar_idle">Coller un lien</string>
   <string name="bar_paste">Coller</string>
@@ -150,9 +162,8 @@
   <string name="fail_live_hand">Impossible d’enregistrer un direct ici. Envoyez-le à l’ordinateur, puis, sur l’ordinateur, cliquez sur «\u00A0Enregistrer dès maintenant\u00A0»</string>
   <string name="fail_live_hand_server">Impossible d’enregistrer un direct ici. Envoyez-le au serveur, puis cliquez sur «\u00A0Enregistrer dès maintenant\u00A0» sur sa page web</string>
   <string name="fail_live_pair_hint">Impossible d’enregistrer un direct ici. Jumelez un ordinateur pour l’enregistrer sur celui-ci</string>
-  <string name="fail_tool_there">Problème de composant de téléchargement sur l’ordinateur. Vérifiez les réglages de Captae sur l’ordinateur, puis réessayez</string>
-  <string name="fail_tool_there_server">Problème de composant de téléchargement sur le serveur. Consultez les journaux du serveur, puis réessayez</string>
-
+  <string name="fail_tool_there">Un composant de Captae Engine a un problème sur l’ordinateur. Vérifiez les réglages de Captae sur l’ordinateur, puis réessayez</string>
+  <string name="fail_tool_there_server">Un composant de Captae Engine a un problème sur le serveur. Consultez les journaux du serveur, puis réessayez</string>
   <!-- 剩余时间（桌面端 format.ts dur） -->
   <string name="dur_hm">%1$d\u00A0h %2$d\u00A0min</string>
   <string name="dur_ms">%1$d\u00A0min %2$d\u00A0s</string>
@@ -196,10 +207,26 @@
   <string name="kind_video">Vidéos</string>
   <string name="kind_audio">Audio</string>
   <string name="kind_image">Images</string>
-  <string name="library_count">Éléments\u00A0: %1$d</string>
-  <string name="library_section">%1$s · Éléments\u00A0: %2$d</string>
-  <string name="library_last_seen">Vus la dernière fois\u00A0: %1$d · %2$s</string>
-  <string name="library_see_all">Tout afficher (%1$d)</string>
+  <plurals name="library_count">
+    <item quantity="one">%1$d élément</item>
+    <item quantity="many">%1$d éléments</item>
+    <item quantity="other">%1$d éléments</item>
+  </plurals>
+  <plurals name="library_section">
+    <item quantity="one">%1$s · %2$d élément</item>
+    <item quantity="many">%1$s · %2$d éléments</item>
+    <item quantity="other">%1$s · %2$d éléments</item>
+  </plurals>
+  <plurals name="library_last_seen">
+    <item quantity="one">Vu la dernière fois\u00A0: %1$d élément · %2$s</item>
+    <item quantity="many">Vus la dernière fois\u00A0: %1$d éléments · %2$s</item>
+    <item quantity="other">Vus la dernière fois\u00A0: %1$d éléments · %2$s</item>
+  </plurals>
+  <plurals name="library_see_all">
+    <item quantity="one">Voir %1$d élément</item>
+    <item quantity="many">Voir les %1$d éléments</item>
+    <item quantity="other">Voir les %1$d éléments</item>
+  </plurals>
   <string name="library_empty_title">La Bibliothèque est vide</string>
   <string name="library_empty_sub">Les téléchargements terminés apparaissent ici</string>
   <string name="library_go_downloads">Aller aux Téléchargements</string>
@@ -234,7 +261,11 @@
   <string name="search_library">Bibliothèque</string>
   <string name="search_title">Rechercher</string>
   <string name="search_count_jobs">%1$d</string>
-  <string name="search_count_assets">%1$d</string>
+  <plurals name="search_count_assets">
+    <item quantity="one">%1$d élément</item>
+    <item quantity="many">%1$d éléments</item>
+    <item quantity="other">%1$d éléments</item>
+  </plurals>
   <string name="search_none">Aucun résultat pour «\u00A0%1$s\u00A0»</string>
 
   <!-- ───── 管理电脑（原来的「电脑」标签，BRIEF 2.1） ───── -->
@@ -254,7 +285,7 @@
   <string name="computers_waiting_footer">Envoyé automatiquement dès votre retour sur le même réseau Wi-Fi. Si c’est urgent, téléchargez plutôt sur votre téléphone</string>
   <string name="computers_all_to_phone">Tout basculer sur votre téléphone</string>
   <!-- BRIEF 2.8 第 5 条原话；安卓手机名是「Pixel 9」（BRIEF 第 3 节） -->
-  <string name="computers_lan_footer">Sur l’ordinateur, votre téléphone s’appelle «\u00A0%1$s\u00A0». Vous pouvez annuler le jumelage dans «\u00A0Réglages › Téléphones\u00A0» sur l’ordinateur</string>
+  <string name="computers_lan_footer">Sur l’ordinateur, votre téléphone s’appelle «\u00A0%1$s\u00A0». Vous pouvez le retirer dans «\u00A0Réglages › Téléphones\u00A0» sur l’ordinateur</string>
   <string name="computers_waiting_count">%1$d</string>
   <string name="computers_add">Ajouter un ordinateur</string>
   <string name="computers_servers">Serveurs</string>
@@ -278,7 +309,7 @@
   <string name="pair_back">Retour</string>
   <string name="pair_scan_hint">Scannez le code QR dans Captae › Réglages › Téléphones sur l’ordinateur, ou dans Réglages › Téléphones sur la page web de votre serveur</string>
   <string name="pair_same_wifi">Pour un ordinateur, le téléphone et l’ordinateur doivent être sur le même réseau Wi-Fi. Un serveur fonctionne de partout</string>
-  <string name="pair_enter_code">Saisir le code</string>
+  <string name="pair_enter_code">Saisir le code à 6 chiffres</string>
   <!-- 输入配对码 sheet（BRIEF 2.8 第 6 条，照 iOS）：导航标题是电脑名 -->
   <string name="pair_code_title">Saisir le code de jumelage</string>
   <string name="pair_code_sub">Les 6 chiffres affichés sur l’ordinateur</string>
@@ -286,8 +317,11 @@
   <string name="pair_expired">Le code de jumelage a expiré. Affichez de nouveau le code QR sur l’ordinateur</string>
   <string name="pair_expired_sub">Un code de jumelage est valable 5 minutes et ne sert qu’une fois</string>
   <string name="pair_rescan">Scanner à nouveau</string>
-  <string name="pair_code_a11y">Code de jumelage, chiffres saisis\u00A0: %1$d</string>
-
+  <plurals name="pair_code_a11y">
+    <item quantity="one">Code de jumelage, %1$d chiffre saisi</item>
+    <item quantity="many">Code de jumelage, %1$d chiffres saisis</item>
+    <item quantity="other">Code de jumelage, %1$d chiffres saisis</item>
+  </plurals>
   <!-- ───── 设置（BRIEF 07） ───── -->
   <string name="set_downloads">Téléchargements</string>
   <string name="set_downloads_footer">Les vidéos et les images vont dans Captae dans Photos, l’audio dans le dossier Captae de Musique</string>
@@ -299,7 +333,11 @@
   <string name="set_concurrency_value">%1$d</string>
   <string name="set_computers">Ordinateurs et serveurs</string>
   <string name="set_paired">Ordinateurs et serveurs jumelés</string>
-  <string name="set_paired_value">%1$d</string>
+  <plurals name="set_paired_value">
+    <item quantity="one">%1$d</item>
+    <item quantity="many">%1$d</item>
+    <item quantity="other">%1$d</item>
+  </plurals>
   <string name="set_network">Réseau</string>
   <string name="set_proxy">Proxy</string>
   <string name="set_proxy_manual">Manuel</string>
@@ -343,18 +381,30 @@
 
   <!-- M3：接上真数据以后加的 -->
   <string name="job_auto_retry">Réseau instable, nouvel essai automatique en cours</string>
-  <string name="job_choose">Playlist · éléments\u00A0: %1$d, choisissez lesquels télécharger</string>
+  <plurals name="job_choose">
+    <item quantity="one">Playlist · %1$d élément, choisissez ce qu’il faut télécharger</item>
+    <item quantity="many">Playlist · %1$d éléments, choisissez lesquels télécharger</item>
+    <item quantity="other">Playlist · %1$d éléments, choisissez lesquels télécharger</item>
+  </plurals>
   <string name="job_choose_action">Choisir</string>
   <string name="job_merging">Création du fichier vidéo · %1$d%%</string>
   <string name="job_stop_record">Arrêter et enregistrer</string>
   <string name="search_state_choose">En attente de votre sélection</string>
   <string name="detail_quality">Qualité</string>
-  <string name="detail_entries">Playlist · éléments\u00A0: %1$d</string>
+  <plurals name="detail_entries">
+    <item quantity="one">Playlist · %1$d élément</item>
+    <item quantity="many">Playlist · %1$d éléments</item>
+    <item quantity="other">Playlist · %1$d éléments</item>
+  </plurals>
   <string name="detail_entries_go">Télécharger la sélection (%1$d)</string>
   <string name="library_none_kind">Rien de ce type pour l’instant</string>
   <string name="time_today">Aujourd’hui à %1$s</string>
   <string name="time_yesterday">Hier à %1$s</string>
-  <string name="computers_nearby_found">Trouvés\u00A0: %1$d</string>
+  <plurals name="computers_nearby_found">
+    <item quantity="one">%1$d trouvé</item>
+    <item quantity="many">%1$d trouvés</item>
+    <item quantity="other">%1$d trouvés</item>
+  </plurals>
   <string name="computers_nearby_searching">Recherche en cours</string>
   <string name="computers_nearby_none">Aucun ordinateur trouvé pour l’instant</string>
   <string name="set_paired_none">Aucun</string>
@@ -397,7 +447,11 @@
   <string name="play_progress">Position de lecture</string>
   <string name="play_buffering">Mise en mémoire tampon</string>
   <string name="cue_title">Sous-titres</string>
-  <string name="cue_detail">Lignes\u00A0: %1$d · touchez-en une pour y accéder</string>
+  <plurals name="cue_detail">
+    <item quantity="one">%1$d ligne · touchez-la pour y accéder</item>
+    <item quantity="many">%1$d lignes · touchez-en une pour y accéder</item>
+    <item quantity="other">%1$d lignes · touchez-en une pour y accéder</item>
+  </plurals>
   <string name="asset_category">Catégorie</string>
   <!-- 1.0：搜索（标题、台词、画面相近的） -->
   <string name="search_prompt_cues">Titres, dialogues</string>
@@ -410,7 +464,11 @@
   <string name="search_hint_remote_all">%1$s recherche dans les dialogues et les images. Hors ligne, seuls les titres sont recherchés</string>
   <string name="search_hint_pair">Jumelez un ordinateur pour rechercher dans les dialogues et les images</string>
   <string name="search_cues">Dialogues</string>
-  <string name="search_count_cues">%1$d</string>
+  <plurals name="search_count_cues">
+    <item quantity="one">%1$d ligne</item>
+    <item quantity="many">%1$d lignes</item>
+    <item quantity="other">%1$d lignes</item>
+  </plurals>
   <string name="search_frames">Images similaires</string>
   <string name="search_frames_note">Trouvées d’après le contenu de l’image, certaines peuvent être fausses</string>
   <string name="search_note_cues">Dialogues recherchés par %1$s</string>

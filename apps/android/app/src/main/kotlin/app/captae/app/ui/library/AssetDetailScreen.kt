@@ -38,6 +38,7 @@ import app.captae.app.ui.LocalAssetActions
 import app.captae.app.ui.parts.rememberCover
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.painter.BitmapPainter
+import app.captae.app.ui.parts.plural
 import app.captae.app.ui.parts.str
 import androidx.compose.foundation.background
 import android.os.Build
@@ -212,7 +213,7 @@ fun AssetDetailScreen(
           val cueSection: () -> Unit = {
             if (cues.isNotEmpty()) {
               item(key = "cue-head") {
-                SectionLabel(str(R.string.cue_title), str(R.string.cue_detail, cues.size), Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp))
+                SectionLabel(str(R.string.cue_title), plural(R.plurals.cue_detail, cues.size), Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 8.dp))
               }
               cueItems(cues, speaking, horizontal = 16.dp) { cue -> if (here) Stage.seek(cue.start) else play(cue.start) }
             }

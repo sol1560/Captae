@@ -10,6 +10,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import app.captae.app.demo.DeviceScope
 import app.captae.app.ui.parts.Str
+import app.captae.app.ui.parts.plural
 import app.captae.app.ui.parts.str
 import app.captae.glass.controls.Dot
 import app.captae.glass.overlay.MenuAction
@@ -179,9 +180,9 @@ fun LibraryScreen(
           val count = sec.total
           SectionHeader(
             when {
-              offline && sec.total > 0 -> if (grouped) dotJoinOf(mac.name, str(R.string.library_last_seen, count, mac.lastSeen)) else str(R.string.library_last_seen, count, mac.lastSeen)
-              grouped -> str(R.string.library_section, mac.name, count)
-              else -> str(R.string.library_count, count)
+              offline && sec.total > 0 -> if (grouped) dotJoinOf(mac.name, plural(R.plurals.library_last_seen, count, count, mac.lastSeen)) else plural(R.plurals.library_last_seen, count, count, mac.lastSeen)
+              grouped -> plural(R.plurals.library_section, count, mac.name, count)
+              else -> plural(R.plurals.library_count, count)
             },
             online = if (grouped) mac.online else null,
           )
@@ -196,7 +197,7 @@ fun LibraryScreen(
       }
       if (showPhone) {
         full("h-phone") {
-          SectionHeader(if (grouped) str(R.string.library_section, str(R.string.device_phone), phoneTotal) else str(R.string.library_count, phoneTotal), online = null)
+          SectionHeader(if (grouped) plural(R.plurals.library_section, phoneTotal, str(R.string.device_phone), phoneTotal) else plural(R.plurals.library_count, phoneTotal), online = null)
         }
         items(sortAssets(phone, sort), key = { "p" + it.id }) { a -> AssetTile(a, remote = false, macName = macs.firstOrNull()?.mac?.name, onClick = { onOpen(a, false, null) }) }
         if (phone.isEmpty() && kind != Kind.All) full("none") {
@@ -271,7 +272,7 @@ private fun SeeAll(count: Int, onClick: () -> Unit) {
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(3.dp),
   ) {
-    Text(str(R.string.library_see_all, count), style = CaptaeType.footnote.weight(FontWeight.Medium), color = Palette.accentInk)
+    Text(plural(R.plurals.library_see_all, count), style = CaptaeType.footnote.weight(FontWeight.Medium), color = Palette.accentInk)
     Icon(Sym.chevronRight, size = 13.dp, weight = FontWeight.SemiBold, tint = Palette.accentInk)
   }
 }

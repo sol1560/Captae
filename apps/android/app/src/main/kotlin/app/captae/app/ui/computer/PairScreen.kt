@@ -1,6 +1,7 @@
 package app.captae.app.ui.computer
 
 import app.captae.app.R
+import app.captae.app.ui.parts.plural
 import app.captae.app.ui.parts.str
 import android.Manifest
 import android.app.Activity
@@ -297,7 +298,7 @@ fun PairCodeSheet(sheet: Sheet.PairCode?, onDismiss: () -> Unit, onRescan: () ->
 /** 六个格子一样宽、一样的间距（照 iOS），整排最宽 336，窄屏时跟着缩 */
 @Composable
 private fun CodeBoxes(digits: String, failed: Boolean, modifier: Modifier = Modifier) {
-  val a11y = str(R.string.pair_code_a11y, digits.length)
+  val a11y = plural(R.plurals.pair_code_a11y, digits.length)
   Row(
     modifier.widthIn(max = 336.dp).fillMaxWidth().semantics { contentDescription = a11y },
     horizontalArrangement = Arrangement.spacedBy(9.dp),

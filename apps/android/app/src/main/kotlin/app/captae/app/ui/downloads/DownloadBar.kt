@@ -45,6 +45,7 @@ import app.captae.app.model.Phase
 import app.captae.app.model.percent
 import app.captae.app.model.speed
 import app.captae.app.ui.parts.Thumb
+import app.captae.app.ui.parts.plural
 import app.captae.app.ui.parts.str
 import app.captae.glass.icons.Icon
 import app.captae.glass.icons.Sym
@@ -92,7 +93,7 @@ fun BoxScope.DownloadBar(
   // 读屏：整条是一个按钮，名字就是条上写的那一句（点按区是垫在字下面的一层，字自己不再各算一个落点）
   val spoken = when {
     state.running > 0 -> listOfNotNull(
-      str(R.string.bar_running, state.running, speed(state.speed)),
+      plural(R.plurals.bar_running, state.running, state.running, speed(state.speed)),
       state.current?.let { str(R.string.bar_current, it.job.title, it.job.percent()) },
     ).joinToString("，")
     state.allPaused -> str(R.string.bar_paused, state.paused)
@@ -119,7 +120,7 @@ fun BoxScope.DownloadBar(
 @Composable
 private fun RowScope.Running(state: BarState, collapsed: Boolean) {
   val cur = state.current
-  val line1 = if (collapsed) str(R.string.bar_running_short, state.running, (state.progress * 100).toInt()) else str(R.string.bar_running, state.running, speed(state.speed))
+  val line1 = if (collapsed) plural(R.plurals.bar_running_short, state.running, state.running, (state.progress * 100).toInt()) else plural(R.plurals.bar_running, state.running, state.running, speed(state.speed))
   val thumb: Dp = if (collapsed) 28.dp else 32.dp
   Thumb(cur?.job?.thumb, Modifier.size(thumb), plat = cur?.job?.plat, corner = 6.dp)
   Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {

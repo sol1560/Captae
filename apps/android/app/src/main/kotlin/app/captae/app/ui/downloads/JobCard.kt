@@ -32,6 +32,7 @@ import androidx.compose.ui.layout.layout
 import app.captae.app.R
 import app.captae.app.model.DownloadItem
 import app.captae.app.model.Where
+import app.captae.app.ui.parts.plural
 import app.captae.app.ui.parts.str
 import app.captae.app.ui.JobOp
 import app.captae.app.ui.LocalJobActions
@@ -200,7 +201,7 @@ private fun JobBlock(item: DownloadItem, view: JobView, macName: String?, server
     }
     JobView.Choose -> {
       Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(str(R.string.job_choose, j.entries.size), style = CaptaeType.footnote, color = Palette.ink2, modifier = Modifier.weight(1f))
+        Text(plural(R.plurals.job_choose, j.entries.size), style = CaptaeType.footnote, color = Palette.ink2, modifier = Modifier.weight(1f))
         LinkButton(str(R.string.job_choose_action), onClick = onOpen)
       }
     }

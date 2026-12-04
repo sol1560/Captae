@@ -16,7 +16,9 @@
   <!-- ───── 设备（BRIEF 2.1：标题即设备菜单） ───── -->
   <string name="device_all">すべてのデバイス</string>
   <string name="device_phone">このスマートフォン</string>
-  <string name="device_count">%1$d 台のデバイス</string>
+  <plurals name="device_count">
+    <item quantity="other">%1$d 台のデバイス</item>
+  </plurals>
   <string name="device_online">オンライン</string>
   <string name="device_offline">オフライン</string>
   <string name="device_needs_pairing">再ペアリングが必要</string>
@@ -34,9 +36,13 @@
   <string name="settings">設定</string>
 
   <!-- ───── 下载条（BRIEF 2.3） ───── -->
-  <string name="bar_running">%1$d 件ダウンロード中 · %2$s</string>
+  <plurals name="bar_running">
+    <item quantity="other">%1$d 件ダウンロード中 · %2$s</item>
+  </plurals>
   <!-- 收起成一行时：个数 + 总进度（同 iOS） -->
-  <string name="bar_running_short">%1$d 件ダウンロード中 · %2$d%%</string>
+  <plurals name="bar_running_short">
+    <item quantity="other">%1$d 件ダウンロード中 · %2$d%%</item>
+  </plurals>
   <string name="bar_paused">すべて一時停止中 · %1$d 件</string>
   <string name="bar_idle">リンクを貼り付け</string>
   <string name="bar_paste">貼り付け</string>
@@ -150,9 +156,8 @@
   <string name="fail_live_hand">ここではライブ配信を録画できません。コンピュータに送ってから、コンピュータで「今から録画」をクリックしてください</string>
   <string name="fail_live_hand_server">ここではライブ配信を録画できません。サーバに送ってから、Web ページで「今から録画」をクリックしてください</string>
   <string name="fail_live_pair_hint">ここではライブ配信を録画できません。コンピュータをペアリングすれば、コンピュータで録画できます</string>
-  <string name="fail_tool_there">コンピュータのダウンロードコンポーネントに問題があります。コンピュータで Captae の設定を開いて確認してから、再試行してください</string>
-  <string name="fail_tool_there_server">サーバのダウンロードコンポーネントに問題があります。サーバのログを確認してから、再試行してください</string>
-
+  <string name="fail_tool_there">コンピュータの Captae Engine のコンポーネントに問題があります。コンピュータで Captae の設定を開いて確認してから、再試行してください</string>
+  <string name="fail_tool_there_server">サーバの Captae Engine のコンポーネントに問題があります。サーバのログを確認してから、再試行してください</string>
   <!-- 剩余时间（桌面端 format.ts dur） -->
   <string name="dur_hm">%1$d 時間 %2$d 分</string>
   <string name="dur_ms">%1$d 分 %2$d 秒</string>
@@ -196,10 +201,18 @@
   <string name="kind_video">動画</string>
   <string name="kind_audio">音声</string>
   <string name="kind_image">画像</string>
-  <string name="library_count">%1$d 項目</string>
-  <string name="library_section">%1$s · %2$d 項目</string>
-  <string name="library_last_seen">前回確認した %1$d 項目 · %2$s</string>
-  <string name="library_see_all">%1$d 項目をすべて表示</string>
+  <plurals name="library_count">
+    <item quantity="other">%1$d 項目</item>
+  </plurals>
+  <plurals name="library_section">
+    <item quantity="other">%1$s · %2$d 項目</item>
+  </plurals>
+  <plurals name="library_last_seen">
+    <item quantity="other">前回確認した %1$d 項目 · %2$s</item>
+  </plurals>
+  <plurals name="library_see_all">
+    <item quantity="other">%1$d 項目をすべて表示</item>
+  </plurals>
   <string name="library_empty_title">ライブラリは空です</string>
   <string name="library_empty_sub">ダウンロードが完了したものがここに表示されます</string>
   <string name="library_go_downloads">ダウンロードへ</string>
@@ -234,7 +247,9 @@
   <string name="search_library">ライブラリ</string>
   <string name="search_title">検索</string>
   <string name="search_count_jobs">%1$d 件</string>
-  <string name="search_count_assets">%1$d 項目</string>
+  <plurals name="search_count_assets">
+    <item quantity="other">%1$d 項目</item>
+  </plurals>
   <string name="search_none">「%1$s」は見つかりませんでした</string>
 
   <!-- ───── 管理电脑（原来的「电脑」标签，BRIEF 2.1） ───── -->
@@ -278,7 +293,7 @@
   <string name="pair_back">戻る</string>
   <string name="pair_scan_hint">コンピュータの「Captae › 設定 › スマートフォン」、またはサーバの Web ページの「設定 › スマートフォン」にある QR コードを読み取ってください</string>
   <string name="pair_same_wifi">コンピュータとペアリングするときは、スマートフォンとコンピュータを同じ Wi-Fi に接続してください。サーバはどこからでも接続できます</string>
-  <string name="pair_enter_code">コードを入力</string>
+  <string name="pair_enter_code">6 桁のコードを入力</string>
   <!-- 输入配对码 sheet（BRIEF 2.8 第 6 条，照 iOS）：导航标题是电脑名 -->
   <string name="pair_code_title">ペアリングコードを入力</string>
   <string name="pair_code_sub">コンピュータに表示された 6 桁の数字</string>
@@ -286,8 +301,9 @@
   <string name="pair_expired">ペアリングコードの有効期限が切れました。コンピュータで QR コードをもう一度表示してください</string>
   <string name="pair_expired_sub">ペアリングコードの有効期限は 5 分で、1 回しか使えません</string>
   <string name="pair_rescan">もう一度読み取る</string>
-  <string name="pair_code_a11y">ペアリングコード、%1$d 桁入力済み</string>
-
+  <plurals name="pair_code_a11y">
+    <item quantity="other">ペアリングコード、%1$d 桁入力済み</item>
+  </plurals>
   <!-- ───── 设置（BRIEF 07） ───── -->
   <string name="set_downloads">ダウンロード</string>
   <string name="set_downloads_footer">動画と画像はフォトの Captae に、音声はミュージックの Captae フォルダに保存されます</string>
@@ -299,7 +315,9 @@
   <string name="set_concurrency_value">%1$d 件</string>
   <string name="set_computers">コンピュータとサーバ</string>
   <string name="set_paired">ペアリング済み</string>
-  <string name="set_paired_value">%1$d 台</string>
+  <plurals name="set_paired_value">
+    <item quantity="other">%1$d 台</item>
+  </plurals>
   <string name="set_network">ネットワーク</string>
   <string name="set_proxy">プロキシ</string>
   <string name="set_proxy_manual">手動で入力</string>
@@ -343,18 +361,24 @@
 
   <!-- M3：接上真数据以后加的 -->
   <string name="job_auto_retry">ネットワークが不安定なため、自動で再試行しています</string>
-  <string name="job_choose">プレイリスト · %1$d 件、ダウンロードするものを選択</string>
+  <plurals name="job_choose">
+    <item quantity="other">プレイリスト · %1$d 件、ダウンロードするものを選択</item>
+  </plurals>
   <string name="job_choose_action">項目を選択</string>
   <string name="job_merging">動画ファイルを作成中 · %1$d%%</string>
   <string name="job_stop_record">停止して保存</string>
   <string name="search_state_choose">項目の選択待ち</string>
   <string name="detail_quality">画質</string>
-  <string name="detail_entries">プレイリスト · %1$d 件</string>
+  <plurals name="detail_entries">
+    <item quantity="other">プレイリスト · %1$d 件</item>
+  </plurals>
   <string name="detail_entries_go">選択した %1$d 件をダウンロード</string>
   <string name="library_none_kind">この種類はまだありません</string>
   <string name="time_today">今日%1$s</string>
   <string name="time_yesterday">昨日%1$s</string>
-  <string name="computers_nearby_found">%1$d 台見つかりました</string>
+  <plurals name="computers_nearby_found">
+    <item quantity="other">%1$d 台見つかりました</item>
+  </plurals>
   <string name="computers_nearby_searching">検索中</string>
   <string name="computers_nearby_none">コンピュータはまだ見つかっていません</string>
   <string name="set_paired_none">まだありません</string>
@@ -397,7 +421,9 @@
   <string name="play_progress">再生位置</string>
   <string name="play_buffering">バッファリング中</string>
   <string name="cue_title">字幕</string>
-  <string name="cue_detail">%1$d 行 · 行をタップするとその位置へ移動</string>
+  <plurals name="cue_detail">
+    <item quantity="other">%1$d 行 · 行をタップするとその位置へ移動</item>
+  </plurals>
   <string name="asset_category">カテゴリ</string>
   <!-- 1.0：搜索（标题、台词、画面相近的） -->
   <string name="search_prompt_cues">タイトル、セリフを検索</string>
@@ -410,7 +436,9 @@
   <string name="search_hint_remote_all">セリフと映像の検索は%1$sが行います。オフラインのときはタイトルだけを検索します</string>
   <string name="search_hint_pair">セリフと映像を検索するには、コンピュータとのペアリングが必要です</string>
   <string name="search_cues">セリフ</string>
-  <string name="search_count_cues">%1$d 行</string>
+  <plurals name="search_count_cues">
+    <item quantity="other">%1$d 行</item>
+  </plurals>
   <string name="search_frames">映像が似ているもの</string>
   <string name="search_frames_note">映像の内容から探した結果で、合っていないものが含まれることがあります</string>
   <string name="search_note_cues">セリフは%1$sが検索しました</string>

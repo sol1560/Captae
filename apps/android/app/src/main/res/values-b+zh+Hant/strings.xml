@@ -16,7 +16,9 @@
   <!-- ───── 设备（BRIEF 2.1：标题即设备菜单） ───── -->
   <string name="device_all">全部裝置</string>
   <string name="device_phone">這台手機</string>
-  <string name="device_count">%1$d 台裝置</string>
+  <plurals name="device_count">
+    <item quantity="other">%1$d 台裝置</item>
+  </plurals>
   <string name="device_online">在線上</string>
   <string name="device_offline">離線</string>
   <string name="device_needs_pairing">要重新配對</string>
@@ -34,9 +36,13 @@
   <string name="settings">設定</string>
 
   <!-- ───── 下载条（BRIEF 2.3） ───── -->
-  <string name="bar_running">正在下載 %1$d 個 · %2$s</string>
+  <plurals name="bar_running">
+    <item quantity="other">正在下載 %1$d 個 · %2$s</item>
+  </plurals>
   <!-- 收起成一行时：个数 + 总进度（同 iOS） -->
-  <string name="bar_running_short">正在下載 %1$d 個 · %2$d%%</string>
+  <plurals name="bar_running_short">
+    <item quantity="other">正在下載 %1$d 個 · %2$d%%</item>
+  </plurals>
   <string name="bar_paused">全部暫停了 · %1$d 個</string>
   <string name="bar_idle">貼上連結下載</string>
   <string name="bar_paste">貼上</string>
@@ -150,9 +156,8 @@
   <string name="fail_live_hand">這裡無法錄直播，交給電腦以後在電腦上按「從現在開始錄」</string>
   <string name="fail_live_hand_server">這裡無法錄直播，交給伺服器以後在網頁上按「從現在開始錄」</string>
   <string name="fail_live_pair_hint">這裡無法錄直播。配對一台電腦，可以在電腦上錄</string>
-  <string name="fail_tool_there">電腦上的下載元件出了問題，在電腦上打開 Captae 的設定檢查一下，再重試</string>
-  <string name="fail_tool_there_server">伺服器上的下載元件出了問題，看一下伺服器的記錄檔，再重試</string>
-
+  <string name="fail_tool_there">電腦上 Captae Engine 的元件出了問題，在電腦上打開 Captae 的設定檢查一下，再重試</string>
+  <string name="fail_tool_there_server">伺服器上 Captae Engine 的元件出了問題，看一下伺服器的記錄檔，再重試</string>
   <!-- 剩余时间（桌面端 format.ts dur） -->
   <string name="dur_hm">%1$d 小時 %2$d 分</string>
   <string name="dur_ms">%1$d 分 %2$d 秒</string>
@@ -196,10 +201,18 @@
   <string name="kind_video">影片</string>
   <string name="kind_audio">音訊</string>
   <string name="kind_image">圖片</string>
-  <string name="library_count">%1$d 項</string>
-  <string name="library_section">%1$s · %2$d 項</string>
-  <string name="library_last_seen">上次看到的 %1$d 項 · %2$s</string>
-  <string name="library_see_all">查看全部 %1$d 項</string>
+  <plurals name="library_count">
+    <item quantity="other">%1$d 項</item>
+  </plurals>
+  <plurals name="library_section">
+    <item quantity="other">%1$s · %2$d 項</item>
+  </plurals>
+  <plurals name="library_last_seen">
+    <item quantity="other">上次看到的 %1$d 項 · %2$s</item>
+  </plurals>
+  <plurals name="library_see_all">
+    <item quantity="other">查看全部 %1$d 項</item>
+  </plurals>
   <string name="library_empty_title">素材庫還是空的</string>
   <string name="library_empty_sub">下載完成的會出現在這裡</string>
   <string name="library_go_downloads">前往下載</string>
@@ -234,7 +247,9 @@
   <string name="search_library">素材庫</string>
   <string name="search_title">搜尋</string>
   <string name="search_count_jobs">%1$d 個</string>
-  <string name="search_count_assets">%1$d 項</string>
+  <plurals name="search_count_assets">
+    <item quantity="other">%1$d 項</item>
+  </plurals>
   <string name="search_none">找不到「%1$s」</string>
 
   <!-- ───── 管理电脑（原来的「电脑」标签，BRIEF 2.1） ───── -->
@@ -286,8 +301,9 @@
   <string name="pair_expired">配對碼過期了，在電腦上重新打開 QR 碼</string>
   <string name="pair_expired_sub">配對碼 5 分鐘內有效，用一次就作廢</string>
   <string name="pair_rescan">重新掃描</string>
-  <string name="pair_code_a11y">配對碼，已輸入 %1$d 位</string>
-
+  <plurals name="pair_code_a11y">
+    <item quantity="other">配對碼，已輸入 %1$d 位</item>
+  </plurals>
   <!-- ───── 设置（BRIEF 07） ───── -->
   <string name="set_downloads">下載</string>
   <string name="set_downloads_footer">影片和圖片存進相簿裡的 Captae，音訊存進音樂裡的 Captae 資料夾</string>
@@ -299,7 +315,9 @@
   <string name="set_concurrency_value">%1$d 個</string>
   <string name="set_computers">電腦和伺服器</string>
   <string name="set_paired">已配對的電腦和伺服器</string>
-  <string name="set_paired_value">%1$d 台</string>
+  <plurals name="set_paired_value">
+    <item quantity="other">%1$d 台</item>
+  </plurals>
   <string name="set_network">網路</string>
   <string name="set_proxy">代理伺服器</string>
   <string name="set_proxy_manual">手動填寫</string>
@@ -343,18 +361,24 @@
 
   <!-- M3：接上真数据以后加的 -->
   <string name="job_auto_retry">網路有點不穩，正在自動重試</string>
-  <string name="job_choose">播放清單 · %1$d 項，選要下載的</string>
+  <plurals name="job_choose">
+    <item quantity="other">播放清單 · %1$d 項，選要下載的</item>
+  </plurals>
   <string name="job_choose_action">選項目</string>
   <string name="job_merging">正在產生影片檔案 · %1$d%%</string>
   <string name="job_stop_record">停止並儲存</string>
   <string name="search_state_choose">等你選項目</string>
   <string name="detail_quality">畫質</string>
-  <string name="detail_entries">播放清單 · %1$d 項</string>
+  <plurals name="detail_entries">
+    <item quantity="other">播放清單 · %1$d 項</item>
+  </plurals>
   <string name="detail_entries_go">下載選取的 %1$d 項</string>
   <string name="library_none_kind">這一類還沒有</string>
   <string name="time_today">今天 %1$s</string>
   <string name="time_yesterday">昨天 %1$s</string>
-  <string name="computers_nearby_found">找到 %1$d 台</string>
+  <plurals name="computers_nearby_found">
+    <item quantity="other">找到 %1$d 台</item>
+  </plurals>
   <string name="computers_nearby_searching">正在尋找</string>
   <string name="computers_nearby_none">還沒找到電腦</string>
   <string name="set_paired_none">還沒有</string>
@@ -397,7 +421,9 @@
   <string name="play_progress">播放進度</string>
   <string name="play_buffering">正在緩衝</string>
   <string name="cue_title">字幕</string>
-  <string name="cue_detail">%1$d 句 · 點一句跳到那裡</string>
+  <plurals name="cue_detail">
+    <item quantity="other">%1$d 句 · 點一句跳到那裡</item>
+  </plurals>
   <string name="asset_category">分類</string>
   <!-- 1.0：搜索（标题、台词、画面相近的） -->
   <string name="search_prompt_cues">搜尋標題、台詞</string>
@@ -410,7 +436,9 @@
   <string name="search_hint_remote_all">台詞和畫面交給%1$s去搜尋，它不在線上時只搜尋標題</string>
   <string name="search_hint_pair">台詞和畫面要配對電腦以後才能搜尋</string>
   <string name="search_cues">台詞</string>
-  <string name="search_count_cues">%1$d 句</string>
+  <plurals name="search_count_cues">
+    <item quantity="other">%1$d 句</item>
+  </plurals>
   <string name="search_frames">畫面相近的</string>
   <string name="search_frames_note">依畫面內容找的，不一定都對</string>
   <string name="search_note_cues">台詞是%1$s搜尋的</string>

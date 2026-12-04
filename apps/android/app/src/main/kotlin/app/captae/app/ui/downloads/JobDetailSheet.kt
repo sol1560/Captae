@@ -63,6 +63,7 @@ import app.captae.app.ui.parts.StatusLine
 import app.captae.app.ui.parts.Thumb
 import app.captae.app.ui.parts.dotJoin
 import app.captae.app.ui.parts.rememberNow
+import app.captae.app.ui.parts.plural
 import app.captae.app.ui.parts.str
 import app.captae.app.ui.parts.stillRes
 import app.captae.app.ui.parts.rememberCover
@@ -292,7 +293,7 @@ private fun EntriesSection(item: DownloadItem) {
   val j = item.job
   val actions = LocalJobActions.current
   var picked by remember(j.id) { mutableStateOf(j.entries.map { it.id }.toSet()) }
-  Section(str(R.string.detail_entries, j.entries.size)) {
+  Section(plural(R.plurals.detail_entries, j.entries.size)) {
     j.entries.forEachIndexed { i, e ->
       if (i > 0) Box(Modifier.fillMaxWidth().height(0.5.dp).background(Palette.line2))
       val on = e.id in picked

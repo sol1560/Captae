@@ -16,6 +16,7 @@ import app.captae.app.R
 import app.captae.app.demo.DeviceScope
 import app.captae.app.model.Computer
 import app.captae.app.ui.parts.dotJoin
+import app.captae.app.ui.parts.plural
 import app.captae.app.ui.parts.str
 import app.captae.glass.controls.Dot
 import app.captae.glass.controls.NavIconSize
@@ -75,7 +76,7 @@ fun DeviceTitleMenu(
   val name = deviceName(scope, mac)
   val statuses = macs.associate { it.id to macMenuStatus(it) }
   val devices = buildList {
-    if (macs.isNotEmpty()) add(MenuAction(str(R.string.device_all), Sym.squareStack, subtitle = str(R.string.device_count, macs.size + 1), checked = scope == DeviceScope.All) { onSelect(DeviceScope.All, null) })
+    if (macs.isNotEmpty()) add(MenuAction(str(R.string.device_all), Sym.squareStack, subtitle = plural(R.plurals.device_count, macs.size + 1), checked = scope == DeviceScope.All) { onSelect(DeviceScope.All, null) })
     add(MenuAction(str(R.string.device_phone), Sym.iphone, checked = scope == DeviceScope.Phone) { onSelect(DeviceScope.Phone, null) })
     // 电脑和自己部署的服务器并列（1.0），图标不一样
     for (m in macs) add(MenuAction(m.name, m.icon, subtitle = statuses.getValue(m.id), checked = scope == DeviceScope.Mac && m.id == mac?.id) { onSelect(DeviceScope.Mac, m.id) })

@@ -80,7 +80,7 @@ fun saveDirOf(item: DownloadItem): String = when (item.where) {
 fun formatTo(j: Job): String = when {
   j.eng == app.captae.app.model.Engine.Hls -> "MP4"
   "→" in j.fmt -> j.fmt.substringAfter("→").substringBefore(" · ").trim()
-  else -> j.fmt.substringBefore(" · ").removeSuffix(" 文件").ifEmpty { "MP4" }
+  else -> j.fmt.substringBefore(" · ").ifEmpty { "MP4" }
 }
 
 private class Flow(val names: List<String>, val subs: List<String?>, val at: Map<Phase, Int>)

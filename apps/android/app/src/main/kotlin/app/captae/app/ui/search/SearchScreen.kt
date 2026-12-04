@@ -67,6 +67,7 @@ import app.captae.app.ui.downloads.viewOf
 import app.captae.app.ui.parts.Thumb
 import app.captae.app.ui.parts.WaveformCover
 import app.captae.app.ui.parts.dotJoin
+import app.captae.app.ui.parts.plural
 import app.captae.app.ui.parts.str
 import app.captae.glass.controls.Radius
 import app.captae.glass.controls.cardShadow
@@ -182,11 +183,11 @@ fun SearchScreen(
             item(key = "jobs") { ResultCard(jobHits) }
           }
           if (assetHits.isNotEmpty()) {
-            item(key = "h-assets") { SectionLabel(str(R.string.search_library), str(R.string.search_count_assets, assetHits.size), LabelPad) }
+            item(key = "h-assets") { SectionLabel(str(R.string.search_library), plural(R.plurals.search_count_assets, assetHits.size), LabelPad) }
             item(key = "assets") { ResultCard(assetHits) }
           }
           if (cueHits.isNotEmpty()) {
-            item(key = "h-cues") { SectionLabel(str(R.string.search_cues), str(R.string.search_count_cues, cueHits.size), LabelPad) }
+            item(key = "h-cues") { SectionLabel(str(R.string.search_cues), plural(R.plurals.search_count_cues, cueHits.size), LabelPad) }
             item(key = "cues") {
               Column(Modifier.fillMaxWidth().cardShadow().clip(RoundedCornerShape(Radius.lg)).background(Palette.card)) {
                 cueHits.forEachIndexed { i, h ->

@@ -59,13 +59,13 @@ object DemoData {
 
   private val tosTrailer = Job(
     id = 5, title = "Tears of Steel · 预告片", src = "mango.blender.org/download/tears_of_steel_trailer.mp4",
-    url = "https://mango.blender.org/download/tears_of_steel_trailer.mp4", eng = Engine.Aria2, fmt = "MP4 文件", dur = "1:04",
+    url = "https://mango.blender.org/download/tears_of_steel_trailer.mp4", eng = Engine.Aria2, fmt = "MP4", dur = "1:04",
     thumb = "still:tos_05", size = 96.0, got = 62.0, state = JobState.Pause, phase = Phase.Dl,
   )
 
   private val sintelTrailer = Job(
     id = 6, title = "Sintel · 预告片", src = "download.blender.org/durian/trailer/sintel_trailer-1080p.mp4",
-    url = "https://download.blender.org/durian/trailer/sintel_trailer-1080p.mp4", eng = Engine.Aria2, fmt = "MP4 文件", dur = "0:52",
+    url = "https://download.blender.org/durian/trailer/sintel_trailer-1080p.mp4", eng = Engine.Aria2, fmt = "MP4", dur = "0:52",
     thumb = "still:sintel_3", state = JobState.Queue, phase = Phase.Probe,
   )
 

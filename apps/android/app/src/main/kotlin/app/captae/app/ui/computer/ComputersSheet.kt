@@ -55,6 +55,7 @@ import app.captae.glass.icons.Sym
 import app.captae.glass.overlay.GlassSheet
 import app.captae.glass.overlay.SheetDetent
 import app.captae.glass.overlay.SheetHeader
+import app.captae.app.ui.parts.plural
 import app.captae.app.ui.parts.str
 import app.captae.glass.theme.CaptaeType
 import app.captae.glass.theme.Palette
@@ -159,7 +160,7 @@ private fun NotPaired(nearby: List<Pair<String, NearbyComputer?>>, onScan: () ->
   GroupedSection {
     GroupedRow(str(R.string.computers_add_server), sf = Sym.serverRack, subtitle = str(R.string.computers_add_server_sub), onClick = onScan)
   }
-  GroupedSection(header = dotJoin(str(R.string.computers_nearby), if (nearby.isEmpty()) str(R.string.computers_nearby_searching) else str(R.string.computers_nearby_found, nearby.size))) {
+  GroupedSection(header = dotJoin(str(R.string.computers_nearby), if (nearby.isEmpty()) str(R.string.computers_nearby_searching) else plural(R.plurals.computers_nearby_found, nearby.size))) {
     if (nearby.isEmpty()) {
       // 还没发现：说一句为什么可能找不到，还能直接输 6 位数
       ComputerRow(name = str(R.string.computers_nearby_none), sub = str(R.string.computers_nearby_footer), online = null, onClick = { onCode(null) })
