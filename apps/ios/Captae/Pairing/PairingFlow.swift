@@ -72,23 +72,22 @@ private struct ScanStep: View {
         ViewfinderCorners(arm: 0.2, radius: 22)
           .stroke(.white, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
           // 辅助功能的大字号下取景框让出地方给说明和按钮（不然说明被截断、两颗按钮只剩「…」）
-          .frame(width: typeSize.isAccessibilitySize ? 150 : 250, height: typeSize.isAccessibilitySize ? 150 : 250)
+          .frame(width: typeSize.isAccessibilitySize ? 120 : 250, height: typeSize.isAccessibilitySize ? 120 : 250)
           .accessibilityHidden(true)
         Text(canScan || model.isDemo ? "对准电脑上 Captae「设置 › 手机」里的二维码，或者服务器网页上「设置 › 手机」里的" : "这台设备用不了相机扫码。可以把电脑上或者服务器网页上的二维码截图，从相册里选")
           .font(.cpSecondary)
           .foregroundStyle(.white)
           .multilineTextAlignment(.center)
-          // 大字号下这一段有七八行：放不下时缩一点，不截断
-          .minimumScaleFactor(0.7)
+          // 大字号下这一段有七八行：放不下时缩一点，不截断（下面两颗按钮先拿地方，见下）
+          .minimumScaleFactor(0.5)
           .padding(.horizontal, typeSize.isAccessibilitySize ? 24 : 40)
           .padding(.top, typeSize.isAccessibilitySize ? 16 : 28)
         if model.pairingBusy {
           ProgressView().tint(.white).padding(.top, 16)
         }
         Spacer(minLength: 0)
-        // 大字号下两颗按钮并排放不下：上下排
-        let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-        row {
+        // 两颗按钮放得下就并排，放不下（英文、德文这些长的，或者大字号）就上下排：按钮上的字不截
+        FitRow {
           PhotosPicker(selection: $photo, matching: .images) {
             Label("从相册选", systemImage: "photo")
           }
@@ -96,7 +95,10 @@ private struct ScanStep: View {
           Button("输入 6 位数配对", action: useCode)
             .buttonStyle(.secondaryLarge)
         }
+        .padding(.horizontal, Spacing.page)
         .padding(.bottom, 24)
+        // 这一页不滚动：地方不够时先保住两颗按钮上的字，上面那段说明缩小
+        .layoutPriority(1)
       }
     }
     .navigationTitle("扫码配对")
@@ -203,7 +205,6 @@ struct PairCodeView: View {
           StatusRow(tone: .err, icon: "exclamationmark.circle.fill", title: String(localized: "配对码过期了，在电脑上重新打开二维码"), hint: String(localized: "配对码 5 分钟有效，用一次就作废")) {
             Button("重新扫码", action: rescan)
               .buttonStyle(.secondary)
-              .fixedSize()
           }
           .padding(.top, 22)
         } else if let failure {

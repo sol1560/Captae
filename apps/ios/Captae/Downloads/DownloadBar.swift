@@ -100,13 +100,15 @@ struct DownloadBar: View {
           .frame(width: inline ? 26 : 32, height: inline ? 26 : 32)
       }
       if inline {
-        // 缩进标签栏那一行时只有一小段宽度：个数 + 总进度
-        Text("正在下 \(n) 个 · \(Fmt.percent(model.totalProgress))")
-          .font(.cpMetaMedium)
-          .monospacedDigit()
-          .foregroundStyle(Palette.ink)
-          .lineLimit(1)
-          .minimumScaleFactor(0.85)
+        // 缩进标签栏那一行时只有一小段宽度：个数 + 总进度。放不下（长的译文）只留总进度，不截成「3 Downloads laufen…」把进度截掉
+        ViewThatFits(in: .horizontal) {
+          Text("正在下 \(n) 个 · \(Fmt.percent(model.totalProgress))")
+          Text(verbatim: Fmt.percent(model.totalProgress))
+        }
+        .font(.cpMetaMedium)
+        .monospacedDigit()
+        .foregroundStyle(Palette.ink)
+        .lineLimit(1)
       } else {
         VStack(alignment: .leading, spacing: 1) {
           Text("正在下 \(n) 个 · \(speed)")
@@ -148,10 +150,24 @@ struct DownloadBar: View {
         .font(.system(size: 15, weight: .medium))
         .foregroundStyle(Palette.ink2)
         .frame(width: inline ? 22 : 32)
-      Text("粘贴链接下载")
-        .font(.cpSecondaryMedium)
-        .foregroundStyle(Palette.ink)
-        .lineLimit(1)
+      // 一行放得下就一行；放不下（德文、法文这些长的）：展开时小一号、折成两行（这一条本来就是两行高），
+      // 缩进标签栏那一行时只有一小段宽，换成短的「新下载」。都不截成「Link einsetzen und heru…」
+      ViewThatFits(in: .horizontal) {
+        Text("粘贴链接下载")
+          .font(.cpSecondaryMedium)
+          .lineLimit(1)
+        if inline {
+          Text("新下载")
+            .font(.cpSecondaryMedium)
+            .lineLimit(1)
+        } else {
+          Text("粘贴链接下载")
+            .font(.cpMetaMedium)
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
+      .foregroundStyle(Palette.ink)
     }
   }
 }

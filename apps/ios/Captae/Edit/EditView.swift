@@ -388,6 +388,8 @@ private struct Transport: View {
         .lineLimit(1)
         // 辅助功能的大字号下这一行放不下「0:00 / 12:14」：宁可缩小也不把总长截掉（0.8 时只剩「0:00 /…」）
         .minimumScaleFactor(0.5)
+        // 字只跟到 accessibility1（和下面片段的胶囊、导出条一样）：iPhone Duo 合上、最大字号时缩到一半也放不下，总长被截成「14:…」
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
       Spacer(minLength: 4)
       // 标一段：先点「起点」，再点「终点」。和在时间轴上拖出一段是一回事
       Group {
@@ -420,44 +422,25 @@ private struct SpanList: View {
 
   var body: some View {
     ViewThatFits(in: .vertical) {
-      HStack(spacing: 6) {
-        ScrollView(.horizontal, showsIndicators: false) {
-          HStack(spacing: 6) {
-            ForEach(Array(model.edit.spans.enumerated()), id: \.element.id) { i, s in
-              let on = s.id == model.edit.activeSpan
-              Button {
-                model.edit.activeSpan = s.id
-                editSeek(model, s.start)
-              } label: {
-                HStack(spacing: 6) {
-                  Text(verbatim: "\(i + 1)")
-                    .font(.cpMono(11, relativeTo: .caption2, weight: .monoSemibold))
-                    .foregroundStyle(on ? Palette.accentInk : Palette.ink3)
-                  Text(verbatim: "\(Fmt.clock(s.start))–\(Fmt.clock(s.end))")
-                    .font(.cpMono(12, relativeTo: .caption))
-                    .foregroundStyle(on ? Palette.ink : Palette.ink2)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(on ? Palette.accentSoft : Palette.well, in: .capsule)
-                // 画出来 30 点高，点按区上下各多 7 点（44 点）
-                .padding(.vertical, 7)
-                .contentShape(.rect)
-              }
-              .buttonStyle(.cardPress)
-              .accessibilityAddTraits(on ? .isSelected : [])
-            }
-          }
+      // 一行：几颗胶囊，最右边一颗「去掉这一段」（选中了一段才有）。
+      // 全都放得下：按钮带字。放不下（段多、译文长、字大）：胶囊横着滚，按钮只留图标，把地方让给胶囊，名字还在读屏里。
+      // 原来是按钮一直带字，德文、西文、日文为了不挤掉第三颗胶囊换成了短说法
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 6) {
+          capsules
+          Spacer(minLength: 0)
+          if let id = model.edit.activeSpan { removeButton(id).labelStyle(.titleOnly).fixedSize() }
         }
-        // 多出来的点按区算在滚动区里（不然被裁掉），外面收回去：位置和原来一样
-        .padding(.vertical, -7)
-        if let id = model.edit.activeSpan {
-          Button("去掉这一段", systemImage: "minus.circle") { model.removeSpan(ref, id: id) }
-            .buttonStyle(.link)
-            .labelStyle(.titleOnly)
-            .fixedSize()
+        HStack(spacing: 6) {
+          ScrollView(.horizontal, showsIndicators: false) { capsules }
+          if let id = model.edit.activeSpan { removeButton(id).labelStyle(.iconOnly) }
         }
       }
+      // 多出来的点按区（上下各 7 点）算在这一行里（不然被裁掉），外面收回去：位置和原来一样
+      .padding(.vertical, -7)
+      // 胶囊上是「第几段、几分几秒到几分几秒」，时间轴上本来就看得到；辅助功能的大字号下不再跟着一直放大
+      // （放到最大时一屏只看得到一颗多），和上面那排刻度一样有个上限
+      .dynamicTypeSize(...DynamicTypeSize.accessibility1)
       .padding(.top, 4)
       // 放不下：不出现（时间轴上照样看得到、点得到每一段）
       Color.clear.frame(height: 0)
@@ -987,7 +970,6 @@ private struct EditScript: View {
               }
             }
               .buttonStyle(.secondary)
-              .fixedSize()
           }
         }
         VStack(alignment: .leading, spacing: 8) {
@@ -1081,7 +1063,9 @@ private struct EditScript: View {
   }
 
   private var actionBar: some View {
-    ZStack {
+    // 说明折成两行时这一条会高一些：底是圆角的块，半径大到平常那么高时就是原来胶囊的样子，高了也不会把字挤进圆弧里
+    let shape = RoundedRectangle(cornerRadius: 26, style: .circular)
+    return ZStack {
       HStack(spacing: 8) {
         switch barKind {
         case 3: exporting
@@ -1141,16 +1125,18 @@ private struct EditScript: View {
         .font(.cpMetaMedium)
         .monospacedDigit()
         .foregroundStyle(Palette.ink)
-        // 辅助功能的大字号下可以折成两行，不把「共多长」截掉（下面那句说明还是一行）
-        .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
       Text(verbatim: summaryNote)
         .font(.cpSmall)
         .foregroundStyle(Palette.ink2)
-        .lineLimit(1)
     }
-    .minimumScaleFactor(0.85)
-    Spacer(minLength: 4)
-    if !localOnlyNote {
+    .lineLimit(2)
+    .fixedSize(horizontal: false, vertical: true)
+  }
+
+  /// 「导出选项」和导出按钮
+  @ViewBuilder
+  private var exportControls: some View {
+    let spans = model.edit.spans.count
       exportOptions
       Button {
         model.startExport(ref)
@@ -1174,6 +1160,17 @@ private struct EditScript: View {
   }
 
   private var summaryNote: String {
+    #if DEBUG
+      // 调试：启动参数 `-captaeEditNote <seam|exact|offline|local>` 直接摆出某一种说明（演示数据是这台设备上的素材，
+      // 这几种要电脑上的素材、电脑不在线才有，平时上不了屏；看各语言放不放得下时用）
+      switch UserDefaults.standard.string(forKey: "captaeEditNote") {
+      case "seam": return String(localized: "不重新编码，接缝处会顿一下")
+      case "exact": return String(localized: "精确到帧，要重新编码")
+      case "offline": return String(localized: "电脑不在线，连上以后才能导出")
+      case "local": return String(localized: "这种格式在这台设备上导不出，可以发到电脑上剪")
+      default: break
+      }
+    #endif
     if localOnlyNote { return String(localized: "这种格式在这台设备上导不出，可以发到电脑上剪") }
     if model.edit.spans.isEmpty { return String(localized: "在时间轴上拖出一段，或者删掉几句") }
     if !model.online(ref) && !model.isDemo { return String(localized: "电脑不在线，连上以后才能导出") }
@@ -1245,7 +1242,8 @@ private struct EditScript: View {
         Text(verbatim: exportingTitle(e))
           .font(.cpMetaMedium)
           .foregroundStyle(Palette.ink)
-          .lineLimit(1)
+          .lineLimit(2)
+          .fixedSize(horizontal: false, vertical: true)
         Text(Fmt.percent(e.fraction))
           .font(.cpMeta)
           .monospacedDigit()
@@ -1270,8 +1268,8 @@ private struct EditScript: View {
       Text(verbatim: ref.source == .computer ? String(localized: "导出好了，在电脑的素材库里") : String(localized: "导出好了，在素材库里"))
         .font(.cpMetaMedium)
         .foregroundStyle(Palette.ink)
-        .lineLimit(1)
-        .minimumScaleFactor(0.85)
+        .lineLimit(2)
+        .fixedSize(horizontal: false, vertical: true)
     } icon: {
       Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.ok)
     }

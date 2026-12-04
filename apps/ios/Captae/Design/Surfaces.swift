@@ -1,6 +1,28 @@
 // 内容层的面：白卡、凹面、分组标题。都不透明，不做玻璃（BRIEF 第 1 节：玻璃只给浮在内容上的东西）。
 import SwiftUI
 
+/// 并排的两三颗按钮（或者一行字加一颗按钮）：放得下就并排，放不下（译文长、字号大）就上下排。
+/// 谁让位的规矩（1.0 第 5 阶段）：标题、主机名这类可以省略；按钮上的字和状态不截，放不下就换行、上下排。
+/// 并排那一种里每颗都要是「有多宽占多宽」的（按钮样式里一行的字本来就是），这样才量得出放不放得下
+struct FitRow<Content: View>: View {
+  var spacing: CGFloat = 10
+  /// 上下排时靠哪边
+  var alignment: HorizontalAlignment = .center
+  /// 并排时后面要不要顶一个弹簧（靠左排）
+  var leading = false
+  @ViewBuilder var content: Content
+
+  var body: some View {
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: spacing) {
+        content
+        if leading { Spacer(minLength: 0) }
+      }
+      VStack(alignment: alignment, spacing: spacing) { content }
+    }
+  }
+}
+
 extension View {
   /// 白卡：圆角 14，投影 `0 0 0 .5px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.04)`（桌面端 `--sh-card`）
   func card(radius: CGFloat = Radius.lg) -> some View {

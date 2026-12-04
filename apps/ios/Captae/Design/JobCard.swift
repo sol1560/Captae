@@ -245,13 +245,26 @@ struct JobCard: View {
           selection: Binding(get: { choice }, set: { choice = $0; onAction(.pick($0)) }),
           label: String(localized: "清晰度")
         )
-        HStack(spacing: 7) {
-          PickCountdown(
-            until: still ? Int64((Date.now.timeIntervalSince1970 + 2.4) * 1000) : j.pickUntil, total: still ? 4 : pickSeconds,
-            variant: j.vars.indices.contains(choice) ? j.vars[choice].p : j.variantName)
-          Spacer(minLength: 8)
-          Button("马上开始") { onAction(.pickNow) }
-            .buttonStyle(.link)
+        // 倒计时那句和「马上开始」：一行放得下就并排；放不下（长的译文、大字号）那句话在上面折行，按钮在下面靠右
+        let countdown = PickCountdown(
+          until: still ? Int64((Date.now.timeIntervalSince1970 + 2.4) * 1000) : j.pickUntil, total: still ? 4 : pickSeconds,
+          variant: j.vars.indices.contains(choice) ? j.vars[choice].p : j.variantName)
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 7) {
+            countdown.fixedSize()
+            Spacer(minLength: 8)
+            Button("马上开始") { onAction(.pickNow) }
+              .buttonStyle(.link)
+              .fixedSize()
+          }
+          VStack(alignment: .leading, spacing: 6) {
+            countdown.fixedSize(horizontal: false, vertical: true)
+            HStack {
+              Spacer(minLength: 0)
+              Button("马上开始") { onAction(.pickNow) }
+                .buttonStyle(.link)
+            }
+          }
         }
       }
 
@@ -309,7 +322,6 @@ struct JobCard: View {
           if let label = note.label {
             Button(label) { onAction(.note) }
               .buttonStyle(.secondary)
-              .fixedSize()
           }
         }
       }

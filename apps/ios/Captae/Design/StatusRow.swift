@@ -41,13 +41,15 @@ struct StatusRow<Action: View>: View {
           message
           HStack {
             Spacer(minLength: 0)
+            // 按钮在下面单独一行：这一行放不下时按钮上的字折行（次要按钮在大字号下可以折），不把整块撑得比屏幕还宽
             action()
           }
         }
       } else {
         HStack(spacing: 10) {
           message
-          action()
+          // 并排时按钮有多宽占多宽，让位的是左边那段话（它会折行）
+          action().fixedSize()
         }
       }
     }

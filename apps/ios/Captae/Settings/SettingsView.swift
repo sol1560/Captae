@@ -42,19 +42,24 @@ struct SettingsView: View {
         Picker("存到", selection: $model.settings.saveTo) {
           ForEach(PhoneSettings.SaveTo.allCases) { Text(LocalizedStringKey($0.rawValue)).tag($0) }
         }
+        .wrappingValue()
         // 默认清晰度、格式只对网页链接有用（直链、M3U8 照原样下）
         Picker("默认清晰度", selection: $model.settings.quality) {
           ForEach(PhoneSettings.qualities, id: \.label) { Text(LocalizedStringKey($0.label)).tag($0.label) }
         }
+        .wrappingValue()
         Picker("格式", selection: $model.settings.format) {
           ForEach(PhoneSettings.formats, id: \.label) { Text(LocalizedStringKey($0.label)).tag($0.label) }
         }
+        .wrappingValue()
         Picker("同时下载", selection: $model.settings.concurrency) {
           ForEach(1...5, id: \.self) { Text("\($0) 个").tag($0) }
         }
+        .wrappingValue()
         Picker("选清晰度等", selection: $model.settings.pickSeconds) {
           ForEach(Set([3, 6, 10, 15, 30, model.settings.pickSeconds]).sorted(), id: \.self) { Text("\($0) 秒").tag($0) }
         }
+        .wrappingValue()
       } header: {
         Text("下载").font(.cpMeta)
       } footer: {
@@ -72,12 +77,21 @@ struct SettingsView: View {
           model.managePath = []
           model.manageComputers = true
         } label: {
-          LabeledContent("已配对的电脑和服务器") {
+          // 名字长（日文、德文这些）时名字自己折行，右边的「1 台 ›」留在第一行不动
+          // （原来用系统的 LabeledContent：名字一折行，值就被挤到下一行；日文为此换了短说法）
+          HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text("已配对的电脑和服务器")
+              .fixedSize(horizontal: false, vertical: true)
+              .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 6) {
               Text(model.computers.isEmpty ? "还没有" : "\(model.computers.count) 台")
               Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink4)
+                .accessibilityHidden(true)
             }
+            .fixedSize()
           }
+          // 读屏：这一行是一个落点，名字只读一遍，后面跟着「几台」
+          .accessibilityElement(children: .combine)
         }
         .foregroundStyle(Palette.ink)
       } header: {
@@ -88,6 +102,7 @@ struct SettingsView: View {
         Picker("代理", selection: $model.settings.proxy) {
           ForEach(PhoneSettings.Proxy.allCases) { Text(LocalizedStringKey($0.rawValue)).tag($0) }
         }
+        .wrappingValue()
         if model.settings.proxy == .manual {
           TextField("代理地址", text: $model.settings.proxyURL, prompt: Text("http://127.0.0.1:7890"))
             .font(.cpMono(15, relativeTo: .body))
@@ -136,7 +151,23 @@ struct SettingsView: View {
   }
 }
 
+/// 设置里的选择器：平常是系统的菜单样式（点一下出菜单）。辅助功能的大字号下系统的菜单样式只给选中的值一行，
+/// 长一点的被截成「Fotos…teien」「Best…ualität」；这时换成系统的另一种样式（点进去是一页列表），值在行里能折行
+private struct WrappingValue: ViewModifier {
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  func body(content: Content) -> some View {
+    if typeSize.isAccessibilitySize {
+      content.pickerStyle(.navigationLink)
+    } else {
+      content
+    }
+  }
+}
+
 extension View {
+  fileprivate func wrappingValue() -> some View { modifier(WrappingValue()) }
+
   /// 设置页里系统分组列表的样子：底色换成和其他页一样的 #f7f7f7，滚动边缘用柔和的渐隐（BRIEF 2.7）
   fileprivate func formLook() -> some View {
     scrollEdgeEffectStyle(.soft, for: .all)

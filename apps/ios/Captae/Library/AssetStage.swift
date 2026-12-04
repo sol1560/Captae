@@ -221,7 +221,6 @@ private struct StageContent: View {
       StatusRow(tone: .err, icon: "exclamationmark.circle.fill", title: String(localized: "没能播放"), hint: why) {
         Button("重试", action: play)
           .buttonStyle(.secondary)
-          .fixedSize()
       }
     }
   }
@@ -229,15 +228,18 @@ private struct StageContent: View {
   // MARK: 时长和「剪辑」
 
   private var metaLine: some View {
-    HStack(spacing: 8) {
+    // 平常一行：左边来源、格式、分辨率、时长，右边「剪辑」。辅助功能的大字号下上下排：
+    // 并排的话那一行字只剩半屏宽，三行也放不下，分辨率被截成「1920×80…」
+    let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+    return row {
       // 来源、格式、时长已经写在标题栏的副标题里时，这里只写分辨率和大小
       Text(verbatim: (titleInBar ? [asset.res, asset.size] : [asset.src, asset.fmt, asset.res, asset.dur]).filter { !$0.isEmpty }.joined(separator: " · "))
         .font(.cpMeta)
         .monospacedDigit()
         .foregroundStyle(Palette.ink3)
-        // 辅助功能的大字号下一行只剩「本地 · M…」，给到三行
-        .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
-      Spacer(minLength: 8)
+        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+        .fixedSize(horizontal: false, vertical: true)
+      if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
       if model.canEdit(ref) {
         // 剪辑：标出几段、按字幕删几句（Edit/EditView.swift）。导出交给电脑或服务器，本机素材在本机导出。
         // 电脑端太旧、不会存剪辑方案时这颗按钮不出现
@@ -288,23 +290,33 @@ private struct StageContent: View {
 
   // MARK: 操作
 
+  /// 平常四颗并排；辅助功能的大字号下排成两行两列、字可以折三行：并排时每颗只有七八十点宽，
+  /// 德文「An Computer senden」「In „Dateien“ anzeigen」被截成「An Comp…」「In „Datei…」（iPad、最大字号实拍）
+  @ViewBuilder
   private var phoneActions: some View {
-    HStack(spacing: 8) {
-      if hasFile {
-        ShareLink(item: URL(filePath: asset.path)) {
-          ActionTileLabel(title: "分享", icon: "square.and.arrow.up")
-        }
-        .buttonStyle(.tile)
-      } else {
-        ActionTile(title: "分享", icon: "square.and.arrow.up") {}
-      }
-      ActionTile(title: "发到电脑", icon: "laptopcomputer.and.arrow.down") { model.openPairing() }
-      ActionTile(title: "在「文件」中查看", icon: "folder") {
-        if let url = model.saver.filesURL(asset.id) { openURL(url) }
-      }
-      .disabled(model.saver.filesURL(asset.id) == nil && !model.isDemo)
-      ActionTile(title: "删除", icon: "trash", tint: Palette.err) { confirmDelete = true }
+    if typeSize.isAccessibilitySize {
+      LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 8) { actionTiles }
+    } else {
+      HStack(spacing: 8) { actionTiles }
     }
+  }
+
+  @ViewBuilder
+  private var actionTiles: some View {
+    if hasFile {
+      ShareLink(item: URL(filePath: asset.path)) {
+        ActionTileLabel(title: "分享", icon: "square.and.arrow.up")
+      }
+      .buttonStyle(.tile)
+    } else {
+      ActionTile(title: "分享", icon: "square.and.arrow.up") {}
+    }
+    ActionTile(title: "发到电脑", icon: "laptopcomputer.and.arrow.down") { model.openPairing() }
+    ActionTile(title: "在「文件」中查看", icon: "folder") {
+      if let url = model.saver.filesURL(asset.id) { openURL(url) }
+    }
+    .disabled(model.saver.filesURL(asset.id) == nil && !model.isDemo)
+    ActionTile(title: "删除", icon: "trash", tint: Palette.err) { confirmDelete = true }
   }
 
   @ViewBuilder
@@ -519,6 +531,7 @@ private struct ActionTileLabel: View {
   var icon: String
   var tint: Color = Palette.ink
   @Environment(\.isEnabled) private var enabled
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
     VStack(spacing: 6) {
@@ -530,7 +543,7 @@ private struct ActionTileLabel: View {
         .font(.cpSmall)
         .foregroundStyle(Palette.ink2)
         .multilineTextAlignment(.center)
-        .lineLimit(2)
+        .lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
         .fixedSize(horizontal: false, vertical: true)
     }
     .frame(maxWidth: .infinity, minHeight: 74)

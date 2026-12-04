@@ -317,6 +317,7 @@ private struct ResultRow: View {
   var icon: String
   var detail: String
   var selected = false
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
     HStack(spacing: 12) {
@@ -331,7 +332,8 @@ private struct ResultRow: View {
           Image(systemName: icon)
             .font(.system(size: 11))
           Text(verbatim: detail)
-            .lineLimit(1)
+            // 「在哪台设备 · 状态或格式」：辅助功能的大字号下一行只放得下设备名的前几个字，折行，不把后面的状态截掉
+            .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
         }
         .font(.cpMeta)
         .monospacedDigit()

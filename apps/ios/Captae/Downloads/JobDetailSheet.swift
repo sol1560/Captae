@@ -40,6 +40,7 @@ struct JobDetailBody: View {
 
   @Environment(AppModel.self) private var model
   @Environment(\.accessibilityReduceMotion) private var reduce
+  @Environment(\.dynamicTypeSize) private var typeSize
   @State private var choice: Int
   @State private var picked: Set<String> = []
 
@@ -155,7 +156,7 @@ struct JobDetailBody: View {
         Text(verbatim: whereLine)
           .font(.cpMeta)
           .foregroundStyle(Palette.ink3)
-          .lineLimit(2)
+          .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
       }
       if item.export == nil {
         Text(verbatim: j.src)
@@ -188,7 +189,8 @@ struct JobDetailBody: View {
   // MARK: 操作
 
   private var actions: some View {
-    HStack(spacing: 10) {
+    // 两颗放得下就并排（靠左），放不下（「停止并保存」「取消录制」这种长的，或者大字号）就上下排：按钮上的字不截
+    FitRow(alignment: .leading, leading: true) {
       if j.state == .run || j.state == .queue || j.state == .pause {
         if j.recording {
           Button("停止并保存", systemImage: "stop.fill") { act(.stop) }
@@ -209,7 +211,6 @@ struct JobDetailBody: View {
         }
         .buttonStyle(.secondaryLarge)
       }
-      Spacer(minLength: 0)
     }
     .labelStyle(.titleAndIcon)
   }
@@ -221,7 +222,6 @@ struct JobDetailBody: View {
         if let label = info.label {
           Button(label) { act(.note) }
             .buttonStyle(.secondary)
-            .fixedSize()
         }
       }
     }
@@ -231,14 +231,27 @@ struct JobDetailBody: View {
 
   private var pickSection: some View {
     VStack(alignment: .leading, spacing: 14) {
-      HStack(spacing: 8) {
-        PickCountdown(
-          until: model.isDemo ? Int64((Date.now.timeIntervalSince1970 + 2.4) * 1000) : j.pickUntil,
-          total: model.isDemo ? 4 : model.settings.pickSeconds,
-          variant: j.vars.indices.contains(choice) ? j.vars[choice].p : j.variantName, ringSize: 18, font: .cpSecondary)
-        Spacer(minLength: 8)
-        Button("马上开始") { act(.pickNow) }
-          .buttonStyle(.primary)
+      // 倒计时那句和「马上开始」：一行放得下就并排；放不下（长的译文、大字号）那句话在上面折行，按钮在下面靠右
+      let countdown = PickCountdown(
+        until: model.isDemo ? Int64((Date.now.timeIntervalSince1970 + 2.4) * 1000) : j.pickUntil,
+        total: model.isDemo ? 4 : model.settings.pickSeconds,
+        variant: j.vars.indices.contains(choice) ? j.vars[choice].p : j.variantName, ringSize: 18, font: .cpSecondary)
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 8) {
+          countdown.fixedSize()
+          Spacer(minLength: 8)
+          Button("马上开始") { act(.pickNow) }
+            .buttonStyle(.primary)
+            .fixedSize()
+        }
+        VStack(alignment: .leading, spacing: 10) {
+          countdown.fixedSize(horizontal: false, vertical: true)
+          HStack {
+            Spacer(minLength: 0)
+            Button("马上开始") { act(.pickNow) }
+              .buttonStyle(.primary)
+          }
+        }
       }
       .padding(.leading, 4)
       section("清晰度") {
