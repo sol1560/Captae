@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
@@ -22,6 +24,41 @@ val captaeVersion: String = run {
 val captaeVersionCode: Int = captaeVersion.split(".").map(String::toInt).let { (major, minor, patch) -> major * 10000 + minor * 100 + patch }
 val abiCodes = mapOf("arm64-v8a" to 1, "x86_64" to 2)
 
+// 发布签名：密钥和密码都在仓库外面，这里只读。两种给法，环境变量优先：
+//   环境变量  CAPTAE_ANDROID_KEYSTORE（密钥库文件的路径）、CAPTAE_ANDROID_KEYSTORE_PASSWORD、CAPTAE_ANDROID_KEY_ALIAS、CAPTAE_ANDROID_KEY_PASSWORD
+//   文件      ~/.config/captae/android-signing.properties，四行：storeFile=、storePassword=、keyAlias=、keyPassword=
+//             （文件放在别处时用环境变量 CAPTAE_ANDROID_SIGNING_PROPERTIES 指过去）
+// 都没有时 assembleRelease 照旧出没签名的包（app-*-release-unsigned.apk），不报错：F-Droid 自己编、自己签，用的就是这种。
+// 给了一半、或者密钥库文件不在：停下说清楚缺什么，不悄悄出一个没签名的包。
+// 这把密钥决定以后所有更新认不认，只由维护者自己建、自己保管（docs/DESIGN.md 18.10）。
+data class ReleaseSigning(val storeFile: File, val storePassword: String, val keyAlias: String, val keyPassword: String)
+val releaseSigning: ReleaseSigning? = run {
+  val env = mapOf(
+    "storeFile" to "CAPTAE_ANDROID_KEYSTORE",
+    "storePassword" to "CAPTAE_ANDROID_KEYSTORE_PASSWORD",
+    "keyAlias" to "CAPTAE_ANDROID_KEY_ALIAS",
+    "keyPassword" to "CAPTAE_ANDROID_KEY_PASSWORD",
+  ).mapValues { providers.environmentVariable(it.value).orNull?.takeIf(String::isNotBlank) }
+  val home = providers.systemProperty("user.home").get()
+  val propsFile = providers.environmentVariable("CAPTAE_ANDROID_SIGNING_PROPERTIES").orNull?.takeIf(String::isNotBlank)?.let(::File)
+    ?: File(home, ".config/captae/android-signing.properties")
+  val fromEnv = env.values.any { it != null }
+  val values: Map<String, String?> = when {
+    fromEnv -> env
+    propsFile.isFile -> {
+      val props = Properties().apply { providers.fileContents(layout.file(provider { propsFile })).asText.get().reader().use { load(it) } }
+      env.keys.associateWith { props.getProperty(it)?.trim()?.takeIf(String::isNotEmpty) }
+    }
+    else -> return@run null
+  }
+  val where = if (fromEnv) "环境变量 CAPTAE_ANDROID_*" else propsFile.path
+  val missing = values.filterValues { it == null }.keys
+  if (missing.isNotEmpty()) throw GradleException("发布签名给得不全（$where）：缺 ${missing.joinToString("、")}。要么四样都给，要么都不给（出没签名的包）")
+  val store = File(values.getValue("storeFile")!!.replaceFirst(Regex("^~"), home))
+  if (!store.isFile) throw GradleException("发布签名的密钥库文件不在：$store（$where）")
+  ReleaseSigning(store, values.getValue("storePassword")!!, values.getValue("keyAlias")!!, values.getValue("keyPassword")!!)
+}
+
 android {
   namespace = "app.captae.app"
   compileSdk = 37
@@ -31,6 +68,26 @@ android {
     targetSdk = 36
     versionCode = captaeVersionCode * 10
     versionName = captaeVersion
+  }
+  signingConfigs {
+    releaseSigning?.let { s ->
+      create("release") {
+        storeFile = s.storeFile
+        storePassword = s.storePassword
+        keyAlias = s.keyAlias
+        keyPassword = s.keyPassword
+      }
+    }
+  }
+  buildTypes {
+    release {
+      // 没给密钥时是 null：出没签名的包
+      signingConfig = signingConfigs.findByName("release")
+      // R8：去掉没用到的代码（Media3 带进来的 Guava 大半用不到）、没用到的资源。按名字找的那几样在 proguard-rules.pro 里留着
+      isMinifyEnabled = true
+      isShrinkResources = true
+      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+    }
   }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_17

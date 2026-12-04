@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:tools="http://schemas.android.com/tools">
 
   <!-- 下载、读取视频信息 -->
   <uses-permission android:name="android.permission.INTERNET" />
@@ -13,6 +14,9 @@
   <uses-permission android:name="android.permission.CAMERA" />
   <uses-feature android:name="android.hardware.camera" android:required="false" />
   <!-- 存进相册 / 音乐用 MediaStore，不要存储权限 -->
+  <!-- Media3（ExoPlayer）的清单带着 WAKE_LOCK，只有设了「播放时不让设备睡」才用得上。这里到后台就暂停、没有后台播放，
+       用不上，从合并出来的清单里去掉：权限列表只留真的在用的。以后要做后台播放再放回来 -->
+  <uses-permission android:name="android.permission.WAKE_LOCK" tools:node="remove" />
 
   <application
     android:name=".CaptaeApplication"
