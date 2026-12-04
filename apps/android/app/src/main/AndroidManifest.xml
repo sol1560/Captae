@@ -18,6 +18,10 @@
        用不上，从合并出来的清单里去掉：权限列表只留真的在用的。以后要做后台播放再放回来 -->
   <uses-permission android:name="android.permission.WAKE_LOCK" tools:node="remove" />
 
+  <!-- supportsRtl 关着：支持的 8 种语言里没有从右往左写的。开着的话，系统语言是阿拉伯语、希伯来语时界面是英文（默认资源），
+       版式却整体镜像、数字开头的英文被双向排版打乱（「26 s left」成了「s left 26」）。以后真加了这类语言的译文再打开。
+       只改这一行就够：Compose 的排版方向跟着这块 View 解析出来的方向走（AndroidComposeView.onRtlPropertiesChanged），
+       应用不支持 RTL 时 View 一律解析成从左往右。2026-12-05 在 ar-EG 的模拟器上实拍过（docs/DESIGN.md 18.10）。 -->
   <!-- allowBackup 关着：App 自己的数据里有配对过的电脑和服务器的记录，令牌在 Keystore 里不会跟着系统备份走。
        开着的话这些记录会进云备份，换手机恢复出来的是一批连不上的配对；下到的文件在相册和音乐里（MediaStore），不靠这份备份 -->
   <application
@@ -26,7 +30,7 @@
     android:icon="@mipmap/ic_launcher"
     android:roundIcon="@mipmap/ic_launcher"
     android:label="@string/app_name"
-    android:supportsRtl="true"
+    android:supportsRtl="false"
     android:theme="@style/Theme.Captae">
 
     <activity
