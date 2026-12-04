@@ -281,6 +281,6 @@ struct PairCodeView: View {
     .onTapGesture { focused = true }
     .accessibilityElement()
     .accessibilityLabel("配对码")
-    .accessibilityValue(code.isEmpty ? "还没输入" : code.map(String.init).joined(separator: " "))
+    .accessibilityValue(code.isEmpty ? String(localized: "还没输入") : code.map(String.init).joined(separator: " "))
   }
 }

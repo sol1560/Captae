@@ -92,7 +92,8 @@ struct ShareRoot: View {
     return try MobileCore(
       o: InitOptions(
         dataDir: data.path(percentEncoded: false), downloadsDir: dl.path(percentEncoded: false), platform: .iosStore,
-        language: Locale.preferredLanguages.first.map(languageCode) ?? "en", nativeLibDir: nil))
+        // 界面实际用的那种语言（系统替这个包选好的，一种都不支持时是英文），核心给的出错说法才和界面是同一种
+        language: Bundle.main.preferredLocalizations.first.map(languageCode) ?? "en", nativeLibDir: nil))
   }
 
   private static func languageCode(_ tag: String) -> String {

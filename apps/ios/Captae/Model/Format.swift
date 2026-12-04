@@ -13,9 +13,9 @@ enum Fmt {
   /// 剩余时间：26 秒 / 3 分 12 秒 / 1 小时 5 分
   static func dur(_ seconds: Double) -> String {
     let s = max(0, Int(seconds.rounded()))
-    if s >= 3600 { return "\(s / 3600) 小时 \((s % 3600) / 60) 分" }
-    if s >= 60 { return "\(s / 60) 分 \(s % 60) 秒" }
-    return "\(s) 秒"
+    if s >= 3600 { return String(localized: "\(s / 3600) 小时 \((s % 3600) / 60) 分") }
+    if s >= 60 { return String(localized: "\(s / 60) 分 \(s % 60) 秒") }
+    return String(localized: "\(s) 秒")
   }
 
   /// 视频时长：0:52 / 14:48 / 1:02:03

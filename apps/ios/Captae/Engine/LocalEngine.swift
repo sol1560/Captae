@@ -60,7 +60,8 @@ enum LocalEngine {
     return try MobileCore(
       o: InitOptions(
         dataDir: dataDir.path(percentEncoded: false), downloadsDir: downloadsDir.path(percentEncoded: false),
-        platform: platform, language: systemLanguage(), nativeLibDir: nil))
+        // 传界面实际用的那种语言（系统替这个包选好的，一种都不支持时是英文），核心给的出错说法、任务记录才和界面是同一种
+        platform: platform, language: systemLanguage(Bundle.main.preferredLocalizations), nativeLibDir: nil))
   }
 
   /// 系统语言 → 核心库支持的语言代码（docs/I18N.md 第 1 节）。中文带 Hant / TW / HK / MO 的算繁体；都不支持时用英文

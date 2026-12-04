@@ -235,7 +235,7 @@ struct JobCard: View {
           ShimmerText(text: "正在读取视频信息…", font: .cpMeta, still: still)
           Elapsed(since: j.probeAt, still: still)
         }
-        ProgressBar(value: 0, indeterminate: true, label: "正在读取视频信息")
+        ProgressBar(value: 0, indeterminate: true, label: String(localized: "正在读取视频信息"))
       }
 
     case .pick:
@@ -260,7 +260,7 @@ struct JobCard: View {
         ProgressBar(
           value: view == .merge ? j.merge / 100 : j.progress,
           tone: view == .pause || view == .queue ? .paused : .accent,
-          label: view == .merge ? "处理进度" : "下载进度"
+          label: view == .merge ? String(localized: "处理进度") : String(localized: "下载进度")
         )
         if typeSize.isAccessibilitySize {
           // 大字号：拼成一段文字自然换行，不挤成一行缩小
