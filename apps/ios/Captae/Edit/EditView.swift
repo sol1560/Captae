@@ -384,7 +384,8 @@ private struct Transport: View {
         .font(.cpMono(13, relativeTo: .footnote))
         .foregroundStyle(Palette.ink2)
         .lineLimit(1)
-        .minimumScaleFactor(0.8)
+        // 辅助功能的大字号下这一行放不下「0:00 / 12:14」：宁可缩小也不把总长截掉（0.8 时只剩「0:00 /…」）
+        .minimumScaleFactor(0.5)
       Spacer(minLength: 4)
       // 标一段：先点「起点」，再点「终点」。和在时间轴上拖出一段是一回事
       Group {

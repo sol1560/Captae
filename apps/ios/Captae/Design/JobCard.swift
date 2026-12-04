@@ -143,6 +143,8 @@ struct JobCard: View {
           .font(.cpMeta)
           .foregroundStyle(Palette.ink3)
           .lineLimit(large ? nil : 1)
+          // 右边两颗按钮的点按区是 44 点，这一列窄：「哔哩哔哩 · MP4 · 1080p」差几点放不下时略缩一点字，不截成「108…」
+          .minimumScaleFactor(0.88)
           .fixedSize(horizontal: false, vertical: large)
       }
     }
