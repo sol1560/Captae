@@ -4,10 +4,40 @@
     "NSCameraUsageDescription" : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zum Koppeln: scannt den QR-Code, den Captae auf deinem Computer anzeigt (Einstellungen › Smartphones), oder den auf der Webseite deines eigenen Captae-Servers."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Scan the QR code shown in Captae on your computer (Settings › Phones), or on your own Captae server’s web page, to pair."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para vincular: escanea el código QR que muestra Captae en tu equipo (Ajustes › Teléfonos) o el de la página web de tu propio servidor de Captae."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour le jumelage : scanner le code QR affiché par Captae sur votre ordinateur (Réglages › Téléphones) ou sur la page web de votre propre serveur Captae."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンピュータの Captae の「設定 › スマートフォン」、またはご自身の Captae サーバの Web ページにある QR コードを読み取ってペアリングするために使います。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컴퓨터의 Captae ‘설정 › 휴대폰’ 또는 내 Captae 서버 웹 페이지에 있는 QR 코드를 스캔해 페어링하는 데 사용합니다."
           }
         },
         "zh-Hans" : {
@@ -15,16 +45,52 @@
             "state" : "translated",
             "value" : "扫电脑上 Captae「设置 › 手机」里的二维码，或者你自己的 Captae 服务器网页上的二维码，用来配对。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "掃描電腦上 Captae「設定 › 手機」裡的 QR 碼，或者你自己的 Captae 伺服器網頁上的 QR 碼，用來配對。"
+          }
         }
       }
     },
     "NSLocalNetworkUsageDescription" : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Findet Captae auf deinem Computer im selben WLAN, damit du Downloads dorthin senden und seine Mediathek ansehen kannst."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Find Captae on your computer over the same Wi-Fi, so you can send downloads to it and browse its library."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para encontrar Captae en tu equipo dentro de la misma red Wi-Fi, enviarle descargas y ver su Biblioteca."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour trouver Captae sur votre ordinateur, sur le même réseau Wi-Fi, lui confier des téléchargements et consulter sa Bibliothèque."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同じ Wi-Fi 内でコンピュータの Captae を見つけ、ダウンロードを任せたり、ライブラリを見たりするために使います。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "같은 Wi-Fi에서 컴퓨터의 Captae를 찾아 다운로드를 맡기고 라이브러리를 보는 데 사용합니다."
           }
         },
         "zh-Hans" : {
@@ -32,22 +98,64 @@
             "state" : "translated",
             "value" : "在同一个 Wi-Fi 里找到你电脑上的 Captae，把下载交给它、看它的素材库。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在同一個 Wi-Fi 裡找到你電腦上的 Captae，把下載交給它、看它的素材庫。"
+          }
         }
       }
     },
     "NSPhotoLibraryAddUsageDescription" : {
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speichert heruntergeladene Videos und Bilder in deiner Fotomediathek."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Save downloaded videos and images to your photo library."
           }
         },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para guardar en Fotos los vídeos y las imágenes que descargues."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour enregistrer dans Photos les vidéos et images téléchargées."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ダウンロードした動画と画像を「写真」に保存するために使います。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다운로드한 동영상과 이미지를 사진 앱에 저장하는 데 사용합니다."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "把下载好的视频和图片存进相册。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把下載好的影片和圖片存進「照片」。"
           }
         }
       }

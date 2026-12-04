@@ -14,7 +14,9 @@ options:
   bundleIdPrefix: app.captae
   deploymentTarget:
     iOS: "26.0"
-  developmentLanguage: zh-Hans
+  # 开发语言决定「系统语言一种都不支持时用哪种」（CFBundleDevelopmentRegion），所以写英文：意大利语、阿拉伯语的用户看到英文，不是中文。
+  # 源码里的原文照旧是简体中文：两份 .xcstrings 的 sourceLanguage 是 zh-Hans，和这里不是一回事。docs/DESIGN.md 18.10「iOS 的语言」。
+  developmentLanguage: en
   createIntermediateGroups: true
 # 版本号（MARKETING_VERSION、CURRENT_PROJECT_VERSION）不写在这里：跟着仓库根 Cargo.toml 的 [workspace.package] version 走，
 # 由 scripts/mobile/version.sh 写成 target/mobile/CaptaeVersion.xcconfig（build-rust-ios.sh 每次顺手写一遍）。
@@ -148,7 +150,7 @@ targets:
           - GeistMono-Medium.ttf
           - GeistMono-SemiBold.ttf
         # 配对：扫电脑上的二维码；同一个 Wi-Fi 里找电脑（计划 5.3「系统权限」）
-        # 这三句权限说明的英文在 Captae/Resources/InfoPlist.xcstrings（键就是这里的键名），改了这里的中文要一起改那边
+        # 这三句权限说明的英文和另外 6 种语言在 Captae/Resources/InfoPlist.xcstrings（键就是这里的键名），改了这里的中文要一起改那边（scripts/check-strings.py 会查）
         NSCameraUsageDescription: 扫电脑上 Captae「设置 › 手机」里的二维码，或者你自己的 Captae 服务器网页上的二维码，用来配对。
         NSLocalNetworkUsageDescription: 在同一个 Wi-Fi 里找到你电脑上的 Captae，把下载交给它、看它的素材库。
         NSBonjourServices: [_captae._tcp]
