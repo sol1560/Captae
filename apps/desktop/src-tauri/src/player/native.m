@@ -293,9 +293,12 @@ static CVReturn cap_on_display_link(CVDisplayLinkRef l, const CVTimeStamp *now, 
 @property(nonatomic) int lastVisible;
 /// 全屏：钉在父视图上、跟着窗口变大小，不听网页报的位置（见 cap_player_set_rect）
 @property(nonatomic) BOOL fill;
-/// 说了要钉、在等窗口变大小（系统的全屏过渡做完的那一下）
+/// 说了要钉、在等窗口开始进全屏并且变了大小
 @property(nonatomic) BOOL fillPending;
 @property(nonatomic) int fillGen;
+/// 窗口正在进全屏（willEnter 到 didEnter 之间），和开始进的那一刻父视图多大
+@property(nonatomic) BOOL fsEntering;
+@property(nonatomic) NSSize sizeAtWillEnter;
 /// 钉着的时候窗口的底色换成黑的，这里记着原来的；keepBg = 不换（调试版量位置同步时要留着洋红）
 @property(nonatomic, strong) NSColor *savedBg;
 @property(nonatomic) BOOL keepBg;
@@ -318,8 +321,13 @@ static void cap_pin(CapVideoView *v);
     self.lastVisible = v;
     if (self.onVisible) self.onVisible(v, self.onVisibleData);
 }
-/// 父视图变了大小、窗口进完了全屏：在等的话现在钉上（和这次变大小同一轮主循环，新大小的第一帧上屏之前）
+- (void)fsWillEnter:(NSNotification *)n {
+    self.fsEntering = YES;
+    self.sizeAtWillEnter = self.superview.bounds.size;
+}
+/// 父视图变了大小、窗口进完了全屏：在等的话现在钉上
 - (void)parentResized:(NSNotification *)n {
+    if ([n.name isEqualToString:NSWindowDidEnterFullScreenNotification]) self.fsEntering = NO;
     if (self.fillPending) cap_pin(self);
 }
 @end
@@ -385,6 +393,7 @@ void *cap_player_attach(void *wk, void *mpv, const CapRenderFns *fns, CapVisible
     [NSNotificationCenter.defaultCenter addObserver:v selector:@selector(parentResized:) name:NSViewFrameDidChangeNotification object:parent];
     if (win) {
         NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
+        [nc addObserver:v selector:@selector(fsWillEnter:) name:NSWindowWillEnterFullScreenNotification object:win];
         [nc addObserver:v selector:@selector(parentResized:) name:NSWindowDidEnterFullScreenNotification object:win];
         [nc addObserver:v selector:@selector(occlusionChanged:) name:NSWindowDidChangeOcclusionStateNotification object:win];
         [nc addObserver:v selector:@selector(occlusionChanged:) name:NSWindowDidMiniaturizeNotification object:win];
@@ -395,8 +404,11 @@ void *cap_player_attach(void *wk, void *mpv, const CapRenderFns *fns, CapVisible
 
 /// 在主线程调用。坐标是网页里的（左上角原点，CSS 像素 = 点）；宽或高不到 1 就藏起来。
 /// fill 是几个标记：1 = 钉在整个父视图上（放大后的预览进了全屏），不看坐标，之后跟着窗口自己变大小（autoresizing），黑边由 mpv 画；
-/// 2 = 先别钉，等窗口变了大小再钉（窗口这会儿还不是全屏、正要进：系统的过渡要半秒到一秒，这期间网页被冻着、还是原来的版式，
-///     现在就钉的话旧版式的那一块里画面被放大了一圈，2026-12-04 实测；2 秒没等到也钉）；4 = 钉着时不把窗口底色换成黑的（调试版量位置同步用）。
+/// 2 = 窗口这会儿还不是全屏、正要进：等系统开始进全屏、把内容区变成全屏那么大了才钉（已经变了就马上钉；2 秒没等到也钉）。
+///     不能在窗口还是原来大小、还看得见的时候钉：那样旧版式的那一块里露出来的是放大了一圈的画面。
+///     也不能等到 didEnter 才钉：系统的过渡做完、把窗口亮出来的那一刻比 didEnter 早（2026-12-04 逐帧量：早 50–360 毫秒，机器越忙越早），
+///     这段时间整个窗口里只有老地方的一小块画面；
+/// 4 = 钉着时窗口底色不换成黑的、已经换了的换回来（页面在放开之前先发一次；调试版量位置同步时也用它留着洋红）。
 /// 为什么要钉：窗口进出系统全屏时大小由系统在改，这时要是还等网页量了再报，每一步都晚一拍、边上露出窗口的底色；钉住以后和网页无关
 void cap_player_set_rect(void *view, double x, double y, double w, double h, double viewportH, int fill) {
     CapVideoView *v = (__bridge CapVideoView *)view;
@@ -404,7 +416,16 @@ void cap_player_set_rect(void *view, double x, double y, double w, double h, dou
     if (!parent) return;
     if (fill & 1) {
         v.keepBg = (fill & 4) != 0;
+        if (v.keepBg && v.savedBg) {
+            v.window.backgroundColor = v.savedBg;
+            v.savedBg = nil;
+        }
         if ((fill & 2) && !v.fill) {
+            // 系统已经开始把窗口弄进全屏、内容区也已经变成全屏那么大了：现在就钉（实测 willEnter 以后 4 毫秒内容区就变了，页面的这条请求再晚 2 毫秒到）
+            if (v.fsEntering && !NSEqualSizes(parent.bounds.size, v.sizeAtWillEnter)) {
+                cap_pin(v);
+                return;
+            }
             if (v.fillPending) return;
             v.fillPending = YES;
             int gen = ++v.fillGen;

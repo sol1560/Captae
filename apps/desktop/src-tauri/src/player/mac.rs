@@ -291,7 +291,7 @@ impl Mac {
         eng.sync_activity();
         let _ = eng.mpv.command_async(&["stop"]);
         let e2 = eng.clone();
-        let _ = self.app.run_on_main_thread(move || e2.set_rect(0.0, 0.0, 0.0, 0.0, 0.0, false, false));
+        let _ = self.app.run_on_main_thread(move || e2.set_rect(0.0, 0.0, 0.0, 0.0, 0.0, false, false, false));
     }
 
     pub fn cmd(&self, c: Cmd) -> R<Value> {
@@ -300,9 +300,10 @@ impl Mac {
     }
 
     /// 在主线程上调
-    pub fn set_rect(&self, x: f64, y: f64, w: f64, h: f64, vh: f64, fill: bool, wait: bool) {
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_rect(&self, x: f64, y: f64, w: f64, h: f64, vh: f64, fill: bool, wait: bool, keep_bg: bool) {
         if let Some(eng) = self.current() {
-            eng.set_rect(x, y, w, h, vh, fill, wait);
+            eng.set_rect(x, y, w, h, vh, fill, wait, keep_bg);
         }
     }
 
@@ -685,7 +686,8 @@ impl Engine {
     }
 
     /// 在主线程上调
-    fn set_rect(&self, x: f64, y: f64, w: f64, h: f64, vh: f64, fill: bool, wait: bool) {
+    #[allow(clippy::too_many_arguments)]
+    fn set_rect(&self, x: f64, y: f64, w: f64, h: f64, vh: f64, fill: bool, wait: bool, keep_bg: bool) {
         // 调试版的测试开关 CAPTAE_TEST_PLAYER_OFFSET=<点>：原生层故意偏这么多（横竖都偏）。量位置同步的方法先拿它做对照，确认量得出错位
         #[cfg(debug_assertions)]
         let (x, y) = {
@@ -695,7 +697,7 @@ impl Engine {
         let v = self.view.load(Ordering::SeqCst);
         if !v.is_null() {
             // 标记见 native.m 的 cap_player_set_rect：1 钉满，2 等窗口变了大小再钉，4 钉着时不把窗口底色换成黑的
-            let mut flags = (fill as c_int) | ((wait as c_int) << 1);
+            let mut flags = (fill as c_int) | ((wait as c_int) << 1) | ((keep_bg as c_int) << 2);
             // 调试版的测试开关 CAPTAE_TEST_PLAYER_KEEP_BG：量位置同步时窗口底色是洋红，钉着时也留着（不然露出来的是黑的，数不出来）
             #[cfg(debug_assertions)]
             if std::env::var_os("CAPTAE_TEST_PLAYER_KEEP_BG").is_some() {
