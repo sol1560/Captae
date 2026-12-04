@@ -7,10 +7,10 @@
 
 A local media downloader and manager for macOS, Windows, and Linux. Paste a link, or click "Download" next to a video in your browser, and Captae picks the quality, downloads it, saves it as a file that's easy to work with, and adds it to a media library you can search by subtitles.
 
-AI assistants like Claude and Cursor can also use it through MCP to download videos, find footage, and transcribe it. All your files, media, and login sessions stay on your own computer. Open source, licensed under AGPL-3.0.
+AI assistants like Claude and Cursor can also use it through MCP to download videos, find footage, and transcribe it. All your files, media, and login sessions stay on your own computer, or on a server you run yourself: from 1.0 Captae can also be self-hosted and opened in a browser. Open source, licensed under AGPL-3.0.
 
 macOS、Windows、Linux 上的本地媒体下载和管理工具。粘贴一个链接，或者在浏览器里点视频旁边的「下载」，Captae 挑好清晰度、下载、存成好用的文件，放进能搜字幕的素材库；
-Claude、Cursor 这些 AI 助手也能通过 MCP 让它下载、找素材、转文字。所有文件、素材和登录状态都只在你自己的电脑上。开源，AGPL-3.0 许可。
+Claude、Cursor 这些 AI 助手也能通过 MCP 让它下载、找素材、转文字。所有文件、素材和登录状态都只在你自己的电脑上；1.0 起也可以部署在你自己的服务器上、用浏览器打开，那时它们在你自己的服务器上。开源，AGPL-3.0 许可。
 
 ![下载页](screenshots/downloads.png)
 
@@ -20,9 +20,11 @@ Claude、Cursor 这些 AI 助手也能通过 MCP 让它下载、找素材、转�
   下载前能看每一档清晰度多大；播放列表、多视频帖子、B 站分 P 可以挑着下；可以只下视频里的一段（输入框的「+」›「只下一段…」）；正在直播的可以「从现在开始录」，录够了「停止并保存」。
 - **要登录的也能下**：在 Captae 自带的登录窗口里登录一次，或者用浏览器插件带上浏览器里的登录状态（见下面「登录」）。
 - **说清楚为什么下不了**：要登录、要验证、地区限制、被网络拦截、视频已删除、受 DRM 保护……每种都有对应的说法和下一步按钮，不是一句笼统的「失败」。
-- **素材库**：下好的文件自动入库，按标题、标签和字幕里的话搜；搜到字幕里的某句话时列出是哪一句、第几秒，点一下从那一秒开始播，也能剪出这一句、把几句拼成一段；转换格式（MP4、WebM、MOV、ProRes、MP3、FLAC……）、精确剪辑、拼接、换音轨、生成和烧录字幕（翻译以后可以原文、译文都留着，做成双语字幕）、在访达中显示；重新编码时用显卡加速，显卡编不了自动换回普通编码。
+- **素材库**：下好的文件自动入库，按标题、标签、字幕里的话和画面搜（见下面「搜索」）；搜到字幕里的某句话时列出是哪一句、第几秒，点一下从那一秒开始播，也能剪出这一句、把几句拼成一段；转换格式（MP4、WebM、MOV、ProRes、MP3、FLAC……）、精确剪辑、拼接、换音轨、生成和烧录字幕（翻译以后可以原文、译文都留着，做成双语字幕）、在访达中显示；重新编码时用显卡加速，显卡编不了自动换回普通编码。
   本机的视频、声音、图片（或者装着它们的文件夹）直接拖进窗口就放进素材库，文件留在原来的位置；「复制文件」以后能粘贴到访达或剪辑软件里。
   可以用你自己的 AI 模型（DeepSeek、OpenAI、本地的 Ollama……，自己填密钥）按内容分好类、加标签，分好的类能改名、合并，新下载的自动放进去；发过去的只有标题、简介和来源，看不出内容时附上封面和字幕的开头一段（最多 300 字）。
+- **预览和剪辑**（1.0）：素材库里直接看，点「放大」占满整页；在时间轴上标出要留的几段，或者在逐句字幕里删掉几句，无损或精确导出，原文件不动（见下面「预览和剪辑」）。
+- **搜画面**（1.0）：用一句话找画面，模型在你自己的电脑上运行，画面不上传（见下面「搜索」）。
 - **语音转文字**：没有字幕的视频在本机识别成字幕和文字稿（faster-whisper，声音不上传）。
 - **发给 AI**：把一个视频整理成文字稿 + 关键画面，放进剪贴板，贴进 AI 对话就能让它理解视频内容。
 - **复制了链接也能下**：复制了视频链接、1 分钟内打开 Captae，它在下载页问一句要不要下（复制的那一刻什么都不弹）；Captae 里也能直接粘贴。抖音、小红书、B 站这些 App「分享」复制出来的一段文字也认，只取里面的链接；一次粘几条链接，回车全部开始下载。在 macOS 和 Linux 上，从浏览器地址栏把链接拖进 Captae 也会开始下载（Windows 上请粘贴）。
@@ -30,10 +32,13 @@ Claude、Cursor 这些 AI 助手也能通过 MCP 让它下载、找素材、转�
 - **浏览器插件**：网页里的视频旁边出现下载按钮和清晰度菜单，右下角显示进度；工具栏面板列出这一页能下的视频、声音和图片，最近找到的也会出现在 Captae 的侧栏里。
   YouTube、X、小红书、B 站、TikTok、抖音、Instagram、Facebook 上，「下载」按钮直接放进网站自己的那一排按钮里（点赞、分享旁边），信息流里每条帖子下的就是这条帖子的视频；
   小红书图文和 X 的图片帖能直接下原图；Captae 里粘小红书图文笔记（要先在 Captae 里登录小红书）、抖音图集的链接也能下，实况图存成苹果的实况照片；有字幕的视频，菜单里能单独下字幕（SRT）。
+  1.0 起插件还能连到你自己部署的 Captae 服务器，让服务器去下（见下面「自己部署网页版」）。
 - **存网页**：在网页上点右键「把这个网页存下来」，或者插件面板里「存下 › 存成网页」，整个网页存成一个 .html，图片、字体、样式和视频当时的画面都在文件里，断网也能打开；Captae 开着就放进素材库。
 - **复刻整站**：右键「复刻整站…」，把网页（可以连同链接到的同站网页，最多 30 页）打开时的每个请求原样录下来放进素材库；以后打开时 Captae 在你的电脑上回放，原网站的脚本照样运行，能点能翻页，断网也行。
 - **用 AI 复刻成可改的工程**：电脑上装着 [magpie](https://github.com/yetone/magpie) 时，可以让 magpie 里的模型照复刻下来的网页写一份干净的 HTML / CSS 工程，写好以后和原网页截图对照、差得多就再改（最多 3 轮）。用的是 magpie 里的模型额度。
 - **AI 助手**：MCP 服务器提供下载、转换、字幕、剪辑、拼接、查素材库、搜字幕里的话、给素材分类、预设、发给 AI 等工具；还有几个看视频用的提示词模板（镜头和画面、结构、要点和金句、能剪出来的片段），由你自己的 AI 来跑。你可以整个关掉，或者只开放一部分，每次调用都有记录。
+- **自己部署网页版**（1.0）：把 Captae 放在自己的 NAS、VPS 或云平台上，用浏览器打开，界面和桌面端是同一套（见下面「自己部署网页版」）。
+- **手机和 iPad**（1.0）：iPhone、iPad、Android 上的 Captae 能自己下载，也能配对电脑或自己的服务器，把链接发过去下、看素材库、边下边播（见下面「手机和 iPad」；App 还没有发布）。
 - **多种语言**：界面、提示和命令行支持简体中文、English、繁體中文、日本語、한국어、Deutsch、Español、Français，默认跟随系统，设置里可以换。
 
 | | |
@@ -59,6 +64,46 @@ Claude、Cursor 这些 AI 助手也能通过 MCP 让它下载、找素材、转�
   没来得及整理的原始数据会留着，命令行会告诉你在哪，7 天后自动删掉。
 - Captae 在录制中途退出了，下次打开时会把录到的部分整理好放进素材库，并提示一次放在哪。
 
+## 预览和剪辑
+
+1.0 新加的。
+
+- **预览**：在素材库里选中一条，右栏的小预览点了就播；旁边的「放大」把画面放到整页，右边是逐句字幕，点一句跳到那里。
+  macOS 上播放器换成了 libmpv：MKV、WebM、AV1、10 位的 HEVC、多条音轨、内嵌字幕这些以前放不了的都能放，能调倍速、逐帧看、换字幕轨和音轨、调音量、全屏、截一帧存进素材库。
+- **剪辑**：放大以后顶栏右边从「预览」换到「剪辑」。在时间轴上拖一下，或者播到想要的地方按 `I` / `O`，标出要留的一段，可以标很多段，右边「片段」里列着。
+  导出选「无损」（不重新编码，每段从关键帧开始，所以起点可能早一点）或「精确」（到帧，要重新编码），「拼成一条」或「各自导出」。导出来的是新文件，放进素材库、挂在原来那条下面；原文件不动。
+- **按字幕剪**：右边换到「逐句」，选中几句「删掉选中的」，或者「只留选中的」，时间轴上对应的段跟着变。留下的句子前后各多留一点（默认 0.3 秒，可以改）。没有字幕的先用「语音转文字」生成。
+- 标的段和删的句子自动存着（存在素材库里），下次打开还在；⌘Z / Ctrl+Z 撤销，⇧⌘Z 重做。
+- 快捷键：空格播放和暂停，`←` `→` 跳 5 秒，`↑` `↓` 音量，`M` 静音，`,` `.` 上一帧和下一帧，`[` `]` 慢一档和快一档，`S` 截一帧，`F` 全屏，`Esc` 回素材库，`?` 看全部。
+
+限制：
+
+- **Windows、Linux 这一版的预览还是系统自带的播放能力**（没有 libmpv）：能放哪些格式和以前一样，放不了的给「用默认程序打开」；有同一套控制条和剪辑，没有换音轨和截一帧，逐帧是按每秒 30 帧挪的。
+- 「无损」把几段拼成一条时，接起来的地方会顿一下（每个接缝多出 0.1 秒左右，画面停两三帧）；要一帧不差用「精确」。
+- 按字幕剪只到句子这一级，不到词。没有画中画。
+- macOS 上拖窗口边缘改大小时，画面边上会短暂露出几个点的缝，停手就对齐。
+
+## 搜索
+
+素材库顶上只有一个搜索框，结果分三组，从最确定的往下排：
+
+- **标题和标签**。
+- **字幕里说到的**：哪一句、第几秒，点了从那一秒播。两个字的中文词也搜得到（1.0 修的）。
+- **画面相近的**（1.0）：按画面内容找镜头和图片，写一句话就行（「有猫的镜头」「a rocket launch」），中文、英文都可以。点一张小图从那一秒播。
+
+搜画面怎么开始用：
+
+1. 「设置 › 搜索」里点「下载」（第一次搜的时候也会问）。模型是 Google 的 SigLIP 2，macOS 上约 412 MB，Windows、Linux 上约 785 MB，从 Hugging Face 下到 Captae 的数据目录里。
+2. 下好以后 Captae 在后台空闲的时候把素材库里的视频和图片看一遍（每个镜头取一帧，长镜头每 30 秒再取一帧，一条素材最多 480 帧），可以暂停。看过的才搜得到；模型没下、还没看完的时候，画面那一组的位置上是一行状态，另外两组照常。
+3. 模型只在你的电脑上运行，画面和你搜的话都不发给任何服务。
+
+限制：
+
+- 画面那一组是「相近」，不是精确结果，小标题旁边一直写着「按画面内容找的，不一定都对」。在我们自己的一个小测试集上（498 帧，中英文各 15 条查询），前 5 条里有对的：英文 100%，中文 87%；中文更容易混进不相干的画面，素材库里没有的东西偶尔也会出几张沾边的。
+- 模型下好以后 Captae 会先自己检验一遍，这台电脑上算不对的话会说「搜画面在这台电脑上用不了」，标题和字幕照常能搜。
+- 不下模型就什么都不占；下了以后不想要，可以在「设置 › 搜索」里关掉、删掉模型。
+- AI 助手：`search_cues` 搜字幕里的话，`search_frames` 搜画面（要先在 Captae 里下好模型）。
+
 ## 连接 AI 助手
 
 在 Captae 的「AI 助手」页：
@@ -71,8 +116,12 @@ Claude、Cursor 这些 AI 助手也能通过 MCP 让它下载、找素材、转�
 
 ## 支持范围
 
-- 网页视频靠附带的 [yt-dlp](https://github.com/yt-dlp/yt-dlp)（安装包里自带，每天自动检查更新），覆盖上千个网站。网站改版以后 yt-dlp 可能暂时读不了，
-  Captae 会说「下载引擎暂时读不了这个网站」，引导你用浏览器插件在网页里下（插件直接拿网页里正在播放的媒体地址）。
+下载和处理靠的那一整套，1.0 起叫 **Captae Engine**：Captae 自己写的几个网站的解析（抖音、小红书图文、微信视频号、B 站分 P），加上 yt-dlp、FFmpeg、aria2、deno 这几个独立的开源程序。
+「设置」里的 Captae Engine 卡列着每一样的版本和许可证，能看许可证全文。yt-dlp 每天自动检查更新；Captae 自己的网站解析跟着 Captae 的版本走。
+
+- 网页视频大多靠附带的 [yt-dlp](https://github.com/yt-dlp/yt-dlp)，覆盖上千个网站。网站改版以后 yt-dlp 可能暂时读不了，
+  Captae 会说「Captae 暂时读不了这个网站（可能是网站改版了）」，引导你用浏览器插件在网页里下（插件直接拿网页里正在播放的媒体地址）。
+- **抖音**由 Captae 自己读。桌面端在看不见的网页里读；1.0 起命令行和 AI 助手在桌面端没开时也读得了，用的是附带的 deno 运行抖音网页自己的签名脚本。这条路跟着抖音的校验方式走，抖音改了就可能暂时读不了。
 - yt-dlp 本来就不支持的网站、图片帖（Flickr、pixiv……）同样引导用插件；小红书图文、抖音图集在 Captae 里粘链接也能下。
 - **微信视频号**：粘分享出来的链接（`weixin.qq.com/sph/…`）能下，画质是分享预览用的那一档（常见 720p），不是原画。借你在 Captae 里登录的腾讯元宝来解析，元宝账号有被封的先例，建议登录一个不常用的号；第一次下之前 Captae 会把这些说清楚。视频是加密的，下完在你的电脑上解开。网页版的视频号地址不行。
 - **不做 DRM**：Netflix、Disney+、Spotify、Apple Music、各家视频网站的 VIP 内容这类受数字版权保护的，Captae 认出来就直接说不能下载，不会尝试绕过。会员内容没登录只能拿到试看片段时，也算失败、不入库。
@@ -83,7 +132,11 @@ Claude、Cursor 这些 AI 助手也能通过 MCP 让它下载、找素材、转�
 ## 下载
 
 到 [Releases](https://github.com/sol1560/Captae/releases/latest) 下载最新版：macOS 12.3 及以上（Apple Silicon）的 `.dmg`、Windows 10 / 11（x64）的 `-setup.exe`、Linux（x86_64）的 `.deb` 和 `.AppImage`。
-同一个页面上有每个文件的 SHA256，以及附带的 GPL 程序（FFmpeg、aria2、yt-dlp）的源码包。
+同一个页面上有每个文件的 SHA256，以及附带的 GPL 程序（FFmpeg、aria2、yt-dlp，1.0 起还有 mpv）的源码包。
+<!-- 发版占位（README-1）：1.0 的 Release 发出来以后核对这一句：源码包里要有 mpv 0.42.0，和服务器 full 镜像里 PyAV 自带的那份 FFmpeg 的源码包（见 HANDOFF「1.0 发版的顺序」）。核对完删掉这条注释。 -->
+
+手机 App（iPhone、iPad、Android）和服务器镜像不在这个页面上，见下面「手机和 iPad」「自己部署网页版」。
+<!-- 发版占位（README-2）：手机 App 发布以后，在这里补上入口：iOS 的 TestFlight / App Store 链接；Android 的 APK 在哪个 Release、签名证书的 SHA-256 指纹、F-Droid 仓库的地址和指纹（走哪条路用户还没定）。 -->
 
 界面有 8 种语言（简体中文、English、繁體中文、日本語、한국어、Deutsch、Español、Français）。简体中文以外的都是 AI 翻译的，还没请母语的人看过，
 哪里读着别扭欢迎提 Issue 或 PR（写法见 `docs/I18N.md`）。
@@ -146,9 +199,49 @@ Windows 上支持 Chrome、Chromium、Edge 各渠道、Brave、Vivaldi、Opera�
 - YouTube 例外：默认不带登录状态，只在年龄限制、会员视频、要确认不是机器人时才带（用账号大量下载，账号可能被 YouTube 限制），第一次带时会提示一句。
 - 登录状态只留在这台电脑上：Captae 里的登录存在登录窗口自己的存储里，下载时临时写给下载引擎、用完就删；插件带来的只用这一次。
 
+## 手机和 iPad
+
+1.0 新加的：iPhone、iPad（含 iPhone Duo）和 Android 上的 Captae。
+
+> App 还没有发布到 App Store、TestFlight、GitHub Release 或 F-Droid，现在只能自己从源码编（见下面「开发」）。
+<!-- 发版占位（README-3）：手机 App 发布以后，把上面这句换成各自的下载入口和怎么装（和 README-2 是同一批信息）。 -->
+
+能做什么：
+
+- **在手机上下载**：在别的 App 里「分享」一个链接给 Captae，或者在 Captae 里粘贴。下好的在 App 自己的素材库里，可以存进系统相册。
+- **配对电脑**：电脑上「设置 › 手机」打开「让手机连接这台电脑」，手机上「管理设备 › 添加电脑」扫那个二维码（或者输配对码）。之后在同一个 Wi-Fi 下，手机能把链接发给电脑下、看进度、看电脑的素材库。
+- **配对自己的服务器**：在服务器网页的「设置 › 手机」里出二维码，手机上「管理设备 › 添加服务器」扫它。出门在外也连得上（见[部署文档](docs/DEPLOY.md#phone)）。
+- **配对以后**（电脑或服务器要是 1.0）：电脑上的素材直接在手机上边下边播、存到手机；看逐句字幕、点一句跳过去；搜标题、台词和画面；按分类看；只下一段。
+- **剪辑**（iPhone、iPad）：标出要留的段、按字幕删句子，和桌面端是同一份剪辑方案。电脑上的素材交给电脑导出；手机上的素材在手机上无损导出（MP4、MOV、M4V、M4A）。在逐句字幕上横着划一道是删掉这一句，圈住几句是一起选中，手指和 Apple Pencil 都行。
+- **大屏**：iPad 和展开的 iPhone Duo 上是「左边素材库、右边预览」；iPhone Duo 合上、展开、半折各有对应的版式，开合时正在看的东西不丢。
+- 下载中有实时活动（iPhone 的锁屏和灵动岛）。
+
+限制：
+
+- **iPhone / iPad 版自己下不了 YouTube、B 站这类网站**（照 App Store 的规矩做的，不带 yt-dlp）：它只能下媒体直链、M3U8 和网页里直接写着的视频地址；别的会说「要在电脑上下载」，配对一台电脑或自己的服务器，交给它下。Android 版自带 yt-dlp，能在手机上直接下。
+- 配对电脑只在同一个局域网里能用；出门要用得配自己的服务器，而且服务器要有 https 的地址。
+- Android 这一版只有手机竖屏的版式，没有剪辑页。
+- 手机能加下载、暂停和继续、看素材库、播放、存到手机、按剪辑方案导出；改不了电脑和服务器的设置，删不了素材，读不到各网站的登录状态。
+- 系统播放器放不了的封装（比如 MKV 里的 H.264）在 iPhone 上要等电脑先换一份 MP4 再放；编码本身放不了的（VP9、AV1 等）给「存到手机」。Android 上 MKV、WebM 直接放。
+- 实时活动只在 App 没被系统挂起时更新。
+- 这些还没有在真机上验证过：Apple Pencil 的手感、iPhone Duo 的分屏、后台下载；真的 iPad 和 iPhone Duo 上也没有跑过（只在模拟器上）。
+- 需要 iOS / iPadOS 26 或更高、Android 8.0 或更高（arm64、x86_64）。
+
 ## 自己部署网页版
 
-Captae 也能跑在你自己的 NAS、VPS 或者云平台上，用浏览器打开：下载的东西存在服务器上，在浏览器里看、剪、转换，界面和桌面端是同一套。只有一个主人，用通行密钥登录。
+1.0 新加的。Captae 也能跑在你自己的 NAS、VPS 或者云平台上，用浏览器打开：下载的东西存在服务器上，在浏览器里看、剪、转换，界面和桌面端是同一套。只有一个主人，用通行密钥登录。
+怎么做、要花多少钱、放在公网上要注意什么，都在[部署文档](docs/DEPLOY.md)里。三种办法：
+
+| | 适合 | 怎么开始 |
+|---|---|---|
+| **Docker** | 有 NAS、VPS 或者一台一直开着的电脑 | 一份 `compose.yaml`，见下面；https 有三种现成的做法（反向代理、Cloudflare Tunnel、Tailscale） |
+| **Railway** | 不想管机器 | [部署文档第 3 节](docs/DEPLOY.md#railway)，用 Railway 的命令行和仓库里的 `deploy/railway/railway.ts` |
+| **Cloudflare** | 不想管机器，用得不多（没人用时休眠） | [部署文档第 4 节](docs/DEPLOY.md#cloudflare)，`deploy/cloudflare/` 里 `npx wrangler deploy`；文件放在你自己的 R2 桶里，要 Workers 付费版 |
+
+> 公开的镜像还没有发布，Railway 和 Cloudflare 的一键部署按钮也还没有。现在要用 Docker，先照[部署文档第 13 节](docs/DEPLOY.md#build)自己构建镜像，再用 `CAPTAE_IMAGE=<你构建的镜像> docker compose up -d`。
+<!-- 发版占位（README-4）：公开镜像 ghcr.io/sol1560/captae-server 发布、deploy/ 推到 main 以后，删掉上面这句「还没有发布」，核对下面四行命令能原样用（镜像有 amd64 和 arm64 两个架构、latest 和 full 两种）。 -->
+<!-- 发版占位（README-5）：Railway 的模板在控制台里建好、发布以后，在表里 Railway 那一行加上 Deploy 按钮。 -->
+<!-- 发版占位（README-6）：Cloudflare 的 Deploy 按钮试通以后（要先有公开镜像），在表里 Cloudflare 那一行加上；试不通就保持现在这句。 -->
 
 ```sh
 mkdir captae && cd captae
@@ -157,8 +250,21 @@ docker compose up -d
 docker compose logs captae | grep CAPTAE_CLAIM_CODE     # 认领码，第一次打开 http://localhost:8787 时要输
 ```
 
-镜像有 amd64 和 arm64 两个架构。怎么配 https（反向代理、Cloudflare Tunnel、Tailscale）、在 Railway 上部署、带语音转文字和搜画面的 `full` 镜像、
-更新和备份、放在公网上要注意什么，都在[部署文档](docs/DEPLOY.md)里。
+第一次打开：输认领码（证明你是部署它的人）→ 创建通行密钥 → 存好 8 个恢复码 → 填代理（可以跳过）→ 进主界面。
+
+**浏览器插件连自己的服务器**：点工具栏上的 Captae 图标 ›「连接我的 Captae 服务器」，填服务器的地址，在服务器的页面上核对配对码、点「允许」。之后面板里「下载到」可以选「这台电脑」或「我的服务器」；
+要登录才能看的网站，在那个网站的页面上从面板把登录状态交给服务器。步骤和要注意的见[部署文档第 11 节](docs/DEPLOY.md#extension)。
+
+限制：
+
+- **通行密钥只在 https（或者 `http://localhost`）下能用**。用 `http://192.168.x.x:8787` 这样的局域网地址打开时要么配 https，要么改用访问密码（走 http 时是明文传的，只适合自己家的网络）。手机配对服务器只认 https。
+- **和桌面端不一样的**：没有登录窗口（要登录的网站靠上传 `cookies.txt` 或者用插件交登录状态）；没有剪贴板提示、应用内更新（换镜像来更新）、「AI 助手」页（AI 助手连的是电脑上的 Captae）；「在访达中显示」换成「下载到这台设备」；
+  播放器是浏览器自己的，没有截一帧；浏览器插件的「存网页」「复刻整站」「发给 AI」还是交给电脑上的 Captae，服务器不做。
+- **浏览器放不了的编码**（HEVC、AC3 等，各浏览器不一样）会说明是画面还是声音放不了，给「下载到这台设备」和「转一份能放的」。
+- **语音转文字和搜画面不在默认的镜像里**，要用 `full` 镜像（大一些，建议 2 GB 内存以上）；搜画面在服务器上默认关着。
+- 机房的出口地址上，有的视频网站会要验证或者不让读，可能要配代理。
+- 下载工具自己跟的跳转 Captae 拦不到：放在公网上、或者内网里有不设防的服务时，照[部署文档 2.4](docs/DEPLOY.md#egress) 把容器的出口管起来。防什么、不防什么见[部署文档第 12 节](docs/DEPLOY.md#security)。
+- 这些没有验证过：真的群晖、威联通等 NAS；真的指纹、面容（测试用的是浏览器的虚拟认证器）；Safari、Firefox 和手机上的浏览器。
 
 ## 开发
 
@@ -172,6 +278,19 @@ cd apps/desktop && npx tsc --noEmit -p .          # 界面类型检查
 cd apps/desktop && npm run build:mock             # 演示版：用浏览器打开 dist-mock/index.html?mock，不用后端就能看全部界面
 cd apps/desktop && npm run build:popup            # 构建插件的工具栏面板到 extension/popup/
 cargo run -p captae-cli -- mcp --stdio            # MCP 服务器
+cargo test -p captae-api -p captae-server         # 后端接口和网页版的服务器程序
+cd apps/desktop && npm run build:web              # 网页版的界面（dist-web/）
+deploy/docker/build.sh --platforms linux/amd64 --variants default   # 在本机构建服务器镜像（要 Docker；--help 看全部选项）
+```
+
+手机 App（要 Xcode 和 xcodegen；Android 要 Android SDK 和 NDK）：
+
+```
+cargo test -p captae-mobile -p captae-remote      # 手机端的 Rust 核心、和电脑说话的那一层
+scripts/mobile/build-rust-ios.sh                  # iOS：编 Rust 核心，再 cd apps/ios && xcodegen generate，用 Xcode 打开 Captae.xcodeproj
+scripts/mobile/build-rust-android.sh              # Android：编 Rust 核心
+scripts/mobile/android-engine/build.sh            # Android：编手机上用的下载引擎（Python、yt-dlp、FFmpeg、QuickJS）
+cd apps/android && ./gradlew :app:assembleDebug   # Android：出 APK
 ```
 
 开发版桌面端要换一个标识编译、设测试数据目录再运行，不然会被交给正在用的 Captae、读写正式的数据：
@@ -188,19 +307,20 @@ CAPTAE_HOME=<测试目录> target/debug/captae-desktop
 打包：
 
 ```
-cargo install tauri-cli --version "^2" --locked   # 只需一次
+cargo install tauri-cli --version "^2.12" --locked   # 只需一次
 scripts/build-release.sh                          # 准备附带程序、打 dmg、检查；编译时去掉本机路径（程序里不带打包人的用户名）；做 dmg 要 Python 3.11 以上，从源码编附带的 aria2 要 pkg-config
                                                   # 钥匙串里有 Developer ID 证书、配了公证凭据时自动签名、交给 Apple 公证（见 docs/DESIGN.md 第 12 节）
 ```
 
 更多：交接文档 `HANDOFF.md`（现状、测试情况、还没做的）、设计和架构 `docs/DESIGN.md`、界面规范 `docs/design/README.md`、动效规范 `docs/MOTION.md`、多语言 `docs/I18N.md`、
-许可证和商业模式 `docs/LICENSING.md`、给 AI 助手的说明 `skills/captae/SKILL.md`。
+部署 `docs/DEPLOY.md`、安全问题怎么报告 `SECURITY.md`、许可证和商业模式 `docs/LICENSING.md`、给 AI 助手的说明 `skills/captae/SKILL.md`。
 
 
 ## 许可证
 
-Captae 自己的代码是 AGPL-3.0-or-later 许可（`LICENSE`）。安装包附带的 yt-dlp、FFmpeg、aria2 是独立程序，各自保留自己的许可证（含 GPL），
-界面用到的开源组件、字体和图片见 `THIRD_PARTY_NOTICES.md` 和 `licenses/`。
+Captae 自己的代码是 AGPL-3.0-or-later 许可（`LICENSE`）。安装包附带的 yt-dlp、FFmpeg、aria2 是独立程序，各自保留自己的许可证（含 GPL）；
+macOS 版的播放器用的 libmpv（mpv，GPL-2.0-or-later）是加载进 Captae 进程的库。搜画面的模型 SigLIP 2（Google，Apache-2.0）用到时才下载，不在安装包里。
+界面用到的开源组件、字体和图片，服务器镜像和手机 App 里带的东西，见 `THIRD_PARTY_NOTICES.md` 和 `licenses/`。
 
 ## 赞助
 
