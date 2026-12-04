@@ -376,9 +376,9 @@ struct JobDetailBody: View {
   }
 
   private var quality: String {
-    if j.isHLS { return j.vars.indices.contains(choice) ? j.vars[choice].p : "最清晰" }
+    if j.isHLS { return j.vars.indices.contains(choice) ? j.vars[choice].p : String(localized: "最清晰") }
     let parts = j.fmt.components(separatedBy: " · ")
-    return parts.count > 1 ? parts[1] : "原画质"
+    return parts.count > 1 ? parts[1] : String(localized: "原画质")
   }
 
   private func section<Content: View>(_ title: LocalizedStringKey, @ViewBuilder content: () -> Content) -> some View {

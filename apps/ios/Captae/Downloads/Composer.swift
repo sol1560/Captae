@@ -24,6 +24,8 @@ enum FormatChoice: String, CaseIterable, Identifiable {
 
   /// 显示用的名字（进本地化）
   var title: LocalizedStringKey { LocalizedStringKey(rawValue) }
+  /// 同一个名字，已经译好的字符串：放进只收 String 的部件、拼进别的句子时用（直接用 rawValue 的话英文界面里是中文）
+  var label: String { String(localized: String.LocalizationValue(rawValue)) }
 }
 
 struct ComposerCard: View {
@@ -211,10 +213,10 @@ struct ComposerCard: View {
         }
       }
     } label: {
-      Chip(icon: nil, text: format.rawValue)
+      Chip(icon: nil, text: format.label)
         .fixedSize()
     }
-    .accessibilityLabel(Text("保存成 \(format.rawValue)"))
+    .accessibilityLabel(Text("保存成 \(format.label)"))
   }
 
   private var sendButton: some View {

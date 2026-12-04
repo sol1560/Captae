@@ -1250,6 +1250,16 @@
         }
       }
     },
+    "原画质" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Original quality"
+          }
+        }
+      }
+    },
     "去下载" : {
       "localizations" : {
         "en" : {
@@ -1930,6 +1940,7 @@
       }
     },
     "大小" : {
+      "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1937,8 +1948,7 @@
             "value" : "Size"
           }
         }
-      },
-      "extractionState" : "manual"
+      }
     },
     "好" : {
       "localizations" : {
