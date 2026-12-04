@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -29,7 +31,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.captae.app.core.clock
 import app.captae.app.model.Cue
 import app.captae.glass.controls.Radius
@@ -55,8 +56,14 @@ fun LazyListScope.cueItems(cues: List<Cue>, speaking: Int?, horizontal: Dp, onTa
 
 @Composable
 private fun CueRow(cue: Cue, now: Boolean, first: Boolean, last: Boolean, long: Boolean, modifier: Modifier = Modifier, onTap: () -> Unit) {
-  // 时间那一列跟着系统字号放大（大字号时「0:23」不折成两行）
-  val timeWidth = with(LocalDensity.current) { (if (long) 56 else 38).sp.toDp() }
+  // 时间那一列按实际的字形量宽度（最宽的写法「00:00」/「0:00:00」）：Android 14 起大字号是非线性放大的，按 sp 换算出来的宽度在 200% 时不够，
+  // 「5:47」会被截成「5:…」
+  val density = LocalDensity.current
+  val measurer = rememberTextMeasurer()
+  val timeStyle = CaptaeType.caption.monospaced()
+  val timeWidth = remember(long, density.density, density.fontScale) {
+    with(density) { measurer.measure(if (long) "0:00:00" else "00:00", timeStyle, maxLines = 1).size.width.toDp() + 2.dp }
+  }
   val accent = Palette.accent
   val line = Palette.line2
   Box(
@@ -75,7 +82,7 @@ private fun CueRow(cue: Cue, now: Boolean, first: Boolean, last: Boolean, long: 
     Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
       Text(
         clock(cue.start),
-        style = CaptaeType.caption.monospaced(),
+        style = timeStyle,
         color = if (now) Palette.accentInk else Palette.ink3,
         maxLines = 1,
         // 12 的时间和 15 的字第一行对齐
