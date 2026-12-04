@@ -5795,7 +5795,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このクリップを削除"
+            "value" : "削除"
           }
         },
         "ko" : {
@@ -12807,7 +12807,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Téléchargés récemment"
+            "value" : "Plus récents"
           }
         },
         "ja" : {
