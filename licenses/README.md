@@ -68,6 +68,12 @@ AppImage 要在不同的发行版上直接运行，打包时（linuxdeploy 和�
 这些库都是动态链接、没有改动，主要是 LGPL-2.1-or-later（GTK、GLib、WebKitGTK、libsoup 等），其余是 MIT、BSD、ISC 这类宽松许可证；
 清单、许可证和源码获取方式见 `linux-appimage-libs.md`。.deb 不带这些库，用系统自己的（deb 的依赖里写着）。
 
+## 服务器镜像（自己部署的网页版）
+
+镜像（`deploy/docker/`）里这个目录在 `/opt/captae/licenses/`。镜像带的东西和各自的许可证见 `server-image.md`：
+Debian 12 的基础系统、tini、DejaVu 和 Noto Sans CJK 字体（`noto-cjk/`）、上面那四个下载和处理的程序（FFmpeg 是共用库的构建，`ffmpeg/SOURCE.md`）、
+服务器程序用到的 Rust 依赖（`rust-crates-server.md`）；`full` 变体另有 Python、语音转文字的 Python 包（`server-full-python.md`）和 ONNX Runtime（`onnxruntime/`）。
+
 ## 用到时才下载的模型
 
 | 是什么 | 许可证 | 文件 |
