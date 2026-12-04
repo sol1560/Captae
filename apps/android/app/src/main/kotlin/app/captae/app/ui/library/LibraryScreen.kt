@@ -358,7 +358,7 @@ private fun OfflineNotice(mac: Computer) {
       Icon(Sym.wifiSlash, size = 22.dp, tint = Palette.ink3, modifier = Modifier.padding(top = 1.dp))
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(str(R.string.mac_unreachable, mac.name), style = CaptaeType.subheadline.weight(FontWeight.SemiBold))
-        Text(str(R.string.mac_unreachable_hint), style = CaptaeType.footnote, color = Palette.ink2)
+        Text(str(if (mac.server) R.string.server_unreachable_hint else R.string.mac_unreachable_hint), style = CaptaeType.footnote, color = Palette.ink2)
       }
     }
   }

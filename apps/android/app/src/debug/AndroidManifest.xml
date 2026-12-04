@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 只合进 debug 包：认用户装的根证书（测试自己部署的服务器用，见 res/xml/network_security_config.xml）。release 包的清单里没有这一项 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application android:networkSecurityConfig="@xml/network_security_config" />
+</manifest>

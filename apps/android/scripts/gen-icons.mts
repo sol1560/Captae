@@ -20,6 +20,8 @@ const TABLE: Record<string, string> = {
   "arrow.down.circle": "DownloadCircle01Icon",
   // photo.on.rectangle.angled 在下面 CUSTOM 里自己画（Hugeicons 没有前横后斜两张叠放的照片）
   laptopcomputer: "LaptopIcon",
+  // 自己部署的服务器（管理设备、设备菜单里和电脑并列，1.0）
+  "server.rack": "ServerStack01Icon",
   // 导航栏、菜单
   ellipsis: "MoreHorizontalIcon",
   "chevron.left": "ArrowLeft01Icon",

@@ -346,10 +346,11 @@ fun ComposerCard(
         }
         val toPhone = str(R.string.composer_to_phone)
         val offlineSub = str(R.string.composer_mac_offline_sub)
+        val serverOfflineSub = str(R.string.composer_server_offline_sub)
         val toMacLabels = macs.associate { it.id to str(R.string.composer_to_mac, it.name) }
         val destSections = listOf(
           MenuSection(
-            macs.map { m -> MenuAction(toMacLabels.getValue(m.id), Sym.laptopcomputer, subtitle = if (m.online) null else offlineSub, checked = destId == m.id) { destId = m.id } } +
+            macs.map { m -> MenuAction(toMacLabels.getValue(m.id), m.icon, subtitle = if (m.online) null else if (m.server) serverOfflineSub else offlineSub, checked = destId == m.id) { destId = m.id } } +
               MenuAction(toPhone, Sym.iphone, checked = destMac == null) { destId = null },
           ),
         ) + if (mac == null) listOf(MenuSection(listOf(MenuAction(str(R.string.composer_connect), Sym.plus, onClick = onConnect)))) else emptyList()
@@ -400,7 +401,7 @@ fun ComposerCard(
           horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
           Icon(Sym.wifiSlash, size = 14.dp, weight = FontWeight.Medium, tint = Palette.warn, modifier = Modifier.padding(top = 1.dp))
-          Text(str(R.string.composer_mac_offline_hint, destMac.name), style = CaptaeType.footnote, color = Palette.warn)
+          Text(str(if (destMac.server) R.string.composer_server_offline_hint else R.string.composer_mac_offline_hint, destMac.name), style = CaptaeType.footnote, color = Palette.warn)
         }
       }
     }

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  只在 debug 包里有（这个文件在 app/src/debug 下面，清单里引用它的那一行也在 debug 的清单里）。
+  测试自己部署的服务器时，前面那层 https 用的是本机现造的根证书（Caddy 的内部根证书），装在模拟器的「用户」证书里。
+  Android 7 起 App 默认不认用户装的证书；这里让 debug 包认。debug-overrides 这一段本来也只在 debuggable 的包里生效。
+  release 包里没有这个文件，走系统默认：只认系统自带的根证书。连服务器的证书校验（Rust 里的 rustls-platform-verifier）问的是系统的
+  TrustManager，按的就是这份配置。
+-->
+<network-security-config>
+  <debug-overrides>
+    <trust-anchors>
+      <certificates src="system" />
+      <certificates src="user" />
+    </trust-anchors>
+  </debug-overrides>
+</network-security-config>

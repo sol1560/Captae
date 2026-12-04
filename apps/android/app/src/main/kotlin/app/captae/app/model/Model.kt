@@ -266,4 +266,9 @@ data class Computer(
   val id: String = "",
   /** 被电脑撤销了、令牌没了：要重新配对 */
   val needsPairing: Boolean = false,
-)
+  /** 是自己部署的服务器（1.0）：扫它网页上的二维码配的，在哪都连得上。和电脑并列，图标和几句说明不一样 */
+  val server: Boolean = false,
+) {
+  /** 菜单和列表里用的图标 */
+  val icon: String get() = if (server) app.captae.glass.icons.Sym.serverRack else app.captae.glass.icons.Sym.laptopcomputer
+}
