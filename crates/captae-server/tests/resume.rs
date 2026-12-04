@@ -1,6 +1,7 @@
 //! 停止以后接着下：起真的 `captae-server` 程序，一条直链下到一半时
 //!   - 发 SIGTERM（重启容器、换镜像、平台重新部署都是这样停的）：再起来以后任务自己接着下，从断的地方下完，文件一个字节不差；
 //!   - 发 SIGKILL（硬停、断电）：没有记号，再起来以后暂停着等人点「继续」（和桌面端一样），点了以后接着下完。
+//! 这台机器上没有 ffprobe、没有 1.37 以上的 aria2c 时跳过（这条测试里直链是 aria2c 下的，见下面设置那一行的说明）。
 //! 放在这里而不是 `src/tests.rs`：核心库「正在退出」的标记是整个进程一份，同一个进程里收过尾以后下载不会再有进展，也会影响并着跑的别的测试。
 #![cfg(unix)]
 
@@ -145,7 +146,10 @@ impl Client {
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        panic!("等了 40 秒：{what}。现在：{last:?}");
+        // 没等到：把这条任务的报错和记录一起打出来（哪一步、为什么）
+        let boot = self.cmd("boot", json!({})).await;
+        let why: Vec<String> = boot["jobs"].as_array().into_iter().flatten().filter(|j| j["url"] == url).map(|j| format!("err={} raw={} log={}", j["err"], j["fail"]["raw"], j["log"])).collect();
+        panic!("等了 40 秒：{what}。现在：{last:?}。{why:?}");
     }
 }
 
@@ -189,11 +193,23 @@ async fn interrupted_downloads_continue_after_a_restart() {
         eprintln!("跳过：没有 ffprobe");
         return;
     }
+    // 要 1.37 以上的 aria2c（核心库传的 --no-want-digest-header 是 1.37 才有的；Ubuntu 22.04 的 apt 里是 1.36。核心库里要 aria2 的测试也是这样跳过的）
+    let aria2_ok = Command::new("aria2c").arg("--version").output().ok().is_some_and(|o| {
+        let v = String::from_utf8_lossy(&o.stdout).lines().next().unwrap_or("").to_string();
+        let mut n = v.rsplit(' ').next().unwrap_or("").split('.').filter_map(|x| x.parse::<u32>().ok());
+        (n.next().unwrap_or(0), n.next().unwrap_or(0)) >= (1, 37)
+    });
+    if !aria2_ok {
+        eprintln!("跳过：没有 aria2c，或者是不认新参数的 1.36");
+        return;
+    }
     let site = slow_site().await;
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
     std::fs::create_dir_all(home.join("data")).unwrap();
-    // 不自动更新；假网站在回环上，这条测试里不拦内网、不走代理
+    // 不自动更新；假网站在回环上，这条测试里不拦内网、不走代理。
+    // 不拦内网时直链是交给这台机器上的 aria2c 下的（拦内网时才用自带下载器，而回环上的假网站那时读不到）。
+    // 这里测的是服务器这一层：停止时做记号、再起来接着下，和谁来下没有关系；自带下载器那条路的续传在容器里的脚本里验（真的镜像、默认设置）
     std::fs::write(home.join("data/settings.json"), json!({"autoUpdate": false, "blockInternal": false, "proxyMode": "off"}).to_string()).unwrap();
     let port = free_port();
     let base = format!("http://127.0.0.1:{port}");
