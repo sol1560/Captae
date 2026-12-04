@@ -6,6 +6,8 @@
 //   &phone=none   开着，还没有配对过手机
 //   &phone=void   6 位数输错了 5 次、作废了
 //   &phone=err    打开出错（端口被占）
+//   &phone=http   网页版：现在的地址不是 https，不出二维码（只对网页版的 phone_* 起作用）
+// 网页版调的是 phone_*（服务器自己的命令）：同一份演示数据，二维码是服务器的那一种（十分钟、没有 6 位数）。
 // 配对码 5 分钟有效；带 &still 时倒计时停在 4:32。
 import type { RemotePairing, RemoteStatus } from "@/lib/types";
 import type { MockHandler } from "./mock";
@@ -49,7 +51,38 @@ let pairing: RemotePairing | null = null;
 
 const copy = (): RemoteStatus => ({ ...st, devices: st.devices.map((d) => ({ ...d })) });
 
+/** 网页版的状态：多 available / reason，没有端口和局域网地址 */
+const webCopy = () => {
+  const off = MODE === "http";
+  return { ...copy(), port: null, hosts: [], name: "captae.example.com", origin: off ? "http://192.168.1.23:8787" : "https://captae.example.com", available: !off, reason: off ? "http" : null, enabled: st.enabled && !off, running: st.running && !off };
+};
+let webPairing: { uri: string; expiresAt: number } | null = null;
+const newWebPairing = () => ({
+  uri: `captae://server?u=${encodeURIComponent("https://captae.example.com")}&c=${STILL ? "u7LxQ2cW9pVb3nRt0kYs4A" : Math.random().toString(36).slice(2, 24)}&n=captae.example.com`,
+  // 带 &still 时停在 9:32
+  expiresAt: STILL ? T0 + 572_000 : Date.now() + 10 * MIN,
+});
+
 export const remoteHandlers: Record<string, MockHandler> = {
+  phone_status: () => webCopy(),
+  phone_enable: ({ on }, { emit }) => {
+    if (on && MODE === "http") throw new Error("这台服务器现在的地址不是 https，手机连不了。先给它配上 https");
+    st.enabled = st.running = !!on;
+    if (!on) webPairing = null;
+    emit({ type: "remote" });
+    return webCopy();
+  },
+  phone_pairing: ({ refresh }) => {
+    if (!st.running || MODE === "http") throw new Error("先打开「让手机连接这台服务器」");
+    if (!webPairing || refresh || webPairing.expiresAt <= Date.now()) webPairing = newWebPairing();
+    return { ...webPairing };
+  },
+  phone_revoke: ({ id }) => {
+    const n = st.devices.length;
+    st.devices = st.devices.filter((d) => d.id !== id);
+    if (st.devices.length === n) throw new Error("没有这台手机");
+    return webCopy();
+  },
   remote_status: () => copy(),
   remote_enable: ({ on }, { emit }) => {
     st.enabled = st.running = !!on;

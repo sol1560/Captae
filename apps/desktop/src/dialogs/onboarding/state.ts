@@ -187,7 +187,7 @@ export function useAutoTick() {
   useEffect(() => {
     if (!WEB) return;
     const look = () =>
-      invoke<{ devices: unknown[] }>("remote_status")
+      invoke<{ devices: unknown[] }>("phone_status")
         .then((r) => r.devices.length > 0 && markDone("phone"))
         .catch(() => undefined);
     look();

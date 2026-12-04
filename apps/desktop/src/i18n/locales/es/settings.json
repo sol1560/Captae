@@ -111,7 +111,7 @@
   "上次连接：{when}": "Última conexión: {when}",
   "{day}配对": "Vinculado: {day}",
   "用手机扫这个二维码": "Escanea este código QR con tu teléfono",
-  "在手机上打开 Captae › 管理电脑 › 添加电脑": "En tu teléfono, abre Captae › Gestionar equipos › Añadir equipo",
+  "在手机上打开 Captae › 管理设备 › 添加电脑": "En tu teléfono, abre Captae › Gestionar dispositivos › Añadir equipo",
   "或者在手机上输入配对码": "O escribe el código de vinculación en tu teléfono",
   "配对码": "Código de vinculación",
   "配对码输错 5 次，已经作废。二维码还能用，也可以换一个": "El código de vinculación se escribió mal 5 veces y ya no es válido. El código QR sigue funcionando, o puedes generar uno nuevo",

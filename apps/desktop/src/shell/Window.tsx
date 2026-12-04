@@ -27,6 +27,7 @@ import { TitleBar } from "./WindowControls";
 // D2 网页版：没有窗口按钮和红绿灯；连不上服务器的说明；拖文件进来是上传（web/）
 import { WEB } from "@/web/env";
 import { WebOffline } from "@/web/MainParts";
+import { setWebSettingsAt } from "@/web/server";
 import { UploadTray, useWebDrop, WebDropZone } from "@/web/Upload";
 
 const narrowQuery = matchMedia("(max-width: 760px)");
@@ -82,6 +83,14 @@ export function Window() {
     };
     addEventListener("keydown", f);
     return () => removeEventListener("keydown", f);
+  }, []);
+
+  // 网页版：首次设置的「好了」那一页点「现在去配」进来（/?open=phone）：打开设置、滚到「手机」那一组，再把这个参数从地址里去掉
+  useEffect(() => {
+    if (!WEB || new URLSearchParams(location.search).get("open") !== "phone") return;
+    history.replaceState(null, "", location.pathname + location.hash);
+    setWebSettingsAt("phone");
+    openDialog("settings");
   }, []);
 
   // 剪贴板提示：复制了视频链接、1 分钟内把 Captae 拿到前面时后端发 clipboard 事件（复制那一刻什么都不弹，见 src-tauri/src/clip_ask.rs）。
