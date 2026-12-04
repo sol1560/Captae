@@ -15,6 +15,7 @@
 //! - **访问密码**：`CAPTAE_ALLOW_PASSWORD=1` 才有，argon2id，至少 12 位。没有恢复码；忘了用 `CAPTAE_RESET_LOGIN` 重来。
 //! - **会话**：Cookie `captae_session`，HttpOnly、SameSite=Strict、30 天，对外地址是 https 时加 Secure。
 //! - **设备令牌**：主人在页面上点「允许」以后发给浏览器插件，只能调 `/ext/v1/*` 那几个地址（见 `ext.rs`）。
+//!   批准页和插件面板两边显示同一个配对码（[`crate::ext::pair_code`]，从挑战值算的），主人核对一样了再点；点了「不允许」插件那头马上知道。
 
 use crate::config::{normalize_code, Config, Reset};
 use crate::limit::{Gate, Limiter};
@@ -43,8 +44,8 @@ pub const CLAIM_MAX_WRONG: u32 = 10;
 pub const RECOVERY_COUNT: usize = 8;
 pub const PASSWORD_MIN: usize = 12;
 const PASSWORD_MAX: usize = 256;
-/// 插件来连接：主人点了「允许」以后，插件多久之内要来取令牌
-const GRANT_TTL: Duration = Duration::from_secs(600);
+/// 插件来连接：主人点了「允许」以后，插件多久之内要来取令牌（秒）。实际用的是 `Config::ext_grant_secs`，测试里会调短
+pub const GRANT_SECS: u64 = 600;
 /// 会话、设备的「上次用」多久往库里记一次
 const TOUCH_EVERY: i64 = 60;
 /// 认领码、恢复码用的字母表：去掉了容易看错的 0 O 1 I
@@ -162,6 +163,8 @@ struct Inner {
     webauthn: HashMap<String, Option<Arc<Webauthn>>>,
     /// 等插件来取令牌的许可：挑战值（验证值的 SHA-256）→ 是哪个浏览器
     grants: HashMap<String, Grant>,
+    /// 主人点了「不允许」的挑战值 → 什么时候点的。插件来取令牌时告诉它一声，它就不用等到超时
+    denied: HashMap<String, Instant>,
 }
 
 pub struct Auth {
@@ -258,6 +261,7 @@ impl Auth {
                 login: HashMap::new(),
                 webauthn: HashMap::new(),
                 grants: HashMap::new(),
+                denied: HashMap::new(),
             }),
         };
         if let Some(r) = a.cfg.reset_login {
@@ -844,24 +848,60 @@ impl Auth {
 
     // ------------------------------------------------------------------ 设备令牌（浏览器插件）
 
+    /// 许可、拒绝留多久
+    fn grant_ttl(&self) -> Duration {
+        Duration::from_secs(self.cfg.ext_grant_secs)
+    }
+
+    /// 挑战值的样子对不对：验证值的 SHA-256（base64url，43 个字符）
+    pub fn challenge_ok(challenge: &str) -> bool {
+        challenge.len() == 43 && challenge.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    }
+
     /// 主人在页面上点了「允许」：记下这个挑战值，等插件拿着验证值来取令牌
     pub fn ext_approve(&self, challenge: &str, browser: &str, os: &str, version: &str) -> Res<()> {
-        // 挑战值是验证值的 SHA-256（base64url，43 个字符）
-        if challenge.len() != 43 || !challenge.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        if !Self::challenge_ok(challenge) {
             return Err(Deny::new(400, "BAD_REQUEST", tr!("请求的格式不对")));
         }
         let clean = |s: &str| -> String { s.chars().filter(|c| !c.is_control()).take(40).collect() };
+        let ttl = self.grant_ttl();
         let mut g = self.inner.lock().unwrap();
-        g.grants.retain(|_, x| x.at.elapsed() < GRANT_TTL);
+        g.grants.retain(|_, x| x.at.elapsed() < ttl);
+        g.denied.remove(challenge);
         g.grants.insert(challenge.to_string(), Grant { browser: clean(browser), os: clean(os), version: clean(version), at: Instant::now() });
         Ok(())
     }
 
-    /// 插件拿验证值来取令牌：主人允许过（挑战值对得上）就发一个，只发这一次。回 `{token, id, scope}`
-    pub fn ext_token(&self, verifier: &str) -> Option<Value> {
+    /// 主人在页面上点了「不允许」：之前要是点过「允许」也收回；插件来取令牌时回「被拒绝了」
+    pub fn ext_deny(&self, challenge: &str) -> Res<()> {
+        if !Self::challenge_ok(challenge) {
+            return Err(Deny::new(400, "BAD_REQUEST", tr!("请求的格式不对")));
+        }
+        let ttl = self.grant_ttl();
+        let mut g = self.inner.lock().unwrap();
+        g.grants.remove(challenge);
+        g.denied.retain(|_, at| at.elapsed() < ttl);
+        // 登录着的主人才点得到这里，条数本来有限；还是封个顶，免得一直攒
+        if g.denied.len() >= 256 {
+            g.denied.clear();
+        }
+        g.denied.insert(challenge.to_string(), Instant::now());
+        Ok(())
+    }
+
+    /// 插件拿验证值来取令牌：主人允许过（挑战值对得上）就发一个，只发这一次。回 `{token, id, scope}`。
+    /// 取不到时说是哪一种：`DENIED` 主人点了「不允许」（只说这一次）；`PENDING` 主人还没点、过期了、已经取过了
+    pub fn ext_token(&self, verifier: &str) -> Result<Value, &'static str> {
         use base64::Engine;
         let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
-        let grant = self.inner.lock().unwrap().grants.remove(&challenge).filter(|x| x.at.elapsed() < GRANT_TTL)?;
+        let ttl = self.grant_ttl();
+        let grant = {
+            let mut g = self.inner.lock().unwrap();
+            if g.denied.remove(&challenge).is_some_and(|at| at.elapsed() < ttl) {
+                return Err("DENIED");
+            }
+            g.grants.remove(&challenge).filter(|x| x.at.elapsed() < ttl).ok_or("PENDING")?
+        };
         let token = format!("cpd_{}", random_token());
         let d = Device { id: hex::encode(random_bytes::<6>()), scope: "extension".into(), browser: grant.browser, os: grant.os, version: grant.version, added_at: now_ms(), last_seen: None };
         let h = sha(&token);
@@ -869,11 +909,14 @@ impl Auth {
             db.execute("INSERT INTO server_devices(id, hash, scope, name, browser, os, version, created_at, last_seen) VALUES (?1, ?2, ?3, '', ?4, ?5, ?6, ?7, NULL)", params![d.id, h, d.scope, d.browser, d.os, d.version, d.added_at])?;
             Ok(())
         })
-        .ok()?;
+        .map_err(|e| {
+            tracing::error!("设备令牌没存下：{e:#}");
+            "PENDING"
+        })?;
         tracing::info!("给浏览器插件发了一个设备令牌（{} / {}）", d.browser, d.os);
         let out = json!({"token": token, "id": d.id, "scope": d.scope});
         self.inner.lock().unwrap().devices.insert(h, d);
-        Some(out)
+        Ok(out)
     }
 
     /// 请求带的设备令牌（`Authorization: Bearer …`）对应的设备

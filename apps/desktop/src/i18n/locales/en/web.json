@@ -312,5 +312,14 @@
   "通行密钥只在现在这个域名下能用。把 workers.dev 的地址换成自己的域名以后，先用恢复码登录，再在新域名下加一把。": "Passkeys only work on the current domain. After you switch from the workers.dev address to your own domain, sign in with a recovery code first, then add a passkey on the new domain.",
   "正在传到对象存储": "Uploading to object storage",
   "把「{name}」传到对象存储": "Uploading “{name}” to object storage",
-  "已经在素材库里，正在传到对象存储": "In the Library, uploading to object storage"
+  "已经在素材库里，正在传到对象存储": "In the Library, uploading to object storage",
+  "用访问密码登录": "Sign in with the access password",
+  "这个地址下还没有设过通行密钥。登录以后可以在「设置 › 通行密钥」里加一把。": "No passkey has been set up at this address yet. After signing in, you can add one in “Settings › Passkeys”.",
+  "这个连接请求不完整": "This connection request is incomplete",
+  "这一页要从 Captae 插件里打开。回到插件面板，再点一次「连接」。": "This page has to be opened from the Captae extension. Go back to the extension panel and click “Connect” again.",
+  "没有连接任何浏览器": "No browser was connected",
+  "这个网址里缺了插件带来的那一段，不是从插件里打开的，或者被截断了": "The part of the address that the extension adds is missing: the page wasn’t opened from the extension, or the address was cut off",
+  "{browser} 里的 Captae 插件想连到这台服务器。只在你自己刚从插件里发起连接的时候点「允许」。": "The Captae extension in {browser} wants to connect to this server. Only click “Allow” if you just started this connection from the extension yourself.",
+  "配对码": "Pairing code",
+  "和插件面板上显示的一样才点「允许」。不一样，或者这一页不是你自己从插件里打开的，点「不允许」": "Click “Allow” only if this matches the code in the extension panel. If it doesn’t, or you didn’t open this page from the extension yourself, click “Don’t allow”"
 }

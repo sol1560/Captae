@@ -893,6 +893,86 @@ async fn device_tokens_are_scoped_and_revocable() {
     assert_eq!(ext.send("POST", "/ext/v1/add", Some(json!({"url": "https://example.com/a.mp4"})), auth_h).await.status, 401);
 }
 
+/// 1.0 第 3 阶段 D：配对码、主人点「不允许」、许可过期、插件对自己加的任务做动作
+#[tokio::test]
+async fn pairing_code_deny_expiry_and_job_actions() {
+    use base64::Engine;
+    use sha2::Digest;
+    // 许可只留 1 秒（正式的是 10 分钟）
+    let t = start_at(tempfile::tempdir().unwrap(), PW, |c| c.ext_grant_secs = 1).await;
+    let owner = t.owner().await;
+    let ext = t.client();
+    let pair = |n: u8| {
+        let verifier = (n as char).to_string().repeat(43);
+        let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(verifier.as_bytes()));
+        (verifier, challenge)
+    };
+    let approve = |c: &str| json!({"challenge": c, "browser": "Chrome", "os": "Mac", "version": "1.0.0"});
+
+    // 配对码：登录过才问得到；同一个挑战值每次一样、和插件自己算的一样；挑战值的样子不对不给
+    let (v1, c1) = pair(b'a');
+    assert_eq!(t.client().cmd("ext_pair", json!({"challenge": c1})).await.status, 401);
+    let code = owner.cmd("ext_pair", json!({"challenge": c1})).await.ok()["code"].as_str().unwrap().to_string();
+    assert_eq!(code, crate::ext::pair_code(&c1));
+    assert_eq!(owner.cmd("ext_pair", json!({"challenge": c1})).await.ok()["code"], code);
+    assert_ne!(owner.cmd("ext_pair", json!({"challenge": pair(b'b').1})).await.ok()["code"], code);
+    assert_eq!(owner.cmd("ext_pair", json!({"challenge": "short"})).await.status, 400);
+    assert_eq!(owner.cmd("ext_pair", json!({})).await.status, 400);
+
+    // 主人点了「不允许」：插件来取时是 403 DENIED（只说一次），之后和没点过一样
+    assert_eq!(t.client().cmd("ext_deny", json!({"challenge": c1})).await.status, 401);
+    assert_eq!(owner.cmd("ext_deny", json!({"challenge": "short"})).await.status, 400);
+    owner.cmd("ext_deny", json!({"challenge": c1})).await.ok();
+    let r = ext.post("/ext/v1/token", json!({"verifier": v1})).await;
+    assert_eq!((r.status, r.json()), (403, json!("DENIED")));
+    assert_eq!(r.header("cache-control"), "no-store");
+    let r = ext.post("/ext/v1/token", json!({"verifier": v1})).await;
+    assert_eq!((r.status, r.json()), (401, json!("PENDING")));
+
+    // 先点了「允许」又点「不允许」：许可收回，取不到
+    let (v2, c2) = pair(b'c');
+    owner.cmd("ext_approve", approve(&c2)).await.ok();
+    owner.cmd("ext_deny", json!({"challenge": c2})).await.ok();
+    assert_eq!(ext.post("/ext/v1/token", json!({"verifier": v2})).await.status, 403);
+    assert_eq!(ext.post("/ext/v1/token", json!({"verifier": v2})).await.status, 401);
+    // 点了「不允许」以后改主意再点「允许」：照常取得到
+    owner.cmd("ext_deny", json!({"challenge": c2})).await.ok();
+    owner.cmd("ext_approve", approve(&c2)).await.ok();
+    let token = ext.post("/ext/v1/token", json!({"verifier": v2})).await.ok()["token"].as_str().unwrap().to_string();
+
+    // 许可过期：主人点了「允许」，插件没在期限内来取，过了就取不到（拒绝的记号也一样会过期）
+    let (v3, c3) = pair(b'd');
+    let (v4, c4) = pair(b'e');
+    owner.cmd("ext_approve", approve(&c3)).await.ok();
+    owner.cmd("ext_deny", json!({"challenge": c4})).await.ok();
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let r = ext.post("/ext/v1/token", json!({"verifier": v3})).await;
+    assert_eq!((r.status, r.json()), (401, json!("PENDING")));
+    assert_eq!(ext.post("/ext/v1/token", json!({"verifier": v4})).await.status, 401);
+    assert_eq!(owner.cmd("ext_devices", json!({})).await.ok().as_array().unwrap().len(), 1, "过期的、被拒的都没有发出令牌");
+
+    // 对任务做动作：只认取消、停止并保存、移除，只能动插件自己加的
+    let bearer = format!("Bearer {token}");
+    let auth_h: &[(&str, &str)] = &[("authorization", &bearer)];
+    let job = ext.send("POST", "/ext/v1/add", Some(json!({"url": "http://127.0.0.1:9/a.mp4"})), auth_h).await.ok();
+    let id = job["id"].as_u64().unwrap();
+    let mine = t.srv.core.add(captae_core::AddRequest { url: "http://127.0.0.1:9/b.mp4".into(), origin: Some("ui".into()), ..Default::default() }).unwrap().id;
+    assert_eq!(ext.post("/ext/v1/job", json!({"id": id, "action": "cancel"})).await.status, 401, "要带令牌");
+    for bad in [json!({"id": id, "action": "pause"}), json!({"id": id, "action": "retry"}), json!({"id": id}), json!({"action": "cancel"})] {
+        assert_eq!(ext.send("POST", "/ext/v1/job", Some(bad.clone()), auth_h).await.status, 400, "{bad}");
+    }
+    assert_eq!(ext.send("POST", "/ext/v1/job", Some(json!({"id": mine, "action": "cancel"})), auth_h).await.status, 404, "主人在网页上加的任务插件动不了");
+    assert_eq!(ext.send("POST", "/ext/v1/job", Some(json!({"id": 987654, "action": "cancel"})), auth_h).await.status, 404);
+    assert!(t.srv.core.job(mine).is_some());
+    ext.send("POST", "/ext/v1/job", Some(json!({"id": id, "action": "cancel"})), auth_h).await.ok();
+    assert!(t.srv.core.job(id).is_none(), "取消以后任务不在了");
+    assert_eq!(ext.send("POST", "/ext/v1/jobs", Some(json!({"ids": [id, mine]})), auth_h).await.ok(), json!([]), "主人加的任务插件也看不到");
+    // 吊销以后这个入口也不能用
+    let did = owner.cmd("ext_devices", json!({})).await.ok()[0]["id"].as_str().unwrap().to_string();
+    owner.cmd("ext_revoke", json!({"id": did})).await.ok();
+    assert_eq!(ext.send("POST", "/ext/v1/job", Some(json!({"id": mine, "action": "cancel"})), auth_h).await.status, 401);
+}
+
 // ------------------------------------------------------------------ cookies
 
 const COOKIES_TXT: &str = "# Netscape HTTP Cookie File\n\n.youtube.com\tTRUE\t/\tTRUE\t1893456000\tSAPISID\tSECRET-yt-7f3a91\n#HttpOnly_.bilibili.com\tTRUE\t/\tFALSE\t1800000000\tSESSDATA\tSECRET-bili-52c8e0\nwww.example.org\tFALSE\t/\tFALSE\t0\tsid\tSECRET-ex-0b6d44\n";

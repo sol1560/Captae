@@ -4,23 +4,24 @@
 // 通行密钥用不了的地址（验证 S3 第 4 节）：用局域网 IP 打开时浏览器里通行密钥的接口干脆不存在，也没有一句能引用的报错，
 // 所以页面自己先看是不是安全环境（env.ts 的 passkeyEnv）再决定画哪一页；127.0.0.1 是另一种，换成 localhost 就行。
 import { Album02Icon, ArrowRight02Icon, BrowserIcon, Download04Icon, FingerPrintIcon, RefreshIcon, SquareLock02Icon } from "@hugeicons/core-free-icons";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { TextField } from "@/components/ui/text-field";
 import { t } from "@/i18n";
 import { Icon } from "@/parts";
-import { serverHost, serverOrigin, WEB_ST } from "../env";
-import { approveExtension, connecting, fmtRecovery, loginPage, loginPasskey, loginSecret, RECOVERY_LEN, setupPassword, STILL, type LoginResult } from "./api";
+import { deployDoc } from "../docs";
+import { passkeyEnv, serverHost, serverOrigin, WEB_ST } from "../env";
+import { approveExtension, connecting, denyExtension, fmtRecovery, loginPage, loginPasskey, loginSecret, pairCode, RECOVERY_LEN, serverState, setupPassword, STILL, type LoginResult } from "./api";
 import type { Go } from "./index";
 import { WEB_ART } from "./scenes";
 import { CopyButton } from "../CopyButton";
 import { Note, Points, Shell, StatusRow } from "./Shell";
 
-/** 部署文档里讲 https 的三节（文档 1.0 发版前写，这里先把位置定下来） */
+/** 部署文档里讲 https 的三节（docs/DEPLOY.md 2.1；按界面语言指到中文或英文那份，见 ../docs.ts）。画的时候才算 */
 const DOCS = {
-  proxy: "https://github.com/sol1560/Captae/blob/main/docs/DEPLOY.md#reverse-proxy",
-  tunnel: "https://github.com/sol1560/Captae/blob/main/docs/DEPLOY.md#cloudflare-tunnel",
-  tailscale: "https://github.com/sol1560/Captae/blob/main/docs/DEPLOY.md#tailscale",
+  proxy: () => deployDoc("reverse-proxy"),
+  tunnel: () => deployDoc("cloudflare-tunnel"),
+  tailscale: () => deployDoc("tailscale"),
 };
 
 const Doc = ({ href, children }: { href: string; children: string }) => (
@@ -50,9 +51,17 @@ export function Login({ go }: { go: Go }) {
       lead={t("用你设过的通行密钥登录。")}
       onSubmit={login}
       back={
-        <button type="button" className="cp-link wb-alt" onClick={() => go("login-recovery")}>
-          {t("用恢复码登录")}
-        </button>
+        // 开着访问密码而且设过的服务器：通行密钥之外多一条路（没带设过通行密钥的那台设备时用；1.0 第 3 阶段 D）
+        <span className="wb-alts">
+          <button type="button" className="cp-link wb-alt" onClick={() => go("login-recovery")}>
+            {t("用恢复码登录")}
+          </button>
+          {serverState().hasPassword && (
+            <button type="button" className="cp-link wb-alt" onClick={() => go("password-login")}>
+              {t("用访问密码登录")}
+            </button>
+          )}
+        </span>
       }
       next={
         <Button type="submit" className="cp-pill cp-ob-next" loading={st === "wait"}>
@@ -168,15 +177,15 @@ export function Insecure() {
           <p>{t("之后用 https 的地址打开，就能照常设通行密钥。三种做法挑一种：")}</p>
           <ul>
             <li>
-              <Doc href={DOCS.proxy}>{t("反向代理")}</Doc>
+              <Doc href={DOCS.proxy()}>{t("反向代理")}</Doc>
               {t("已经有域名和证书的话，最直接")}
             </li>
             <li>
-              <Doc href={DOCS.tunnel}>Cloudflare Tunnel</Doc>
+              <Doc href={DOCS.tunnel()}>Cloudflare Tunnel</Doc>
               {t("免费，不用在路由器上开端口")}
             </li>
             <li>
-              <Doc href={DOCS.tailscale}>Tailscale</Doc>
+              <Doc href={DOCS.tailscale()}>Tailscale</Doc>
               {t("只有你自己的设备连得上")}
             </li>
           </ul>
@@ -321,12 +330,21 @@ export function PasswordLogin({ go }: { go: Go }) {
     if (x.ok) go("main");
     else setR(x);
   };
+  // 这个地址下通行密钥也能用（是从通行密钥那一页点「用访问密码登录」过来的）：给「返回」
+  const alt = loginPage() === "login";
   return (
     <Shell
       art={WEB_ART.login}
       title={t("登录 Captae")}
       lead={t("输入这台服务器的访问密码。")}
       onSubmit={submit}
+      back={
+        alt ? (
+          <Button type="button" variant="secondary" className="cp-pill" onClick={() => go("login")}>
+            {t("返回")}
+          </Button>
+        ) : undefined
+      }
       next={
         <Button type="submit" className="cp-pill cp-ob-next" disabled={!v} loading={busy}>
           {t("登录")}
@@ -348,27 +366,52 @@ export function PasswordLogin({ go }: { go: Go }) {
           }}
         />
       </div>
-      <Note>{t("这个地址没有加密（http）。配上 https 以后可以换成通行密钥。")}</Note>
+      {/* 注脚：没加密的地址说明密码是明文传的；加密的地址、又有通行密钥时不用说这一句 */}
+      {passkeyEnv() !== "ok" || !location.protocol.startsWith("https") ? (
+        !alt && <Note>{t("这个地址没有加密（http）。配上 https 以后可以换成通行密钥。")}</Note>
+      ) : (
+        !alt && <Note>{t("这个地址下还没有设过通行密钥。登录以后可以在「设置 › 通行密钥」里加一把。")}</Note>
+      )}
     </Shell>
   );
 }
 
 /* ---------------- X1-approve 浏览器插件来连接 ---------------- */
 
-/** 插件里填了这台服务器的地址以后跳到这一页（已经用通行密钥登录过）：问一句让不让它连 */
+/** 插件里填了这台服务器的地址以后跳到这一页（已经登录过）：问一句让不让它连。
+ *  这个网址谁都能拼一个发给主人（带着他自己的挑战值），所以页面上显示一个配对码，和主人自己的插件面板上那个一样才点「允许」（服务器 ext.rs 的说明） */
 export function Approve() {
-  const [st, setSt] = useState<"ask" | "ok" | "no">(WEB_ST === "done" ? "ok" : "ask");
+  const [st, setSt] = useState<"ask" | "ok" | "no">(WEB_ST === "done" ? "ok" : WEB_ST === "denied" ? "no" : "ask");
   const x = connecting();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  // 配对码：undefined 还没问到；null 这个链接不对（没有挑战值、被截断了）
+  const [code, setCode] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    void pairCode().then((c) => live && setCode(c));
+    return () => {
+      live = false;
+    };
+  }, []);
   const allow = async () => {
-    if (busy) return;
+    if (busy || !code) return;
     setBusy(true);
     const r = await approveExtension();
     setBusy(false);
     if (r.ok) setSt("ok");
     else setErr(r.message);
   };
+  const deny = () => {
+    void denyExtension();
+    setSt("no");
+  };
+  if (code === null)
+    return (
+      <Shell art={WEB_ART.extension} title={t("这个连接请求不完整")} lead={t("这一页要从 Captae 插件里打开。回到插件面板，再点一次「连接」。")}>
+        <StatusRow icon={BrowserIcon} title={t("没有连接任何浏览器")} tone="warn" sub={t("这个网址里缺了插件带来的那一段，不是从插件里打开的，或者被截断了")} />
+      </Shell>
+    );
   if (st !== "ask")
     return (
       <Shell art={WEB_ART.extension} title={st === "ok" ? t("插件连上了") : t("没有让它连接")} lead={st === "ok" ? t("可以关掉这个标签页，回到刚才的网页接着用。") : t("可以关掉这个标签页。想连的话，在插件里再点一次「连接」。")}>
@@ -384,15 +427,15 @@ export function Approve() {
     <Shell
       art={WEB_ART.extension}
       title={t("让这个浏览器的插件连接吗？")}
-      lead={t("{browser} 里的 Captae 插件想连到这台服务器。地址是你刚才自己在插件里填的，就点「允许」。", { browser: x.browser })}
+      lead={t("{browser} 里的 Captae 插件想连到这台服务器。只在你自己刚从插件里发起连接的时候点「允许」。", { browser: x.browser })}
       onSubmit={allow}
       back={
-        <Button type="button" variant="secondary" className="cp-pill" onClick={() => setSt("no")}>
+        <Button type="button" variant="secondary" className="cp-pill" onClick={deny}>
           {t("不允许")}
         </Button>
       }
       next={
-        <Button type="submit" className="cp-pill cp-ob-next" loading={busy}>
+        <Button type="submit" className="cp-pill cp-ob-next" loading={busy} disabled={!code}>
           {t("允许")}
         </Button>
       }
@@ -410,6 +453,16 @@ export function Approve() {
         tone={err ? "err" : undefined}
         sub={err || t("Captae 插件 {version} · 连到 {origin}", { version: x.version, origin: serverOrigin() })}
       />
+      {/* 配对码：和插件面板上的核对。别人发来的链接、自己没有发起的连接，插件面板上没有这个码 */}
+      <div className="wb-pair" role="group" aria-label={t("配对码")}>
+        <span>
+          <b>{t("配对码")}</b>
+          <small>{t("和插件面板上显示的一样才点「允许」。不一样，或者这一页不是你自己从插件里打开的，点「不允许」")}</small>
+        </span>
+        <code className="mono num" aria-live="polite">
+          {code ?? "··· ···"}
+        </code>
+      </div>
     </Shell>
   );
 }

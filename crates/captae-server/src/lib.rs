@@ -245,6 +245,7 @@ impl Srv {
             .route("/ext/v1/me", get(ext::me))
             .route("/ext/v1/add", post(ext::add))
             .route("/ext/v1/jobs", post(ext::jobs))
+            .route("/ext/v1/job", post(ext::job))
             .route("/ext/v1/downloaded", post(ext::downloaded))
             .route("/ext/v1/cookies", post(ext::cookies))
             .route("/internal/busy", get(internal_busy))
@@ -281,6 +282,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("GET", "/ext/v1/me"),
     ("POST", "/ext/v1/add"),
     ("POST", "/ext/v1/jobs"),
+    ("POST", "/ext/v1/job"),
     ("POST", "/ext/v1/downloaded"),
     ("POST", "/ext/v1/cookies"),
     ("GET", "/events"),

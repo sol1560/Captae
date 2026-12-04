@@ -29,6 +29,7 @@ import { SetAiModel, SetLanguage, SetRow as Row, SetWhisper } from "@/dialogs/Se
 import { EngineCard } from "@/dialogs/SettingsEngine";
 import { Phones } from "@/dialogs/SettingsPhones";
 import { openDialog } from "@/shell/actions";
+import { deployDoc } from "./docs";
 import { MOCK, webParam } from "./env";
 import { createCredential, deviceName, maskProxy, placed, type ProxyResult } from "./first/api";
 import { CopyButton } from "./CopyButton";
@@ -161,8 +162,8 @@ export function WebSettingsBody({ s, open }: { s: Settings; open: boolean }) {
 
 /* ---------------- 字幕：语音转文字（默认镜像不带） ---------------- */
 
-/** 部署说明里讲镜像变体的那一节（文档还没写，位置先定在这里） */
-const DOC_WHISPER = "https://github.com/sol1560/Captae/blob/main/docs/DEPLOY.md#speech-to-text";
+/** 部署说明里讲镜像变体的那一节（docs/DEPLOY.md 第 6 节；按界面语言指到中文或英文那份，见 ./docs.ts） */
+const DOC_WHISPER = () => deployDoc("speech-to-text");
 
 function Speech() {
   const s = useServer();
@@ -176,7 +177,7 @@ function Speech() {
           <SetWhisper />
         ) : (
           <Row title={t("这台服务器没装语音转文字")} sub={t("默认的镜像不带它（要多装一套 Python，镜像会大不少）。换成带语音转文字的镜像重新部署一次就有，素材和设置都不动。网站自带的字幕不受影响")}>
-            <Button variant="secondary" size="sm" className="cp-pill" iconRight={<Icon icon={ArrowUpRight01Icon} size={14} />} onClick={() => openUrl(DOC_WHISPER).catch(() => undefined)}>
+            <Button variant="secondary" size="sm" className="cp-pill" iconRight={<Icon icon={ArrowUpRight01Icon} size={14} />} onClick={() => openUrl(DOC_WHISPER()).catch(() => undefined)}>
               {t("怎么换")}
             </Button>
           </Row>
