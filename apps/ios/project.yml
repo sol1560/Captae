@@ -124,7 +124,11 @@ targets:
         # 1.0：放开横屏，加 iPad（四个方向都支持，才能进多窗口和台前调度）。iPhone Duo 的内屏不理会这里声明的方向
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
-        ITSAppUsesNonExemptEncryption: false
+        # 出口合规（ITSAppUsesNonExemptEncryption）故意不写在这里。照实际情况：Rust 核心自己带着一套 TLS（rustls + ring）和配对用的 SPAKE2，
+        # 都是标准算法，但不是 Apple 系统里的那一套。Apple 的表（App Store Connect 帮助「Export compliance documentation for encryption」）里这属于
+        # 「industry standard algorithm, not provided within the Apple operating system」：在法国的 App Store 上架要交法国的加密申报，别的地区不用交文件。
+        # 写 false 等于声明「不用交任何文件」，只在不上法国区时才成立，所以先不写：每次上传时 App Store Connect 会问一遍，照当时的上架地区答。
+        # 定下来以后（不上法国区 → false；交了申报拿到编号 → true 加 ITSEncryptionExportComplianceCode）再写回来。docs/DESIGN.md 18.10。
         # 下载进度的 Live Activity（CaptaeLive 扩展画，App 更新）
         NSSupportsLiveActivities: true
         # 字体：Geist / Geist Mono（OFL 1.1，Vercel 官方 release v1.9.2 的静态字重）；中文交给系统苹方
@@ -137,7 +141,8 @@ targets:
           - GeistMono-Medium.ttf
           - GeistMono-SemiBold.ttf
         # 配对：扫电脑上的二维码；同一个 Wi-Fi 里找电脑（计划 5.3「系统权限」）
-        NSCameraUsageDescription: 扫电脑上 Captae「设置 › 手机」里的二维码，和电脑配对。
+        # 这三句权限说明的英文在 Captae/Resources/InfoPlist.xcstrings（键就是这里的键名），改了这里的中文要一起改那边
+        NSCameraUsageDescription: 扫电脑上 Captae「设置 › 手机」里的二维码，或者你自己的 Captae 服务器网页上的二维码，用来配对。
         NSLocalNetworkUsageDescription: 在同一个 Wi-Fi 里找到你电脑上的 Captae，把下载交给它、看它的素材库。
         NSBonjourServices: [_captae._tcp]
         # 保存（计划 5.4）：视频、图片存进相册只要「添加」权限；声音存「文件」› Captae（App 的 Documents 在「文件」里能看到）
