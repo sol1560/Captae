@@ -13,6 +13,9 @@
 为什么要 8 种都齐：系统语言在这 8 种里时 App 整个按那种语言跑，缺的条目显示的是键（简体中文），
 不会退回英文；一种都不在时系统用开发语言（project.yml 的 developmentLanguage，英文）。docs/DESIGN.md 18.10。
 """
+# Xcode 编 Release 时用系统自带的 /usr/bin/python3 跑这个脚本（3.9）：类型标注里的 `str | None` 要靠这一行才不出错
+from __future__ import annotations
+
 import json
 import pathlib
 import re

@@ -127,9 +127,15 @@ targets:
           - $(SRCROOT)/Captae/Resources/InfoPlist.xcstrings
         script: |
           [ "$CONFIGURATION" = Release ] || exit 0
-          out="$(/usr/bin/python3 "${SRCROOT}/scripts/check-strings.py" 2>&1)" && exit 0
+          out="$(/usr/bin/python3 "${SRCROOT}/scripts/check-strings.py" 2>&1)"; rc=$?
+          [ $rc -eq 0 ] && exit 0
           echo "$out" | tail -40
-          echo "error: 文字表没翻齐或者有对不上的（上面是最后 40 条）。运行 python3 apps/ios/scripts/check-strings.py 看全部，补齐以后再编 Release"
+          # 退出码 1 是文字表有问题；别的是脚本自己没跑起来（比如系统的 python3 太旧），两种分开说
+          if [ $rc -eq 1 ]; then
+            echo "error: 文字表没翻齐或者有对不上的（上面是最后 40 条）。运行 python3 apps/ios/scripts/check-strings.py 看全部，补齐以后再编 Release"
+          else
+            echo "error: 检查文字表的脚本没跑起来（退出码 $rc，上面是它的输出）：apps/ios/scripts/check-strings.py"
+          fi
           exit 1
     entitlements:
       path: Captae/Captae.entitlements
