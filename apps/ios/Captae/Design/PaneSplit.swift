@@ -137,8 +137,9 @@ struct PaneSplit<Primary: View, Secondary: View>: View {
     // 半折时右格让开折痕：等铰链停住以后一次换过去，带过渡（MOTION 的状态互换配方）；减少动态效果时直接到位
     .animation(reduce ? nil : Motion.swap, value: plan)
     // 窄的时候详情盖上来、收回去：从出去的那一侧进来，原路回去（进出同一条路，手势往哪滑它就是从哪来的）。
-    // 减少动态效果时不位移，只淡入淡出 150ms（MOTION 1.5）。并排时照旧：右格里换内容是状态互换
-    .animation(single ? (reduce ? Motion.exit : Motion.page) : (reduce ? nil : Motion.swap), value: showsSecondary)
+    // 减少动态效果时不位移，只淡入淡出 150ms（MOTION 1.5）。并排时照旧：右格里从「选一条素材」换成内容是交叉淡化，
+    // 只有透明度，减少动态效果时也留着（原来是直接换）
+    .animation(single ? (reduce ? Motion.exit : Motion.page) : Motion.swap, value: showsSecondary)
   }
 
   // MARK: 从边缘滑回去（跟手 → 松手）

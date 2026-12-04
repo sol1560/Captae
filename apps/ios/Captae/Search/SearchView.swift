@@ -271,7 +271,8 @@ private struct SearchResults: View {
             }
             .contentShape(.rect)
           }
-          .buttonStyle(.cardPress)
+          // 小图按下缩到 .97（桌面端搜索结果里的小图同一个数，MOTION j）
+          .buttonStyle(.press)
           .accessibilityLabel(Text("\(h.asset.title)，\(Fmt.clock(h.time))"))
         }
       }

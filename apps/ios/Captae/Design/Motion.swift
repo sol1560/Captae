@@ -31,6 +31,21 @@ enum Motion {
   #endif
   /// 进度条：匀速，时长等于核心推进度的间隔（手机上每 250ms 一次，MOTION c5），看起来一直在往前走
   static let progress = Animation.linear(duration: 0.25)
+  /// 拖链接进来的提示出现：150ms ease-out-quint（MOTION n，和桌面端拖进窗口同一组数）
+  static let dropIn = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.15)
+  /// 拖走、松手时收起：120ms
+  static let dropOut = Animation.timingCurve(0.23, 1, 0.32, 1, duration: 0.12)
+  /// 环境光换颜色（读取时的流光读到封面以后）：400ms ease。颜色这类变化用 ease 不用对称的 easeInOut（MOTION 1.1）；
+  /// 比别处的 120ms 长：是铺在卡片后面的一大片淡色，不是可点的东西，慢慢换过去才不抢眼（BRIEF 2.6）
+  static let ambientTint = Animation.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.4)
+}
+
+extension View {
+  /// 只在 `on` 时挂上这个动画；不挂的时候什么都不加（写成 `.animation(nil, value:)` 的话会把外面挂的动画也挡掉）
+  @ViewBuilder
+  func animation(_ animation: Animation, value: some Equatable, when on: Bool) -> some View {
+    if on { self.animation(animation, value: value) } else { self }
+  }
 }
 
 /// 模糊（给转场用：两态之间加一点模糊，遮住交叉淡化的缝，课程 01/09「Use blur when nothing else works」）
@@ -55,6 +70,22 @@ extension AnyTransition {
     return .asymmetric(
       insertion: .opacity.combined(with: .offset(y: -8)),
       removal: AnyTransition.opacity.combined(with: .scale(scale: 0.95)).animation(Motion.exit))
+  }
+
+  /// 有竖栏时的玻璃输入卡（ComposerDock）：从下边上来、原路回去（进出同一条路，往下拖它就是往来的方向送）。
+  /// 进场跟外面的弹簧 0.3s；退场自己用 150ms（退场比进场短，MOTION 1.2「小面板滑入」）。减少动效时只淡入淡出
+  static func dockCard(reduce: Bool) -> AnyTransition {
+    if reduce { return .asymmetric(insertion: .opacity, removal: AnyTransition.opacity.animation(Motion.exit)) }
+    let slide = AnyTransition.move(edge: .bottom).combined(with: .opacity)
+    return .asymmetric(insertion: slide, removal: slide.animation(Motion.exit))
+  }
+
+  /// 浮在笔尖旁边的工具盘（Apple Pencil Pro 捏一下）：从它的下沿（笔尖那一侧）长出来，.96 起，跟外面的弹簧 0.3s；
+  /// 收起只淡出 150ms（退场比进场短、更简单）。减少动效时只淡入淡出
+  static func palette(reduce: Bool) -> AnyTransition {
+    let out = AnyTransition.opacity.animation(Motion.exit)
+    if reduce { return .asymmetric(insertion: .opacity, removal: out) }
+    return .asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)), removal: out)
   }
 
   /// 图标互换（c7）：先出后进，缩到 .5 + 4pt 模糊。减少动效时只淡入淡出
@@ -87,6 +118,17 @@ struct CircleButtonStyle: ButtonStyle {
 
 extension ButtonStyle where Self == CircleButtonStyle {
   static var circle: CircleButtonStyle { CircleButtonStyle() }
+}
+
+/// 自己画样子的普通按钮（胶囊、小块）：按下缩到 .97，别的不变（MOTION 1.2）
+struct PressButtonStyle: ButtonStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.modifier(PressScale(pressed: configuration.isPressed))
+  }
+}
+
+extension ButtonStyle where Self == PressButtonStyle {
+  static var press: PressButtonStyle { PressButtonStyle() }
 }
 
 /// 大块卡片（任务卡、素材卡）：按下缩到 .98（MOTION 1.2、j；审查第 15 条）。不改颜色、不变暗

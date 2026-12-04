@@ -61,15 +61,19 @@ struct DownloadRing: View {
   /// 0…1；nil = 没有任务在下
   var progress: Double?
 
+  @Environment(\.accessibilityReduceMotion) private var reduce
+  /// 画出来的值。和进度条同一条规矩（MOTION c5、1.5）：往前走匀速带过去；往回走（一个任务下完、总进度重算）、
+  /// 减少动态效果时直接到位，不倒着走一遍
+  @State private var shown: Double?
+
   var body: some View {
     ZStack {
       Circle().stroke(Palette.ink.opacity(0.14), lineWidth: 2.5)
       if let progress {
         Circle()
-          .trim(from: 0, to: max(0.02, progress))
+          .trim(from: 0, to: max(0.02, shown ?? progress))
           .stroke(Palette.accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
           .rotationEffect(.degrees(-90))
-          .animation(Motion.progress, value: progress)
       }
       Image(systemName: "plus")
         .font(.system(size: 13, weight: .semibold))
@@ -77,5 +81,15 @@ struct DownloadRing: View {
     }
     .frame(width: 27, height: 27)
     .padding(2)
+    .onChange(of: progress) { old, new in
+      // 没有任务了：下一次从新的值直接开始
+      guard let new, let old, !reduce, new >= old else {
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { shown = new }
+        return
+      }
+      withAnimation(Motion.progress) { shown = new }
+    }
   }
 }

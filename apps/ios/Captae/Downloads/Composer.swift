@@ -543,7 +543,7 @@ struct FlowLight: View {
       withAnimation(Motion.reveal) { shown = true }
       turning = true
     }
-    .animation(.easeInOut(duration: 0.4), value: tint)
+    .animation(Motion.ambientTint, value: tint)
     .allowsHitTesting(false)
     .accessibilityHidden(true)
   }

@@ -103,7 +103,7 @@ struct DownloadsView: View {
     JobCard(
       item: item, computer: computerName(item), server: isServer(item), pickSeconds: model.settings.pickSeconds,
       savedNote: item.placement == .phone ? model.savedNote(for: item.job) : nil,
-      still: model.isDemo
+      still: model.demoStill
     ) { model.perform($0, on: item) }
     // 并排时右格里正看着的那一条：描一圈强调色（强调色只用在选中上）
     .overlay {
@@ -246,8 +246,8 @@ private struct EmptyDownloads: View {
               } label: {
                 TryChip(label: t.label, icon: t.icon, site: t.site, url: t.url)
               }
-              // 这一轮不做动效（BRIEF 第 1 节），按下的反馈用系统 plain 样式自带的
-              .buttonStyle(.plain)
+              // 胶囊按下缩到 .97，和别的胶囊按钮一个样（MOTION 1.2）
+              .buttonStyle(.press)
               .accessibilityHint("填进输入框")
             }
           }
