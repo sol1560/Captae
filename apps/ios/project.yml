@@ -16,6 +16,12 @@ options:
     iOS: "26.0"
   developmentLanguage: zh-Hans
   createIntermediateGroups: true
+# 版本号（MARKETING_VERSION、CURRENT_PROJECT_VERSION）不写在这里：跟着仓库根 Cargo.toml 的 [workspace.package] version 走，
+# 由 scripts/mobile/version.sh 写成 target/mobile/CaptaeVersion.xcconfig（build-rust-ios.sh 每次顺手写一遍）。
+# 这个文件不入库，所以要先跑过 build-rust-ios.sh（或者 scripts/mobile/version.sh ios）再 xcodegen generate。
+configFiles:
+  Debug: ../../target/mobile/CaptaeVersion.xcconfig
+  Release: ../../target/mobile/CaptaeVersion.xcconfig
 settings:
   base:
     DEVELOPMENT_TEAM: ZA795Q8H86
@@ -25,8 +31,6 @@ settings:
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
     SWIFT_APPROACHABLE_CONCURRENCY: YES
     SWIFT_STRICT_CONCURRENCY: complete
-    MARKETING_VERSION: "0.3.0"
-    CURRENT_PROJECT_VERSION: "1"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
     # 编译时导出字符串字面量（.stringsdata），scripts/sync-strings.sh 用它更新 Localizable.xcstrings
@@ -57,6 +61,12 @@ targets:
           [ -f "$root/target/mobile/swift/captae_mobile.swift" ] || missing="$missing target/mobile/swift/captae_mobile.swift"
           if [ -n "$missing" ]; then
             echo "error: 缺少 Rust 核心的生成物：$missing。先在仓库根目录运行 scripts/mobile/build-rust-ios.sh，再 cd apps/ios && xcodegen generate"
+            exit 1
+          fi
+          # 版本号跟着仓库根 Cargo.toml 走：这次编译用的数（来自 target/mobile/CaptaeVersion.xcconfig）和 Cargo.toml 对不上就停下
+          want="$("$root/scripts/mobile/version.sh")" || exit 1
+          if [ "$MARKETING_VERSION" != "$want" ]; then
+            echo "error: App 的版本号是「$MARKETING_VERSION」，仓库根 Cargo.toml 里是「$want」。先运行 scripts/mobile/version.sh ios，再编一次"
             exit 1
           fi
     settings:

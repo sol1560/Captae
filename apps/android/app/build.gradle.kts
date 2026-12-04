@@ -9,6 +9,19 @@ val mobileOut = rootProject.layout.projectDirectory.dir("../../target/mobile")
 val coreJniLibs = mobileOut.dir("jniLibs")
 val coreKotlin = mobileOut.dir("kotlin")
 
+// 版本号只有一个出处：仓库根 Cargo.toml 的 [workspace.package] version（桌面端、命令行、服务器、iOS 都是它），发版时只改那一处。
+// versionCode = 主*10000 + 次*100 + 修订，再乘 10 加一位 ABI（1 = arm64-v8a，2 = x86_64）：按 ABI 分了包，
+// F-Droid 这类仓库要每个包的 versionCode 都不一样。0.5.0 → 5001 / 5002，1.0.0 → 100001 / 100002。
+// iOS 那头同一个数由 scripts/mobile/version.sh 写成 xcconfig。
+val captaeVersion: String = run {
+  val toml = providers.fileContents(rootProject.layout.projectDirectory.file("../../Cargo.toml")).asText.get()
+  val pkg = toml.substringAfter("[workspace.package]", "").substringBefore("\n[")
+  Regex("""(?m)^version\s*=\s*"(\d+\.\d+\.\d+)"""").find(pkg)?.groupValues?.get(1)
+    ?: throw GradleException("仓库根 Cargo.toml 的 [workspace.package] version 读不出来，或者不是 主.次.修订 三段数字")
+}
+val captaeVersionCode: Int = captaeVersion.split(".").map(String::toInt).let { (major, minor, patch) -> major * 10000 + minor * 100 + patch }
+val abiCodes = mapOf("arm64-v8a" to 1, "x86_64" to 2)
+
 android {
   namespace = "app.captae.app"
   compileSdk = 37
@@ -16,8 +29,8 @@ android {
     applicationId = "app.captae"
     minSdk = 26
     targetSdk = 36
-    versionCode = 1
-    versionName = "0.3.0"
+    versionCode = captaeVersionCode * 10
+    versionName = captaeVersion
   }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_17
@@ -46,6 +59,16 @@ android {
     getByName("main") {
       kotlin.directories.add(coreKotlin.asFile.path)
       jniLibs.directories.add(coreJniLibs.asFile.path)
+    }
+  }
+}
+
+// 每个 ABI 的包各有自己的 versionCode（见上面版本号那一段）
+androidComponents {
+  onVariants { variant ->
+    variant.outputs.forEach { output ->
+      val abi = output.filters.find { it.filterType == com.android.build.api.variant.FilterConfiguration.FilterType.ABI }?.identifier
+      output.versionCode.set(captaeVersionCode * 10 + (abiCodes[abi] ?: 0))
     }
   }
 }
