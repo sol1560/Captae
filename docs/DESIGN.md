@@ -13,7 +13,8 @@ crates/captae-core        核心库：Captae Engine（站点解析 sites/、各�
                           src/ops/ 是各个入口共用的操作和后台工作（第 16 节）
 crates/captae-cli         命令行 captae：MCP stdio、Native Messaging 宿主、probe / download / update / engine / status 等
 crates/captae-api         后端接口（只是库）：核心库上面的一份 HTTP + WebSocket 接口和入口权限表（第 16 节）
-crates/captae-server      服务器程序（自己部署的网页版）：登录、服务器才有的命令、上传、静态文件，建在 captae-api 上（第 17 节）；镜像在 deploy/docker/
+crates/captae-server      服务器程序（自己部署的网页版）：登录、服务器才有的命令、上传、静态文件，建在 captae-api 上（第 17 节）；镜像在 deploy/docker/，
+                          Cloudflare Containers 的部署在 deploy/cloudflare/（17.10）
 crates/captae-remote      让手机连接这台电脑：局域网服务、配对、给手机的接口，和手机端用的 Rust 客户端（接口见它的 CLIENT.md）
 crates/captae-mobile      手机端（iOS / Android）用的 UniFFI 绑定
 apps/desktop/src-tauri    桌面端的 Rust 外壳（Tauri 2）：窗口、登录窗口、各页面用的命令（封装，逻辑在核心库的 ops）、Captae 自己的更新（第 15 节）
@@ -1821,6 +1822,25 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
 | `CAPTAE_SUBS_EVERY_SECS` | 600 | 订阅多久看一遍到期的（最小 5，测试用） |
 | `CAPTAE_BROWSER` | 没有 | 无界面浏览器的路径（4.8，抖音的第三条路） |
 | `CAPTAE_LOG` | `info` | 日志级别（`tracing` 的过滤写法） |
+| `CAPTAE_S3_BUCKET` | 没有 | 设了就是把下完的文件存到 S3 兼容的对象存储（17.9），这是桶名。不设就是本地卷 |
+| `CAPTAE_S3_ENDPOINT` | 没有 | 对象存储的接口地址（`https://<账号>.r2.cloudflarestorage.com`、`http://minio:9000`）。**直接用密钥**时设它和下面一对密钥 |
+| `CAPTAE_S3_ACCESS_KEY_ID`、`CAPTAE_S3_SECRET_ACCESS_KEY` | 没有 | 访问密钥 |
+| `CAPTAE_S3_GATEWAY` | 没有 | **经网关**：一个不验签名的 S3 兼容地址，这个进程里不放任何密钥，限时地址也问它要（Cloudflare 上是外面那个 Worker，17.10）。和 `CAPTAE_S3_ENDPOINT` 只设一个 |
+| `CAPTAE_S3_REGION` | `auto` | 区域（R2 是 `auto`，MinIO 默认 `us-east-1`） |
+| `CAPTAE_S3_PREFIX` | 空 | 键的前缀（一个桶里放几样东西时用） |
+| `CAPTAE_S3_PATH_STYLE` | `1` | 路径风格（`<地址>/<桶>/<键>`）。`0`：虚拟主机风格（`<桶>.<地址>/<键>`） |
+| `CAPTAE_S3_PUBLIC_ENDPOINT` | 没有 | 浏览器用的地址（限时地址里的主机）。服务器连的是内网地址、浏览器要用另一个时才设 |
+| `CAPTAE_S3_PROVIDER` | 按地址猜 | 界面上写的名字（Cloudflare R2、Backblaze B2、MinIO……） |
+| `CAPTAE_S3_PART_MB` | 32 | 比它大的文件分段传，每段这么大（5 到 512） |
+| `CAPTAE_S3_URL_TTL_SECS` | 21600 | 限时地址的有效期（60 秒到 7 天） |
+| `CAPTAE_SCRATCH_KEEP_SECS` | 600 | 对象存储下，取回临时盘的文件没人用以后留多久 |
+| `CAPTAE_INTERNAL_KEY` | 没有 | 「忙不忙」那个内部入口（`/internal/*`）的口令，至少 16 个字符。没设就没有这个入口 |
+| `CAPTAE_BUSY_HOOK` | 没有 | 从闲变成忙的那一刻去叫一声的地址（带着上面的口令）。给按用量计费的平台外面的调度用 |
+| `CAPTAE_DB_REPLICATED` | 关 | `1`：库有别的程序在持续复制（Litestream），退出时不自己并预写日志 |
+| `CAPTAE_QUIT_MS` | 2500 | 收到停止信号以后最多再等多久就退出（200 到 10000） |
+| `CAPTAE_ENGINE_UPDATE` | 开 | `off`：不自动更新下载引擎（磁盘是临时的平台上更新留不住，靠换镜像更新） |
+| `CAPTAE_SUBS_DUE_SECS` | 没有（6 小时） | 订阅多久算到期，最小 60。只给测试用 |
+| `CAPTAE_BOOT_NOTE` | 没有 | 启动脚本记下的几样（一段 JSON），原样放进「忙不忙」的回答里。Cloudflare 的启动脚本设 |
 
 ### 17.3 登录
 
@@ -1862,23 +1882,37 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
 来源两个：上传 `cookies.txt`（`cookies_upload`，页面发文件的内容；Netscape 格式，最多 2 MB、5000 条，格式不对说是第几行，不把那一行的内容带出来）、插件交某个网站的。
 同一个网站重新交一次整份换掉。cookie 的值不进日志、不进任何回应：列表里只有网站、条数、谁交的、最早过期的时间（测试里抓日志核对）。
 
-还在库外面的：`settings.json`、`secrets.json`、`queue.json`、`logins.json`、`presets.json`（核心库原来的文件，这一块没动）。退出时把库的预写日志并回去（`wal_checkpoint(TRUNCATE)`）。
+**原来散在数据目录里的五个文件也在库里**（`crates/captae-core/src/state.rs`，1.0 第 3 阶段 B 块）：`settings.json`、`secrets.json`、`queue.json`、`logins.json`、`presets.json`。
+`Core` 里有一个「状态存在哪」：桌面端、命令行、手机端是文件（一行为不变）；`Core::open_server` 是库里的 `server_state` 表，一个键一行（`settings`、`secrets`、`queue`、`logins`、`presets`），
+值就是原来那个文件的内容。读写这五样的地方原来散在 `queue.rs` 里（`Settings::load` / `save`、`presets::load` / `save`、`Logins::load` / `save`、读写 `queue.json`），现在都经 `State` 的几个方法。
+队列的内容没变就不写（库在持续复制，写一次就传一次）。
+已经有这几个文件的数据卷第一次用新版打开时搬进库：库里还没有这个键的读进去，原文件改名成 `<名字>.migrated` 留着，每个文件记一行日志；库里已经有的以库为准（上次搬到一半），文件照样改名；
+内容读不了的不搬、照样改名。旧版把密钥写在 `settings.json` 里的，搬进去以后分成两条。
+所以服务器模式下数据目录里除了库（和它的预写日志）、缩略图、临时目录、保存位置里的文件，不再有记状态的文件。下载引擎的 `engines/state.json` 不算：它和更新下来的引擎放在一起，是缓存。
+
+| 表 | 存什么 |
+|---|---|
+| `server_state` | 设置、AI 模型的密钥、队列、登录过的网站、预设 |
+| `server_objects`、`server_uploads` | 对象存储：哪些文件已经传上去了；传到一半的分段上传（17.9）。用对象存储时才建 |
+
+退出时把库的预写日志并回去（`wal_checkpoint(TRUNCATE)`）；库另有程序在复制时（`CAPTAE_DB_REPLICATED=1`）不并，留给它做最后一次同步。
 
 ### 17.5 和桌面端不一样的地方
 
 - **设置**：回给页面的代理地址里密码是 `***`（`boot`、`set_settings` 的返回、`settings` 事件，`captae-api` 的 `guard.rs`）；页面原样发回来（用户名没变、密码还是 `***`）时放回存着的密码。
   保存位置不能改。多一个只有主人能改的开关「也下内网里的东西」（设置里的 `blockInternal`，默认拦）；浏览器插件交来的地址不看它，一律拦。
 - **文件**（`captae-api` 的 `files.rs`）：存下的网页（html / htm）按网页给，带 `Content-Security-Policy: sandbox`（不给 `allow-same-origin`，脚本也不给），拿不到这个域名下的 Cookie 和接口；
-  别的能当网页执行的类型（svg、xml、xhtml、mht、pdf、js……）按下载给，同样带沙盒。所有文件带 `nosniff`。`/files` 只许界面自己套进框里（`X-Frame-Options: SAMEORIGIN`），别的页面都是 `DENY`。
+  别的能当网页执行的类型（svg、xml、xhtml、mht、pdf、js……）按下载给，同样带沙盒。所有文件带 `nosniff`。
+  文件在对象存储里时（17.9）：普通的媒体回 302 指到限时地址；能执行的类型不给限时地址，内容经服务器转一道，这几个头照样带。`/files` 只许界面自己套进框里（`X-Frame-Options: SAMEORIGIN`），别的页面都是 `DENY`。
 - **能不能在浏览器里放**（`play.rs`）：ffprobe 看编码，不看扩展名。画面 H.264 / VP9 / AV1 / VP8，声音 AAC / Opus / MP3 / Vorbis / FLAC / PCM 算放得了；别的在素材的 `play` 字段里说是画面还是声音放不了、是什么编码。
   结果按素材缓存（`asset_cache` 的 `play`，带着文件的大小和修改时间）。取一条素材时当场看，取一页时只带看过的、没看过的放到后台去看。界面怎么画不在这一块。
 - **上传**（`POST /upload?name=…`，请求体就是文件）：只收视频、声音、图片；边收边写进 `<数据目录>/data/work/upload/`，收完才挪进保存位置、入库；
   超了上限、取消、断开时半成品删掉；文件名只取最后一段、清掉路径符号，同名的加 (2)。
-- **删除**：没有废纸篓，`library_delete`（界面调的名字是 `library_trash`）直接删文件和记录（只删保存位置下面的）。先确认、几秒内能撤销是界面做的：过了那几秒才调。
+- **删除**：没有废纸篓，`library_delete`（界面调的名字是 `library_trash`）直接删文件和记录（只删保存位置下面的；对象存储里的那一份和封面一起删，那边没删掉就不动记录）。先确认、几秒内能撤销是界面做的：过了那几秒才调。
 - **测试代理**（`proxy_test`）：先连代理本身，再问出口（`https://ipinfo.io/json`，问不到退到 Cloudflare 的 `/cdn-cgi/trace`；都不要密钥），最后用下载时那条路（yt-dlp 带同一个代理）读一条 YouTube 公开视频。
   回 `ok` / `connect` / `verify` 三种。地点是「国家代码 · 城市」，界面按自己的语言把国家代码换成名字。不填代理就是测服务器直连。
 - **查新版**（`server_check_update`）：读桌面端应用内更新用的那份清单（GitHub Release 的 `latest.json`）里的版本号，走设置里的代理，查不到不算错。容器里不自己更新，界面说明怎么换镜像。
-- **停止**：收到 SIGTERM / SIGINT 停止接新请求、结束外部工具的子进程（`tools::kill_all`）、停后台循环、并回库的预写日志，整个收尾有 2.5 秒的上限。
+- **停止**：收到 SIGTERM / SIGINT 停止接新请求、结束外部工具的子进程（`tools::kill_all`）、停后台循环、并回库的预写日志，整个收尾有 2.5 秒的上限（`CAPTAE_QUIT_MS`）。
 - **直链**：服务器模式和 socks 代理下不交给 aria2c，用自带下载器（`engine/direct.rs`）。文件 8 MB 起、服务器认 Range 时分几路（设置里的「下载加速」，最多 8 路），每一路都过内网检查；不认 Range、不让同时连几路时退回一路。
 
 ### 17.6 界面怎么接上
@@ -1902,3 +1936,111 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
 数据目录写不了时的说明、设备令牌的范围和吊销、cookies.txt 的解析和上限、cookies 不出现在回应和日志里、上传的上限 / 取消 / 文件名、沙盒头、越界路径、网页版才有的命令、能不能放；
 `tests/signal.rs` 起真的程序，开着事件连接和一个子进程发 SIGTERM，3 秒内退出。给人看的句子跟着语言变，断言按状态码和代码写。
 通行密钥的注册和登录要认证器，在容器里的浏览器脚本里做（虚拟认证器，脚本和结果不在仓库里）。
+对象存储和状态进库（B 块加的）：核心库 `state::tests`（状态在库里、旧文件只搬一次、旧版的密钥、桌面端照旧是文件）、`storage::tests`（对着本机的假 S3 `storage/fake.rs`：传上去再删本地的、
+传不成留着本地那一份、分段传到一半断了接着传、那边的分段上传没了从头传、取回临时盘再清、临时盘不够、经网关、对账、后台补传）、`storage::s3::tests`（签名对着 AWS 文档里的例子）；
+服务器的 `storage_env_is_checked_at_startup`、`object_storage_gives_timed_urls_and_keeps_the_sandbox`、`gateway_storage_redirects_within_the_same_origin`、`uploads_move_on_to_object_storage`、
+`state_lives_in_the_library_not_in_files`、`busy_is_only_for_the_one_holding_the_key`。假 S3 只在测试里编进来（核心库的 `fake-s3` 特性，服务器的 dev-dependencies 打开）。
+
+### 17.9 存到哪：本地卷和对象存储（`crates/captae-core/src/storage/`）
+
+1.0 第 3 阶段 B 块加。下完的文件放在哪有两种：**本地卷**（桌面端、手机端、Docker、Railway，这个模块什么都不做）和 **S3 兼容的对象存储**（R2、B2、MinIO……，服务器模式下由 `CAPTAE_S3_*` 打开）。
+对象存储下，下载、合并、转换、剪辑照旧在本地盘上做（这时它只是临时盘），做完**传上去、核对过大小、再删本地的**。这套给磁盘是临时的平台（Cloudflare Containers）用，小硬盘的 VPS 配 B2 / R2 也能用。
+
+素材库里记的路径不变（`/data/Movies/a.mp4`），对象的键由路径算（`storage::key_of`）：保存位置下面的是 `files/Movies/…`、`files/Music/…`、`files/Pictures/…`、`files/Documents/…`，缩略图是 `thumbs/…`；
+别处的（库、设置、临时目录）、带 `..` 的不是对象。所以两种存法用的是同一个库，别的代码看到的还是路径。
+
+| 事 | 做法 |
+|---|---|
+| 传上去再删本地的 | `Core::stash(素材)`：文件和封面传上去，`HEAD` 核对大小对得上才记进 `server_objects`、删本地的（封面本地留着当缓存）。比一段大的分段传，每传好一段记进 `server_uploads`；断了、重启了先问对象存储手上有哪几段（问不了的用自己记的），接着传；那边的分段上传没了、文件变了就从头来。每一步失败隔 1、4、10 秒再试。**传不成本地那一份原样留着**，后台每 5 分钟补传 |
+| 传的时候看得到 | 下载任务在「完成」之前传：任务是处理中，`storing` 为真，`merge` 是传的百分比，下载行和详情写「正在传到对象存储」。转换、剪辑的产物和上传的文件入库以后放到后台传（`stash_later`），是一个种类叫 `store` 的后台任务；上传卡里那一行接着走它的进度 |
+| 「文件在不在」 | 素材的 `exists` = 本地有，或者 `server_objects` 里有（`library.rs` 里一处）。不在每次列素材时去问对象存储；启动时在后台和桶里实际有的对一遍（`storage_reconcile`）：桶里没了的去掉记录，本地多留的一份清掉。列不出来就什么都不动 |
+| 播放、下载到这台设备 | `Core::file_url`：直接用密钥时是对象存储自己的预签名地址（SigV4，`dl` 时带 `response-content-disposition`）；经网关时问网关要（`GET <网关>/-/sign?bucket=&key=&ttl=[&dl=1]`，回同域的相对地址，记到有效期的一半）。`/files` 回 302 指过去，界面那几处（`fileSrc`、`saveToDevice`、`openInTab`）不用改。直接用密钥时页面的内容安全策略 `media-src` 放行那个源 |
+| 存下的网页、能执行的类型 | 不给限时地址：`Core::file_open` 从对象存储读，经服务器转，沙盒头、`nosniff`、按下载给和本地盘时是同一份代码（`files.rs` 的 `guarded`） |
+| 要读文件内容的操作 | `Core::hold(路径)` 先取回临时盘（放回原来的路径，修改时间也放回去，按它做的缓存不用重算），回一个把手；拿着的时候不清，都放手以后过 `CAPTAE_SCRATCH_KEEP_SECS` 才清。后台任务（转换、字幕、剪辑、导出，`run_task_as`）开头自动取它那条素材；拼接、剪出几句、时间轴的关键帧 / 小图 / 波形各自取。取之前核对临时盘（要的大小加 256 MB），不够明说要多少、剩多少。「能不能放」不取回：本地那一份删掉之前先看好编码；之后要看的让 ffprobe 直接读对象存储（只读文件头） |
+| 删 | `Core::file_delete`：对象、记录、没传完的分段上传 |
+| 状态 | `server_status` 的 `storage`：`kind: "s3"`、`provider`、`path` 是桶名、`free` / `total` 是空的、`scratchFree` 是临时盘还剩多少 |
+
+**S3 客户端是自己写的**（`storage/s3.rs`，六百行：SigV4 签名、预签名地址、放 / 取 / 看 / 删 / 列、分段上传），HTTP 用核心库本来就有的 reqwest，**没有加任何依赖**（`Cargo.lock` 没变）。比较过的：
+`aws-sdk-s3`（Apache-2.0，要带进 aws-smithy 一整套运行时，几十个包）；`object_store`（Apache-2.0 / MIT，为数据处理那一类项目做的，依赖多）；`rust-s3`（MIT，自带一套凭据和 HTTP 的抽象）；
+`rusty-s3`（BSD-2-Clause，只管签名和拼请求，最接近要的，但还要带进 `jiff`、`instant-xml` 这几个）。许可证都过得了 `deny.toml` 的白名单；没用是因为要的只有这几个请求，
+签名一百来行，对着 AWS 文档里的三个例子核对过（`s3.rs` 的测试），真的实现在容器里用 MinIO 测。没有把这几个库真的编进来量体积。
+没做的：带尾部校验的分块上传（不需要）、服务端加密的头、除了 `auto` / 固定区域以外的区域探测。
+
+**两种访问办法**：直接用密钥（通用）；经网关（`CAPTAE_S3_GATEWAY`）：请求不签名，进程里没有密钥，网关自己用别的办法读写（Cloudflare 上是 R2 绑定）。网关要认的就是上面那几种 S3 请求加一个 `/-/sign`；
+「这次分段上传已经有哪几段」可以回 501（R2 绑定问不了），那时用自己记的段。
+
+**没管到的**：复刻的整站（素材是一个文件夹）不传，留在本地盘上，磁盘是临时的平台上它留不住；字幕、文字稿这些旁边的文件也不传（逐句字幕在库里）；胶片条、波形的缓存不传（取回文件以后重算）。
+
+
+### 17.10 Cloudflare Containers（`deploy/cloudflare/`）
+
+1.0 第 3 阶段 B 块加。Cloudflare 的容器按运行时间计费、没人用就休眠，**磁盘是临时的**（睡了再醒是镜像里的全新磁盘）。所以：文件存 R2（17.9，经网关），
+素材库用 Litestream 持续复制到 R2、启动时取回，全部状态都在库里（17.4）。做法是验证 S6 定的，这里是正式的写法；下面的数字是 2026-12-04 在真的账号上量的（standard-1，出口在美国）。
+
+```
+浏览器 ──> Worker ──┬─ /r2/media/<键>?exp=&sig=   限时地址：验签后直接从 R2 给。不经过 Durable Object，不叫醒容器
+                    ├─ /internal/*                404（容器的内部入口不给外面）
+                    └─ 别的 ──> Durable Object ──> 容器里的 captae-server
+容器 ──> http://s3.captae/<桶>/<键>               S3 网关（R2 绑定）。Litestream 和「存到哪」用它，容器里没有任何密钥
+容器 ──> http://s3.captae/-/sign                  要一个限时地址
+容器 ──> http://db-restore.captae/…               同一个网关的只读版本，启动时取回库用
+容器 ──> http://wake.captae/busy                  容器自己从闲变成忙时叫一声
+定时触发（每 15 分钟）                             看 R2 里记的「最早到期的订阅什么时候到期」，到了才叫醒容器
+```
+
+| 文件 | 里面是什么 |
+|---|---|
+| `src/index.ts` | Worker、Durable Object `CaptaeContainer`（只有一个，名字 `main`）、网关 `R2Gateway`、`Wake` |
+| `wrangler.jsonc` | 配置：容器（`durable_object` 调度策略）、R2 桶、机型和休眠时间两个变量、定时触发 |
+| `Dockerfile` | `FROM <服务器镜像>`（构建参数 `BASE_IMAGE`）加 Litestream 0.5.19（官方二进制，`ADD --checksum` 核对）和下面两个文件。不编译任何东西 |
+| `entrypoint.sh`、`litestream.yml` | 取回库 → `exec litestream replicate -exec captae-server` |
+
+**请求**：Durable Object 把请求原样转进容器（WebSocket、带 Range 的都一样），主机名不动，`X-Forwarded-Proto` 写协议、`X-Forwarded-For` 写 Cloudflare 给的来源地址，外面带来的这两个头和内部口令的头换掉；
+容器里 `CAPTAE_TRUST_PROXY=1`。对外地址不写死，服务器按 Host 判断：`workers.dev` 的和以后换的自己的域名都认（要固定就设 `CAPTAE_ORIGIN`）。通行密钥绑在注册时的域名上，换了域名用恢复码进来再加一把
+（界面在「设置 › 通行密钥」里、部署在 Cloudflare 时写了这一句）。
+
+**R2 里的东西**（一个桶）：`media/files/…`、`media/thumbs/…`（素材和封面）、`db/library/…`（Litestream 的复制）、`_captae/url-signing-key`、`_captae/next-due`。网关只认 `media`、`db` 两个「桶」（其实是前缀），
+做了 Put / Get（带 Range）/ Head / Delete / ListObjectsV2 / DeleteObjects 和分段上传；ListParts 回 501（R2 绑定问不了），带尾部校验的分块上传回 501。不验签名：只有容器经出站拦截够得着它。
+
+**限时地址**：`/r2/media/<键>?exp=<到期的秒>&sig=<HMAC-SHA256(键 + 换行 + exp)>[&dl=1]`。签名密钥是 Worker 第一次用时生成、存在 R2 里的（部署时不用填任何密钥），容器拿不到；
+只认 `media/files/`、`media/thumbs/` 下面的键。认得出的媒体类型按类型给，认不出的按下载给再套沙盒（服务器本来就不给能执行的类型签地址，这是第二道）。实例睡着时照样取得到，取完实例还是睡着的。
+
+**保活**：有请求进来时定一个 20 秒后的闹钟；闹钟里带着内部口令问容器的 `GET /internal/busy`，忙（在排队和在下的任务、转换 / 字幕 / 导出这些后台任务、浏览器在上传、文件在往 R2 传、在查订阅）就把休眠时间重设、再定下一个闹钟，
+闲了就不再定。内部口令是 Durable Object 自己生成、存在自己的存储里、启动容器时经环境变量交给它的。容器自己变忙（订阅到点自动下载）时往 `http://wake.captae/busy` 叫一声，Durable Object 接着问。
+界面在标签页看不见时断开事件连接（17.6），所以页面开着不妨碍休眠。
+
+**订阅**：Durable Object 每次问「忙不忙」时顺便拿到最早到期的订阅的到期时间，变了就写进 R2 的 `_captae/next-due`。定时触发只读这个对象：没有订阅、没到期就什么都不做（不碰 Durable Object：碰它算一次活动）；
+到期了才叫醒容器、调 `POST /internal/tick` 让它马上查一遍。
+
+**库的复制和取回**：Litestream 每秒把新的改动传一次。启动脚本先 `litestream restore -if-replica-exists`（取不回来就不启动：拿空库起来会把原来的复制接不上），缩略图和素材不取。
+S6 量到取回固定占 2.5 秒左右，这次查了：Litestream 取回时要把 10 层目录各列两遍、再列一次代数，二十来个请求一个接一个发，每个都要过一次网关和 R2 的列表。
+改法：取回这一步指到只读的 `http://db-restore.captae`，网关把 `db/` 下面整个列一次（就几十个对象），这一次启动里那二十来个请求都从这一份里答（按「哪一次启动」记，下一次启动一定重新列）。
+线上各量 3 次：走平常的网关 1263–1818 毫秒，走只读的 420–448 毫秒。
+
+**停止**：平台让实例休眠时发 SIGTERM，之后只有 5 秒左右。tini 把信号给 Litestream（启动脚本是 `exec` 过去的），它先让服务器退出（`CAPTAE_QUIT_MS=1200`，`CAPTAE_DB_REPLICATED=1` 时服务器不自己并预写日志），
+再做最后一次同步（`shutdown-sync-timeout: 2s`），然后自己退出。不给信号的硬停会丢最后 1 秒左右写进库的东西。
+
+**量到的**（三轮部署，每轮测完当场删掉；浏览器是容器里的 Chrome for Testing，通行密钥用虚拟认证器）：
+
+| 项 | 数 |
+|---|---|
+| 休眠再唤醒，数据一致 | 20 次全部一致：不给信号的硬停 8 次、SIGTERM 6 次、等它自己睡 6 次。每次核对素材逐字段一样、停之前写的记号都在、会话和通行密钥还能用、任务条数一样、R2 里的文件取得到 |
+| 唤醒到页面能用（那 20 次） | 1430–9679 毫秒，中位 1713。17 次在 2.2 秒以内；慢的 3 次（3.3、8.6、9.7 秒）都是等它自己睡了以后，慢在容器就绪（2.3–7.6 秒，平常 0.7–1.2 秒），不在取回库 |
+| 其中取回库 | 444–1414 毫秒，中位 493（库 266–287 KB） |
+| 部署后的第一个到容器的请求 | 2.8、9.2、5.2 秒（三次部署各一次） |
+| SIGTERM 到容器退出 | 空闲时 37–471 毫秒（13 次）；有一条下载正在进行时 69 毫秒（1 次） |
+| 最后一个请求到实例自己停 | 休眠时间设 30 秒：97、108、110、110 秒（看容器最后一次经网关读写 R2 的时间）。设 60 秒：两次都在 300 秒内停了，没量到准数 |
+| 一条要下 5 分钟的任务 | 页面看不见、没有任何别的请求，下了 305 秒没被停（休眠时间 30 秒）；下完 102 秒后自己睡了 |
+| 睡着时订阅到点 | 定时触发每分钟一次：没到期的那次没碰 Durable Object，到期的那次把容器叫醒（1.1 秒），容器去读了订阅，再打开页面时新的一集在 |
+| 下到一半收到 SIGTERM | 叫醒以后那条任务在、是暂停的（下到一半的部分随磁盘没了）；点继续从头下完 |
+| 刚写完库就停（写完 0.2 秒后） | SIGTERM 6 次都没丢；硬停 4 次也没丢。本机 `wrangler dev` 里写完 5 毫秒就硬停，3 次都丢了：硬停最多丢最后一次同步（1 秒一次）以后写的 |
+| 限时地址在实例睡着时取文件 | 1 MB 一段 815 毫秒，整个 12.9 MB 9.7 秒（从这台电脑取），取完没有新的启动；改签名、过期、换键都是 403 |
+| 浏览器上传 90 MB、转存 R2（32 MiB 一段，分三段） | 27.5 秒 |
+| `wrangler deploy` | 71、48、27 秒（第一次推镜像的全部分块，后面的有缓存） |
+
+量的时候查到、要知道的两件事：等它自己睡的时候，Durable Object 会先被换出内存，它里面等容器退出的那段代码（`monitor()` 之后的）不一定跑得到，所以不要指望在那里做收尾；
+**删掉容器应用和 Worker 以后，正在跑的实例没有马上停**，又活了两分钟左右（到它自己的休眠时间），这期间还在经没退场的 Worker 往 R2 写，所以删部署时要先等它停、或者清空桶以后再看一遍。
+
+**限制**：要 Workers 付费版；`lite` 机型不能用（内存不够），默认 `standard-1`，`basic` 一次下一条够用；单个文件不能比机型剩下的磁盘大（`standard-1` 约 7.4 GB）；
+从浏览器上传的文件最多 95 MB（Cloudflare 对一个请求的正文有 100 MB 的上限，容器的 `CAPTAE_UPLOAD_MAX_MB` 默认设成 95）；下载引擎不在容器里自动更新（`CAPTAE_ENGINE_UPDATE=off`，更新留不住），靠换镜像；
+复刻的整站不传 R2（17.9）；换了镜像以后正在运行的容器不会马上换，下一次被叫醒时用新的；没有任何管理接口（验证时用的那一层不在仓库里）。
