@@ -261,7 +261,8 @@ railway service redeploy --service captae --yes
 railway logs --service captae | grep CAPTAE_CLAIM_CODE
 ```
 
-Open the address `railway domain` printed and follow [First run](#first-run). For the `full` image: `CAPTAE_IMAGE=ghcr.io/sol1560/captae-server:full railway config apply --file railway.ts`.
+Open the address `railway domain` printed and follow [First run](#first-run).
+(`railway service redeploy` and `railway service restart` sometimes take a long time to return even though the platform has already finished. In another terminal, `railway deployment list --service captae` showing `SUCCESS` is enough; pressing Ctrl-C on the stuck command does no harm.) For the `full` image: `CAPTAE_IMAGE=ghcr.io/sol1560/captae-server:full railway config apply --file railway.ts`.
 
 Without the CLI: in the Railway dashboard create a project › Deploy a Docker Image and enter `ghcr.io/sol1560/captae-server:latest`; add a volume to the service mounted at `/data`;
 under Variables add `RAILWAY_RUN_UID=0`, `PORT=8787` and `CAPTAE_TRUST_PROXY=1`; under Settings › Networking, Generate Domain (port 8787).

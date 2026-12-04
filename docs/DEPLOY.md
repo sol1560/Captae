@@ -261,7 +261,8 @@ railway service redeploy --service captae --yes
 railway logs --service captae | grep CAPTAE_CLAIM_CODE
 ```
 
-打开 `railway domain` 给的地址，照[第一次打开](#first-run)走。要用 `full` 镜像：`CAPTAE_IMAGE=ghcr.io/sol1560/captae-server:full railway config apply --file railway.ts`。
+打开 `railway domain` 给的地址，照[第一次打开](#first-run)走。
+（`railway service redeploy`、`railway service restart` 这两条命令有时很久不回来，其实平台上已经做完了：另开一个终端用 `railway deployment list --service captae` 看状态是 `SUCCESS` 就行，把卡着的那条 Ctrl-C 掉不影响。）要用 `full` 镜像：`CAPTAE_IMAGE=ghcr.io/sol1560/captae-server:full railway config apply --file railway.ts`。
 
 不想用命令行：在 Railway 的控制台里新建项目 › Deploy a Docker Image，填 `ghcr.io/sol1560/captae-server:latest`；给服务加一个卷，挂在 `/data`；
 在 Variables 里加 `RAILWAY_RUN_UID=0`、`PORT=8787`、`CAPTAE_TRUST_PROXY=1`；在 Settings › Networking 里 Generate Domain（端口 8787）。
