@@ -323,6 +323,15 @@ final class AppModel {
   /// 演示模式（设计稿截图）：不打开核心，数据是 DemoRoute 填的
   var isDemo: Bool { core == nil && demo }
 
+  /// 演示数据里读取中的那几样（扫光、流光、读了几秒）停在静止帧，截图才稳定。
+  /// 调试：启动参数 `-captaeMotion 1` 让它们照常动（量动效时用）
+  var demoStill: Bool {
+    #if DEBUG
+      if UserDefaults.standard.bool(forKey: "captaeMotion") { return false }
+    #endif
+    return isDemo
+  }
+
   /// 「这台 iPhone」「这台 iPad」
   var phoneLabel: String { named(phoneName) { String(localized: "这台\($0)") } }
   /// 这台设备的图标
