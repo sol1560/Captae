@@ -15,11 +15,30 @@
 - 改了插件的站点模块（`extension/lib/sites/`）或字幕语言代码（`extension/lib/subs.js`）跑 `node --test scripts/test-extension.mjs`；插件的 js 都过一遍 `node --check`。
 - 改了给人看的文字跑 `python3 scripts/i18n.py check`（英文词表必须齐）；发版前跑 `python3 scripts/i18n.py check --strict`（8 种语言都要齐）。
 - README 有中文 `README.md` 和英文 `README.en.md` 两份，改一份就同步改另一份（界面上的名字照 `docs/I18N.md` 第 8 节的术语表）。
+  部署文档 `docs/DEPLOY.md`、`docs/DEPLOY.en.md` 也是两份一起改，行数保持一样；界面里的链接指着文档里的锚点（`<a id="…">`），锚点的名字不要动。
 - Windows / Linux（`docs/DESIGN.md` 第 14 节）：改了 Rust 要过 `cargo check --target x86_64-pc-windows-gnu -p captae-core -p captae-cli -p captae-desktop --tests`（只查编译）和 Docker 里 Ubuntu 22.04 的 `cargo test`；
   真窗口、安装包、插件宿主这些只在真系统上看得出的，在 Devin 的 Windows / Linux 虚拟机上测，不在这台 Mac 上起测试版。打包：`scripts/build-release-windows.ps1`（Windows 上）、`scripts/build-release-linux.sh`（Ubuntu 22.04 上）。
 - 应用内更新（`docs/DESIGN.md` 第 15 节）：签名私钥 `keys/updater.key`（密码在维护者的钥匙串里），只在维护者的 Mac 上签，不要放进 CI。
   实测更新时把更新地址换成本机测试服务（`work/updater/tools/build-test.sh` 的做法），测试版照样一定设 `CAPTAE_HOME`；不要让测试版用正式的更新地址。
-- 依赖变了跑 `python3 scripts/gen-licenses.py` 更新 `licenses/`；打包用 `scripts/build-release.sh`（编译时去掉本机路径，最后自动运行 `scripts/check-bundle.sh`）。
+- 依赖变了跑 `python3 scripts/gen-licenses.py` 更新 `licenses/`（要在装了 Android 依赖的那个工作区里跑，别的工作区里 `licenses/android-libraries.md` 会少一行）和 `cargo deny check`（配置在 `deny.toml`）；
+  新加自己的 crate 时，`deny.toml` 的许可那一段和 `gen-licenses.py` 的 `OWN` 名单各加一行。打包用 `scripts/build-release.sh`（编译时去掉本机路径，最后自动运行 `scripts/check-bundle.sh`）。
+- 看测试结果：把整份输出写进日志文件，筛 `^test result` 并单独数 `FAILED`，不要用会截断输出的管道（1.0 合并时这样漏看过一条失败）。
+- 后端的命令（`docs/DESIGN.md` 第 16 节）：逻辑写在核心库的 `crates/captae-core/src/ops/`，桌面端的 Tauri 命令只是封装；加了、删了命令要登记进 `crates/captae-api/src/table.rs` 的权限表
+  （进接口的和不进接口的加起来要等于桌面端全部命令，测试会数），跑 `cargo test -p captae-api`。
+- 改了服务器程序、后端接口或它们用到的核心库（`crates/captae-server`、`crates/captae-api`，`docs/DESIGN.md` 第 17 节）跑 `cargo test -p captae-api -p captae-server`
+  （`tests/resume.rs` 要本机有 ffprobe 和 1.37 以上的 aria2c，没有就跳过，跳过不算过）；改了网页版的界面（`apps/desktop/src/web/`，或者桌面端和网页版共用的页面）跑 `npm run build:web`。
+  要动镜像或者动到登录、文件、上传这些只有整条链路才看得出的：`deploy/docker/build.sh --platforms linux/arm64 --variants default` 构建以后在容器里走端到端
+  （认领、通行密钥、下载、播放、重启后数据还在；脚本在维护者本机 `work/1.0/p3/`，`docs/DESIGN.md` 17.8）。测试用的容器、卷、网络用完删掉。
+- 改了插件连服务器的部分（`extension/lib/server.js`、服务器的 `ext.rs`）跑 `node --test scripts/test-extension.mjs` 和 `cargo test -p captae-server`：配对码的算法两边各一份、用同一组例子，要一起改。
+- 搜画面（`crates/captae-core/src/vision/`，`docs/DESIGN.md` 6.3）：要真模型的测试没设 `CAPTAE_TEST_VISION_MODELS=<模型目录>` 时是悄悄跳过的；验收时再设 `CAPTAE_TEST_VISION_REQUIRE=1`，找不到模型就直接失败。
+- 手机端（`apps/ios`、`apps/android`、`crates/captae-mobile`、`crates/captae-remote`，`docs/DESIGN.md` 第 18 节）：改了 Rust 跑 `cargo test -p captae-mobile -p captae-remote`，
+  再重编两边：`scripts/mobile/build-rust-ios.sh`、`scripts/mobile/build-rust-android.sh`，Android 在 `apps/android` 里 `./gradlew :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest`，
+  iOS 在 `apps/ios` 里 `xcodegen generate` 以后用 `xcodebuild` 编 Debug 和 Release（只动了核心库、没动手机端代码时也要重编一遍，绑定是一起生成的）。
+  改了 iOS 上给人看的文字跑 `python3 apps/ios/scripts/check-strings.py`（先 `apps/ios/scripts/sync-strings.sh`）；改了笔画识别跑 `apps/ios/scripts/test-ink.sh`；
+  iOS 归档以后跑 `python3 apps/ios/scripts/check-privacy.py <归档里的 Captae.app>`（隐私清单和实际用到的接口对不对得上）。Android 的 release 开着 R8：加了 JNI 入口、反射用法要补 `app/proguard-rules.pro`，装 release 包把主路走一遍。
+- 版本号：手机 App、服务器镜像都只读仓库根 `Cargo.toml` 的 `[workspace.package] version`（`scripts/mobile/version.sh`、`deploy/docker/build.sh`），不要在别处另写；
+  桌面端另有三处要跟着改（`apps/desktop/src-tauri/tauri.conf.json`、`apps/desktop/package.json`、`extension/manifest.json`），发版以外的时候都不要动。
+- 要上外面的平台测试（Railway、Cloudflare 这类按用量计费的）：先问用户；部署之前先把删除写成脚本、在本机起一个到点自己删的后台保险，测完当场删、列一遍核对，不靠自己记得。
 
 ## UI 库
 
