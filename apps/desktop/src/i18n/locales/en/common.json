@@ -225,5 +225,6 @@
     "one": "{title} has {n} new video",
     "other": "{title} has {n} new videos"
   },
-  "一次太多，没有自动下载，去「订阅」里挑着下": "Too many at once to download automatically. Pick the ones you want in Subscriptions"
+  "一次太多，没有自动下载，去「订阅」里挑着下": "Too many at once to download automatically. Pick the ones you want in Subscriptions",
+  "更多": "More"
 }

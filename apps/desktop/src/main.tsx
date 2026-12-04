@@ -24,7 +24,7 @@ async function start() {
     console.error(e);
     return false;
   });
-  if (location.hash.startsWith("#/login-bar")) {
+  if (!WEB && location.hash.startsWith("#/login-bar")) {
     // 工具条和主界面用同一种语言：状态里带着（后端那边的当前语言）
     const st = await invoke<LoginBarState | null>("login_bar_state").catch(() => null);
     await loadAndSetLang(parseLang(st?.lang) ?? parseLang(navigator.language) ?? "en").catch((e) => console.error(e));

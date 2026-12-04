@@ -96,6 +96,11 @@ export function copyText(text: string): Promise<void> {
   return navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error(t("剪贴板不可用")));
 }
 
+/** 读系统剪贴板里的文字（下载页的「粘贴」）。桌面端问后端；演示构建问演示后端 */
+export function readClipboard(): Promise<string> {
+  return invoke<string>("read_clipboard");
+}
+
 /** 用系统浏览器打开网址 */
 export function openUrl(url: string): Promise<void> {
   if (native) return tauriInvoke("open_url", { url });

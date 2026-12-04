@@ -11,6 +11,7 @@ import { getState, onEvent, setPresets, setSettings, setState } from "@/lib/stor
 import type { McpClient, Preset, TaskStatus } from "@/lib/types";
 import { openSiteLogin } from "@/shell/actions";
 import { normTool, shortPath, STEP_OPTS, type AgentInfo, type AssetLite, type Client, type StepResult } from "./model";
+import { WEB } from "@/web/env";
 
 /** 一个小的外部状态：值 + 订阅，给 useSyncExternalStore 用 */
 function cell<T>(v: T) {
@@ -39,7 +40,8 @@ let infoLoading = false;
 export function useAgentInfo(): AgentInfo | null {
   const v = useSyncExternalStore(infoCell.sub, infoCell.get);
   useEffect(() => {
-    if (infoCell.get() || infoLoading) return;
+    // 网页版没有本机的 AI 助手（服务器上没有这条命令）：预设页用得到的只有里面的主目录，没有就不缩写路径
+    if (WEB || infoCell.get() || infoLoading) return;
     infoLoading = true;
     invoke<AgentInfo>("agent_info")
       .then((i) => infoCell.set(i ?? {}))

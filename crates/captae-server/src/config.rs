@@ -87,6 +87,8 @@ pub struct Config {
     pub engine_update_off: bool,
     /// 启动脚本记下的几样（`CAPTAE_BOOT_NOTE`，一段 JSON：取回库用了多久……），原样放进「忙不忙」的回答里
     pub boot_note: Option<serde_json::Value>,
+    /// 浏览器插件来连接：主人点了「允许」（或「不允许」）以后这个答复留多久（秒）。固定是 [`crate::auth::GRANT_SECS`]，没有环境变量；测试里调短
+    pub ext_grant_secs: u64,
 }
 
 /// 对象存储的配置（都是环境变量，表在 docs/DESIGN.md 17.2）。设了 `CAPTAE_S3_BUCKET` 就是用对象存储：
@@ -256,6 +258,7 @@ impl Config {
             subs_due: val("CAPTAE_SUBS_DUE_SECS").and_then(|v| v.parse::<u64>().ok()).map(|n| n.max(60)),
             engine_update_off: matches!(val("CAPTAE_ENGINE_UPDATE").map(|v| v.to_ascii_lowercase()).as_deref(), Some("off" | "0" | "false" | "no")),
             boot_note: val("CAPTAE_BOOT_NOTE").filter(|v| v.len() <= 2000).and_then(|v| serde_json::from_str(&v).ok()),
+            ext_grant_secs: crate::auth::GRANT_SECS,
         })
     }
 }

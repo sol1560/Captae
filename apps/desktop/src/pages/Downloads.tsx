@@ -29,7 +29,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Tooltip } from "@/components/ui/tooltip";
 import { decimal, N_, t, tAny } from "@/i18n";
-import { errText, invoke } from "@/lib/bridge";
+import { errText, invoke, readClipboard } from "@/lib/bridge";
 import { detect, pickLinks } from "@/lib/detect";
 import { bare, mb } from "@/lib/format";
 import { useMinute, useWideEnough } from "@/lib/hooks";
@@ -177,7 +177,7 @@ export function Downloads() {
 
   /** 把剪贴板里的链接填进输入框（插件、命令行要求「粘贴」时也走这里）。分享出来的一段文字也认，只取里面的链接 */
   const pasteClipboard = useCallback(() => {
-    invoke<string>("read_clipboard")
+    readClipboard()
       .then((text) => {
         const v = (text ?? "").trim();
         if (!takeText(v) && v) notify(t("剪贴板里没有链接"), bare(v).slice(0, 48));

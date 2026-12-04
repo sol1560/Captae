@@ -64,6 +64,8 @@ export type JobLite = {
   entries?: { id: string; title: string }[] | null;
   live?: boolean | null;
   rec?: Rec | null;
+  /** 这个任务在我的服务器上（编号是加过偏移的，extension/lib/server.js 的 SRV_BASE） */
+  srv?: boolean;
 };
 export type Settings = { inj: boolean; intro: boolean; qpref: string };
 export type Page = { title: string; url: string; favIconUrl: string };
@@ -81,11 +83,16 @@ export type State = {
   page: Page;
   /** D2「我的 Captae 服务器」：连没连、下载去向、这个网站的登录状态交没交过（类型在文件末尾） */
   server?: ServerLink;
+  /** 这一次下载实际会交给谁（后台按「选的去向、服务器连不连得上、电脑上有没有 Captae」算好的，extension/background.js 的 where） */
   dest?: Dest;
   cookies?: SiteCookies;
+  /** 这台电脑上的 Captae 能不能选成去向（开着、装了没开都算）。不能时去向只有服务器 */
+  localUsable?: boolean;
+  /** 上一次连服务器的结果，只说一次：连上了 / 主人点了「不允许」 / 等了十分钟没等到 */
+  note?: { kind: "connected" | "denied" | "expired"; host: string } | null;
 };
 /** 素材库里有没有（宿主的 check） */
-export type Check = { found: boolean; assetId?: number; title?: string; where?: string; dur?: string; kind?: string };
+export type Check = { found: boolean; assetId?: number; title?: string; where?: string; dur?: string; kind?: string; /** 查的是我的服务器的素材库 */ srv?: boolean };
 
 /** 类型的名字（原文），显示时 t(KIND[k]) */
 export const KIND: Record<Item["kind"], Key> = { video: N_("视频"), audio: N_("声音"), image: N_("图片") };
@@ -158,11 +165,11 @@ export type RowView =
   | { k: "failed"; job: JobLite }
   | { k: "choose"; job: JobLite };
 
-export function rowView(it: Item, dl: Record<string, Dl>, jobs: Record<number, JobLite>, checks: Record<string, Check>): RowView {
+export function rowView(it: Item, dl: Record<string, Dl>, jobs: Record<number, JobLite>, checks: Record<string, Check>, toServer = false): RowView {
   const d = dl[it.id];
   if (d) {
     const j = jobs[d.job];
-    if (!j) return { k: "run", p: 0, busy: true, text: t("正在交给 Captae…") };
+    if (!j) return { k: "run", p: 0, busy: true, text: toServer ? t("正在交给服务器…") : t("正在交给 Captae…") };
     if (j.state === "done") return { k: "done", job: j };
     if (j.state === "failed") return { k: "failed", job: j };
     if (j.choose) return { k: "choose", job: j };
@@ -212,8 +219,13 @@ export type PopupError = Error & { code?: string; fail?: Fail; reason?: string; 
 
 /* ---------------- D2：我的 Captae 服务器（1.0 设计稿，面板部分见 Server.tsx） ---------------- */
 
-/** 自己部署的服务器：none 还没连；ok 连着；offline 连过、现在连不上。free 是服务器还剩多少空间（服务器写好的字，「41.6 GB」） */
-export type ServerLink = { st: "none" } | { st: "ok" | "offline"; url: string; host: string; free?: string; version?: string };
+/** 自己部署的服务器：none 还没连；ok 连着；offline 连过、现在连不上；revoked 连过、服务器上把这个浏览器撤销了；
+ *  pending 正在连：配对码已经算好（code），opened = 服务器的页面已经打开、在等主人点「允许」。
+ *  free 是服务器还剩多少空间（后台写好的字，「41.6 GB」） */
+export type ServerLink =
+  | { st: "none" }
+  | { st: "ok" | "offline" | "revoked"; url: string; host: string; free?: string; version?: string }
+  | { st: "pending"; url: string; host: string; code: string; opened: boolean };
 /** 下载交给谁：这台电脑上的 Captae，还是我的服务器 */
 export type Dest = "local" | "server";
 /** 这个网站的登录状态：浏览器里有几条 cookies、什么时候交给过服务器 */

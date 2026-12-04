@@ -6,8 +6,9 @@
 //   still                    进度停住（截图用）
 //   loginoff                 「带上这个网站的登录状态」关着
 //   rec / rec=saving         多一条正在录的直播（已录 12:34，「停止并保存」「取消录制」）/ 正在保存录到的部分
-//   D2「我的 Captae 服务器」：srv=ok|offline（不带是还没连）、dest=server（下载去向选的是服务器）、
-//   view=add|cookies（一打开就在填地址、交登录状态那一块）、adderr（填的地址上没有 Captae）、given（这个网站的登录状态交过了）
+//   D2「我的 Captae 服务器」：srv=ok|offline|revoked|pending|waiting（不带是还没连；pending 配对码刚出来，waiting 服务器的页面已经打开、在等「允许」）、
+//   dest=server（下载去向选的是服务器）、view=add|cookies（一打开就在填地址、交登录状态那一块）、adderr（填的地址上没有 Captae）、
+//   given（这个网站的登录状态交过了）、note=connected|denied|expired（上一次连接的结果那一句）
 // 图片是开放电影的剧照（CC BY，来源见 src/dev/img/CREDITS.md）。
 import sintel1 from "@/dev/img/sintel-1.jpg";
 import sintel3 from "@/dev/img/sintel-3.jpg";
@@ -36,8 +37,20 @@ export function createMock(q: URLSearchParams) {
   const login = { site: "", on: !q.has("loginoff") };
   // D2：我的 Captae 服务器
   const SRV = { url: "https://captae.example.com", host: "captae.example.com", free: "41.6 GB", version: "1.0.0" };
-  let server: ServerLink = q.get("srv") === "ok" ? { st: "ok", ...SRV } : q.get("srv") === "offline" ? { st: "offline", ...SRV } : { st: "none" };
-  let dest: Dest = q.get("dest") === "server" || (server.st === "ok" && conn !== "ok") ? "server" : "local";
+  const srv0 = q.get("srv");
+  const PAIR = "K7M-2QX";
+  let server: ServerLink =
+    srv0 === "ok" || srv0 === "offline" || srv0 === "revoked"
+      ? { st: srv0, ...SRV }
+      : srv0 === "pending" || srv0 === "waiting"
+        ? { st: "pending", url: SRV.url, host: SRV.host, code: PAIR, opened: srv0 === "waiting" }
+        : { st: "none" };
+  /** 这台电脑上的 Captae 能不能选成去向（装了没开也算） */
+  const localUsable = conn === "ok" || conn === "off";
+  let pref: Dest = q.get("dest") === "server" ? "server" : "local";
+  /** 实际交给谁（同 extension/background.js 的 where） */
+  const where = (): Dest => (server.st !== "ok" ? "local" : pref === "server" || !localUsable ? "server" : "local");
+  let note = (q.get("note") as "connected" | "denied" | "expired" | null) ? { kind: q.get("note") as "connected" | "denied" | "expired", host: SRV.host } : null;
   let given: number | null = q.has("given") ? Date.now() - 2 * 86_400_000 : null;
 
   if (scene === "design" || scene === "many") {
@@ -119,22 +132,43 @@ export function createMock(q: URLSearchParams) {
           login,
           page,
           server,
-          dest,
-          cookies: login.site ? { site: login.site, count: 23, given } : undefined,
+          dest: where(),
+          cookies: login.site && server.st === "ok" ? { site: login.site, count: 23, given } : undefined,
+          localUsable,
+          // 只说一次
+          note: (() => {
+            const n = note;
+            note = null;
+            return n;
+          })(),
         } satisfies State;
-      // D2：连服务器（真的会打开服务器的页面等用户点「允许」）、换去向、交登录状态
-      case "server-connect":
-        await new Promise((r) => setTimeout(r, still ? 0 : 1500));
-        if (q.has("adderr")) throw Object.assign(new Error("这个地址上没有找到 Captae 服务器"), { code: "NO_SERVER" });
-        server = { st: "ok", ...SRV, url: String(m.url), host: String(m.url).replace(/^https?:\/\//, "") };
-        if (conn !== "ok") dest = "server";
+      // D2：连服务器（先出配对码，再打开服务器的页面等用户点「允许」；演示里过 3 秒当成点了）、断开、换去向、交登录状态
+      case "server-begin":
+        await new Promise((r) => setTimeout(r, still ? 0 : 900));
+        if (q.has("adderr")) throw Object.assign(new Error("这个地址上没有找到 Captae 服务器。检查一下地址，或者在浏览器里先打开它看看"), { code: "SRV_NOT_FOUND" });
+        server = { st: "pending", url: String(m.url), host: String(m.url).replace(/^https?:\/\//, ""), code: PAIR, opened: false };
         return server;
+      case "server-open":
+        if (server.st !== "pending") return true;
+        server = { ...server, opened: true };
+        if (!still)
+          setTimeout(() => {
+            if (server.st !== "pending") return;
+            server = { st: "ok", ...SRV, url: server.url, host: server.host };
+            pref = "server";
+            note = { kind: "connected", host: server.host };
+          }, 3000);
+        return true;
+      case "server-cancel":
+      case "server-forget":
+        server = { st: "none" };
+        return true;
       case "server-retry":
         await new Promise((r) => setTimeout(r, still ? 0 : 800));
         return server;
       case "dest":
-        dest = m.dest as Dest;
-        return dest;
+        pref = m.dest as Dest;
+        return true;
       case "cookies-send":
         await new Promise((r) => setTimeout(r, still ? 0 : 700));
         given = Date.now();
@@ -165,7 +199,7 @@ export function createMock(q: URLSearchParams) {
       case "check":
         return checks[m.itemId as string] ?? { found: false };
       case "download": {
-        if (conn !== "ok" && !(dest === "server" && server.st === "ok")) throw err("APP_NOT_RUNNING");
+        if (conn !== "ok" && where() !== "server") throw err("APP_NOT_RUNNING");
         const id = ++seq;
         const it = items.find((i) => i.id === m.itemId);
         jobs[id] = { id, title: it?.name || "", state: "run", phase: "probe", got: 0, size: 0, fmt: "MP4" };

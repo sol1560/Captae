@@ -11,6 +11,7 @@
 //! | `session_logout` | 退出登录 |
 //! | `cookies_list`、`cookies_upload`、`cookies_remove` | 已登录的网站：列出、上传 cookies.txt、删掉 |
 //! | `ext_devices`、`ext_revoke`、`ext_approve`、`extension_status` | 连上来的浏览器插件：列出、撤销、允许一个来连接的；有没有插件连着 |
+//! | `ext_pair`、`ext_deny` | 批准页：这一次连接的配对码（和插件面板上的核对）；主人点了「不允许」 |
 //! | `library_delete`、`library_trash` | 删文件（服务器上没有废纸篓；后一个是界面上「删除」调的名字，桌面端同名的命令是移到废纸篓） |
 //! | `phone_status`、`phone_enable`、`phone_pairing`、`phone_revoke` | 手机：开关和配对过的手机、打开 / 关掉、出配对二维码、断开一台（`phone.rs`） |
 //!
@@ -44,6 +45,8 @@ pub const SERVER_COMMANDS: &[&str] = &[
     "ext_devices",
     "ext_revoke",
     "ext_approve",
+    "ext_pair",
+    "ext_deny",
     "extension_status",
     "library_delete",
     "library_trash",
@@ -154,6 +157,18 @@ pub async fn run(s: &Srv, cmd: &str, args: Value, ctx: &Ctx) -> Result<Reply, Fa
         }
         "ext_approve" => {
             a.ext_approve(&need(&args, "challenge")?, &s_arg(&args, "browser"), &s_arg(&args, "os"), &s_arg(&args, "version")).map_err(fail)?;
+            Value::Null
+        }
+        // 批准页上显示的配对码：主人拿它和插件面板上的那个核对（算法和为什么由服务器算见 ext.rs）
+        "ext_pair" => {
+            let c = need(&args, "challenge")?;
+            if !crate::auth::Auth::challenge_ok(&c) {
+                return Err(Fail::BadRequest(tr!("请求的格式不对")));
+            }
+            json!({"code": crate::ext::pair_code(&c)})
+        }
+        "ext_deny" => {
+            a.ext_deny(&need(&args, "challenge")?).map_err(fail)?;
             Value::Null
         }
 

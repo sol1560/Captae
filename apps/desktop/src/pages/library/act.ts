@@ -210,7 +210,8 @@ export function cancelOp(a: Asset, k: OpKind, op: Op) {
 export function openFile(a: Asset) {
   // D2 网页版：没有「默认程序」，在新标签页里打开服务器上的这个文件
   if (WEB && a.type !== "site") return openInTab(a.path);
-  // 网页版里复刻的整站还回放不了（回放服务挂到服务器上是第 3 阶段的事）：按钮和菜单项都藏了，双击走到这里时说一句
+  // 网页版里复刻的整站回放不了（回放要把录下的原网站的脚本放出来跑，放在服务器自己的地址下面等于让别人的脚本用主人的登录；1.0 不做）：
+  // 按钮和菜单项都藏了，双击走到这里时说一句
   if (WEB) return notify(t("网页版还不能回放复刻的网站"), t("有定格版的话，可以在右边的详情里打开"));
   // 复刻的整站：Captae 起回放服务，用默认浏览器打开（site.rs）
   if (a.type === "site") {
@@ -233,7 +234,13 @@ export function openSnapshot(path: string) {
   invoke("open_path", { path }).catch((e) => notify(t("这个复刻没有定格版"), errText(e)));
 }
 export function revealFile(a: Asset) {
-  // D2 网页版：没有访达，「显示」换成下载到这台设备
+  // D2 网页版：没有访达，「显示」换成下载到这台设备。复刻的整站在服务器上是一个文件夹，下载不了整个；存了定格版（单个 .html）的下载定格版
+  if (WEB && a.type === "site") {
+    invoke<string | null>("site_snapshot", { id: a.id })
+      .then((p) => (p ? saveToDevice(p, fileName(p)) : notify(t("这个复刻下载不了"), t("复刻的整站在服务器上是一个文件夹；这一条没有存下定格版"))))
+      .catch((e) => notify(t("这个复刻下载不了"), errText(e)));
+    return;
+  }
   if (WEB) return saveToDevice(a.path, fileName(a.path) || a.title);
   reveal(a.path).catch((e) => notify(t("打不开文件夹"), errText(e)));
 }

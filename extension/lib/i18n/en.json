@@ -395,5 +395,21 @@
   "图片比例": "Image aspect",
   "填满": "Fill",
   "原比例": "Original",
-  "Captae 不读这个地址": "Captae won't read this address"
+  "Captae 不读这个地址": "Captae won't read this address",
+  "这不是一个能交登录状态的网页": "This isn’t a web page you can send a sign-in for",
+  "浏览器里没有这个网站的登录状态。先在这个网页上登录，再交": "The browser has no sign-in for this site. Sign in on this page first, then send it",
+  "下载到": "Download to",
+  "我的服务器": "My server",
+  "这台电脑": "This computer",
+  "服务器不认这个浏览器了": "The server no longer recognizes this browser",
+  "连不上你的服务器": "Can’t reach your server",
+  "点工具栏上的 Captae 图标，重新连接一次。": "Click the Captae icon in the toolbar and reconnect.",
+  "服务器可能关着，或者这台电脑断网了。点工具栏上的 Captae 图标，可以改成下载到这台电脑。": "The server may be off, or this computer is offline. Click the Captae icon in the toolbar to download to this computer instead.",
+  "连不上你的 Captae 服务器（{host}）": "Can’t reach your Captae server ({host})",
+  "服务器（{host}）上撤销了这个浏览器的连接，要重新连接一次": "The server ({host}) removed this browser’s connection. Reconnect to keep using it",
+  "这不像一个网址": "This doesn’t look like a web address",
+  "这个地址上没有找到 Captae 服务器。检查一下地址，或者在浏览器里先打开它看看": "No Captae server was found at this address. Check the address, or open it in your browser first",
+  "这台服务器还没有设好。先在浏览器里打开它，输认领码、设好登录，再回来连接": "This server hasn’t been set up yet. Open it in your browser first, enter the claim code and set up sign-in, then come back to connect",
+  "这一次连接已经过期了，重新点一次「连接」": "This connection attempt has expired. Click “Connect” again",
+  "还没有连接 Captae 服务器": "No Captae server is connected yet"
 }

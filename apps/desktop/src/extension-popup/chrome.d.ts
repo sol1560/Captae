@@ -5,6 +5,11 @@ declare namespace chrome {
     const id: string | undefined;
     function sendMessage<T = unknown>(message: unknown): Promise<T>;
   }
+  /** 按源申请主机权限（「我的 Captae 服务器」：用户把插件的网站访问权限收紧过时，连接前对着填的那个地址申请）。要在用户点按钮的那一下里调 */
+  namespace permissions {
+    function contains(p: { origins: string[] }): Promise<boolean>;
+    function request(p: { origins: string[] }): Promise<boolean>;
+  }
   namespace tabs {
     type Tab = { id?: number; url?: string; title?: string; favIconUrl?: string };
     function query(q: { active?: boolean; currentWindow?: boolean }): Promise<Tab[]>;

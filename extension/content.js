@@ -69,7 +69,8 @@
   addEventListener('keydown', e => { if (!e.metaKey && !e.ctrlKey) byKey = true; }, true);
   addEventListener('pointerdown', () => { byKey = false; }, true);
   const focusIfKey = el => { if (byKey && el) el.focus({ preventScroll: true }); };
-  let S = { inj: true, intro: false, qpref: '', xorig: false, xtheme: '' };
+  /* dest：连着「我的 Captae 服务器」时，下载现在会交给谁（{to: 'server' | 'local', host}；没连过是 null），清晰度菜单最下面一行写它 */
+  let S = { inj: true, intro: false, qpref: '', xorig: false, xtheme: '', dest: null };
   try { S = { ...S, ...(await send({ t: 'get-settings' })) }; } catch { /* 用默认值 */ }
   // 界面语言由后台定（Captae 里选的，或者浏览器的界面语言）；换了语言以后新出来的按钮、卡片用新的
   await setLang(S.lang || 'zh-CN').catch(() => {});
@@ -308,9 +309,28 @@
       : tr('先在这个网页上登录（已经登录了，就确认这个账号能看这个视频），再下载一次。');
   }
 
+  /** 清晰度菜单最下面那一行：「下载到 我的服务器 captae.example.com」/「下载到 这台电脑」 */
+  function destLine() {
+    const srv = S.dest.to === 'server';
+    return h('div', { class: 'cx-dest' }, h('span', { text: tr('下载到') }), h('b', { text: srv ? tr('我的服务器') : tr('这台电脑') }), ...(srv ? [h('span', { class: 'host', text: S.dest.host || '' })] : []));
+  }
+
+  /** 交给「我的 Captae 服务器」没成：连不上，或者服务器上把这个浏览器撤销了。说清楚是哪台，下一步去工具栏面板里做 */
+  function serverProblem(e, retry) {
+    const el = card();
+    const gone = e.code === 'SRV_REVOKED';
+    el.append(
+      topBar(gone ? tr('服务器不认这个浏览器了') : tr('连不上你的服务器'), { mark: icon(gone ? 'alert' : 'offline', 18), tone: 'warn', onX: () => dockOut(el) }).el,
+      note('warn', 'info', e.message, h('small', { text: gone ? tr('点工具栏上的 Captae 图标，重新连接一次。') : tr('服务器可能关着，或者这台电脑断网了。点工具栏上的 Captae 图标，可以改成下载到这台电脑。') })),
+      h('div', { class: 'cx-foot' }, btn(tr('好的'), () => dockOut(el)), ...(retry && !gone ? [btn(tr('再试一次'), () => { dockOut(el); retry(); }, { primary: true })] : [])));
+    dockIn(el);
+    return el;
+  }
+
   /** 没装、没开、连不上 Captae，或者桌面端报的失败：都在右下角说清楚，能接着做的给按钮 */
   function problem(e, retry) {
     const code = e && (e.code || e.message) || '';
+    if (/SRV_OFFLINE|SRV_REVOKED/.test(code)) return serverProblem(e, retry);
     if (/HOST_MISSING/.test(code)) return needInstall(retry);
     if (/HOST_BROKEN/.test(code)) return hostBroken(e.reason, retry);
     // 等太久没回话：Captae 是开着的（只是忙），东西可能已经交过去了，别说「先打开 Captae」
@@ -449,7 +469,7 @@
   /** 这个视频已经下载过了：打开看看，或者再下一次 */
   function dupCard(d, info, again) {
     const el = card();
-    const see = btn(tr('打开看看'), () => { dockOut(el); open({ asset: d.assetId }); }, { primary: true });
+    const see = btn(tr('打开看看'), () => { dockOut(el); open({ asset: d.assetId, srv: !!d.srv }); }, { primary: true });
     el.append(
       topBar(tr('这个视频下载过了'), { mark: icon('done', 18), tone: 'ok', onX: () => dockOut(el) }).el,
       mediaRow(d.title || info.name || '', [tr('在 {where} 里', { where: d.where || 'Captae' }), d.dur].filter(Boolean).join(' · '), info.img, d.kind).el,
@@ -865,7 +885,7 @@
     /** 在 Captae 里查看：下好了直接打开素材，没下好打开下载页（带上任务号，桌面端支持后直接选中这一条） */
     see() {
       const j = this.j;
-      if (j && j.state === 'done' && j.assetId != null) open({ asset: j.assetId });
+      if (j && j.state === 'done' && j.assetId != null) open({ asset: j.assetId, srv: !!j.srv });
       else open({ page: 'downloads', job: this.job });
       if (j && ['done', 'failed'].includes(j.state)) this.close();
     }
@@ -899,7 +919,7 @@
     expand() {
       if (!this.mini || this.closed) return;
       const done = this.j && this.j.state === 'done';
-      if (done && this.j.assetId != null) { open({ asset: this.j.assetId }); return this.close(); }
+      if (done && this.j.assetId != null) { open({ asset: this.j.assetId, srv: !!this.j.srv }); return this.close(); }
       this.mini = false;
       this.buildFull();
       this.full._busy = this.cap._busy;
@@ -1435,6 +1455,8 @@
       const body = o.sub ? h('span', null, l, h('span', { class: 'sub', text: o.sub })) : l;
       kids.push(h('button', { class: 'cx-item', attrs: { type: 'button', role: 'menuitem' }, data: { k } }, body, h('span', { class: 'size', text: o.size || '' })));
     });
+    // 连着「我的 Captae 服务器」时最下面一行小字：这次会下到哪。只写不选（去向在工具栏面板里选一次、记住；设计稿 X2-menu）
+    if (S.dest && opts.some(o => o.ch)) kids.push(h('div', { class: 'cx-sep', attrs: { role: 'separator' } }), destLine());
     el.replaceChildren(...kids);
     place();
     const items = [...el.querySelectorAll('[data-k]')];
@@ -1722,7 +1744,7 @@
       const b = e.target.closest('[data-k]');
       if (!b || !mm.m) return;
       const m = mm.m;
-      if (b.dataset.k === 'got') { closeMenu(byKey); open({ asset: mm.o.got.assetId }); return; }
+      if (b.dataset.k === 'got') { closeMenu(byKey); open({ asset: mm.o.got.assetId, srv: !!mm.o.got.srv }); return; }
       const o = mm.opts[+b.dataset.k];
       if (o && (o.more || o.back)) {
         mm.allSubs = !!o.more;

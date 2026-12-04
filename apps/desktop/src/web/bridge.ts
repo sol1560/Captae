@@ -116,15 +116,34 @@ export function copyText(text: string): Promise<void> {
   return navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject(new Error(t("剪贴板不可用")));
 }
 
+/** 读剪贴板里的文字（下载页的「粘贴」）：浏览器的剪贴板接口，要 https 或 localhost，浏览器还会问一次让不让读。
+ *  读不了（http 的局域网地址、用户没同意）就是空的：输入框拿到焦点，自己粘贴就行。服务器看不到用户的剪贴板，不问它 */
+export function readClipboard(): Promise<string> {
+  return navigator.clipboard?.readText ? navigator.clipboard.readText().catch(() => "") : Promise.resolve("");
+}
+
 /** 在新标签页打开网址 */
 export function openUrl(url: string): Promise<void> {
   window.open(url, "_blank", "noopener");
   return Promise.resolve();
 }
 
-/** 桌面端的「在访达中显示」：服务器上没有访达，网页版的界面不该调到这里（换成了「下载到这台设备」） */
-export function reveal(_path?: string | null): Promise<void> {
-  return Promise.reject(new Error(t("文件在服务器上，用「下载到这台设备」取回来")));
+/** 桌面端的「在访达中显示」在网页版里是「下载到这台设备」（lib/os.ts 的 REVEAL）：让浏览器把服务器上的这个文件存下来。
+ *  先问一声在不在（HEAD）：文件夹（图集、复刻的整站）、已经不在了的，直接点下去浏览器只会存下一份报错的页面。
+ *  对象存储下 /files 回的是跳到限时地址的 302（另一个源，这里不跟过去），算在 */
+export async function reveal(path?: string | null): Promise<void> {
+  if (!path) throw new Error(t("文件还没有生成"));
+  const url = `/files?p=${encodeURIComponent(path)}&dl=1`;
+  const r = await fetch(url, { method: "HEAD", credentials: "same-origin", redirect: "manual" }).catch(() => null);
+  if (r?.status === 401) {
+    toLogin();
+    throw new Error(t("还没有登录"));
+  }
+  if (!r || !(r.ok || r.type === "opaqueredirect")) throw new Error(t("这个下载不了：它是一个文件夹，或者已经不在服务器上了"));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = path.split(/[/\\]/).pop() || "";
+  a.click();
 }
 
 /** 网页版没有窗口按钮 */

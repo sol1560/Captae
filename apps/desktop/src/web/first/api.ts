@@ -73,7 +73,9 @@ export type ServerState = {
   claimLeft: number;
 };
 
-const DEMO_STATE: ServerState = { owned: true, setup: false, signedIn: false, webauthn: true, hasPasskey: true, hasPassword: false, passwordAllowed: false, origin: "", version: "", claimLeft: 10 };
+// 演示：&auth=password 当成这台服务器开着访问密码而且设过（登录页多一个「用访问密码登录」）
+const DEMO_PW = MOCK && new URLSearchParams(location.search).get("auth") === "password";
+const DEMO_STATE: ServerState = { owned: true, setup: false, signedIn: false, webauthn: true, hasPasskey: true, hasPassword: DEMO_PW, passwordAllowed: DEMO_PW, origin: "", version: "", claimLeft: 10 };
 let state: ServerState = DEMO_STATE;
 
 /** 问一次服务器现在的状态。连不上回 null */
@@ -335,9 +337,24 @@ export function connecting(): { browser: string; os: string; version: string; ch
   if (MOCK) return { ...DEMO_EXTENSION, challenge: "" };
   return { browser: clip(q.get("browser"), "Chrome"), os: clip(q.get("os"), "?"), version: clip(q.get("version"), ""), challenge: q.get("challenge") ?? "" };
 }
+/** 演示用的配对码 */
+export const DEMO_PAIR = "K7M-2QX";
+/** 这一次连接的配对码（和插件面板上显示的是同一个，主人核对一样了再点「允许」）。问服务器要：用 http 的局域网地址打开时页面里没有 crypto.subtle，自己算不了。
+ *  null：网址里的挑战值不对（不是从插件里打开的、链接被截断了） */
+export async function pairCode(): Promise<string | null> {
+  if (MOCK) return WEB_ST === "bad" ? null : DEMO_PAIR;
+  const r = await call("/api/ext_pair", { challenge: connecting().challenge });
+  const code = obj(r).code;
+  return r.status === 200 && typeof code === "string" ? code : null;
+}
 /** 主人点了「允许」：服务器记下来，插件随后拿自己的验证值来取令牌 */
 export async function approveExtension(): Promise<{ ok: true } | { ok: false; message: string }> {
   if (MOCK) return { ok: true };
   const r = await call("/api/ext_approve", connecting());
   return r.status === 200 ? { ok: true } : { ok: false, message: said(r) };
+}
+/** 主人点了「不允许」：告诉服务器，插件那头马上知道，不用等到超时。没说成也不要紧（插件等十分钟自己停） */
+export async function denyExtension(): Promise<void> {
+  if (MOCK) return;
+  await call("/api/ext_deny", { challenge: connecting().challenge });
 }

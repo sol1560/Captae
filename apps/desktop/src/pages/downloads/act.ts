@@ -61,6 +61,11 @@ export function runFail(j: Job, a: FailAction) {
         .catch((e) => notify(t("没有开始录"), errText(e)));
       break;
     case "change_dir":
+      if (WEB) {
+        setWebSettingsAt("storage");
+        openDialog("settings");
+        break;
+      }
       invoke<string | null>("choose_save_dir")
         .then((d) => d && retry(j))
         .catch((e) => notify(t("没有换成§换保存位置没有成功"), errText(e)));

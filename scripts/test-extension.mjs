@@ -220,3 +220,228 @@ test('F2（后半条）：交给 Captae 的 Referer 照浏览器的做法给，�
   assert.deepEqual(sniff.refererFor('chrome://newtab/', 'https://a.com/x.mp4'), {});
   assert.deepEqual(sniff.refererFor(page, undefined), {});
 });
+
+/* ---------------- 我的 Captae 服务器（extension/lib/server.js，1.0 第 3 阶段 D） ---------------- */
+
+const server = await import('../extension/lib/server.js');
+
+test('配对码：和服务器 ext.rs 的 pair_code 是同一个算法（两边用同一组例子）', async () => {
+  assert.equal(await server.pairCode('47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU'), 'PLQ-QVE');
+  assert.equal(await server.pairCode('LCa0a2j_xo_5m0U8HTBBNBNCLXBkg7-g-YpeiGJm564'), 'EKM-E25');
+  assert.match(await server.pairCode('A'.repeat(43)), /^[A-HJ-NP-Z2-9]{3}-[A-HJ-NP-Z2-9]{3}$/);
+  // 挑战值是验证值的 SHA-256（base64url，43 个字符，没有补位的等号）：服务器按这个样子核对
+  const c = await server.challengeOf('v'.repeat(43));
+  assert.match(c, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(c, '7w_YNF9DSfIdPf_pRjSq646_kPr-2-o9NAl16JGghdM');
+});
+
+test('服务器地址：没写协议的按 https 补；不是 http(s)、带用户名密码的、不像主机名的不认', () => {
+  assert.equal(server.normalizeServer('captae.example.com'), 'https://captae.example.com');
+  assert.equal(server.normalizeServer(' https://captae.example.com/some/page?x=1 '), 'https://captae.example.com');
+  assert.equal(server.normalizeServer('http://192.168.1.9:8787/'), 'http://192.168.1.9:8787');
+  assert.equal(server.normalizeServer('http://localhost:8787'), 'http://localhost:8787');
+  assert.equal(server.normalizeServer('http://[::1]:8787'), 'http://[::1]:8787');
+  for (const bad of ['', '   ', 'captae', 'ftp://captae.example.com', 'https://u:p@captae.example.com', 'javascript:alert(1)', 'https://'])
+    assert.equal(server.normalizeServer(bad), null, bad);
+});
+
+test('剩余空间的写法、服务器上的任务编号', () => {
+  assert.equal(server.sizeText(41.6e9), '41.6 GB');
+  assert.equal(server.sizeText(128e9), '128 GB');
+  assert.equal(server.sizeText(8e9), '8 GB');
+  assert.equal(server.sizeText(860e6), '860 MB');
+  assert.equal(server.sizeText(0), '');
+  assert.equal(server.sizeText(null), '');
+  assert.equal(server.isSrvJob(server.SRV_BASE + 3), true);
+  assert.equal(server.isSrvJob(3), false);
+  assert.equal(server.isSrvJob(undefined), false);
+});
+
+/** 假的 chrome.storage 和一台假的服务器（fetch）：把连接的全过程走一遍 */
+function fakeBrowser(handler) {
+  const mk = () => {
+    const data = {};
+    return {
+      data,
+      get: async k => (typeof k === 'string' ? { [k]: data[k] } : Object.fromEntries((k || Object.keys(data)).map(x => [x, data[x]]))),
+      set: async o => { Object.assign(data, structuredClone(o)); },
+      remove: async k => { for (const x of [].concat(k)) delete data[x]; },
+    };
+  };
+  const local = mk(), session = mk(), tabs = [], calls = [];
+  globalThis.chrome = { storage: { local, session }, tabs: { create: async t => { tabs.push(t); return t; } } };
+  globalThis.fetch = async (url, init = {}) => {
+    const u = new URL(url);
+    const req = { path: u.pathname, method: init.method || 'GET', headers: init.headers || {}, body: init.body ? JSON.parse(init.body) : null, credentials: init.credentials, redirect: init.redirect, url: String(url) };
+    calls.push(req);
+    const r = await handler(req);
+    if (!r) throw new TypeError('fetch failed');
+    return { ok: r.status >= 200 && r.status < 300, status: r.status, url: r.url || String(url), json: async () => r.body };
+  };
+  return { local, session, tabs, calls };
+}
+
+test('连接的全过程：核对地址 → 配对码 → 打开批准页 → 取到令牌；令牌只在请求头里，不进网址', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let granted = false, changed = 0;
+  const TOKEN = 'cpd_' + 'a'.repeat(64);
+  const b = fakeBrowser(async req => {
+    if (req.path === '/auth/state') return { status: 200, body: { owned: true, passwordAllowed: false, webauthn: true } };
+    if (req.path === '/ext/v1/token') return granted ? { status: 200, body: { token: TOKEN, id: 'dev1', scope: 'extension' } } : { status: 401, body: 'PENDING' };
+    if (req.path === '/ext/v1/me') return req.headers.Authorization === `Bearer ${TOKEN}` ? { status: 200, body: { id: 'dev1', scope: 'extension', server: { version: '1.0.0', free: 41.6e9 } } } : { status: 401, body: 'no' };
+    if (req.path === '/ext/v1/add') return { status: 200, body: { id: 7, title: 'a', state: 'queue' } };
+    if (req.path === '/ext/v1/jobs') return { status: 200, body: req.body.ids.map(id => ({ id, state: 'run' })) };
+    if (req.path === '/ext/v1/job') return { status: 200, body: { ok: true } };
+    return { status: 404, body: 'NOT_FOUND' };
+  });
+  const srv = server.createServer({ browser: () => 'chrome', version: '1.0.0', changed: () => changed++ });
+  assert.deepEqual(await srv.status(), { st: 'none' });
+
+  const p = await srv.begin('captae.example.com');
+  assert.equal(p.url, 'https://captae.example.com');
+  assert.match(p.code, /^[A-HJ-NP-Z2-9]{3}-[A-HJ-NP-Z2-9]{3}$/);
+  const pending = b.session.data.srvPending;
+  // 配对码是从挑战值算的，挑战值是验证值的 SHA-256：服务器那头拿同一个挑战值算出来的是同一个码
+  assert.equal(pending.challenge, await server.challengeOf(pending.verifier));
+  assert.equal(p.code, await server.pairCode(pending.challenge));
+  assert.deepEqual(await srv.status(), { st: 'pending', url: p.url, host: 'captae.example.com', code: p.code, opened: false });
+  assert.equal(b.tabs.length, 0, '先显示配对码，还不打开页面');
+
+  await srv.openApprove(3);
+  assert.equal(b.tabs.length, 1);
+  const opened = new URL(b.tabs[0].url);
+  assert.equal(opened.origin + opened.pathname, 'https://captae.example.com/connect');
+  assert.equal(opened.searchParams.get('challenge'), pending.challenge);
+  assert.equal(opened.searchParams.get('browser'), 'Chrome');
+  assert.ok(!b.tabs[0].url.includes(pending.verifier), '验证值不进网址');
+
+  // 主人还没点：一直是 401，接着等
+  t.mock.timers.tick(2000);
+  await new Promise(r => setImmediate(r));
+  assert.equal((await srv.status()).st, 'pending');
+  assert.equal(b.local.data.server, undefined);
+  // 主人点了「允许」：下一次就取到，存进 storage.local，去向换成服务器
+  granted = true;
+  t.mock.timers.tick(2000);
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+  assert.equal(b.local.data.server.token, TOKEN);
+  assert.equal(b.local.data.dest, 'server');
+  assert.equal(b.session.data.srvPending, undefined);
+  assert.deepEqual(await srv.takeNote().then(n => n && n.kind), 'connected');
+  assert.equal(await srv.takeNote(), null, '只说一次');
+  assert.ok(changed > 0);
+
+  const st = await srv.status(true);
+  assert.deepEqual({ st: st.st, host: st.host, free: st.free }, { st: 'ok', host: 'captae.example.com', free: '41.6 GB' });
+  assert.ok(!JSON.stringify(st).includes(TOKEN), '给面板的状态里没有令牌');
+
+  // 任务编号加偏移；发给服务器时减回去；只带服务器收的那几项
+  const job = await srv.add({ url: 'https://example.com/v.mp4', quality: '720p', cookies: [{ name: 'sid', value: 'SECRET' }], output_dir: '/etc', headers: { Referer: 'https://example.com/' } });
+  assert.deepEqual({ id: job.id, srv: job.srv }, { id: server.SRV_BASE + 7, srv: true });
+  const add = b.calls.find(c => c.path === '/ext/v1/add');
+  assert.deepEqual(Object.keys(add.body).sort(), ['headers', 'quality', 'url']);
+  assert.deepEqual((await srv.jobs([server.SRV_BASE + 7])).map(j => j.id), [server.SRV_BASE + 7]);
+  assert.deepEqual(b.calls.findLast(c => c.path === '/ext/v1/jobs').body, { ids: [7] });
+  await srv.act(server.SRV_BASE + 7, 'cancel');
+  assert.deepEqual(b.calls.findLast(c => c.path === '/ext/v1/job').body, { id: 7, action: 'cancel' });
+  assert.equal(await srv.pageUrl({ asset: 12 }), 'https://captae.example.com/#/library?asset=12');
+  assert.equal(await srv.pageUrl({ page: 'downloads', job: server.SRV_BASE + 7 }), 'https://captae.example.com/#/downloads?t=7');
+
+  // 每一个请求：不带浏览器里的 Cookie、不跟跳转（读地址那一下除外）、令牌不在网址里
+  for (const c of b.calls) {
+    assert.equal(c.credentials, 'omit', c.path);
+    assert.ok(!c.url.includes(TOKEN) && !c.url.includes('cpd_'), c.path);
+    if (c.path !== '/auth/state') assert.equal(c.redirect, 'error', c.path);
+    if (c.path === '/ext/v1/token' || c.path === '/auth/state') assert.equal(c.headers.Authorization, undefined, c.path);
+  }
+
+  // 断开：令牌从浏览器里删掉
+  await srv.forget();
+  assert.equal(b.local.data.server, undefined);
+  assert.deepEqual(await srv.status(), { st: 'none' });
+});
+
+test('连接没成的几种：地址上不是 Captae、还没有主人、主人点了「不允许」、等过了 10 分钟、服务器上撤销了', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
+  let mode = 'nothing', token = 'PENDING', revoked = false;
+  const b = fakeBrowser(async req => {
+    if (req.path === '/auth/state') return mode === 'nothing' ? { status: 200, body: '<html>' } : mode === 'down' ? null : { status: 200, body: { owned: mode !== 'unclaimed', passwordAllowed: false } };
+    if (req.path === '/ext/v1/token') return token === 'DENIED' ? { status: 403, body: 'DENIED' } : token === 'OK' ? { status: 200, body: { token: 'cpd_x', id: 'd' } } : { status: 401, body: 'PENDING' };
+    if (req.path === '/ext/v1/me') return revoked ? { status: 401, body: 'x' } : { status: 200, body: { server: { free: 1e9 } } };
+    return { status: 404, body: null };
+  });
+  const srv = server.createServer({ browser: () => 'edge', version: '1.0.0', changed: () => {} });
+  const flush = async () => { for (let i = 0; i < 4; i++) await new Promise(r => setImmediate(r)); };
+  await assert.rejects(srv.begin('captae.example.com'), { code: 'SRV_NOT_FOUND' });
+  mode = 'down';
+  await assert.rejects(srv.begin('captae.example.com'), { code: 'SRV_NOT_FOUND' });
+  mode = 'unclaimed';
+  await assert.rejects(srv.begin('captae.example.com'), { code: 'SRV_UNCLAIMED' });
+  await assert.rejects(srv.begin('not a url'), { code: 'SRV_NOT_FOUND' });
+  assert.equal(b.session.data.srvPending, undefined);
+
+  // 主人点了「不允许」：马上停，没有令牌
+  mode = 'ok';
+  await srv.begin('captae.example.com');
+  await srv.openApprove();
+  token = 'DENIED';
+  t.mock.timers.tick(2000);
+  await flush();
+  assert.equal(b.session.data.srvPending, undefined);
+  assert.equal(b.local.data.server, undefined);
+  assert.equal((await srv.takeNote()).kind, 'denied');
+
+  // 等过了 10 分钟：作废，之后主人再点「允许」也不来取了
+  token = 'PENDING';
+  await srv.begin('captae.example.com');
+  await srv.openApprove();
+  const before = b.calls.length;
+  t.mock.timers.tick(10 * 60e3 + 2000);
+  await flush();
+  assert.equal(b.session.data.srvPending, undefined);
+  assert.equal((await srv.takeNote()).kind, 'expired');
+  token = 'OK';
+  const n = b.calls.length;
+  t.mock.timers.tick(6000);
+  await flush();
+  assert.equal(b.calls.length, n, '过期以后不再问');
+  assert.equal(b.local.data.server, undefined);
+  assert.ok(n >= before);
+
+  // 点了「取消」：不再等
+  await srv.begin('captae.example.com');
+  await srv.openApprove();
+  await srv.cancel();
+  t.mock.timers.tick(4000);
+  await flush();
+  assert.equal(b.local.data.server, undefined);
+
+  // 连上以后服务器上撤销了：状态是 revoked，下载的请求说清楚
+  await srv.begin('captae.example.com');
+  await srv.openApprove();
+  t.mock.timers.tick(2000);
+  await flush();
+  assert.equal(b.local.data.server.token, 'cpd_x');
+  assert.equal((await srv.status(true)).st, 'ok');
+  revoked = true;
+  assert.equal((await srv.status(true)).st, 'revoked');
+  // 服务器停了：offline
+  revoked = false;
+  globalThis.fetch = async () => { throw new TypeError('fetch failed'); };
+  assert.equal((await srv.status(true)).st, 'offline');
+  await assert.rejects(srv.add({ url: 'https://example.com/a.mp4' }), { code: 'SRV_OFFLINE' });
+
+  // 状态记着不反复问：连着的时候 10 分钟里只问一次（网页部件每次加载都要问「这次下到哪」）；一次请求没发成马上记成连不上
+  let me = 0;
+  globalThis.fetch = async url => { if (String(url).endsWith('/ext/v1/me')) me++; return { ok: true, status: 200, url: String(url), json: async () => ({ server: { free: 2e9 } }) }; };
+  assert.equal((await srv.status(true)).st, 'ok');
+  for (let i = 0; i < 5; i++) assert.equal((await srv.status()).st, 'ok');
+  assert.equal(me, 1);
+  t.mock.timers.tick(10 * 60e3 + 1000);
+  await srv.status();
+  assert.equal(me, 2);
+  globalThis.fetch = async () => { throw new TypeError('fetch failed'); };
+  await assert.rejects(srv.jobs([server.SRV_BASE + 1]), { code: 'SRV_OFFLINE' });
+  assert.equal((await srv.status()).st, 'offline', '下载没发成以后不用再问就知道连不上了');
+});

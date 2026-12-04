@@ -39,6 +39,8 @@ export type Player = {
   src: string;
   /** 能不能截一帧（只有 libmpv 能） */
   canShot: boolean;
+  /** 音量滑块和 ↑ ↓ 管不管用（网页版在 iPhone、iPad 的 Safari 和触屏上不管用，只留静音；engine.ts 的 VOLUME_SLIDER） */
+  volSlider: boolean;
   toggle: () => void;
   /** scrub = 正在拖（按关键帧跳，快）；松手时再不带 scrub 调一次，精确落到那一帧 */
   seek: (to: number, scrub?: boolean) => void;
@@ -94,6 +96,7 @@ function useRealPlayer(a: Asset, start?: { at?: number; play?: boolean }): Playe
       backend: engine.BACKEND,
       src: mine ? live.src : "",
       canShot: engine.BACKEND === "native",
+      volSlider: engine.VOLUME_SLIDER,
       toggle: engine.toggle,
       seek: engine.seek,
       step: engine.step,
@@ -180,6 +183,7 @@ function useMockPlayer(a: Asset, start?: { at?: number; play?: boolean }): Playe
     backend: "mock",
     src: "",
     canShot: true,
+    volSlider: true,
     toggle: useCallback(() => setPlaying((v) => !v), []),
     seek,
     // 逐帧：按这条片子的帧率算（不知道就 24）

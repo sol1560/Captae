@@ -186,9 +186,40 @@
   color: var(--ink);
 }
 
-/* 登录页底栏左边的「用恢复码登录」 */
+/* 登录页底栏左边的「用恢复码登录」「用访问密码登录」 */
 .wb-alt {
   padding: 6px 12px;
+}
+.wb-alts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 4px;
+}
+
+/* 浏览器插件来连接：配对码，在「哪个浏览器」那一行的右边。上面一行小字是名字，下面是码本身（等宽、字距拉开，一眼能和插件面板上的对上） */
+.wb-pair {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+}
+.wb-pair small {
+  font-size: 11.5px;
+  line-height: 14px;
+  color: var(--ink-3);
+}
+.wb-pair code {
+  padding: 4px 10px;
+  border-radius: 9px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 24px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  color: var(--ink);
+  background: var(--card);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04);
+  user-select: all;
 }
 
 /* 这个地址用不了通行密钥：三条路，前面是 1、2、3 */
@@ -662,6 +693,13 @@
   flex-wrap: wrap;
   justify-content: center;
   gap: 6px;
+}
+
+/* 放大后的预览进了全屏（<html data-pfull>，只剩画面和控制条，见 pages/library/player/player.css 的「全屏」）：
+   网页版自己浮在右下角的上传卡收起来，不压在画面和控制条上；上传照常在传，退出全屏就回来。
+   连不上服务器时整个主区换成说明（WebOffline），放大后的预览已经不在了，版式跟着回来，不用另管 */
+:root[data-pfull] .wb-up {
+  display: none;
 }
 
 /* ---------------- 网页版的「预设」页（#/agent 在网页版里只剩预设）：一列，不拉满 ---------------- */
