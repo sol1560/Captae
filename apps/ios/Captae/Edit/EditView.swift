@@ -565,6 +565,10 @@ struct EditTimeline: View {
             .offset(x: x(model.edit.playhead, width) - 5, y: -4)
         }
       }
+      // 宽度钉在外面给的那么宽，不跟着里面的东西变：放大以后一段可能比这一屏还宽，没有这一行的话它把这一层撑宽，
+      // 量到的宽度变大、段跟着按新的宽度再算宽、再撑……几轮以后宽度大到转不成整数，App 就崩了（实测放大 5 次必崩）。
+      // 要写 minWidth: 0：只写 maxWidth 的话，里面比外面给的宽时这一层还是照里面的宽
+      .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
       .frame(height: 67)
       .clipShape(.rect)
       .contentShape(.rect)
