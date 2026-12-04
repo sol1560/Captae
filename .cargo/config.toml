@@ -1,0 +1,8 @@
+# 跑测试时本机地址不走代理。
+# 测试里很多地方起一个只听 127.0.0.1 的假服务，再用默认的 reqwest 客户端去连。默认客户端在 macOS、Windows 上会用系统代理，
+# 而且不看系统的例外名单；系统代理不肯转发到本机地址时（2026-12-04 这台开发机上的 Surge 就是，回 503），这些测试会成片地挂，
+# 和代码没有关系。Captae 自己的客户端（crates/captae-core/src/net.rs）读系统的例外名单，不靠这两个变量。
+# force = false：外面已经设了的不覆盖。
+[env]
+NO_PROXY = { value = "127.0.0.1,localhost,::1", force = false }
+no_proxy = { value = "127.0.0.1,localhost,::1", force = false }
