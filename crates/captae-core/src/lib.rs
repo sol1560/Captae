@@ -27,6 +27,7 @@ pub mod login;
 pub mod mcp;
 pub mod mcp_prompts;
 pub mod model;
+pub mod mrds66;
 // 只有桌面端用（desktop feature），手机端不编进去，见 Cargo.toml
 #[cfg(feature = "desktop")]
 pub mod native_host;

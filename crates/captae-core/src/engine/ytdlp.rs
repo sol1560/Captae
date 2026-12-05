@@ -532,6 +532,10 @@ async fn probe_url_uncached(tools: &Toolbox, http: &reqwest::Client, r: &ProbeRe
     if let Some(res) = crate::douyin::probe(http, &start, r.note).await {
         return res;
     }
+    // 每日大赛（mrds66）：页面不暴露 mp4 且域名高频轮换，原生提取 DPlayer HLS 地址（mrds66.rs）
+    if let Some(res) = crate::mrds66::probe(http, &start, r.item, r.note).await {
+        return res;
+    }
     let mut url = start.clone();
     let mut extra: Vec<String> = r.extra.clone();
     let mut tried_clients = extra.iter().any(|a| a.contains("player_client"));

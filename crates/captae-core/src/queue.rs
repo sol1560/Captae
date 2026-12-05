@@ -1369,8 +1369,8 @@ impl Core {
                     // 信息里的直链一般几小时后过期，太旧就重新解析
                     std::fs::metadata(p).and_then(|m| m.modified()).map(|t| t.elapsed().map(|e| e.as_secs() < 1800).unwrap_or(false)).unwrap_or(false)
                 });
-                // 抖音：信息太旧（排队、暂停久了）时 yt-dlp 自己重新解析会失败，从看不见的网页重新读一次（douyin.rs）
-                if ij.is_none() && crate::douyin::handles(&job.url) {
+                // 抖音 / 每日大赛：信息太旧（排队、暂停久了）时 yt-dlp 自己重新解析会失败，走原生解析重新读一次
+                if ij.is_none() && (crate::douyin::handles(&job.url) || crate::mrds66::handles(&job.url)) {
                     h.update(|j| j.log(tr!("正在读取视频信息")));
                     let nh = h.clone();
                     let note = move |s: String| {
