@@ -46,8 +46,57 @@
   display: flex;
   flex-direction: column;
 }
-.wb-card[data-art="low"] .cp-ob-art {
-  height: 132px;
+/* 头图多高（2026-12-05）。平时是 --wb-art-full：和上手引导的头图同一组数（theme.css 的 212；onboarding.css 里窗口矮于 780 是 168、矮于 680 是 128，
+   那两处改了这里跟着改），内容多的两页（存恢复码、这个地址用不了通行密钥，data-art="low"）是 132。
+   内容装不下时先压矮头图，再不够才让正文滚：卡片最高是窗口减掉上下两行（.wb 的 52 + 44），这一页的内容加底栏一共要多高由 Frame 量好写在 --wb-need 上，
+   头图拿剩下的，最矮到 --wb-art-min（88：剧照没有渐隐的那一截还有 48px，放得下一整块界面片段；再矮就认不出是剧照加界面片段了）；
+   装得下时算出来就是 --wb-art-full，和原来一模一样。按内容算，不按语言、不按页面；没有量过（--wb-need 没写）时也是 --wb-art-full。
+   手机上（600 宽以下）卡片铺满整屏、页面本身能滚，不压：下面那几条只在宽于 600 时生效，手机的高度在「手机」一段 */
+.wb-card {
+  --wb-art-full: 212px;
+  --wb-art-min: 88px;
+  /* 头图压矮以后界面片段往上收多少（不收的话下面那一块会被头图的下沿裁掉）：头图每矮 1px 收 --wb-art-k px，最多收 --wb-art-up。
+     四档各一组数，压到最矮时片段的上沿都在离头图上沿 8–24px 的地方：
+     212 那一档片段下面本来有空，收一半（.5，最多 36px）；168 那一档片段已经贴着下沿，矮多少收多少（1，最多 36px）；
+     128 那一档片段已经缩到 .72（.55，最多 22px）；132（low）自己已经收了 22px（.32，最多 14px） */
+  --wb-art-k: 0.5;
+  --wb-art-up: 36px;
+  --wb-vh: 100vh;
+}
+@supports (height: 100dvh) {
+  .wb-card {
+    --wb-vh: 100dvh;
+  }
+}
+@media (max-height: 780px) {
+  .wb-card {
+    --wb-art-full: 168px;
+    --wb-art-k: 1;
+  }
+}
+@media (max-height: 680px) {
+  .wb-card {
+    --wb-art-full: 128px;
+    --wb-art-k: 0.55;
+    --wb-art-up: 22px;
+  }
+}
+.wb-card[data-art="low"] {
+  --wb-art-full: 132px;
+  --wb-art-k: 0.32;
+  --wb-art-up: 14px;
+}
+@media (min-width: 601px) {
+  .wb-card {
+    --wb-art-h: clamp(min(var(--wb-art-min), var(--wb-art-full)), calc(var(--wb-vh) - 96px - var(--wb-need, 0px)), var(--wb-art-full));
+  }
+  .wb-card .cp-ob-art {
+    height: var(--wb-art-h);
+  }
+  /* 没压时是 0，位置和原来一样。用 top 不用 transform：没压时不多出一层变换，画出来的像素不变 */
+  .wb-card .cp-ob-art > .cp-ob-scene {
+    top: max(calc(-1 * var(--wb-art-up)), calc((var(--wb-art-h) - var(--wb-art-full)) * var(--wb-art-k)));
+  }
 }
 /* 头图矮了，界面片段往上收一点 */
 .wb-card[data-art="low"] .cp-ob-scene {
@@ -73,21 +122,20 @@
   }
 }
 /* 换页（配方 p）：头图的透明度由 Frame 里的 Motion 管，这里把 onboarding.css 给上手引导写的那几条透明度过渡关掉（两边一起管会打架）。
-   头图压矮的那几页（存恢复码、这个地址用不了通行密钥）：头图的高度和片段的位置 270ms 跟过去，和卡片内容的高度同一组数。
-   动的是高度：一张卡片、里面两三个小件，换页才有一次（docs/MOTION.md 第 4 节同类的取舍） */
-.wb-card .cp-ob-art {
-  transition: height 270ms var(--ease-height);
-}
-.wb-card .cp-ob-art > img[data-on] {
+   头图的高度换页时变了的（压矮的那一档、内容装不下压矮的）：高度由 Frame 和卡片内容的高度一起动（同一个钟，270ms --ease-height），这里不写过渡；
+   片段的位置同一组数跟过去，只在换页的那一下（卡片上有 data-flip）。同一页里状态行变高、拖窗口边改高度时都直接到位。
+   动的是高度和 top：一张卡片、里面两三个小件，换页才有一次（docs/MOTION.md 第 4 节同类的取舍） */
+.wb-card .cp-ob-art > img[data-on],
+.wb-card .cp-ob-art > .cp-ob-scene[data-on] {
   transition: none;
 }
-.wb-card .cp-ob-art > .cp-ob-scene[data-on] {
-  transition: transform 270ms var(--ease-height);
-  transition-delay: 0s;
+.wb-card[data-flip] .cp-ob-art > .cp-ob-scene[data-on] {
+  transition:
+    transform 270ms var(--ease-height),
+    top 270ms var(--ease-height);
 }
 @media (prefers-reduced-motion: reduce) {
-  .wb-card .cp-ob-art,
-  .wb-card .cp-ob-art > .cp-ob-scene[data-on] {
+  .wb-card[data-flip] .cp-ob-art > .cp-ob-scene[data-on] {
     transition: none;
   }
 }
@@ -102,8 +150,10 @@
 .wb-card .wb-flip[data-flip] {
   overflow: hidden;
 }
+/* flow-root：最后一块内容的下外边距算在这一层的高度里（Frame 量的就是这一层；不然量少了几像素，头图少压几像素，正文还要滚一点） */
 .wb-flip-in {
   position: relative;
+  display: flow-root;
 }
 .wb-card .wb-flip .wb-body {
   flex: none;

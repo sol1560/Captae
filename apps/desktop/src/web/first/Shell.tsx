@@ -10,6 +10,8 @@
 // - 一步换下一步：卡片是同一张（Frame），不重新进场。内容交叉淡化 300ms ease，带方向的 8px 位移和 4px 模糊（往后走：旧的往左、新的从右来；
 //   往回走相反），和上手引导翻页同一组数；卡片的高度跟着变 270ms（量里面那一层，不写死高度）；头图换了才淡，没换的不动；
 //   底栏的按钮直接换（马上能点），步骤点 150ms。
+// - 头图的高度：内容装不下时先压矮头图、再不够才让正文滚（按内容算，样式在 web.css 的 --wb-art-h）。换页时头图的高度和内容的高度一起动
+//   （同一个钟、270ms）；同一页里状态行变高、拖窗口边改高度时直接到位。
 // - 一行状态里的内容互换（StatusRow 的 k）：parts 的 Swap，弹簧 0.3s。
 // - 减少动态效果：内容只淡入淡出，不位移、不模糊；高度直接到位；头图只有透明度，照常。
 import { AlertCircleIcon, CheckmarkCircle02Icon } from "@hugeicons/core-free-icons";
@@ -80,10 +82,15 @@ export function Frame({ dir, children }: { dir: number; children: ReactNode }) {
   const [end, setEnd] = useState<HTMLElement | null>(null);
   const [cur, setCur] = useState<Claim | null>(null);
   const submit = useRef<(() => void) | undefined>(undefined);
+  const card = useRef<HTMLFormElement>(null);
+  const artBox = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
+  const foot = useRef<HTMLDivElement>(null);
   /** 刚换了页：下一次量到高度变了要动过去（同一页里内容自己变高变矮的，直接到位） */
   const flip = useRef(0);
   const lastId = useRef("");
+  /** 换页的那一下头图多高（还是上一页的样子）：头图的高度从这里动到新一页的 */
+  const artFrom = useRef<number | null>(null);
 
   const claim = useCallback((c: Claim) => {
     submit.current = c.submit;
@@ -93,10 +100,14 @@ export function Frame({ dir, children }: { dir: number; children: ReactNode }) {
         el.scrollTop = 0;
         el.dataset.flip = "";
       }
+      // 这时卡片上还是上一页的头图档位和上一页量到的内容高度（下面的 setCur、高度的观察者都还没跑），量到的就是屏幕上现在的头图
+      if (artBox.current) artFrom.current = parseFloat(getComputedStyle(artBox.current).height) || null;
+      card.current?.setAttribute("data-flip", "");
       window.clearTimeout(flip.current);
       flip.current = window.setTimeout(() => {
         flip.current = 0;
         box.current?.removeAttribute("data-flip");
+        card.current?.removeAttribute("data-flip");
       }, FLIP_MS + 40);
     }
     lastId.current = c.id;
@@ -105,14 +116,21 @@ export function Frame({ dir, children }: { dir: number; children: ReactNode }) {
   useLayoutEffect(() => () => window.clearTimeout(flip.current), []);
 
   // 高度：量里面那一层（课 03/05 的 useMeasure 做法，这里直接用 ResizeObserver）。平时外面那层不写高度（跟着内容走、装不下时自己滚）；
-  // 只有换页的那一下，从上一页的高度动到这一页的，动完把写的高度清掉
+  // 只有换页的那一下，从上一页的高度动到这一页的，动完把写的高度清掉。
+  // 头图（2026-12-05）：这一页的内容加底栏一共要多高写在卡片的 --wb-need 上，头图让出多少由样式算（web.css 的 --wb-art-h：装不下时先压矮头图，
+  // 再不够才让正文滚）。头图的高度平时由样式直接到位（同一页里状态行变高、拖窗口边都是）；只有换页的那一下和内容的高度一起动：
+  // 两条动画在同一个回调里起、同一组数（270ms、--ease-height），走的是同一个钟，卡片的高度不会先跳一下
   const reduceRef = useRef(reduce);
   reduceRef.current = reduce;
   useLayoutEffect(() => {
     const el = box.current;
-    if (!body || !el) return;
+    const art = artBox.current;
+    const bar = foot.current;
+    const host = card.current;
+    if (!body || !el || !art || !bar || !host) return;
     let last: number | null = null;
     let run: ReturnType<typeof animate> | null = null;
+    let runArt: ReturnType<typeof animate> | null = null;
     // 量布局上的高度（getComputedStyle），不用 getBoundingClientRect：卡片进场时正缩在 .98，那样量到的是缩过的数
     const px = (x: Element) => parseFloat(getComputedStyle(x).height) || 0;
     const ro = new ResizeObserver(() => {
@@ -120,11 +138,35 @@ export function Frame({ dir, children }: { dir: number; children: ReactNode }) {
       // 正在动：从屏幕上现在的高度接着走；没在动：从上一页量到的高度起
       const from = run ? px(el) : last;
       last = to;
-      if (!flip.current || reduceRef.current || from == null || Math.abs(from - to) < 0.5) return;
+      // 头图的起点：换页那一下量的（claim）；同一次换页里又量到变化时，就是屏幕上现在的高度（要在改 --wb-need 之前读）
+      const artWas = artFrom.current ?? px(art);
+      artFrom.current = null;
+      runArt?.stop();
+      runArt = null;
+      art.style.height = "";
+      // 往上取整：差零点几像素时宁可头图再矮一点，正文不出滚动条
+      host.style.setProperty("--wb-need", `${Math.ceil(to + px(bar))}px`);
+      const moving = !!flip.current && !reduceRef.current;
+      const opts = { duration: 0.27, ease: [...EASE_HEIGHT] as [number, number, number, number] };
+      if (moving) {
+        const artTo = px(art);
+        if (Math.abs(artWas - artTo) >= 0.5) {
+          // 起点先写上去（理由同下面内容的高度）
+          art.style.height = `${artWas}px`;
+          const mine = animate(art, { height: [`${artWas}px`, `${artTo}px`] }, opts);
+          runArt = mine;
+          void mine.then(() => {
+            if (runArt !== mine) return;
+            runArt = null;
+            art.style.height = "";
+          });
+        }
+      }
+      if (!moving || from == null || Math.abs(from - to) < 0.5) return;
       run?.stop();
       // 起点先写上去：这个回调在这一帧画出来之前，写了就不会先按新高度画一帧再缩回去
       el.style.height = `${from}px`;
-      const mine = animate(el, { height: [`${from}px`, `${to}px`] }, { duration: 0.27, ease: [...EASE_HEIGHT] });
+      const mine = animate(el, { height: [`${from}px`, `${to}px`] }, opts);
       run = mine;
       void mine.then(() => {
         if (run !== mine) return;
@@ -133,10 +175,15 @@ export function Frame({ dir, children }: { dir: number; children: ReactNode }) {
       });
     });
     ro.observe(body);
+    // 底栏的高度也算在里面（窄的时候按钮会折成两行）
+    ro.observe(bar);
     return () => {
       ro.disconnect();
       run?.stop();
+      runArt?.stop();
       el.style.height = "";
+      art.style.height = "";
+      host.style.removeProperty("--wb-need");
     };
   }, [body]);
 
@@ -151,6 +198,7 @@ export function Frame({ dir, children }: { dir: number; children: ReactNode }) {
         </span>
       </header>
       <form
+        ref={card}
         className="cp-ob wb-card"
         data-art={cur?.low ? "low" : undefined}
         aria-labelledby={cur?.id}
@@ -160,7 +208,7 @@ export function Frame({ dir, children }: { dir: number; children: ReactNode }) {
           submit.current?.();
         }}
       >
-        <div className="cp-ob-art">
+        <div className="cp-ob-art" ref={artBox}>
           {/* 剧照：新的盖在旧的上面淡入 430ms，旧的等新的盖满了再拿掉（中间不会发白）；同一张不动。
               界面片段：旧的先走 200ms，新的晚 120ms 再来 300ms（减少动态效果时不错开）。都只动透明度，数值和上手引导的头图一样 */}
           <AnimatePresence initial={false}>
@@ -198,7 +246,7 @@ export function Frame({ dir, children }: { dir: number; children: ReactNode }) {
           <div className="wb-flip-in" ref={setBody} />
         </div>
         {/* 没有步骤点的几页（登录那几页）：底栏左边是换登录方式的链接、右边是主按钮，放不下时上下排（web.css 的 [data-plain]） */}
-        <div className="cp-ob-foot" data-plain={cur?.step == null || undefined}>
+        <div className="cp-ob-foot" ref={foot} data-plain={cur?.step == null || undefined}>
           <span className="cp-ob-back" ref={setBack} />
           {cur?.step != null ? (
             <div className="cp-dots" role="img" aria-label={t("第{n}步，共{total}步", { n: cur.step + 1, total: SETUP_STEPS })}>
