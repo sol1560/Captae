@@ -174,7 +174,7 @@
   "密码不对": "Contraseña incorrecta",
   "输入你存下来的任意一个恢复码。": "Escribe cualquiera de los códigos de recuperación que guardaste.",
   "登录以后这个恢复码就作废了。进去后到「设置 › 通行密钥」里，给这台设备加一把通行密钥。": "Al iniciar sesión, este código de recuperación deja de valer. Una vez dentro, ve a “Ajustes › Llaves de acceso” y añade una llave de acceso para este dispositivo.",
-  "这个地址用不了通行密钥": "En esta dirección no se pueden usar llaves de acceso",
+  "这个地址用不了通行密钥": "Esta dirección no admite llaves de acceso",
   "浏览器只在 https 或 localhost 的地址下提供通行密钥。你现在打开的是 {url}，没有加密，所以这里设不了。有三条路：": "Los navegadores solo ofrecen llaves de acceso en direcciones https o localhost. Ahora tienes abierta {url}, que no está cifrada, así que aquí no se puede configurar. Hay tres caminos:",
   "重新检查": "Comprobar de nuevo",
   "配一个 https 的地址": "Configurar una dirección https",

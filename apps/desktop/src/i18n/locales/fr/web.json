@@ -174,7 +174,7 @@
   "密码不对": "Mot de passe incorrect",
   "输入你存下来的任意一个恢复码。": "Saisissez l’un des codes de secours que vous avez conservés.",
   "登录以后这个恢复码就作废了。进去后到「设置 › 通行密钥」里，给这台设备加一把通行密钥。": "Une fois connecté, ce code de secours ne sera plus valable. Allez ensuite dans « Réglages › Clés d’accès » pour ajouter une clé d’accès à cet appareil.",
-  "这个地址用不了通行密钥": "Les clés d’accès ne fonctionnent pas à cette adresse",
+  "这个地址用不了通行密钥": "Pas de clés d’accès à cette adresse",
   "浏览器只在 https 或 localhost 的地址下提供通行密钥。你现在打开的是 {url}，没有加密，所以这里设不了。有三条路：": "Les navigateurs ne proposent les clés d’accès que sur des adresses https ou localhost. Vous avez ouvert {url}, qui n’est pas chiffrée : impossible d’en configurer une ici. Trois solutions :",
   "重新检查": "Vérifier à nouveau",
   "配一个 https 的地址": "Configurer une adresse https",
