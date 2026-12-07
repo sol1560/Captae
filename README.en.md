@@ -21,6 +21,7 @@ AI assistants such as Claude and Cursor can also have it download, find items an
   You can have your own AI model (DeepSeek, OpenAI, a local Ollama…, with your own key) sort items into categories by content and tag them. Rename or merge the categories as you like, and new downloads are filed automatically. Only titles, descriptions and sources are sent, plus the thumbnail and the first part of the subtitles (up to 300 characters) when the text says too little.
 - **Preview and trimming** (1.0): watch items right in the Library, or click “Expand” to fill the page. Mark the parts you want to keep on the timeline, or delete lines in the subtitles, then export lossless or exact. The original file isn't touched (see “Preview and trimming” below).
 - **Visual search** (1.0): describe a picture in a sentence to find it. The model runs on your own computer and no frames are uploaded (see “Search” below).
+- **Add to Apple Music** (1.0, macOS): songs and music videos in the Library are tidied up and added to the Music app: the song is identified, the title, album and artwork filled in, lyrics included, and the extra intro and outro of a music video cut (see “Add to Apple Music” below).
 - **Speech to text**: videos without subtitles are transcribed on your computer into subtitles and a transcript (faster-whisper; audio is never uploaded).
 - **Send to AI**: turns a video into a transcript plus key frames on your clipboard. Paste it into an AI chat and the AI can understand the video.
 - **Copy a link, then download**: if you copy a video link and open Captae within a minute, it asks on the Downloads page whether to download it (nothing pops up at the moment you copy). You can also paste straight into Captae. Text copied with “Share” in apps like Douyin, Xiaohongshu and Bilibili works too: Captae takes the link out of it. Paste several links at once and press Return to download them all. On macOS and Linux you can also drag a link from the browser's address bar into Captae to download it (on Windows, paste it).
@@ -99,6 +100,24 @@ Limits:
 - Once the model is downloaded, Captae checks it first. If this computer computes it wrong, it says “Visual search can't be used on this computer”, and titles and subtitles can still be searched.
 - If you don't download the model, it takes up nothing. If you no longer want it, turn it off and delete the model in Settings › Search.
 - AI assistants: `search_cues` searches what's said in subtitles and `search_frames` searches frames (download the model in Captae first).
+
+## Add to Apple Music (macOS)
+
+Right-click a song or a music video in the Library and choose “Add to Apple Music…” (the same button is in the details). Captae tidies it up and adds it to the “Captae” playlist in the Music app:
+
+- **Identifying the song**: Shazam recognizes which song it is, and the title, artist, album, year, track number and artwork come from Apple's catalog; if it isn't recognized, Captae searches by the video title. You can change every field before adding, and swap the artwork for a frame from the video or a picture from your computer.
+- **Lyrics**: looked up in the AMLL TTML lyrics database and LRCLIB, written into the song's info (Music shows plain-text lyrics), with timed lyrics saved as a TTML file next to the item. The video's own subtitles or lyrics you paste work too.
+- **Extra intro and outro in music videos**: cut by default when you add audio only (using the timing Shazam gives); you can turn it off before adding.
+- **Format**: audio only (.m4a) or a music video (.m4v); pick the default in Settings › Apple Music.
+- **Timing lyrics on this Mac** (optional): when lyrics are text only, or their timing doesn't match this audio, speech recognition can time them on your Mac; installing “More accurate timing” (about a 2.1 GB download, needs Python 3.10–3.13) times Chinese songs much better.
+
+Good to know:
+
+- Only the macOS desktop app has this; there's no such entry on Windows, Linux, the web version or phones.
+- The first time, macOS asks whether Captae may control Music; choose “OK”. If it isn't allowed, the file goes into the “Automatically Add to Music” folder instead, and Music picks it up while it's open.
+- What goes online: to identify a song, fingerprints of a few short clips (not the audio itself) are sent to Apple's Shazam (you can turn this off in Settings › Apple Music); album info and artwork come from Apple's iTunes Search API and composers from MusicBrainz (an ID, or the title and artist, is sent);
+  lyrics come from the AMLL lyrics database on GitHub and from LRCLIB (an ID, or the title, artist, album and duration, is sent); the components for speech recognition and “More accurate timing” are downloaded from PyPI and Hugging Face, only after you click Download. All of these go through Captae's proxy settings.
+- Not yet possible: changing a song that's already in Music (you can only “Edit and add again”), or adding from the browser extension, AI assistants or the command line.
 
 ## Connect an AI assistant
 
