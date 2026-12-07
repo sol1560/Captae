@@ -143,6 +143,8 @@ fun AssetDetailScreen(
   /** 一打开就从第几秒放（从搜索的台词、画面命中点进来） */
   seek: Double? = null,
   demo: Boolean = false,
+  /** [seek] 用过了：叫外面把它从这一页的记录里去掉（只管这一次，见下面） */
+  onSeekUsed: () -> Unit = {},
 ) {
   val context = LocalContext.current
   val act = LocalAssetActions.current
@@ -154,8 +156,14 @@ fun AssetDetailScreen(
   // 能不能点播放：演示数据不放；电脑上的要知道是哪台
   val canPlay = !demo && (!remote || device != null)
   val play: (Double?) -> Unit = { at -> if (canPlay) Stage.play(context, key.device, asset, at) }
-  // 从搜索的台词、画面命中点进来：从那一秒开始放
-  LaunchedEffect(key, seek) { if (seek != null) play(seek) }
+  // 从搜索的台词、画面命中点进来：从那一秒开始放。只放这一次：放了就告诉外面把 seek 清掉。
+  // 这一页不在屏幕上时（切到别的标签）是整个拆掉的，回来重新组合；seek 还留着的话，每回来一次就从那一秒自动放一遍
+  LaunchedEffect(key, seek) {
+    if (seek != null) {
+      play(seek)
+      onSeekUsed()
+    }
+  }
   // 离开这一页就停：不然声音还在响，却没有哪里能让它停
   DisposableEffect(key) { onDispose { Stage.stop(key) } }
 
@@ -165,7 +173,12 @@ fun AssetDetailScreen(
   if (!demo) LaunchedEffect(key, capsTick, online) {
     if (cues.isNotEmpty()) return@LaunchedEffect
     val dev = key.device
-    cues = (if (dev == null) CaptaeRuntime.cues(asset.id) else RemoteRuntime.cues(dev, asset.id)).orEmpty()
+    // 电脑上的素材却不知道是哪台（那台刚被删掉）：没有字幕。不能拿它的编号去读这台手机的素材库，那是另一条素材
+    cues = when {
+      dev != null -> RemoteRuntime.cues(dev, asset.id).orEmpty()
+      remote -> emptyList()
+      else -> CaptaeRuntime.cues(asset.id)
+    }
   }
   // 说到哪一句了：正在说的；两句之间的空当里是刚说完的那一句
   val speaking by remember(cues, here) {

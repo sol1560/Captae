@@ -313,7 +313,7 @@ private fun rememberGridScroll(state: LazyGridState): ScrollPosition =
 
 /**
  素材卡（桌面端素材库网格）：白卡里封面（16:9、圆角 10、时长角标）、标题、来源，再一行格式和时间。
- 长按是上下文菜单（BRIEF 2.5）：分享、存到手机 / 发到电脑、在「文件」中查看、删除（红字）。
+ 长按是上下文菜单（BRIEF 2.5）：手机上的是分享、发到电脑、在「文件」中查看、删除（红字）；电脑上的只有分享链接、存到手机（见 [assetMenu]）。
  */
 @Composable
 fun AssetTile(a: Asset, remote: Boolean, macName: String?, dim: Boolean = false, titleLines: Int = 1, onClick: (() -> Unit)?) {
@@ -332,16 +332,29 @@ fun AssetTile(a: Asset, remote: Boolean, macName: String?, dim: Boolean = false,
   }
 }
 
-/** 素材的长按菜单：手机上的「分享、发到电脑、在「文件」中查看、删除」；电脑上的「分享、存到手机、删除」 */
+/**
+ 素材的长按菜单：手机上的「分享、发到电脑、在「文件」中查看、删除」；电脑上的「分享链接、存到手机」。
+ 电脑上的素材不给「分享」「删除」：这两样动的是这台手机自己的素材库和文件，而手机和电脑的素材编号各自从 1 起、会撞号
+ （原来电脑上的也放了「删除」，删掉的是手机上同编号的那条）。电脑上的分享换成分享它的来源链接，和详情页那一颗一样
+ */
 @Composable
 private fun assetMenu(a: Asset, remote: Boolean): List<MenuSection> {
   val act = LocalAssetActions.current
-  val first = buildList {
-    add(MenuAction(str(R.string.ctx_share), Sym.squareAndArrowUp) { act.share(a) })
-    if (remote) add(MenuAction(str(R.string.ctx_save_phone), Sym.squareAndArrowDown) { act.transfer(a, true) })
-    else add(MenuAction(str(R.string.ctx_send_mac), Sym.laptopcomputer) { act.transfer(a, false) })
-    if (!remote) add(MenuAction(str(R.string.ctx_show_files), Sym.folder) { act.showFiles(a) })
+  if (remote) {
+    return listOf(
+      MenuSection(
+        buildList {
+          if (a.link.isNotEmpty() || a.url.isNotEmpty()) add(MenuAction(str(R.string.asset_share_link), Sym.link) { act.shareLink(a) })
+          add(MenuAction(str(R.string.ctx_save_phone), Sym.squareAndArrowDown) { act.transfer(a, true) })
+        },
+      ),
+    )
   }
+  val first = listOf(
+    MenuAction(str(R.string.ctx_share), Sym.squareAndArrowUp) { act.share(a) },
+    MenuAction(str(R.string.ctx_send_mac), Sym.laptopcomputer) { act.transfer(a, false) },
+    MenuAction(str(R.string.ctx_show_files), Sym.folder) { act.showFiles(a) },
+  )
   return listOf(MenuSection(first), MenuSection(listOf(MenuAction(str(R.string.ctx_delete), Sym.trash, destructive = true) { act.delete(a) })))
 }
 

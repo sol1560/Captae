@@ -13,6 +13,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -55,9 +57,9 @@ object CaptaeRuntime {
   /** 素材库从外面变了（存到手机下完、存进系统）：让界面重查 */
   fun notifyLibrary() { _libraryVersion.update { it + 1 } }
 
+  private val _initError = MutableStateFlow<String?>(null)
   /** 建核心失败时的原因（界面上能看到，不闪退） */
-  var initError: String? = null
-    private set
+  val initError: String? get() = _initError.value
 
   val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -83,9 +85,22 @@ object CaptaeRuntime {
   /** 引擎准备好、核心建好了（第一次打开要解压引擎，约一两秒） */
   val readyFlow: StateFlow<Boolean> = _ready.asStateFlow()
 
+  /**
+   等核心建好再往下走。核心是进程起来以后在后台线程上建的（平常几百毫秒；第一次打开、App 更新后要解压引擎，约一两秒），
+   这期间 [jobs] 是空的、[probe] / [add] 都用不了：进程被系统回收后点通知上的「继续」、冷启动时从别的 App 分享进来，都赶在它前面。
+   建好了回 true（这时任务表也已经读进来）；建不起来回 false，原因在 [initError]。
+   */
+  suspend fun awaitReady(): Boolean {
+    if (!_ready.value) combine(_ready, _initError) { ok, err -> ok || err != null }.first { it }
+    return _ready.value
+  }
+
   /** 引擎的版本（设置 › 关于） */
   var engine: CaptaeEngine.Info? = null
     private set
+
+  /** 核心库现在用的语言（建的时候给的；系统语言换了见 [syncLanguage]） */
+  @Volatile private var language: String? = null
 
   /** 进程起来就调：后台线程里依次准备引擎 → 证书校验 → 建核心（M3-android-engine.md 第 9 节） */
   fun init(context: Context) {
@@ -106,15 +121,17 @@ object CaptaeRuntime {
       val data = File(app.filesDir, "captae").apply { mkdirs() }
       // 下到一半、刚下完的文件先放在 App 自己的目录，下完再挪进 MediaStore（不要存储权限）
       val downloads = File(app.filesDir, "downloads").apply { mkdirs() }
+      val lang = systemLanguage()
       val c = MobileCore(
         InitOptions(
           dataDir = data.path,
           downloadsDir = downloads.path,
           platform = Platform.ANDROID,
-          language = systemLanguage(),
+          language = lang,
           nativeLibDir = CaptaeEngine.nativeLibDir(app),
         ),
       )
+      language = lang
       core = c
       _settings.value = c.settings()
       _jobs.value = c.jobs().associateBy { it.id }
@@ -128,8 +145,11 @@ object CaptaeRuntime {
       // 上次没存进 MediaStore 的（存的过程中 App 被结束了）补存
       scope.launch { MediaSaver.catchUp(c) }
       watchService()
+      // 建核心的这一小会儿里系统语言正好换了：补上
+      syncLanguage()
     } catch (e: Throwable) {
-      initError = e.message ?: e.toString()
+      // 核心自己报的错带着一句给人看的话（按当时的语言写的）；别的（库没装上这类）只有异常本身的说明
+      _initError.value = (e as? MobileException.Failed)?.detail?.message?.takeIf { it.isNotBlank() } ?: e.message ?: e.toString()
       Log.e(TAG, "核心启动失败", e)
     }
   }
@@ -140,6 +160,23 @@ object CaptaeRuntime {
    另判会对不上：语言列表是「意大利语、中文」时界面取到的是中文，只看第一种语言判出来的却是英文，一屏里就混了两种。
    */
   private fun systemLanguage(): String = app.resources.getString(R.string.core_lang)
+
+  /**
+   进程活着时系统语言换了（[app.captae.app.CaptaeApplication.onConfigurationChanged] 调）：核心库跟着换。
+   不换的话界面已经是新语言，核心之后生成的说法（出错的那一句、任务记录）还是旧语言，一屏里混着两种。
+   已经生成的不会变（核心的 `setLanguage` 只管之后的）。核心还没建好时不用管：建的时候读的就是当时的语言。
+   */
+  fun syncLanguage() {
+    val c = core ?: return
+    val lang = systemLanguage()
+    if (lang == language) return
+    language = lang
+    scope.launch(Dispatchers.IO) {
+      runCatching { c.setLanguage(lang) }
+        .onSuccess { Log.i(TAG, "核心的语言换成 $it") }
+        .onFailure { Log.w(TAG, "换核心的语言失败", it) }
+    }
+  }
 
   // ------------------------------------------------------------------ 回调（Rust 后台线程）
 
@@ -192,12 +229,18 @@ object CaptaeRuntime {
 
   // ------------------------------------------------------------------ 任务
 
-  /** 加任务。失败（链接不对、组件缺失……）抛 [MobileException.Failed]，带错误码 */
+  /** 加任务。失败（链接不对、组件缺失……）抛 [MobileException.Failed]，带错误码。核心可能还没建好的地方用 [addWhenReady] */
   fun add(o: AddOptions): MobileJob {
     val c = core ?: throw notReady()
     val j = c.add(o)
     _jobs.update { it + (j.id to j) }
     return j
+  }
+
+  /** 先等核心建好再加任务（界面上的「下载」都走这个：冷启动的头一两秒里核心还没好）。建不起来时抛错，带着原因 */
+  suspend fun addWhenReady(o: AddOptions): MobileJob {
+    if (!awaitReady()) throw notReady()
+    return add(o)
   }
 
   fun act(id: ULong, a: MobileAction) {
@@ -229,8 +272,12 @@ object CaptaeRuntime {
 
   fun jobLog(id: ULong) = core?.jobLog(id).orEmpty()
 
-  /** 读取信息（可取消：调 token.cancel()，马上返回 code = cancelled） */
+  /**
+   读取信息（可取消：调 token.cancel()，马上返回 code = cancelled）。
+   先等核心建好：原来核心没好时马上抛错，冷启动时分享进来的链接就被当成「读不到」
+   */
   suspend fun probe(url: String, token: CancelToken): MobileProbe {
+    if (!awaitReady()) throw notReady()
     val c = core ?: throw notReady()
     return c.probe(url, token)
   }
@@ -272,8 +319,12 @@ object CaptaeRuntime {
   /** 下载引擎（yt-dlp）装没装上：:engine 模块把它放进原生库目录（lib*.so） */
   fun engineInstalled(): Boolean = File(CaptaeEngine.nativeLibDir(app), "libytdlp.so").exists()
 
+  /**
+   核心用不了时的错误。这一句会显示在输入卡、分享卡片下面，所以不写死英文：建不起来时是那一次的原因；
+   还在建的时候（不等就调 [add] 的地方才遇得到）用词表里的「下载失败」
+   */
   private fun notReady() = MobileException.Failed(
-    MobileFailure(code = "tool", message = initError ?: "Captae core not ready", action = "repair", raw = initError.orEmpty(), site = null, reason = null, brief = null, startsAt = null),
+    MobileFailure(code = "tool", message = initError ?: app.getString(R.string.fail_generic), action = "repair", raw = initError.orEmpty(), site = null, reason = null, brief = null, startsAt = null),
   )
 
   val sdk: Int get() = Build.VERSION.SDK_INT

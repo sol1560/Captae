@@ -238,7 +238,7 @@ object RemoteRuntime {
   // ------------------------------------------------------------------ 前台 / 后台
 
   private var nsd: NsdManager? = null
-  private var discovery: NsdManager.DiscoveryListener? = null
+  @Volatile private var discovery: NsdManager.DiscoveryListener? = null
   private var lock: WifiManager.MulticastLock? = null
   private val resolver = Executors.newSingleThreadExecutor()
 
@@ -269,6 +269,7 @@ object RemoteRuntime {
       override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
       override fun onServiceFound(info: NsdServiceInfo) { resolve(m, info) }
       override fun onServiceLost(info: NsdServiceInfo) {
+        synchronized(resolveQueue) { resolveQueue.removeAll { it.info.serviceName == info.serviceName } }
         scope.launch { hub?.lost(info.serviceName); _nearby.value = hub?.nearby().orEmpty() }
       }
     }
@@ -277,7 +278,7 @@ object RemoteRuntime {
   }
 
   private fun resolve(m: NsdManager, info: NsdServiceInfo) {
-    val done = { r: NsdServiceInfo ->
+    val done: (NsdServiceInfo) -> Unit = { r ->
       val hosts = if (Build.VERSION.SDK_INT >= 34) r.hostAddresses.mapNotNull { it.hostAddress?.substringBefore('%') } else listOfNotNull(@Suppress("DEPRECATION") r.host?.hostAddress?.substringBefore('%'))
       val txt = r.attributes.mapValues { (_, v) -> v?.toString(Charsets.UTF_8).orEmpty() }
       scope.launch {
@@ -298,17 +299,76 @@ object RemoteRuntime {
         })
       }
     } else {
-      @Suppress("DEPRECATION")
-      m.resolveService(info, object : NsdManager.ResolveListener {
-        override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
-        override fun onServiceResolved(serviceInfo: NsdServiceInfo) { done(serviceInfo) }
-      })
+      // Android 13 及以下：旧的 resolveService 一次只能解析一个，上一个没完时再调会失败（FAILURE_ALREADY_ACTIVE）。
+      // 同时发现两台电脑时原来是两个一起调、失败了不管，第二台就一直解析不出来、「附近的电脑」里没有它。改成排队一个个来
+      synchronized(resolveQueue) { resolveQueue.addLast(PendingResolve(info, done, tries = 0)) }
+      resolveNext(m)
     }
   }
+
+  /** 排队等着解析的一台（Android 13 及以下）：tries 是已经失败过几次 */
+  private class PendingResolve(val info: NsdServiceInfo, val done: (NsdServiceInfo) -> Unit, val tries: Int)
+
+  private val resolveQueue = ArrayDeque<PendingResolve>()
+  /** 有一个正在解析（没回调之前不发下一个）。读写都在 resolveQueue 的锁里 */
+  private var resolving = false
+
+  /** 队列里的下一个拿去解析。成功、失败的回调里再叫它，一个接一个；失败的隔一会儿排回队尾，最多再试两次 */
+  private fun resolveNext(m: NsdManager) {
+    val next = synchronized(resolveQueue) {
+      if (resolving) return
+      resolveQueue.removeFirstOrNull()?.also { resolving = true }
+    } ?: return
+    // 这一次解析只收尾一次：成功、失败的回调和下面的保险谁先到算谁的
+    val settled = java.util.concurrent.atomic.AtomicBoolean(false)
+    val finished = {
+      synchronized(resolveQueue) { resolving = false }
+      resolveNext(m)
+    }
+    // 保险：系统一直不回调（没见过，但真遇到的话 resolving 放不开，之后发现的电脑都解析不了）。等够久就当这一次没成，轮到下一个
+    scope.launch {
+      delay(RESOLVE_TIMEOUT)
+      if (settled.compareAndSet(false, true)) {
+        Log.w(TAG, "NSD 解析一直没有回音：${next.info.serviceName}")
+        finished()
+      }
+    }
+    try {
+      // 每次一个新的监听：系统不许同一个监听同时用在两次解析上
+      @Suppress("DEPRECATION")
+      m.resolveService(next.info, object : NsdManager.ResolveListener {
+        override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+          if (!settled.compareAndSet(false, true)) return
+          Log.w(TAG, "NSD 解析失败 $errorCode（第 ${next.tries + 1} 次）：${next.info.serviceName}")
+          scope.launch {
+            delay(300L * (next.tries + 1))
+            // 这期间停止发现了（到后台）就不再排回去
+            if (next.tries < RESOLVE_RETRIES && discovery != null) synchronized(resolveQueue) { resolveQueue.addLast(PendingResolve(next.info, next.done, next.tries + 1)) }
+            finished()
+          }
+        }
+        override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
+          // 过了保险的时间才回来的结果照样收下，只是不再收尾第二次
+          next.done(serviceInfo)
+          if (settled.compareAndSet(false, true)) finished()
+        }
+      })
+    } catch (e: Exception) {
+      Log.w(TAG, "NSD 解析调不起来：${next.info.serviceName}", e)
+      if (settled.compareAndSet(false, true)) finished()
+    }
+  }
+
+  /** 解析失败以后最多再试几次 */
+  private const val RESOLVE_RETRIES = 2
+  /** 一次解析等多久没有回音就不等了（毫秒） */
+  private const val RESOLVE_TIMEOUT = 10_000L
 
   private fun stopDiscovery() {
     discovery?.let { l -> runCatching { nsd?.stopServiceDiscovery(l) } }
     discovery = null
+    // 还在排队的不用解析了；正在解析的那一个让它自己回调完（回调里会把 resolving 放开）
+    synchronized(resolveQueue) { resolveQueue.clear() }
     runCatching { lock?.release() }
   }
 

@@ -293,7 +293,8 @@ private fun PickSection(item: DownloadItem) {
 private fun EntriesSection(item: DownloadItem) {
   val j = item.job
   val actions = LocalJobActions.current
-  var picked by remember(j.id) { mutableStateOf(j.entries.map { it.id }.toSet()) }
+  // 勾了哪几条跟着这个任务走。任务编号各台设备各自从 1 起，连设备一起当 key
+  var picked by remember(item.where, item.device, j.id) { mutableStateOf(j.entries.map { it.id }.toSet()) }
   Section(plural(R.plurals.detail_entries, j.entries.size)) {
     j.entries.forEachIndexed { i, e ->
       if (i > 0) Box(Modifier.fillMaxWidth().height(0.5.dp).background(Palette.line2))

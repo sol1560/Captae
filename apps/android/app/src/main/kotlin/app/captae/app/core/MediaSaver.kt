@@ -176,8 +176,9 @@ object MediaSaver {
       if (prefs.contains(key)) return@withLock
       val src = File(p.path)
       if (!src.isFile) return@withLock
-      // 文件名去掉存的时候加的「素材 id-」前缀
-      val name = src.name.substringAfter('-', src.name)
+      // 文件名就是电脑上的原名：存的时候每条素材一个目录、名字不加「素材 id-」前缀（RemoteRuntime.saveToPhone，0.2.0 起一直这样）。
+      // 原来这里还留着一句「去掉第一个连字符之前的部分」，把「Blender - Sintel.mp4」截成了「 Sintel.mp4」
+      val name = src.name
       val mime = mimeOf(name, "video")
       val kind = when { mime.startsWith("audio") -> "audio"; mime.startsWith("image") -> "image"; else -> "video" }
       val place = when (kind) { "audio" -> Place.Music; "image" -> Place.Pictures; else -> Place.Movies }
@@ -188,10 +189,8 @@ object MediaSaver {
           tags = emptyList(), createdAt = System.currentTimeMillis(), parentId = null, live = false, exists = true,
         )
         if (Build.VERSION.SDK_INT >= 29) {
-          val renamed = File(src.parentFile, name).also { if (!src.renameTo(it)) src.copyTo(it, overwrite = true) }
-          val uri = insert(renamed, fake, place) ?: return@withLock
+          val uri = insert(src, fake, place) ?: return@withLock
           prefs.edit { putString(key, uri.toString()) }
-          renamed.delete()
         } else {
           val dirType = when (place) { Place.Music -> Environment.DIRECTORY_MUSIC; Place.Pictures -> Environment.DIRECTORY_PICTURES; Place.Movies -> Environment.DIRECTORY_MOVIES }
           val dst = unique(File(app.getExternalFilesDir(dirType), "Captae").apply { mkdirs() }, name)

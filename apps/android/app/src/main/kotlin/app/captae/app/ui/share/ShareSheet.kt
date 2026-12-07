@@ -84,6 +84,8 @@ private data class LinkInfo(val title: String, val thumb: String?, val site: Str
  - 选了电脑、电脑不在线：说明先存着，回到同一个 Wi-Fi 后自动发过去，按钮是「先存着」。
  真数据：sheet.url 是分享进来的链接。读取失败照样能点「下载」（核心自己再读一次，失败的说法按错误码显示在任务卡上）；
  加任务本身失败（链接不完整这类）时卡片下面一行说原因。
+ 冷启动时从别的 App 分享进来，卡片弹出来的时候核心多半还没建好：读取会先等它（[CaptaeRuntime.probe]），这期间是「正在读取」的样子、
+ 「下载」点不了；配对过的电脑也是核心建好以后才知道的，所以「电脑 / 手机」默认选哪一边跟着 mac 走，等人自己点过才定下来。
  */
 @Composable
 fun ShareSheet(sheet: Sheet.Share?, mac: Computer?, demo: Boolean, onDismiss: () -> Unit, onDone: () -> Unit) {
@@ -106,7 +108,11 @@ fun ShareSheet(sheet: Sheet.Share?, mac: Computer?, demo: Boolean, onDismiss: ()
       DisposableEffect(token) { onDispose { token.cancel() } }
       LaunchedEffect(url) {
         try {
+          // 核心还没建好时先等它（probe 里等），不把「还没好」当成「读不到」
           probe = CaptaeRuntime.probe(url, token)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+          // 卡片收起来了：不算读完
+          throw e
         } catch (_: MobileException.Failed) {
           // 读不到也让人能点下载（交给核心，任务卡上按错误码说清楚）
         } catch (_: Exception) {
@@ -120,7 +126,12 @@ fun ShareSheet(sheet: Sheet.Share?, mac: Computer?, demo: Boolean, onDismiss: ()
       else -> ShareMode.Ready
     }
     val scope = rememberCoroutineScope()
-    var toMac by rememberSaveable { mutableStateOf(mac != null) }
+    // 下到哪：人点过就照点的；没点过时配对了电脑就默认电脑。原来是卡片一弹出来就定死：冷启动时那一刻还不知道配对过电脑，
+    // 定下来的是「手机」，等电脑读出来分段控件已经停在手机那一边
+    var picked by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val toMac = picked ?: (mac != null)
+    // 正在发给电脑 / 正在加任务：这期间「下载」点不了，连点不会发出好几份
+    var sending by remember { mutableStateOf(false) }
     val offline = mac != null && toMac && (if (demo) sh.mode == ShareMode.Offline else !mac.online)
     var fmt by rememberSaveable { mutableStateOf(FmtChoice.Best) }
     val info = if (demo) DemoData.bbb.let { LinkInfo(it.title, it.thumb, "YouTube", it.dur, it.plat) } else probe?.let { p ->
@@ -136,7 +147,7 @@ fun ShareSheet(sheet: Sheet.Share?, mac: Computer?, demo: Boolean, onDismiss: ()
     ) {
       LinkCard(info, url ?: "youtube.com/watch?v=aqz-KE-bpKQ", reading = m == ShareMode.Reading)
       if (mac != null) {
-        Segmented(listOf(true, false), toMac, label = { Str.get(if (it) R.string.share_to_mac else R.string.share_to_phone) }, onSelect = { toMac = it }, enabled = m != ShareMode.Reading)
+        Segmented(listOf(true, false), toMac, label = { Str.get(if (it) R.string.share_to_mac else R.string.share_to_phone) }, onSelect = { picked = it }, enabled = m != ShareMode.Reading)
       }
       if (offline) {
         StatusLine(str(if (mac.server) R.string.share_offline_server else R.string.share_offline, mac.name), Tone.Warn, Sym.wifiSlash, Modifier.fillMaxWidth())
@@ -167,27 +178,26 @@ fun ShareSheet(sheet: Sheet.Share?, mac: Computer?, demo: Boolean, onDismiss: ()
         str(if (offline) R.string.share_later else R.string.share_download),
         onClick = {
           if (demo || url == null) { onDismiss(); return@PrimaryButton }
+          if (sending) return@PrimaryButton
+          sending = true
+          error = null
           val o = addOptions(url, fmt, probe?.kind?.let { it == "page" })
-          if (mac != null && toMac) {
-            // 发到电脑：在线就发，连不上进「等电脑上线」（RemoteHub.send）
-            scope.launch {
-              try {
-                RemoteRuntime.send(mac.id, SendOptions(url = url, quality = o.quality, format = o.format, audioOnly = o.audioOnly, preset = null, title = probe?.title))
-                onDone()
-              } catch (e: MobileException.Failed) {
-                error = e.detail.message
-              }
+          val toComputer = mac?.takeIf { toMac }
+          scope.launch {
+            try {
+              // 发到电脑：在线就发，连不上进「等电脑上线」（RemoteHub.send）。电脑显示在线、其实连不上时要等连接超时才有结果
+              if (toComputer != null) RemoteRuntime.send(toComputer.id, SendOptions(url = url, quality = o.quality, format = o.format, audioOnly = o.audioOnly, preset = null, title = probe?.title))
+              // 在这台手机上下：核心没建好就等它；建不起来时这里抛错，下面那一行说的是原因
+              else CaptaeRuntime.addWhenReady(o)
+              onDone()
+            } catch (e: MobileException.Failed) {
+              error = e.detail.message
+            } finally {
+              sending = false
             }
-            return@PrimaryButton
-          }
-          try {
-            CaptaeRuntime.add(o)
-            onDone()
-          } catch (e: MobileException.Failed) {
-            error = e.detail.message
           }
         },
-        enabled = m != ShareMode.Reading,
+        enabled = m != ShareMode.Reading && !sending,
         modifier = Modifier.fillMaxWidth(),
       )
     }

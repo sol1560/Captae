@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import app.captae.app.R
 import app.captae.app.demo.DeviceScope
 import app.captae.app.model.Computer
+import app.captae.app.ui.downloads.MoreState
 import app.captae.app.ui.parts.dotJoin
 import app.captae.app.ui.parts.plural
 import app.captae.app.ui.parts.str
@@ -115,16 +116,16 @@ fun DeviceTitleMenu(
 
 /**
  右上角的圆形「更多」（BRIEF 2.1）：全部暂停 / 全部继续、清空已完成；分隔线下面是设置。
- allPaused：已经全部暂停了，第一项换成「全部继续」。
+ 这三项只管这台手机上的任务，出哪一项、点不点得了由 [MoreState] 按手机上的任务定：手机上没有可暂停的、没有下完的，对应那一项是灰的。
  */
 @Composable
-fun MoreButton(allPaused: Boolean, onPauseAll: () -> Unit, onResumeAll: () -> Unit, onClearDone: () -> Unit, onSettings: () -> Unit) {
+fun MoreButton(state: MoreState, onPauseAll: () -> Unit, onResumeAll: () -> Unit, onClearDone: () -> Unit, onSettings: () -> Unit) {
   MenuButton(
     listOf(
       MenuSection(
         listOf(
-          if (allPaused) MenuAction(str(R.string.resume_all), Sym.playFill, onClick = onResumeAll) else MenuAction(str(R.string.pause_all), Sym.pauseFill, onClick = onPauseAll),
-          MenuAction(str(R.string.clear_done), Sym.checkmarkCircle, onClick = onClearDone),
+          if (state.resume) MenuAction(str(R.string.resume_all), Sym.playFill, onClick = onResumeAll) else MenuAction(str(R.string.pause_all), Sym.pauseFill, enabled = state.canPause, onClick = onPauseAll),
+          MenuAction(str(R.string.clear_done), Sym.checkmarkCircle, enabled = state.canClear, onClick = onClearDone),
         ),
       ),
       MenuSection(listOf(MenuAction(str(R.string.settings), Sym.gearshape, onClick = onSettings))),

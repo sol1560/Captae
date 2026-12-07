@@ -91,6 +91,8 @@ fun DownloadsScreen(
   /** 发到这台电脑时能不能只下一段（1.0） */
   sectionAllowed: (macId: String?) -> Boolean = { false },
   onTry: (url: String) -> Unit = {},
+  /** 正在把上一条发给电脑：空页面里那张输入卡的发送钮先点不了 */
+  sending: Boolean = false,
 ) {
   // 每台电脑一组（BRIEF 2.1）；演示数据的电脑任务没有设备 id，算第一台的
   val mac = macs.firstOrNull()
@@ -103,7 +105,7 @@ fun DownloadsScreen(
   }
   if (shown.isEmpty()) {
     GlassScaffold(navigation = navigation, trailing = trailing, topEdgeEffect = false) { padding ->
-      EmptyDownloads(macs, padding, onConnect, onSubmit, onTry, sectionAllowed)
+      EmptyDownloads(macs, padding, onConnect, onSubmit, onTry, sectionAllowed, sending)
     }
     return
   }
@@ -186,7 +188,7 @@ private fun GroupHeader(title: String, status: String?, online: Boolean?) {
  所以是白卡不是玻璃）、「试试这些链接」三个胶囊。
  */
 @Composable
-private fun EmptyDownloads(macs: List<Computer>, padding: PaddingValues, onConnect: () -> Unit, onSubmit: (String, String?, FmtChoice, SectionRange?) -> Unit, onTry: (String) -> Unit, sectionAllowed: (String?) -> Boolean) {
+private fun EmptyDownloads(macs: List<Computer>, padding: PaddingValues, onConnect: () -> Unit, onSubmit: (String, String?, FmtChoice, SectionRange?) -> Unit, onTry: (String) -> Unit, sectionAllowed: (String?) -> Boolean, sending: Boolean) {
   Box(
     Modifier
       .fillMaxSize()
@@ -204,7 +206,7 @@ private fun EmptyDownloads(macs: List<Computer>, padding: PaddingValues, onConne
       Spacer(Modifier.height(6.dp))
       Text(str(R.string.empty_sub), style = CaptaeType.subheadline, color = Palette.ink3, textAlign = TextAlign.Center)
       Spacer(Modifier.height(24.dp))
-      ComposerCard(macs = macs, inSheet = false, onConnect = onConnect, onSubmit = onSubmit, sectionAllowed = sectionAllowed)
+      ComposerCard(macs = macs, inSheet = false, onConnect = onConnect, onSubmit = onSubmit, sectionAllowed = sectionAllowed, sending = sending)
       Spacer(Modifier.height(16.dp))
       Text(str(R.string.empty_tries), style = CaptaeType.footnote, color = Palette.ink3)
       Spacer(Modifier.height(8.dp))

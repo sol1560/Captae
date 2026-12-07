@@ -175,6 +175,8 @@ fun ComposerSheet(
   onSubmit: (url: String, macId: String?, FmtChoice, SectionRange?) -> Unit = { _, _, _, _ -> onDismiss() },
   onStop: () -> Unit = {},
   sectionAllowed: (macId: String?) -> Boolean = { false },
+  /** 正在把上一条发给电脑：发送钮先点不了 */
+  sending: Boolean = false,
 ) {
   // 关的时候 sheet 已经是 null，退场动画里还要画上一次的内容
   var last by remember { mutableStateOf(sheet) }
@@ -194,6 +196,7 @@ fun ComposerSheet(
       onStop = onStop,
       sectionAllowed = { id -> s.section || sectionAllowed(id) },
       initialSection = s.section,
+      sending = sending,
     )
   }
 }
@@ -227,6 +230,11 @@ fun ComposerCard(
   sectionAllowed: (macId: String?) -> Boolean = { false },
   /** 一打开「只下这一段」那一行就是开着的（只有调试版的演示入口用） */
   initialSection: Boolean = false,
+  /**
+   正在把上一条发给电脑（电脑显示在线、其实连不上时要等连接超时才有结果）：这期间发送钮是灰的、点不了，
+   不然每多点一次就多发一条。在这台手机上下的不用它：点了发送输入卡就换成「正在读取」的样子，没有发送钮
+   */
+  sending: Boolean = false,
 ) {
   // 去向：哪台电脑（id），空 = 这台手机。默认最近用过的那台（macs 按最近用过排）
   val mac = macs.firstOrNull()
@@ -385,7 +393,7 @@ fun ComposerCard(
             Chip(fmtLabel, lines = 2)
           }
         }
-        SendButton(enabled = value.text.isNotBlank(), label = str(R.string.composer_send), onClick = {
+        SendButton(enabled = value.text.isNotBlank() && !sending, label = str(R.string.composer_send), onClick = {
           // 只下一段：时间写得不对就留在这儿说清楚，不发出去
           val section = if (sectionOn && sectionOk) Section.read(sectionFrom, sectionTo) else SectionInput.Whole
           if (section == SectionInput.Bad) sectionBad = true

@@ -193,7 +193,16 @@ data class DownloadItem(
   val device: String? = null,
   /** 「等电脑上线」队列里的一条（还没发到电脑）：值是队列里的 id */
   val pendingId: Long? = null,
-)
+) {
+  /**
+   是不是同一个任务（任务详情跟着最新的那一份换内容时用它找）。光比任务编号不够：手机和每台电脑的编号各自从 1 起，
+   配了两台电脑时两台各有一个「3 号任务」，所以在哪儿（手机 / 电脑）、哪台电脑都要一样。
+   等电脑上线的那种还没有电脑上的编号，比队列里的 id。
+   */
+  fun sameJob(other: DownloadItem): Boolean =
+    where == other.where && device == other.device &&
+      if (pendingId != null || other.pendingId != null) pendingId == other.pendingId else job.id == other.job.id
+}
 
 /** 素材（library.rs Asset，只留界面要用的字段）；kind 是 video / audio / image */
 @Immutable

@@ -33,10 +33,18 @@
     android:supportsRtl="false"
     android:theme="@style/Theme.Captae">
 
+    <!-- 这一版只保证手机竖屏（docs/DESIGN.md 第 18 节）：screenOrientation 锁竖屏。
+         configChanges：这些配置变了 Activity 不重建，交给 Compose 自己重组（MainActivity、CaptaeApp 的说明）。不写的话每转一次屏、
+         换一次深浅色、调一次字号、换一次语言、接一个键盘，Activity 都重建一遍，界面状态（在哪一页、弹着什么、输了什么）全丢，
+         分享进来的那张卡片还会再弹一次。大屏和折叠屏上系统不理会锁竖屏（Android 16 起），转屏、改窗口大小照样走这里、不重建。
+         方向和屏幕：orientation、screenSize、smallestScreenSize、screenLayout、density；深浅色：uiMode；字号和粗体：fontScale、fontWeightAdjustment；
+         语言：locale、layoutDirection；键盘和别的输入设备：keyboard、keyboardHidden、navigation、touchscreen；另有 colorMode、mcc、mnc -->
     <activity
       android:name=".MainActivity"
       android:exported="true"
       android:launchMode="singleTask"
+      android:screenOrientation="portrait"
+      android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|fontScale|fontWeightAdjustment|locale|layoutDirection|keyboard|keyboardHidden|navigation|touchscreen|colorMode|mcc|mnc"
       android:windowSoftInputMode="adjustResize">
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />

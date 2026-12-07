@@ -6,6 +6,7 @@ import app.captae.app.ui.parts.str
 import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -62,6 +63,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -94,20 +96,46 @@ import app.captae.glass.theme.weight
  两种码都认（1.0）：电脑上「设置 › 手机」里的，和自己部署的服务器网页上「设置 › 手机」里的（RemoteHub.parsePairLink 说是哪一种）。
  画面上的按钮都是实心的半透明白，不是玻璃（玻璃采不到相机的 SurfaceView，iOS 也不在画面上放玻璃）。
  status：配对中 / 配对失败的一句话（显示在说明下面）。
+ 附近发现到不止一台没配对的电脑时，点「输入配对码」先在这一页上选是哪一台（底下两颗按钮换成每台一颗），选了再弹输配对码的 sheet。
  */
 @Composable
-fun ScanScreen(onBack: () -> Unit, onCode: () -> Unit, demo: Boolean = true, onScanned: (String) -> Unit = {}, status: String? = null, busy: Boolean = false) {
+fun ScanScreen(
+  onBack: () -> Unit,
+  onCode: () -> Unit,
+  demo: Boolean = true,
+  onScanned: (String) -> Unit = {},
+  status: String? = null,
+  busy: Boolean = false,
+  /** 附近发现到、还没配对的电脑的名字。不止一台时点「输入配对码」先选是哪一台（配对码要发给显示它的那一台），选了调 [onCodeChoice]；只有一台、一台都没有时直接 [onCode] */
+  codeChoices: List<String> = emptyList(),
+  onCodeChoice: (Int) -> Unit = {},
+) {
   val back = str(R.string.pair_back)
   val context = LocalContext.current
+  val scope = rememberCoroutineScope()
   LightStatusIcons()
   var granted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
   val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
   LaunchedEffect(demo) { if (!demo && !granted) ask.launch(Manifest.permission.CAMERA) }
+  // 相机这一次进扫码页交上去过的那段文字。配对的时候相机预览是撤掉的，失败了再放回来，预览自己的「同一个内容只报一次」跟着清零，
+  // 镜头还对着同一张码，就会大约每秒再配对一次：电脑那头一个配对码错几次就作废。所以记在这一层：同一段文字相机只交一次，
+  // 换一张码、或者退出去重新进扫码页才再交。「从图片识别」是人自己点的，每次都交
+  var cameraSent by remember { mutableStateOf<String?>(null) }
+  // 正在选给哪一台输配对码。原来不选，固定发给发现到的第一台：局域网里有两台没配对的 Captae 时会发错台，还白白用掉那一台的一次机会
+  // （一个配对码错 5 次就作废）。选的时候按返回键、点左上角的返回是回到扫码，不是离开这一页；选着选着只剩一台了就照平常的来
+  var choosing by remember { mutableStateOf(false) }
+  val choices = choosing && codeChoices.size > 1
+  BackHandler(enabled = choices) { choosing = false }
   val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-    if (uri != null) onScanned(decodeQrFromImage(context, uri) ?: "")
+    // 解码放在后台线程（大图要一会儿），认不出时交一段空的，页面上说「这不是 Captae 的配对二维码」
+    if (uri != null) scope.launch {
+      val text = decodeQrFromImage(context, uri).orEmpty()
+      if (text.isNotEmpty()) cameraSent = text
+      onScanned(text)
+    }
   }
   Box(Modifier.fillMaxSize().background(Color(0xFF1C1C1E))) {
-    if (!demo && granted && !busy) QrCameraPreview(onText = onScanned, modifier = Modifier.fillMaxSize())
+    if (!demo && granted && !busy) QrCameraPreview(onText = { text -> if (text != cameraSent) { cameraSent = text; onScanned(text) } }, modifier = Modifier.fillMaxSize())
     Column(
       Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars).windowInsetsPadding(WindowInsets.navigationBars),
       horizontalAlignment = Alignment.CenterHorizontally,
@@ -120,7 +148,7 @@ fun ScanScreen(onBack: () -> Unit, onCode: () -> Unit, demo: Boolean = true, onS
             .size(44.dp)
             .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.16f))
-            .clickable(interactionSource = backSource, indication = null, role = Role.Button, onClick = onBack)
+            .clickable(interactionSource = backSource, indication = null, role = Role.Button, onClick = { if (choices) choosing = false else onBack() })
             .semantics { contentDescription = back },
           contentAlignment = Alignment.Center,
         ) {
@@ -150,33 +178,69 @@ fun ScanScreen(onBack: () -> Unit, onCode: () -> Unit, demo: Boolean = true, onS
         Text(status, style = CaptaeType.subheadline.weight(FontWeight.Medium), color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp))
       }
       Spacer(Modifier.weight(1.3f))
-      if (!demo) {
+      if (choices) {
+        // 选是哪一台。这一页的画面上不放玻璃（玻璃采不到相机的画面，试过玻璃菜单：底下两颗按钮的白字直接透上来、和菜单的字叠在一起），
+        // 所以用和「输入配对码」同一种实心半透明白的胶囊，一台一颗；名字是人起的，太长时省略。台数多了这一段自己滚，不把上面的说明挤走
         Text(
-          str(R.string.pair_from_image),
-          style = CaptaeType.subheadline.weight(FontWeight.Medium),
-          color = Color.White,
-          modifier = Modifier
-            .padding(bottom = 10.dp)
-            .clip(CircleShape)
-            .clickable(role = Role.Button) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+          str(R.string.computers_nearby),
+          style = CaptaeType.footnote.weight(FontWeight.Medium),
+          color = Color.White.copy(alpha = 0.6f),
+          modifier = Modifier.padding(bottom = 10.dp).semantics { heading() },
         )
-      }
-      val codeSource = remember { MutableInteractionSource() }
-      Row(
-        Modifier
-          .padding(start = 24.dp, end = 24.dp, bottom = 24.dp)
-          .pressScale(codeSource, 0.97f)
-          .heightIn(min = 48.dp)
-          .clip(RoundedCornerShape(24.dp))
-          .background(Color.White.copy(alpha = 0.16f))
-          .clickable(interactionSource = codeSource, indication = null, role = Role.Button, onClick = onCode)
-          .padding(horizontal = 22.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        Icon(Sym.keyboard, size = 18.dp, tint = Color.White)
-        Text(str(R.string.pair_enter_code), style = CaptaeType.subheadline.weight(FontWeight.SemiBold), color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.weight(1f, fill = false))
+        Column(
+          Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp).heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          codeChoices.forEachIndexed { i, name ->
+            androidx.compose.runtime.key(i) {
+              val source = remember { MutableInteractionSource() }
+              Row(
+                Modifier
+                  .pressScale(source, 0.97f)
+                  .heightIn(min = 48.dp)
+                  .clip(RoundedCornerShape(24.dp))
+                  .background(Color.White.copy(alpha = 0.16f))
+                  .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = { choosing = false; onCodeChoice(i) })
+                  .padding(horizontal = 22.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(Sym.laptopcomputer, size = 18.dp, tint = Color.White)
+                Text(name, style = CaptaeType.subheadline.weight(FontWeight.SemiBold), color = Color.White, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+              }
+            }
+          }
+        }
+      } else {
+        if (!demo) {
+          Text(
+            str(R.string.pair_from_image),
+            style = CaptaeType.subheadline.weight(FontWeight.Medium),
+            color = Color.White,
+            modifier = Modifier
+              .padding(bottom = 10.dp)
+              .clip(CircleShape)
+              .clickable(role = Role.Button) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+              .padding(horizontal = 16.dp, vertical = 10.dp),
+          )
+        }
+        val codeSource = remember { MutableInteractionSource() }
+        Row(
+          Modifier
+            .padding(start = 24.dp, end = 24.dp, bottom = 24.dp)
+            .pressScale(codeSource, 0.97f)
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(Color.White.copy(alpha = 0.16f))
+            .clickable(interactionSource = codeSource, indication = null, role = Role.Button, onClick = { if (codeChoices.size > 1) choosing = true else onCode() })
+            .padding(horizontal = 22.dp, vertical = 12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Icon(Sym.keyboard, size = 18.dp, tint = Color.White)
+          Text(str(R.string.pair_enter_code), style = CaptaeType.subheadline.weight(FontWeight.SemiBold), color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.weight(1f, fill = false))
+        }
       }
     }
   }

@@ -80,21 +80,29 @@ class AppJobActions(
       else if (op == JobOp.Retry) RemoteRuntime.hub?.retryPending(pid.toULong())
       return
     }
+    // 电脑上的任务只交给它所在的那台；不知道是哪台（device 为空）就什么都不做，不能落到手机上同编号的任务上
+    // （手机和每台电脑的任务编号各自从 1 起，会撞号）
     val dev = item.device
-    if (item.where == Where.Computer && dev != null) remote { it.remoteAction(dev, item.job.id.toULong(), core(op)) }
-    else CaptaeRuntime.act(item.job.id.toULong(), core(op))
+    when {
+      item.where == Where.Phone -> CaptaeRuntime.act(item.job.id.toULong(), core(op))
+      dev != null -> remote { it.remoteAction(dev, item.job.id.toULong(), core(op)) }
+    }
   }
 
   override fun pickVariant(item: DownloadItem, index: Int) {
     val dev = item.device
-    if (item.where == Where.Computer && dev != null) remote { it.remoteSetVariant(dev, item.job.id.toULong(), index.toUInt()) }
-    else CaptaeRuntime.setVariant(item.job.id.toULong(), index)
+    when {
+      item.where == Where.Phone -> CaptaeRuntime.setVariant(item.job.id.toULong(), index)
+      dev != null -> remote { it.remoteSetVariant(dev, item.job.id.toULong(), index.toUInt()) }
+    }
   }
 
   override fun chooseEntries(item: DownloadItem, ids: List<String>) {
     val dev = item.device
-    if (item.where == Where.Computer && dev != null) remote { it.remoteChooseEntries(dev, item.job.id.toULong(), ids) }
-    else CaptaeRuntime.chooseEntries(item.job.id.toULong(), ids)
+    when {
+      item.where == Where.Phone -> CaptaeRuntime.chooseEntries(item.job.id.toULong(), ids)
+      dev != null -> remote { it.remoteChooseEntries(dev, item.job.id.toULong(), ids) }
+    }
   }
 
   override fun copyLink(item: DownloadItem) = copy(context, item.job.url)
@@ -171,10 +179,15 @@ fun addOptions(url: String, fmt: FmtChoice, isPage: Boolean?, pageTitle: String?
   )
 }
 
-/** 素材的打开、分享（手机上的素材存在 MediaStore 里，见 MediaSaver） */
+/**
+ 素材的打开、分享（手机上的素材存在 MediaStore 里，见 MediaSaver）。
+ 只管这台手机上的素材：按编号查的是手机自己的素材库，电脑上的素材（[app.captae.app.model.Asset.device] 不为空）编号是电脑那边的，
+ 和手机的各自从 1 起、会撞号，拿来查会打开、分享出另一条。所以收整条素材、先看设备，不是只收一个编号
+ */
 object AssetOps {
-  private suspend fun intentFor(context: Context, id: Long, action: String): Intent? {
-    val a = CaptaeRuntime.asset(id) ?: return null
+  private suspend fun intentFor(context: Context, asset: app.captae.app.model.Asset, action: String): Intent? {
+    if (asset.device != null) return null
+    val a = CaptaeRuntime.asset(asset.id) ?: return null
     val uri = MediaSaver.uriFor(a) ?: return null
     val mime = MediaSaver.mimeOf(a.path, a.kind)
     return Intent(action).apply {
@@ -184,8 +197,8 @@ object AssetOps {
     }
   }
 
-  suspend fun open(context: Context, id: Long) {
-    val i = intentFor(context, id, Intent.ACTION_VIEW) ?: return
+  suspend fun open(context: Context, asset: app.captae.app.model.Asset) {
+    val i = intentFor(context, asset, Intent.ACTION_VIEW) ?: return
     runCatching { context.startActivity(Intent.createChooser(i, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { Log.w("Captae", "打不开", it) }
   }
 
@@ -195,8 +208,8 @@ object AssetOps {
     runCatching { context.startActivity(Intent.createChooser(i, context.getString(R.string.asset_share_link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
   }
 
-  suspend fun share(context: Context, id: Long) {
-    val i = intentFor(context, id, Intent.ACTION_SEND) ?: return
+  suspend fun share(context: Context, asset: app.captae.app.model.Asset) {
+    val i = intentFor(context, asset, Intent.ACTION_SEND) ?: return
     runCatching { context.startActivity(Intent.createChooser(i, context.getString(R.string.ctx_share)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
   }
 }
