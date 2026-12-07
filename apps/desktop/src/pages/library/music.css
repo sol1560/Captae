@@ -251,6 +251,12 @@
   flex: none;
   display: inline-flex;
 }
+/* 「看看」+ 下拉：一起折到下一行、靠右，不拆开 */
+.am-lctl {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
 .am-lsel {
   width: max-content;
   min-width: var(--w, 132px);

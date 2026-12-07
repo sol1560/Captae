@@ -720,11 +720,24 @@ function LyricsRow({ prep, choice, edited, peek, onPeek, onChoice }: { prep: Mus
             : [{ value: "timed", label: timingName(L.timing) }];
     const all = [...opts, ...subs];
     // 下拉列表和触发框一样宽（affectUI Select：至少 180px）：按最长的那一项定触发框的最小宽度，「用视频自带的字幕（日语）」这类不被截
-    control = (
+    const sel = (
       <span className="am-lsel-w" style={{ ["--w" as string]: `${Math.min(280, textWidth(all) + 72)}px` }}>
         <Select size="sm" aria-label={t("歌词怎么放")} className="am-lsel" value={choice} onChange={(v) => onChoice(v as Choice)} options={all} />
       </span>
     );
+    // 找到了歌词文字（只有文字、逐行、时间对不上）：下拉前面也给「看看」，能看、能改文字（LRCLIB 给错一两句时不用整份不要，12-07 定的）。
+    // 没找到歌词、已经改过文字的不给（改过的文本框本来就开着）
+    control =
+      !edited && L.timing !== "none" && L.lines.length > 0 ? (
+        <span className="am-lctl">
+          <Button variant="ghost" size="sm" className="am-peek-btn" aria-expanded={peek} onClick={onPeek}>
+            {peek ? t("收起") : t("看看")}
+          </Button>
+          {sel}
+        </span>
+      ) : (
+        sel
+      );
   }
   return (
     <div className="v am-lyr">

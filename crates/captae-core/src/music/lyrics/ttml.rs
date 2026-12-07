@@ -5,7 +5,7 @@
 //!
 //! XML 用自己写的一个小解析器：TTML 歌词就是几层标签加文字，用不着完整的 XML 库（实体、CDATA、注释都认）。
 
-use super::{Line, Lyrics, Source, Syl, Timing};
+use super::{Line, Lyrics, Source, Syl};
 use anyhow::{bail, Result};
 
 /// 写出来的文件里的记号：认得出是 Captae 写的（素材旁边已有同名 `.ttml` 时，Captae 写的才覆盖）
@@ -437,6 +437,7 @@ pub fn write(ly: &Lyrics, meta: &Meta) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::music::lyrics::Timing;
 
     const AMLL: &str = r#"<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" xmlns:amll="http://www.example.com/ns/amll"><head><metadata xmlns=""><ttm:agent type="person" xml:id="v1"/><amll:meta key="musicName" value="晴天"/><amll:meta key="artists" value="周杰伦"/><amll:meta key="ttmlAuthorGithubLogin" value="Sikz1218"/></metadata></head><body dur="04:25.541"><div xmlns="" begin="00:29.231" end="04:25.541"><p begin="00:29.231" end="00:32.723" ttm:agent="v1" itunes:key="L1"><span begin="00:29.231" end="00:29.692">故</span><span begin="00:29.692" end="00:30.057">事</span></p><p begin="00:32.723" end="00:36.238" ttm:agent="v1" itunes:key="L2"><span begin="00:32.723" end="00:33.132">从</span><span begin="00:33.132" end="00:33.571">出</span></p></div></body></tt>"#;
 
