@@ -306,5 +306,18 @@
   "先打开「让手机连接这台服务器」": "Activez d’abord « Autoriser les téléphones à se connecter à ce serveur »",
   "这台手机还没配对，或者已经在服务器上被断开了": "Ce téléphone n’est pas encore jumelé, ou il a été déconnecté sur le serveur",
   "服务器上的「让手机连接这台服务器」关着": "« Autoriser les téléphones à se connecter à ce serveur » est désactivé sur le serveur",
-  "让 Captae 把下载的歌加进「音乐」": "Permet à Captae d’ajouter à Musique les morceaux que vous téléchargez"
+  "让 Captae 把下载的歌加进「音乐」": "Permet à Captae d’ajouter à Musique les morceaux que vous téléchargez",
+  "运行不了 osascript：{err}": "Impossible d’exécuter osascript : {err}",
+  "「音乐」没有回应：那边可能有窗口在等你处理（比如第一次打开时的欢迎窗口）。在「音乐」里关掉它再试": "« Musique » ne répond pas. Une fenêtre y attend peut-être votre réponse (par exemple la fenêtre de bienvenue à la première ouverture). Fermez-la dans « Musique », puis réessayez",
+  "「音乐」里已经没有这一首了": "Ce morceau n’est plus dans « Musique »",
+  "「音乐」没有在运行": "« Musique » n’est pas ouvert",
+  "「音乐」那边出错了：{msg}": "« Musique » a signalé une erreur : {msg}",
+  "「音乐」没说加进去的是哪一首": "« Musique » n’a pas indiqué quel morceau a été ajouté",
+  "这台 Mac 上找不到「音乐」": "« Musique » est introuvable sur ce Mac",
+  "「音乐」打开得太慢，过一会儿再试": "« Musique » met trop de temps à s’ouvrir. Réessayez dans un instant",
+  "打不开「音乐」：{err}": "Impossible d’ouvrir « Musique » : {err}",
+  "系统窗口问是否允许 Captae 控制「音乐」，等了 10 分钟没有回答": "Aucune réponse après 10 minutes à la fenêtre du système demandant si Captae peut contrôler « Musique »",
+  "打不开「系统设置」": "Impossible d’ouvrir « Réglages Système »",
+  "选择一张图片": "Choisir une image",
+  "图片§选图片文件的窗口里的文件类型": "Images"
 }
