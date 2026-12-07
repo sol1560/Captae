@@ -48,6 +48,13 @@ pub async fn deps_status(core: &Core) -> Value {
     if let Some(w) = v.as_array_mut().and_then(|a| a.iter_mut().find(|d| d["key"] == "whisper")) {
         w["models"] = json!(core.whisper_models());
     }
+    // M3：加入 Apple Music 的「更准的对时间」（只在 Mac 版有）：bytes 没装时是要下载多大，装了是占多大
+    if cfg!(target_os = "macos") {
+        let p = crate::music::align::pack_status(core);
+        if let Some(a) = v.as_array_mut() {
+            a.push(json!({"key": "musicAlign", "ok": p.ok, "bytes": p.bytes, "path": crate::music::align::venv(core)}));
+        }
+    }
     v
 }
 
@@ -59,6 +66,8 @@ pub async fn install_whisper(core: &Core, model: Option<String>) -> Result<Value
     let ready = core.toolbox().status().await.iter().any(|d| d.key == "whisper" && d.ok);
     core.run_task("setup", tr!("语音转文字"), None, |rep| async move {
         if ready {
+            // M3：用户点了下载，顺带给 M3 以前装的语音识别补上 zhconv（加入 Apple Music 对中文歌词时间用，0.2 MB）
+            crate::music::align::ensure_zhconv(&c2).await;
             c2.fetch_whisper_model(&model, |p, note, eta| rep.progress(p, note, eta)).await?;
             return Ok(json!({"model": model}));
         }

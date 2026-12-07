@@ -426,3 +426,332 @@ async fn live_prepare_and_add_real_songs() {
     let right = results.iter().filter(|r| sim(r["meta"]["title"].as_str().unwrap_or(""), r["want"][0].as_str().unwrap_or("")) >= 0.6).count();
     assert!(right * 10 >= results.len() * 8, "认对 {right}/{}", results.len());
 }
+
+// ---------------------------------------------------------------- M3：加入时在本机对时间（测试替身喂现成的识别结果，不跑模型）
+
+use super::align::testkit as atk;
+
+/// 当作装了语音识别：`words` 是这段音频（剪过前后的话是剪过以后的）的「识别结果」。没有 python3 时回 false（跳过）
+fn fake_asr(core: &Core, words: Vec<serde_json::Value>) -> bool {
+    let Some(p) = atk::python() else {
+        eprintln!("跳过：没有 python3（3.9 起）");
+        return false;
+    };
+    atk::set(core, Some(atk::Fake { python: p, words }));
+    true
+}
+
+fn read_ttml(p: &Path) -> Lyrics {
+    ttml::parse(&std::fs::read_to_string(p).unwrap(), Source::Amll).unwrap()
+}
+
+fn syl_line(s: f64, a: &str, b: &str) -> Line {
+    Line { start: Some(s), end: Some(s + 2.0), text: format!("{a}{b}"), syls: vec![Syl { start: s, end: s + 1.0, text: a.into() }, Syl { start: s + 1.0, end: s + 2.0, text: b.into() }], ..Default::default() }
+}
+
+#[tokio::test]
+async fn add_aligns_text_only_and_line_lyrics() {
+    let d = tempfile::tempdir().unwrap();
+    let Some(src) = song_file(d.path(), false) else { return eprintln!("skip: 没有 ffmpeg") };
+    let core = core(&d.path().join("home")).await;
+    // 剪掉前面 4.5 秒以后：「故事」在 10.5 秒、「的花」在 20.5 秒
+    let mut words = atk::words_for("故事", 10.5, 0.5);
+    words.extend(atk::words_for("的花", 20.5, 0.5));
+    if !fake_asr(&core, words) {
+        return;
+    }
+    // 只有文字（LRCLIB 的 plainLyrics）、「有时间就用，只有文字时能对就对」：在本机对
+    let mut p = prepared(By::Shazam, Some(5.0), false, None);
+    p.lyrics.as_mut().unwrap().drop_times();
+    let id = put(&core, &src, &p);
+    let done = run(&core, Arc::new(Fake::default()), id, MusicAddOpts::default()).await.unwrap();
+    assert_eq!(done.trimmed, Some([4.5, 35.5]));
+    assert_eq!(done.lyrics_timing, Timing::Syllable);
+    assert!(done.note.is_none());
+    let back = read_ttml(done.ttml.as_ref().unwrap());
+    assert!((back.lines[0].syls[0].start - 10.5).abs() < 0.01 && (back.lines[1].syls[1].start - 21.0).abs() < 0.01, "{:?}", back.lines);
+    let rep = atk::last(&core).unwrap();
+    assert_eq!((rep.word_lines, rep.line_only), (2, 0));
+    assert_eq!(tags(done.path.as_ref().unwrap())["tags"]["lyrics"], "故事\n\n的花", "©lyr 照样只写纯文本");
+
+    // 逐行时间（LRCLIB 的 syncedLyrics）、选了「在本机对到每个字」：拿挪好的逐行时间当窗口
+    let mut p = prepared(By::Shazam, Some(5.0), false, None);
+    for l in &mut p.lyrics.as_mut().unwrap().lines {
+        l.syls.clear();
+        l.end = None;
+    }
+    p.lyrics.as_mut().unwrap().recompute_timing();
+    assert_eq!(p.lyrics.as_ref().unwrap().timing, Timing::Line);
+    std::fs::create_dir_all(d.path().join("b")).unwrap();
+    let src2 = song_file(&d.path().join("b"), false).unwrap();
+    let id2 = put(&core, &src2, &p);
+    let opts = MusicAddOpts { lyrics: LyricsChoice { use_: "align".into(), ..Default::default() }, ..Default::default() };
+    let done = run(&core, Arc::new(Fake::default()), id2, opts).await.unwrap();
+    assert_eq!(done.lyrics_timing, Timing::Syllable);
+    let back = read_ttml(done.ttml.as_ref().unwrap());
+    assert!((back.lines[0].syls[1].start - 11.0).abs() < 0.01, "{:?}", back.lines[0]);
+    assert_eq!(atk::last(&core).unwrap().word_lines, 2);
+    // 逐行时间、选「有时间就用」：不对
+    let done = run(&core, Arc::new(Fake::default()), id2, MusicAddOpts::default()).await.unwrap();
+    assert_eq!(done.lyrics_timing, Timing::Line);
+    assert!(atk::last(&core).is_none(), "没在本机对");
+}
+
+#[tokio::test]
+async fn add_aligns_only_uncertain_lines_of_a_cut_mv() {
+    let d = tempfile::tempdir().unwrap();
+    let Some(src) = song_file(d.path(), false) else { return eprintln!("skip: 没有 ffmpeg") };
+    let core = core(&d.path().join("home")).await;
+    // 中间剪过（晴天的 MV 那样）：原曲 0–15 秒往后挪 1 秒，25 秒以后挪 20 秒，中间不确定。第二行（原曲 20 秒）落在不确定的地方
+    let mut p = prepared(By::Shazam, None, false, None);
+    p.id.mapping = Some(Mapping { groups: vec![Group { shift: 1.0, from: 0.0, to: 15.0 }, Group { shift: 20.0, from: 25.0, to: f64::INFINITY }] });
+    let id = put(&core, &src, &p);
+    let mut words = atk::words_for("故事", 11.3, 0.5);
+    words.extend(atk::words_for("的花", 39.6, 0.5));
+    if !fake_asr(&core, words) {
+        return;
+    }
+    let done = run(&core, Arc::new(Fake::default()), id, MusicAddOpts::default()).await.unwrap();
+    assert_eq!(done.trimmed, None);
+    assert_eq!(done.lyrics_timing, Timing::Syllable);
+    let back = read_ttml(done.ttml.as_ref().unwrap());
+    // 第一行照 AMLL 的时间挪 1 秒（不用本机识别的 11.3）；第二行在本机对
+    assert_eq!((back.lines[0].syls[0].start, back.lines[0].syls[1].start), (11.0, 12.0));
+    assert!((back.lines[1].syls[0].start - 39.6).abs() < 0.01 && (back.lines[1].syls[1].start - 40.1).abs() < 0.01, "{:?}", back.lines[1]);
+    let rep = atk::last(&core).unwrap();
+    assert_eq!((rep.word_lines, rep.line_only), (1, 0), "只对了一行");
+
+    // 没装语音识别：整份只当文字（不出一半对一半错的歌词）
+    atk::set(&core, None);
+    let done = run(&core, Arc::new(Fake::default()), id, MusicAddOpts::default()).await.unwrap();
+    assert_eq!(done.lyrics_timing, Timing::Text);
+    assert!(done.ttml.is_none() && done.note.is_none());
+}
+
+#[tokio::test]
+async fn add_verifies_lyrics_found_by_title() {
+    let d = tempfile::tempdir().unwrap();
+    let Some(src) = song_file(d.path(), false) else { return eprintln!("skip: 没有 ffmpeg") };
+    let core = core(&d.path().join("home")).await;
+    // 按标题找到的（没有 Shazam 的时间对应）：AMLL 的逐音节时间是原曲的，这段音频整份晚 3 秒
+    let mut p = prepared(By::Title, None, false, None);
+    let mut ly = Lyrics { lines: vec![syl_line(10.0, "故", "事"), syl_line(15.0, "的", "花"), syl_line(20.0, "从", "出"), syl_line(25.0, "生", "那")], source: Source::Amll, ..Default::default() };
+    ly.recompute_timing();
+    p.lyrics = Some(ly);
+    let id = put(&core, &src, &p);
+    // 没装语音识别：外面的时间没法核对，只当文字（和 M1 一样）
+    let done = run(&core, Arc::new(Fake::default()), id, MusicAddOpts::default()).await.unwrap();
+    assert_eq!(done.lyrics_timing, Timing::Text);
+    let mut words = vec![];
+    for (t, s) in [("故事", 13.0), ("的花", 18.0), ("从出", 23.0), ("生那", 28.0)] {
+        words.extend(atk::words_for(t, s, 0.6));
+    }
+    if !fake_asr(&core, words) {
+        return;
+    }
+    let done = run(&core, Arc::new(Fake::default()), id, MusicAddOpts::default()).await.unwrap();
+    assert_eq!(done.lyrics_timing, Timing::Syllable);
+    let back = read_ttml(done.ttml.as_ref().unwrap());
+    // 核对上了：用 AMLL 人校的时间整份挪 3 秒（第二个字是 AMLL 的 +1 秒，不是识别的 +0.6 秒）
+    for (l, s) in back.lines.iter().zip([10.0, 15.0, 20.0, 25.0]) {
+        assert!((l.syls[0].start - (s + 3.0)).abs() < 1e-3 && (l.syls[1].start - (s + 4.0)).abs() < 1e-3, "{l:?}");
+    }
+    let rep = atk::last(&core).unwrap();
+    assert_eq!(rep.verified, Some([4, 0]));
+}
+
+// ---------------------------------------------------------------- M3 端到端（维护者本机，设 CAPTAE_TEST_ALIGN_E2E 才跑）
+//
+// CAPTAE_TEST_ALIGN_E2E=<测试数据目录>（和 CAPTAE_HOME 一样的布局）。用 Captae 自己的安装入口（`ops::app::install_whisper`、
+// `ops::music::pack_install`，就是桌面端那两个 Tauri 命令调的）从零装组件，再拿 work/apple-music/songs 的歌跑完整的 `music::add`
+// （加入那一步换成假的「音乐」：复制到测试目录）。用例由 work/apple-music/m3/e2e_prep.py 写，结果由 e2e_eval.py 和 AMLL 比。
+//   装：CAPTAE_TEST_ALIGN_STEP=whisper|align|remove cargo test -p captae-core --lib music::tests::e2e_install_components -- --nocapture
+//   加：CAPTAE_TEST_ALIGN_LABEL=<这一轮叫什么> cargo test -p captae-core --lib music::tests::e2e_add_songs -- --nocapture
+
+fn e2e_home(test: &str) -> Option<PathBuf> {
+    let h = std::env::var_os("CAPTAE_TEST_ALIGN_E2E").map(PathBuf::from);
+    if h.is_none() {
+        eprintln!("跳过 {test}：设 CAPTAE_TEST_ALIGN_E2E=<测试数据目录> 才跑");
+    }
+    h
+}
+
+fn m3_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../work/apple-music/m3")
+}
+
+async fn e2e_core(home: &Path) -> Core {
+    let paths = Paths::portable(home);
+    paths.ensure().unwrap();
+    if !paths.settings().exists() {
+        std::fs::write(paths.settings(), r#"{"autoUpdate": false}"#).unwrap();
+    }
+    Core::open(Options { paths, sidecar_dir: None, restore: false }).await.unwrap()
+}
+
+/// 数据目录里各样东西多大（字节）
+fn e2e_sizes(data: &Path) -> serde_json::Value {
+    let mut models = serde_json::Map::new();
+    if let Ok(rd) = std::fs::read_dir(data.join("models")) {
+        for e in rd.flatten() {
+            models.insert(e.file_name().to_string_lossy().to_string(), serde_json::json!(align::dir_bytes(&e.path())));
+        }
+    }
+    serde_json::json!({"venv": align::dir_bytes(&data.join("venv")), "venvAlign": align::dir_bytes(&data.join("venv-align")), "models": models})
+}
+
+#[tokio::test]
+async fn e2e_install_components() {
+    use std::io::Write;
+    let Some(home) = e2e_home("e2e_install_components") else { return };
+    let step = std::env::var("CAPTAE_TEST_ALIGN_STEP").unwrap_or_default();
+    let core = e2e_core(&home).await;
+    let data = core.paths.data.clone();
+    let out = m3_dir().join("e2e");
+    std::fs::create_dir_all(&out).unwrap();
+    // 任务的进度事件：说明换了才记一行（界面上看到的就是这些）
+    let mut rx = core.subscribe();
+    let log = out.join(format!("install-{step}.jsonl"));
+    let watcher = tokio::spawn(async move {
+        let mut f = std::fs::File::create(&log).unwrap();
+        let (t0, mut last) = (std::time::Instant::now(), String::new());
+        loop {
+            match rx.recv().await {
+                Ok(crate::model::Event::Task { task }) => {
+                    let key = format!("{}|{}|{}|{:?}", task.id, task.note.clone().unwrap_or_default(), task.st, task.err);
+                    if key != last {
+                        let _ = writeln!(f, "{}", serde_json::json!({"t": (t0.elapsed().as_secs_f64() * 10.0).round() / 10.0, "id": task.id, "kind": task.kind, "pack": task.pack, "pct": task.pct, "st": task.st, "note": task.note, "eta": task.eta, "err": task.err}));
+                        last = key;
+                    }
+                }
+                Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                Err(_) => break,
+            }
+        }
+    });
+    let before = e2e_sizes(&data);
+    let t0 = std::time::Instant::now();
+    let r = match step.as_str() {
+        "whisper" => crate::ops::app::install_whisper(&core, Some("small".into())).await,
+        "align" => crate::ops::music::pack_install(&core, "align").await,
+        "remove" => crate::ops::music::pack_remove(&core, "align").await.map(|_| serde_json::json!({})),
+        _ => panic!("CAPTAE_TEST_ALIGN_STEP 要是 whisper、align 或 remove"),
+    };
+    let secs = t0.elapsed().as_secs_f64();
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    watcher.abort();
+    let deps = crate::ops::app::deps_status(&core).await;
+    let after = e2e_sizes(&data);
+    let res = serde_json::json!({"step": step, "seconds": secs, "ok": r.is_ok(), "result": r.as_ref().ok(), "error": r.as_ref().err().map(|e| format!("{e:#}")),
+        "before": before, "after": after, "deps": deps, "pack": align::pack_status(&core), "available": align::available(&core).await});
+    eprintln!("{}", serde_json::to_string_pretty(&res).unwrap());
+    std::fs::write(out.join(format!("install-{step}-result.json")), serde_json::to_string_pretty(&res).unwrap()).unwrap();
+    r.unwrap();
+    match step.as_str() {
+        "whisper" => assert!(align::available(&core).await, "装完语音识别就能在本机对时间"),
+        "align" => assert!(align::pack_status(&core).ok),
+        _ => {
+            // 删干净：环境和两个模型都不在了，语音识别的还在
+            assert!(!data.join("venv-align").exists() && !align::pack_status(&core).ok);
+            let left: Vec<String> = std::fs::read_dir(data.join("models")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
+            assert!(left.iter().all(|n| !n.contains("HTDemucs") && !n.contains("ForcedAligner")), "{left:?}");
+            assert!(align::available(&core).await, "语音识别不受影响");
+        }
+    }
+}
+
+#[tokio::test]
+async fn e2e_add_songs() {
+    let Some(home) = e2e_home("e2e_add_songs") else { return };
+    let label = std::env::var("CAPTAE_TEST_ALIGN_LABEL").expect("设 CAPTAE_TEST_ALIGN_LABEL（这一轮的名字，结果放 m3/e2e/<它>/）");
+    // 只跑几条：CAPTAE_TEST_ALIGN_ONLY=text:1544722551,cut
+    let only: Vec<String> = std::env::var("CAPTAE_TEST_ALIGN_ONLY").map(|s| s.split(',').map(str::to_string).collect()).unwrap_or_default();
+    let cases: Vec<serde_json::Value> = serde_json::from_str(&std::fs::read_to_string(m3_dir().join("e2e/cases.json")).unwrap()).unwrap();
+    let core = e2e_core(&home).await;
+    assert!(align::available(&core).await, "要先装语音识别（CAPTAE_TEST_ALIGN_STEP=whisper）");
+    let pack = align::pack_status(&core).ok;
+    let out = m3_dir().join("e2e").join(&label);
+    let media = out.join("media");
+    let _ = std::fs::remove_dir_all(&media);
+    std::fs::create_dir_all(&media).unwrap();
+    let host: Arc<dyn MusicHost> = Arc::new(Fake { media_dir: Some(media.clone()), ..Default::default() });
+    let mut results = vec![];
+    for c in &cases {
+        let (kind, id) = (c["kind"].as_str().unwrap(), c["id"].as_str().unwrap());
+        if !only.is_empty() && !only.iter().any(|o| o == kind || o == &format!("{kind}:{id}")) {
+            continue;
+        }
+        // 素材：音频复制一份放进这一轮的目录（TTML 写在素材旁边，不写进 songs/）
+        let src = PathBuf::from(c["audio"].as_str().unwrap());
+        let dir = out.join(kind);
+        std::fs::create_dir_all(&dir).unwrap();
+        let asset = dir.join(format!("{id}.{}", src.extension().unwrap().to_string_lossy()));
+        let _ = std::fs::remove_file(asset.with_extension("ttml"));
+        if !asset.exists() {
+            std::fs::copy(&src, &asset).unwrap();
+        }
+        let s = |k: &str| c[k].as_str().unwrap_or("").to_string();
+        let lines: Vec<String> = serde_json::from_value(c["lines"].clone()).unwrap();
+        let starts: Vec<f64> = serde_json::from_value(c["starts"].clone()).unwrap();
+        let amll = || ttml::parse(&std::fs::read_to_string(c["amll"].as_str().unwrap()).unwrap(), Source::Amll).unwrap();
+        let mv = kind == "cut" || kind == "verify";
+        let song_dur = c["songDur"].as_f64().unwrap();
+        let audio_dur = c["audioDur"].as_f64().unwrap();
+        let (by, mapping, lyrics, opts) = match kind {
+            "text" => (By::None, None, None, MusicAddOpts { lyrics: LyricsChoice { use_: "align".into(), text: Some(lines.join("\n")), ..Default::default() }, ..Default::default() }),
+            "line" => {
+                let mut l = Lyrics { lines: lines.iter().zip(&starts).map(|(t, s)| Line { start: Some(*s), text: t.clone(), ..Default::default() }).collect(), source: Source::Lrclib, ..Default::default() };
+                l.recompute_timing();
+                let m = Mapping { groups: vec![Group { shift: 0.0, from: 0.0, to: f64::INFINITY }] };
+                (By::Shazam, Some(m), Some(l), MusicAddOpts { lyrics: LyricsChoice { use_: "align".into(), ..Default::default() }, ..Default::default() })
+            }
+            "cut" => {
+                // Shazam 的时间对应：照 manifest 量的偏移（10% 到 90% 九处）画，M1 在这两首上用真的 Shazam 量出来的一样（晴天 14.34 → 35.53）
+                let hits: Vec<super::offset::Hit> = c["offsets"].as_array().unwrap().iter().map(|o| super::offset::Hit { at: o["mvAt"].as_f64().unwrap(), orig: o["at"].as_f64().unwrap() }).collect();
+                let m = super::offset::map(&hits).expect("画得出时间对应");
+                (By::Shazam, Some(m), Some(amll()), MusicAddOpts::default())
+            }
+            _ => (By::Title, None, Some(amll()), MusicAddOpts::default()),
+        };
+        let p = Prepared {
+            at: crate::util::now_ms(),
+            id: Identified {
+                by,
+                meta: MusicMeta { title: s("title"), artist: s("artist"), album: s("album"), ..Default::default() },
+                covers: vec![],
+                song_dur: Some(if kind == "line" { audio_dur } else { song_dur }),
+                mapping,
+                alt_titles: vec![],
+            },
+            audio_dur: Some(audio_dur),
+            has_video: mv,
+            lyrics,
+            subs: vec![],
+            degraded: false,
+        };
+        let aid = core.lib.add(&NewAsset { kind: if mv { "video" } else { "audio" }.into(), title: format!("{} - {}", s("artist"), s("title")), path: asset.clone(), format: "MP4".into(), size: 1, ..Default::default() }).unwrap();
+        core.lib.cache_set(aid, "music_meta", &serde_json::to_string(&p).unwrap()).unwrap();
+        let t0 = std::time::Instant::now();
+        let done = run(&core, host.clone(), aid, opts).await;
+        let secs = t0.elapsed().as_secs_f64();
+        // 对出来的歌词（写 TTML 之前，和 S3 一样逐字比）和写进 TTML、再读回来的（用户拿到的：不到八成的行有逐字时间时整份只写逐行）
+        let (rep, raw) = match atk::take(&core) {
+            Some((r, l)) => (Some(r), Some(l)),
+            None => (None, None),
+        };
+        let back = done.as_ref().ok().and_then(|d| d.ttml.as_ref()).map(|t| read_ttml(t));
+        let dump = |l: Option<&Lyrics>| -> Vec<serde_json::Value> {
+            l.iter().flat_map(|l| l.lines.iter()).map(|l| serde_json::json!({"text": l.text, "start": l.start, "end": l.end, "syls": l.syls.iter().map(|x| serde_json::json!({"text": x.text, "start": x.start})).collect::<Vec<_>>()})).collect()
+        };
+        let r = serde_json::json!({"kind": kind, "id": id, "lang": c["lang"], "title": c["title"], "pack": pack, "seconds": secs, "audioDur": audio_dur,
+            "done": done.as_ref().map(|d| serde_json::json!(d)).unwrap_or_else(|e| serde_json::json!({"error": format!("{e:#}")})),
+            "report": rep, "lines": dump(back.as_ref()), "raw": dump(raw.as_ref())});
+        eprintln!("{kind} {id} {} · {:.1} 秒 · {} · {}", s("title"), secs, r["done"]["lyricsTiming"], rep.as_ref().map(|r| format!("逐字 {} 行 / 逐行 {} 行 / 核对 {:?} / 退回 {:?}", r.word_lines, r.line_only, r.verified, r.fallback)).unwrap_or_default());
+        results.push(r);
+        std::fs::write(out.join("results.json"), serde_json::to_string_pretty(&results).unwrap()).unwrap();
+    }
+    assert!(!results.is_empty());
+    for r in &results {
+        assert!(r["done"]["error"].is_null(), "{}", r["done"]);
+    }
+}

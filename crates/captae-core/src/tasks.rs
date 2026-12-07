@@ -191,6 +191,9 @@ pub struct TaskStatus {
     /// 在等用户做什么，界面照着写一句：`perm` 是第一次加入时系统窗口在问「是否允许 Captae 控制『音乐』」（「等你在系统窗口里点『好』」）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wait: Option<String>,
+    /// M3：加入 Apple Music 的组件（任务种类 `music_pack`）装的是哪一个：`align`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pack: Option<String>,
 }
 
 tokio::task_local! {
@@ -231,6 +234,17 @@ impl Reporter {
         let s = {
             let mut s = self.status.lock().unwrap();
             s.src = Some(url.to_string());
+            s.clone()
+        };
+        self.core.tasks.record(&s);
+        self.core.emit(Event::Task { task: s });
+    }
+
+    /// M3：记下这个任务装的是哪个组件（`music_pack` 任务；马上发一次进度事件，界面马上分得清是哪一行在装）
+    pub fn pack(&self, key: &str) {
+        let s = {
+            let mut s = self.status.lock().unwrap();
+            s.pack = Some(key.to_string());
             s.clone()
         };
         self.core.tasks.record(&s);
@@ -304,6 +318,11 @@ impl Core {
         self.tasks.recent.lock().unwrap().iter().find(|t| t.id == id).cloned()
     }
 
+    /// M3：还记着的任务里有没有这样的（「更准的对时间」是不是正在装）
+    pub fn any_task(&self, f: impl Fn(&TaskStatus) -> bool) -> bool {
+        self.tasks.recent.lock().unwrap().iter().any(f)
+    }
+
     /// 还在跑的后台任务有几个（搜画面的后台队列据此让路，vision/index.rs）
     pub fn tasks_running(&self) -> usize {
         self.tasks.cancels.lock().unwrap().len()
@@ -340,7 +359,7 @@ impl Core {
         F: FnOnce(Reporter) -> Fut,
         Fut: std::future::Future<Output = Result<serde_json::Value>>,
     {
-        let st = TaskStatus { id, kind: kind.into(), title, asset_id, pct: 0.0, st: "run", result: None, err: None, note: None, eta: None, src: None, step: None, wait: None };
+        let st = TaskStatus { id, kind: kind.into(), title, asset_id, pct: 0.0, st: "run", result: None, err: None, note: None, eta: None, src: None, step: None, wait: None, pack: None };
         self.tasks.record(&st);
         self.emit(Event::Task { task: st.clone() });
         let cancel = CancellationToken::new();

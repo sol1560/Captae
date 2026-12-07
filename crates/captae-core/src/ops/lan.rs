@@ -197,7 +197,7 @@ mod tests {
         let inside = core.paths.movies.join("片子.mp4").display().to_string();
         assert!(!scrub(&core, &format!("文件已经不在了：{inside}")).contains(&inside));
         assert_eq!(scrub(&core, "还没有标出要留的片段"), "还没有标出要留的片段");
-        let mut t = TaskStatus { id: 7, kind: "export".into(), title: "导出「片子」的 2 段".into(), asset_id: Some(3), pct: 40.0, st: "run", result: None, err: None, note: Some("正在导出第 1 段，共 2 段".into()), eta: None, src: None, step: Some((1, 2)), wait: None };
+        let mut t = TaskStatus { id: 7, kind: "export".into(), title: "导出「片子」的 2 段".into(), asset_id: Some(3), pct: 40.0, st: "run", result: None, err: None, note: Some("正在导出第 1 段，共 2 段".into()), eta: None, src: None, step: Some((1, 2)), wait: None, pack: None };
         let v = export_json(&core, &t, None).unwrap();
         assert_eq!((v["id"].as_u64(), v["assetId"].as_i64(), v["st"].as_str(), v["step"].clone()), (Some(7), Some(3), Some("run"), json!([1, 2])));
         // 做完：只说几个文件、多长，不带路径

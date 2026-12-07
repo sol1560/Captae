@@ -1,4 +1,5 @@
-//! 加入 Apple Music 的几条命令（`music_prepare`、`task_music_add`、`music_reveal`、`music_permission`、`music_open_privacy`）。
+//! 加入 Apple Music 的几条命令（`music_prepare`、`task_music_add`、`music_reveal`、`music_permission`、`music_open_privacy`，
+//! M3 加的 `music_pack_install`、`music_pack_remove`）。
 //! 做法在 [`crate::music`]。只有 Mac 版能用：别的系统直接报错；Mac 上要有桌面端登记的 [`MusicHost`]（命令行、MCP 在桌面端没开时没有它）。
 
 use crate::music::host::{self, MusicHost, Perm};
@@ -52,4 +53,47 @@ pub async fn permission() -> Result<Perm> {
 /// `music_open_privacy`：打开「系统设置 › 隐私与安全性 › 自动化」
 pub fn open_privacy() -> Result<()> {
     host()?.open_privacy()
+}
+
+// ---- M3：在本机对歌词时间的组件
+
+/// 认得的组件：`align`「更准的对时间」（人声分离 + 精确对齐）。语音识别照旧走 `install_whisper`
+fn pack_key(key: &str) -> Result<()> {
+    if !cfg!(target_os = "macos") {
+        return Err(anyhow!(tr!("加入 Apple Music 只有 Mac 版能用")));
+    }
+    if key != "align" {
+        return Err(anyhow!(tr!("不认识的组件：{key}", key = key)));
+    }
+    Ok(())
+}
+
+/// 这个组件是不是正在装
+fn pack_running(core: &Core, key: &str) -> bool {
+    core.any_task(|t| t.kind == "music_pack" && t.st == "run" && t.pack.as_deref() == Some(key))
+}
+
+/// `music_pack_install { key }`：下载、安装一个组件，后台任务（种类 `music_pack`，进度带 `pack`），回装好以后的 `{ key, ok, bytes }`
+pub async fn pack_install(core: &Core, key: &str) -> Result<Value> {
+    pack_key(key)?;
+    if pack_running(core, key) {
+        return Err(anyhow!(tr!("正在下载，等它装好")));
+    }
+    let c2 = core.clone();
+    let key = key.to_string();
+    core.run_task("music_pack", tr!("更准的对时间"), None, |rep| async move {
+        rep.pack(&key);
+        let st = music::align::install(&c2, |p, note, eta| rep.progress(p, note, eta)).await?;
+        Ok(json!({"key": key, "ok": st.ok, "bytes": st.bytes}))
+    })
+    .await
+}
+
+/// `music_pack_remove { key }`：删掉一个组件（环境和模型，磁盘上不留东西）。正在装的时候不删（先取消）
+pub async fn pack_remove(core: &Core, key: &str) -> Result<()> {
+    pack_key(key)?;
+    if pack_running(core, key) {
+        return Err(anyhow!(tr!("正在下载，先取消再删")));
+    }
+    music::align::remove(core).await
 }
