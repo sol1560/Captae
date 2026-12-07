@@ -247,8 +247,9 @@ pub async fn frames_at(core: &Core, id: i64, from: Option<f64>, to: Option<f64>,
     let _held = core.hold(&p).await?;
     sweep_once(core);
     let n = n.unwrap_or(12).clamp(1, timeline::MAX_FRAMES_AT);
-    let from = from.unwrap_or(0.0).clamp(0.0, dur);
-    let to = to.unwrap_or(dur).clamp(from, dur);
+    // 不是数的（手机接口的查询串里能写 from=NaN）当成没给：NaN 进了 clamp 的下界会 panic
+    let from = from.filter(|x| x.is_finite()).unwrap_or(0.0).clamp(0.0, dur);
+    let to = to.filter(|x| x.is_finite()).unwrap_or(dur).clamp(from, dur);
     let tier = timeline::tier_for(to - from, n);
     let slots = timeline::frame_slots(from, to, n, tier);
     let dir = core.paths.thumbs.join("strip").join(format!("{id}-{}-t{}", stamp(&p), (tier * 1000.0).round() as u64));
@@ -349,8 +350,9 @@ pub async fn waveform_at(core: &Core, id: i64, n: Option<usize>, from: Option<f6
     let _held = core.hold(&p).await?;
     let hi = wave_hi(core, id, &p).await?;
     let dur = a.duration.filter(|d| *d > 0.0).unwrap_or(hi.len() as f64 / timeline::PEAK_RATE as f64);
-    let from = from.unwrap_or(0.0).clamp(0.0, dur);
-    let to = to.unwrap_or(dur).clamp(from, dur);
+    // 不是数的（手机接口的查询串里能写 from=NaN）当成没给：NaN 进了 clamp 的下界会 panic
+    let from = from.filter(|x| x.is_finite()).unwrap_or(0.0).clamp(0.0, dur);
+    let to = to.filter(|x| x.is_finite()).unwrap_or(dur).clamp(from, dur);
     Ok(timeline::peaks_window(&hi, from, to, n))
 }
 

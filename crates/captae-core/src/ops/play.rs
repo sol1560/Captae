@@ -229,7 +229,13 @@ pub async fn prepare(core: &Core, id: i64) -> Result<Prepared> {
         st
     };
     if let Some(d) = out.parent() {
-        tokio::fs::create_dir_all(d).await?;
+        if let Err(e) = tokio::fs::create_dir_all(d).await {
+            // 登记要撤掉：不然这条素材之后每次问都回「正在换」、进度 0，重开才好
+            if let Some(m) = RUNNING.lock().unwrap().as_mut() {
+                m.remove(&out);
+            }
+            return Err(e.into());
+        }
         sweep(d);
     }
     let (core, hevc, duration) = (core.clone(), info.video.as_deref() == Some("hevc"), a.duration);

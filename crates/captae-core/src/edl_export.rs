@@ -120,10 +120,18 @@ pub async fn export(core: &Core, src: &Path, segs: &[Segment], opts: &ExportOpts
     } else {
         false
     };
+    let suffix = format!(" {}", tr!("(剪辑)§按剪辑方案导出、几段拼成一条的文件名后缀：「Sintel (剪辑).mp4」"));
     let out = if mixed {
-        ffmpeg::concat(&tools, &parts, Some(&dest), |x| on(Step { seg: n, n, p: share + (1.0 - share) * x })).await?
+        let got = ffmpeg::concat(&tools, &parts, Some(&dest), |x| on(Step { seg: n, n, p: share + (1.0 - share) * x })).await?;
+        // concat 是按第一段的文件名起名的（「片子 0.01,3-0.03 (拼接).mp4」，看着像只有第一段）：换成这次导出该叫的名字
+        let ext = got.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_else(|| "mp4".into());
+        let want = ffmpeg::out_path(src, Some(&dest), &suffix, &ext);
+        match tokio::fs::rename(&got, &want).await {
+            Ok(()) => want,
+            Err(_) => got,
+        }
     } else {
-        let out = ffmpeg::out_path(src, Some(&dest), &format!(" {}", tr!("(剪辑)§按剪辑方案导出、几段拼成一条的文件名后缀：「Sintel (剪辑).mp4」")), &ext);
+        let out = ffmpeg::out_path(src, Some(&dest), &suffix, &ext);
         let list = work.join("list.txt");
         let body: String = parts.iter().map(|f| format!("file '{}'\n", f.display().to_string().replace('\'', "'\\''"))).collect();
         tokio::fs::write(&list, body).await?;

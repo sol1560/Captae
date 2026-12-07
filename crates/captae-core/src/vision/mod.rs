@@ -217,6 +217,8 @@ pub struct State {
     pub(crate) wake: tokio::sync::Notify,
     /// 正在看哪条素材（没在看是 None）
     pub(crate) current: Mutex<Option<i64>>,
+    /// 「重新来过」了几次：正在看的那条素材发现它变了就丢掉重来（[`rebuild`]）
+    pub(crate) epoch: std::sync::atomic::AtomicU64,
     /// 测试时换掉「抽帧 + 算向量」那一步；设了以后当作模型在、算得了
     pub(crate) backend: Mutex<Option<Arc<dyn index::Backend>>>,
     /// 上次发出去的状态（一样的不重发）
@@ -522,6 +524,9 @@ pub async fn ensure_checked(core: &Core) -> bool {
 
 /// 重新来过：清掉记下的全部画面和小图，从头再看
 pub fn rebuild(core: &Core) -> Result<()> {
+    // 先让正在看的那一条知道：它前半截截好的小图马上要被下面删掉，不能再当成看完了存进去
+    // （原来它接着截剩下的、最后把全部帧记成看完，前半截的命中在搜索结果里就永远没有图）
+    core.vision.epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     store::clear(&core.lib)?;
     let _ = std::fs::remove_dir_all(frames_dir(core));
     *core.vision.cache.lock().unwrap() = None;

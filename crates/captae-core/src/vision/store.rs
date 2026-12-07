@@ -24,7 +24,7 @@ CREATE INDEX IF NOT EXISTS frame_vecs_asset ON frame_vecs(asset_id, at_ms);
 CREATE TABLE IF NOT EXISTS frame_assets (
   asset_id INTEGER PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,
   model    TEXT NOT NULL,              -- 用哪个型号、精度、量化办法算的
-  state    TEXT NOT NULL,              -- done 看完了 / failed 没看成（文件不在了、读不了）
+  state    TEXT NOT NULL,              -- done 看完了 / failed 没看成（读不了）/ later 这次没看成、过一阵再试（文件这时不在、取不回来、模型起不来）
   frames   INTEGER NOT NULL DEFAULT 0,
   note     TEXT NOT NULL DEFAULT '',   -- 没看成的原因
   at       INTEGER NOT NULL
@@ -105,16 +105,20 @@ pub fn gen(lib: &Library) -> Result<i64> {
     lib.with_db(|db| Ok(db.query_row("SELECT CAST(value AS INTEGER) FROM vision_meta WHERE key = 'gen'", [], |r| r.get(0)).optional()?.unwrap_or(0)))
 }
 
-/// 还没用这个型号看过的素材，新入库的在前，最多 `limit` 条
+/// 记成「过一阵再试」的素材隔多久再排一次
+pub const RETRY_LATER_MS: i64 = 60 * 60 * 1000;
+
+/// 还没用这个型号看过的素材，新入库的在前，最多 `limit` 条。记成「过一阵再试」（[`later`]）的过了 [`RETRY_LATER_MS`] 也算，排在从没看过的后面
 pub fn pending(lib: &Library, model: &str, limit: usize) -> Result<Vec<Pending>> {
     lib.with_db(|db| {
         let mut st = db.prepare_cached(&format!(
             "SELECT a.id, a.kind, a.path, a.duration FROM assets a
-             WHERE {ELIGIBLE} AND NOT EXISTS (SELECT 1 FROM frame_assets f WHERE f.asset_id = a.id AND f.model = ?1)
-             ORDER BY a.created_at DESC, a.id DESC LIMIT ?2"
+             LEFT JOIN frame_assets f ON f.asset_id = a.id AND f.model = ?1
+             WHERE {ELIGIBLE} AND (f.asset_id IS NULL OR (f.state = 'later' AND f.at <= ?3))
+             ORDER BY (f.asset_id IS NOT NULL), a.created_at DESC, a.id DESC LIMIT ?2"
         ))?;
         let v = st
-            .query_map(params![model, limit as i64], |r| Ok(Pending { id: r.get(0)?, kind: r.get(1)?, path: PathBuf::from(r.get::<_, String>(2)?), duration: r.get(3)? }))?
+            .query_map(params![model, limit as i64, crate::util::now_ms() - RETRY_LATER_MS], |r| Ok(Pending { id: r.get(0)?, kind: r.get(1)?, path: PathBuf::from(r.get::<_, String>(2)?), duration: r.get(3)? }))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(v)
     })
@@ -155,8 +159,19 @@ pub fn save(lib: &Library, asset_id: i64, model: &str, frames: &[NewFrame]) -> R
     })
 }
 
-/// 一条素材没看成（文件不在了、ffmpeg 读不了）：记下来，不再排它；「重新来过」时会再试
+/// 一条素材没看成（ffmpeg 读不了）：记下来，不再排它；「重新来过」时会再试
 pub fn fail(lib: &Library, asset_id: i64, model: &str, note: &str) -> Result<()> {
+    mark(lib, asset_id, model, "failed", note)
+}
+
+/// 这次没看成，但不是这条素材的毛病（文件这时不在：外接硬盘没插；对象存储一时取不回来、临时盘不够；模型起不来）：
+/// 记成「过一阵再试」，过了 [`RETRY_LATER_MS`] 再排（[`pending`]）。进度里它算看过（不然进度到不了头）。
+/// 原来这些也记成 failed：硬盘没插时打开一次，几秒里所有没看过的素材全成了「没看成」，插回来也不会再看，只能整个「重新来过」
+pub fn later(lib: &Library, asset_id: i64, model: &str, note: &str) -> Result<()> {
+    mark(lib, asset_id, model, "later", note)
+}
+
+fn mark(lib: &Library, asset_id: i64, model: &str, state: &str, note: &str) -> Result<()> {
     lib.with_db(|db| {
         let tx = db.unchecked_transaction()?;
         if !tx.prepare_cached("SELECT 1 FROM assets WHERE id = ?1")?.exists([asset_id])? {
@@ -164,9 +179,9 @@ pub fn fail(lib: &Library, asset_id: i64, model: &str, note: &str) -> Result<()>
         }
         tx.execute("DELETE FROM frame_vecs WHERE asset_id = ?1", [asset_id])?;
         tx.execute(
-            "INSERT INTO frame_assets(asset_id, model, state, frames, note, at) VALUES (?1, ?2, 'failed', 0, ?3, ?4)
-             ON CONFLICT(asset_id) DO UPDATE SET model = excluded.model, state = 'failed', frames = 0, note = excluded.note, at = excluded.at",
-            params![asset_id, model, note.chars().take(300).collect::<String>(), crate::util::now_ms()],
+            "INSERT INTO frame_assets(asset_id, model, state, frames, note, at) VALUES (?1, ?2, ?3, 0, ?4, ?5)
+             ON CONFLICT(asset_id) DO UPDATE SET model = excluded.model, state = excluded.state, frames = 0, note = excluded.note, at = excluded.at",
+            params![asset_id, model, state, note.chars().take(300).collect::<String>(), crate::util::now_ms()],
         )?;
         tx.commit()?;
         Ok(())

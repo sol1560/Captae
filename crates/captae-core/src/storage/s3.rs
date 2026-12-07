@@ -226,17 +226,22 @@ pub type OnSent = Arc<dyn Fn(u64) + Send + Sync>;
 #[derive(Clone)]
 pub struct Client {
     http: reqwest::Client,
+    /// 传文件用的：没有「多久没收到响应头就算超时」那一条（见 [`Client::send_file`]）
+    http_up: reqwest::Client,
     cfg: Arc<S3Config>,
 }
 
+/// 传文件时多久一个字节都没送出去算断了
+const UPLOAD_STALL: Duration = Duration::from_secs(120);
+
 /// 文件里的一段，读成流（边读边发，不整段读进内存）
-fn file_body(path: &Path, offset: u64, len: u64, on: Option<OnSent>) -> reqwest::Body {
+fn file_body(path: &Path, offset: u64, len: u64, on: Option<OnSent>, beat: Arc<std::sync::Mutex<std::time::Instant>>) -> reqwest::Body {
     use tokio::io::{AsyncReadExt, AsyncSeekExt};
     let path = path.to_path_buf();
     // (文件, 还剩多少)。第一次取的时候才打开
     let st: (Option<tokio::fs::File>, u64) = (None, len);
     let stream = futures_util::stream::try_unfold(st, move |(file, left)| {
-        let (path, on) = (path.clone(), on.clone());
+        let (path, on, beat) = (path.clone(), on.clone(), beat.clone());
         async move {
             if left == 0 {
                 return Ok::<_, std::io::Error>(None);
@@ -258,6 +263,8 @@ fn file_body(path: &Path, offset: u64, len: u64, on: Option<OnSent>) -> reqwest:
                 return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "文件比开始传的时候短了"));
             }
             buf.truncate(n);
+            // 网络那头来要下一块了：说明上一块送出去了
+            *beat.lock().unwrap() = std::time::Instant::now();
             if let Some(on) = &on {
                 on(n as u64);
             }
@@ -281,7 +288,8 @@ impl Client {
         }
         // 不走设置里的代理：那是给读视频网站用的，对象存储是部署的人自己配的地址（常常就在同一个内网里）
         let http = reqwest::Client::builder().no_proxy().connect_timeout(Duration::from_secs(15)).read_timeout(Duration::from_secs(120)).build()?;
-        Ok(Client { http, cfg: Arc::new(cfg) })
+        let http_up = reqwest::Client::builder().no_proxy().connect_timeout(Duration::from_secs(15)).build()?;
+        Ok(Client { http, http_up, cfg: Arc::new(cfg) })
     }
 
     pub fn config(&self) -> &S3Config {
@@ -320,12 +328,16 @@ impl Client {
 
     /// 发一个请求。`payload_hash`：空请求体用 [`EMPTY_SHA`]，小的请求体算出来，大的流用 `UNSIGNED-PAYLOAD`
     fn request(&self, method: reqwest::Method, key: Option<&str>, query: &[(&str, String)], payload_hash: &str) -> reqwest::RequestBuilder {
+        self.request_on(&self.http, method, key, query, payload_hash)
+    }
+
+    fn request_on(&self, http: &reqwest::Client, method: reqwest::Method, key: Option<&str>, query: &[(&str, String)], payload_hash: &str) -> reqwest::RequestBuilder {
         let (origin, host, path) = self.target(&self.cfg.endpoint, key);
         let q: Vec<(String, String)> = query.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
         let qs = Signer::canonical_query(&q);
         let url = if qs.is_empty() { format!("{origin}{path}") } else { format!("{origin}{path}?{qs}") };
         let date = amz_date(time::OffsetDateTime::now_utc());
-        let mut rb = self.http.request(method.clone(), url).header("x-amz-content-sha256", payload_hash).header("x-amz-date", &date);
+        let mut rb = http.request(method.clone(), url).header("x-amz-content-sha256", payload_hash).header("x-amz-date", &date);
         if !self.cfg.gateway {
             let signer = Signer { access_key: &self.cfg.access_key, secret_key: &self.cfg.secret_key, region: &self.cfg.region };
             let headers = [("host".to_string(), host), ("x-amz-content-sha256".to_string(), payload_hash.to_string()), ("x-amz-date".to_string(), date.clone())];
@@ -343,6 +355,26 @@ impl Client {
         let status = r.status().as_u16();
         let body = r.text().await.unwrap_or_default();
         Err(S3Error { status, code: tag(&body, "Code").unwrap_or_default(), message: tag(&body, "Message").unwrap_or_default().chars().take(300).collect() }.into())
+    }
+
+    /// 发一个带着文件内容的请求（`file_body`）。不用客户端的读超时：reqwest 的那个钟从请求发出就开始走，
+    /// 发请求体的时候不重置，而上传的响应头要等整段发完才回来——上行慢的机器（一段 32 MiB，低于 2.2 Mbps）
+    /// 每一段都会在 120 秒整被掐断，永远传不上去。改成看「多久一个字节都没送出去」
+    async fn send_file(rb: reqwest::RequestBuilder, beat: Arc<std::sync::Mutex<std::time::Instant>>) -> Result<reqwest::Response> {
+        *beat.lock().unwrap() = std::time::Instant::now();
+        let fut = Self::send(rb);
+        tokio::pin!(fut);
+        loop {
+            tokio::select! {
+                r = &mut fut => return r,
+                _ = tokio::time::sleep(Duration::from_secs(5)) => {
+                    let idle = beat.lock().unwrap().elapsed();
+                    if idle >= UPLOAD_STALL {
+                        bail!("传到对象存储时 {} 秒没有送出任何数据，这次先断开", idle.as_secs());
+                    }
+                }
+            }
+        }
     }
 
     fn etag_of(r: &reqwest::Response) -> String {
@@ -375,7 +407,8 @@ impl Client {
 
     /// 一次放一个文件（边读边发）
     pub async fn put_file(&self, key: &str, path: &Path, size: u64, content_type: &str, on: Option<OnSent>) -> Result<String> {
-        let r = Self::send(self.request(reqwest::Method::PUT, Some(key), &[], UNSIGNED).header("content-type", content_type).header("content-length", size).body(file_body(path, 0, size, on))).await?;
+        let beat = Arc::new(std::sync::Mutex::new(std::time::Instant::now()));
+        let r = Self::send_file(self.request_on(&self.http_up, reqwest::Method::PUT, Some(key), &[], UNSIGNED).header("content-type", content_type).header("content-length", size).body(file_body(path, 0, size, on, beat.clone())), beat).await?;
         Ok(Self::etag_of(&r))
     }
 
@@ -389,7 +422,8 @@ impl Client {
     /// 传一段（`n` 从 1 起），返回这一段的 ETag
     pub async fn upload_part(&self, key: &str, upload_id: &str, n: u32, path: &Path, offset: u64, len: u64, on: Option<OnSent>) -> Result<String> {
         let q = [("partNumber", n.to_string()), ("uploadId", upload_id.to_string())];
-        let r = Self::send(self.request(reqwest::Method::PUT, Some(key), &q, UNSIGNED).header("content-length", len).body(file_body(path, offset, len, on))).await?;
+        let beat = Arc::new(std::sync::Mutex::new(std::time::Instant::now()));
+        let r = Self::send_file(self.request_on(&self.http_up, reqwest::Method::PUT, Some(key), &q, UNSIGNED).header("content-length", len).body(file_body(path, offset, len, on, beat.clone())), beat).await?;
         let etag = Self::etag_of(&r);
         if etag.is_empty() {
             bail!("对象存储没有给第 {n} 段的 ETag");

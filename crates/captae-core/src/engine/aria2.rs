@@ -525,6 +525,12 @@ mod tests {
         let cd = |n: &str| format!("attachment; filename=\"{n}\"");
         // 扫描报告里的例子：地址是 .mp4，HEAD 回 filename="trailer.hta"
         assert_eq!(filename_from("https://evil.example/trailer.mp4", Some(&cd("trailer.hta")), Some("video/mp4")), "trailer.mp4");
+        // 少见、但确实是媒体的扩展名照旧留着（原来 f4v、m4b、rmvb 这些会被换成 .bin，放不了也打不开）
+        assert_eq!(filename_from("https://cdn.example/get.mp4", Some(&cd("讲座.f4v")), None), "讲座.f4v");
+        assert_eq!(filename_from("https://cdn.example/get.mp3", Some(&cd("book.m4b")), Some("application/octet-stream")), "book.m4b");
+        assert_eq!(crate::detect::media_kind_of_ext("RMVB"), "video");
+        // 这些扩展名的链接不算直链，照旧交给下载引擎读
+        assert_ne!(crate::detect::detect("https://cdn.example/a.f4v").map(|d| d.eng), Some(crate::model::Engine::Aria2));
         assert_eq!(filename_from("https://a.com/x.webm", Some(&cd("setup.exe")), None), "setup.webm");
         assert_eq!(filename_from("https://a.com/x.mp4", Some(&cd("Movie.JAR")), Some("application/octet-stream")), "Movie.mp4");
         assert_eq!(filename_from("https://a.com/x.mp4", Some("attachment; filename*=UTF-8''%E7%89%87.command"), None), "片.mp4");

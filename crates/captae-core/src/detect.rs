@@ -45,6 +45,13 @@ const VIDEO: &[&str] = &["mp4", "mov", "webm", "mkv", "m4v", "flv", "ts", "ogv",
 const AUDIO: &[&str] = &["mp3", "m4a", "flac", "wav", "aac", "ogg", "opus", "oga", "aif", "aiff", "wma"];
 const IMAGE: &[&str] = &["png", "jpg", "jpeg", "webp", "avif", "gif", "heic", "heif", "tif", "tiff", "bmp"];
 
+// 确实是视频、声音，只是少见的扩展名：只用来认「这个文件是什么」（[`media_kind_of_ext`]），不用来判断一条链接是不是直链
+// （上面三张表管那个；这些扩展名的链接照旧交给下载引擎去读）。
+// 直链的文件名是服务器说的，扩展名不认得的会被换成 .bin（engine/aria2.rs 的 media_ext，防的是 .hta 这类）；
+// 这些是媒体，换掉以后素材库里放不了、也不让交给系统打开，所以认下来
+const VIDEO_RARE: &[&str] = &["f4v", "rmvb", "rm", "vob", "asf", "m2v", "mxf", "divx"];
+const AUDIO_RARE: &[&str] = &["m4b", "mka", "amr", "ac3", "eac3", "dts", "ape", "wv", "caf", "mp2"];
+
 // ------------------------------------------------------------------ 交给下载引擎之前把链接理顺
 
 /// 不联网就能理顺的几种链接（`Core::add`、读取信息、样片都先过一遍）：
@@ -211,9 +218,9 @@ pub async fn unwrap_remote(http: &reqwest::Client, url: &str) -> Option<String> 
 
 pub fn media_kind_of_ext(ext: &str) -> &'static str {
     let e = ext.to_ascii_lowercase();
-    if VIDEO.contains(&e.as_str()) {
+    if VIDEO.contains(&e.as_str()) || VIDEO_RARE.contains(&e.as_str()) {
         "video"
-    } else if AUDIO.contains(&e.as_str()) {
+    } else if AUDIO.contains(&e.as_str()) || AUDIO_RARE.contains(&e.as_str()) {
         "audio"
     } else if IMAGE.contains(&e.as_str()) {
         "image"

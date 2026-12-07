@@ -85,7 +85,10 @@ pub fn frame_time(idx: u64, tier: f64, dur: f64) -> f64 {
 
 /// 取一张小图（高 120）写到 `out`。先写到旁边的临时文件、写完再改名：取到一半被结束时不会留下半张图被当成取好的
 pub async fn grab_frame(tools: &Toolbox, src: &Path, t: f64, tier: f64, out: &Path) -> Result<()> {
-    let tmp = out.with_extension("part.jpg");
+    // 临时文件名每次不一样：同一张小图同时有两次在取时（快速拖时间轴，新的请求不等旧的那个 ffmpeg），
+    // 原来两个进程写同一个 N.part.jpg，先完的改了名，后完的找不到自己的临时文件、被当成没取到
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let tmp = out.with_extension(format!("{}.part.jpg", SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     let mut c = tools.command(Tool::Ffmpeg)?;
     c.args(["-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-ss", &format!("{t:.3}")]);
     if tier >= KEYFRAME_TIER {

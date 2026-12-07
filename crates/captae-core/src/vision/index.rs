@@ -43,13 +43,32 @@ impl Default for Timing {
 pub struct Ctl<'a> {
     core: &'a Core,
     t: Timing,
+    /// 开始看这条素材时「重新来过」的次数
+    epoch: u64,
+}
+
+/// 这次没看成、但不是这条素材的毛病，过一阵再试（`store::later`）：文件这时不在、对象存储取不回来、模型起不来
+#[derive(Debug)]
+pub struct Later(pub String);
+
+impl std::fmt::Display for Later {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Later {}
+
+fn later(e: impl std::fmt::Display) -> anyhow::Error {
+    anyhow::Error::new(Later(e.to_string()))
 }
 
 impl Ctl<'_> {
     /// 每帧之间调：有下载、转换在跑就在这里等；回 false 是不做了（关掉、暂停、模型删了），这条素材看到一半的丢掉、下次重来
     pub async fn keep_going(&self) -> bool {
         loop {
-            if !runnable(self.core) {
+            // 中途点了「重新来过」：截好的小图已经被清掉了，这条从头再来
+            if !runnable(self.core) || self.core.vision.epoch.load(std::sync::atomic::Ordering::SeqCst) != self.epoch {
                 return false;
             }
             if !busy(self.core) {
@@ -84,12 +103,13 @@ pub struct Real;
 impl Backend for Real {
     fn frames<'a>(&'a self, core: &'a Core, a: &'a Pending, ctl: &'a Ctl<'a>) -> BoxFuture<'a, Result<Option<Vec<NewFrame>>>> {
         Box::pin(async move {
-            let e = super::embedder(core)?;
+            // 模型起不来、文件取不回来、文件这时不在：都不是这条素材的毛病，过一阵再试（不记成「没看成」）
+            let e = super::embedder(core).map_err(|e| later(format!("{e:#}")))?;
             let tools = core.toolbox();
             // 保存位置是对象存储时文件多半不在本地：先取回临时盘，拿着把手到这条素材看完（本地卷什么都不做）
-            let _held = core.hold(&a.path).await?;
+            let _held = core.hold(&a.path).await.map_err(|e| later(format!("{e:#}")))?;
             if !a.path.exists() {
-                return Err(anyhow!(crate::tr!("文件已经不在了：{path}", path = a.path.display())));
+                return Err(later(crate::tr!("文件已经不在了：{path}", path = a.path.display())));
             }
             let dir = super::frames_dir(core).join(a.id.to_string());
             let _ = tokio::fs::remove_dir_all(&dir).await;
@@ -119,9 +139,9 @@ impl Backend for Real {
                     Ok(vec) => out.push(NewFrame { at_ms, kind: s.kind, vec }),
                     Err(err) => {
                         let _ = tokio::fs::remove_file(&jpg).await;
-                        // 模型本身起不来（文件坏了、运行库加载不了）：不是这条素材的问题，整条往上报
+                        // 模型本身起不来（文件坏了、运行库加载不了）：不是这条素材的问题，整条往上报，过一阵再试
                         if out.is_empty() {
-                            return Err(err);
+                            return Err(later(format!("{err:#}")));
                         }
                         tracing::debug!("搜画面：素材 {} 第 {:.1} 秒算不出向量：{err:#}", a.id, s.t);
                     }
@@ -153,9 +173,15 @@ fn backend(core: &Core) -> Option<std::sync::Arc<dyn Backend>> {
 async fn one(core: &Core, b: &dyn Backend, a: &Pending, t: Timing) -> bool {
     *core.vision.current.lock().unwrap() = Some(a.id);
     let started = std::time::Instant::now();
-    let r = b.frames(core, a, &Ctl { core, t }).await;
+    let epoch = core.vision.epoch.load(std::sync::atomic::Ordering::SeqCst);
+    let r = b.frames(core, a, &Ctl { core, t, epoch }).await;
     *core.vision.current.lock().unwrap() = None;
     match r {
+        // 看的时候点了「重新来过」（正好在最后一帧之后）：这一遍不算
+        Ok(Some(_)) if core.vision.epoch.load(std::sync::atomic::Ordering::SeqCst) != epoch => {
+            let _ = std::fs::remove_dir_all(super::frames_dir(core).join(a.id.to_string()));
+            false
+        }
         Ok(Some(frames)) => {
             let n = frames.len();
             match store::save(&core.lib, a.id, model_tag(), &frames) {
@@ -176,6 +202,11 @@ async fn one(core: &Core, b: &dyn Backend, a: &Pending, t: Timing) -> bool {
             // 模型在刚才被删了（或者还没下完）：不算这条素材没看成
             if !super::have_model(core) {
                 return false;
+            }
+            if e.downcast_ref::<Later>().is_some() {
+                tracing::info!("搜画面：素材 {} 这次没看成，过一阵再试：{e:#}", a.id);
+                let _ = store::later(&core.lib, a.id, model_tag(), &e.to_string());
+                return true;
             }
             tracing::info!("搜画面：素材 {} 没看成：{e:#}", a.id);
             let _ = store::fail(&core.lib, a.id, model_tag(), &e.to_string());
@@ -305,6 +336,9 @@ pub(crate) mod tests {
             Box::pin(async move {
                 if self.broken.contains(&a.id) {
                     return Err(anyhow!("读不了"));
+                }
+                if !a.path.exists() {
+                    return Err(later("文件已经不在了"));
                 }
                 let n = if a.kind == "image" { 1 } else { self.per };
                 let mut out = vec![];
@@ -453,6 +487,54 @@ pub(crate) mod tests {
         assert!(second.iter().all(|id| !first[..before.indexed as usize].contains(id)), "重开以后没有重看：上次 {first:?}，这次 {second:?}");
         assert!(!second.contains(&broken));
         assert_eq!(crate::vision::status(&c).frames, 4 * 3);
+        h.abort();
+    }
+
+    /// 文件这时不在（外接硬盘没插）：不记成「没看成」，过一阵再排；回来了就看
+    #[tokio::test]
+    async fn a_file_that_is_away_is_tried_again_later() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = core(dir.path()).await;
+        let here = add(&c, "video", "here.mp4");
+        let away = add(&c, "video", "away.mp4");
+        let path = c.lib.get(away).unwrap().unwrap().path;
+        std::fs::remove_file(&path).unwrap();
+        let fake = Fake::new(2, 1);
+        use_fake(&c, fake.clone());
+        let h = spawn_with(c.clone(), FAST);
+        until("两条都有了结果", || crate::vision::status(&c).indexed == 2).await;
+        assert_eq!(*fake.seen.lock().unwrap(), vec![here]);
+        let state = |id: i64| c.lib.with_db(|db| Ok(db.query_row("SELECT state FROM frame_assets WHERE asset_id = ?1", [id], |r| r.get::<_, String>(0))?)).unwrap();
+        assert_eq!((state(here), state(away)), ("done".to_string(), "later".to_string()));
+        assert!(store::pending(&c.lib, model_tag(), 10).unwrap().is_empty(), "刚记下的先不排");
+        // 文件回来了、过了那一阵：再排一次，这回看成了
+        std::fs::write(&path, b"x").unwrap();
+        c.lib.with_db(|db| Ok(db.execute("UPDATE frame_assets SET at = at - ?1 WHERE asset_id = ?2", rusqlite::params![store::RETRY_LATER_MS + 1, away])?)).unwrap();
+        assert_eq!(store::pending(&c.lib, model_tag(), 10).unwrap().iter().map(|p| p.id).collect::<Vec<_>>(), vec![away]);
+        c.vision.wake.notify_one();
+        until("回来的那条看完", || state(away) == "done").await;
+        assert_eq!(crate::vision::status(&c).frames, 4);
+        h.abort();
+    }
+
+    /// 看到一半点「重新来过」：这一条从头再看，不把被清掉小图的那几帧当成看完了存进去
+    #[tokio::test]
+    async fn rebuild_in_the_middle_of_an_asset_starts_it_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = core(dir.path()).await;
+        let id = add(&c, "video", "long.mp4");
+        let fake = Fake::new(6, 25);
+        use_fake(&c, fake.clone());
+        let h = spawn_with(c.clone(), FAST);
+        until("看了两帧", || fake.frames_done.load(Ordering::SeqCst) >= 2).await;
+        crate::vision::rebuild(&c).unwrap();
+        assert!(fake.seen.lock().unwrap().is_empty(), "第一遍还没看完");
+        until("重新看完", || crate::vision::status(&c).indexed == 1).await;
+        // 第一遍在点的那一刻就停了（没有把 6 帧截完），第二遍从头截了 6 帧
+        assert_eq!(*fake.seen.lock().unwrap(), vec![id]);
+        let done = fake.frames_done.load(Ordering::SeqCst);
+        assert!((8..12).contains(&done), "第一遍中途停下、第二遍 6 帧：一共 {done} 帧");
+        assert_eq!(crate::vision::status(&c).frames, 6);
         h.abort();
     }
 
