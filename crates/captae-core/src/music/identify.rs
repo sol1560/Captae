@@ -113,26 +113,102 @@ async fn json(http: &reqwest::Client, url: &str, query: &[(&str, String)]) -> Re
     Ok(r.json().await?)
 }
 
-/// 按编号查（按 [`countries`] 的顺序，查到为止）
+const LOOKUP: &str = "https://itunes.apple.com/lookup";
+const SEARCH: &str = "https://itunes.apple.com/search";
+
+/// 界面是中文、日文、韩文时，[`countries`] 最前面是按界面语言选的地区，查到的是后面地区的要设法换成它的（[`prefer_first`]）
+fn lang_store() -> bool {
+    use crate::i18n::Lang;
+    matches!(crate::i18n::current(), Lang::ZhCn | Lang::ZhTw | Lang::Ja | Lang::Ko)
+}
+
+/// 在一个地区按编号查，可以一次查几个（逗号隔开）
+async fn lookup_in(http: &reqwest::Client, ids: &[String], country: &str) -> Result<Vec<ItTrack>> {
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
+    let v = json(http, LOOKUP, &[("id", ids.join(",")), ("entity", "song".into()), ("country", country.to_string())]).await?;
+    Ok(v["results"].as_array().map(|a| a.iter().filter_map(it_track).collect()).unwrap_or_default())
+}
+
+async fn search_in(http: &reqwest::Client, term: &str, country: &str) -> Result<Vec<ItTrack>> {
+    let v = json(http, SEARCH, &[("term", term.to_string()), ("entity", "song".into()), ("limit", "15".into()), ("country", country.to_string())]).await?;
+    Ok(v["results"].as_array().map(|a| a.iter().filter_map(it_track).collect()).unwrap_or_default())
+}
+
+/// 按编号查（按 [`countries`] 的顺序，查到为止）；是后面的地区查到的，设法换成第一个地区的同一首（[`prefer_first`]）
 pub async fn lookup(http: &reqwest::Client, id: &str) -> Result<Option<ItTrack>> {
-    for c in countries() {
-        let v = json(http, "https://itunes.apple.com/lookup", &[("id", id.to_string()), ("entity", "song".into()), ("country", c)]).await?;
-        if let Some(t) = v["results"].as_array().and_then(|a| a.iter().find_map(it_track)) {
-            return Ok(Some(t));
+    let cs = countries();
+    for (i, c) in cs.iter().enumerate() {
+        if let Some(t) = lookup_in(http, &[id.to_string()], c).await?.into_iter().find(|t| t.id == id) {
+            return Ok(Some(prefer_first(http, t, &cs[..=i], true).await));
         }
     }
     Ok(None)
 }
 
-pub async fn search(http: &reqwest::Client, term: &str) -> Result<Vec<ItTrack>> {
-    for c in countries() {
-        let v = json(http, "https://itunes.apple.com/search", &[("term", term.to_string()), ("entity", "song".into()), ("limit", "15".into()), ("country", c)]).await?;
-        let list: Vec<ItTrack> = v["results"].as_array().map(|a| a.iter().filter_map(it_track).collect()).unwrap_or_default();
+/// 按「歌手 歌名」搜（按 [`countries`] 的顺序，搜到为止）。回搜到的和是第几个地区搜到的。iTunes 的搜索对中国区一律回空，中文界面实际上从台湾区开始
+pub async fn search(http: &reqwest::Client, term: &str) -> Result<(Vec<ItTrack>, usize)> {
+    for (i, c) in countries().iter().enumerate() {
+        let list = search_in(http, term, c).await?;
         if !list.is_empty() {
-            return Ok(list);
+            return Ok((list, i));
         }
     }
-    Ok(vec![])
+    Ok((vec![], 0))
+}
+
+/// 两首的时长差 2 秒以内（同一个录音在不同地区的发行）
+fn same_dur(a: &ItTrack, b: &ItTrack) -> bool {
+    matches!((a.dur, b.dur), (Some(x), Some(y)) if (x - y).abs() <= 2.0)
+}
+
+/// 用的是排在后面的地区查到的：设法换成第一个地区（按界面语言选的）里的同一首，歌名、歌手按那个地区的写法。
+/// 为什么要绕：Shazam 给的编号常常是别的地区的发行（晴天给的是香港区的 1721464906，中国区、台湾区都查不到，只好用香港区的「周杰倫 / 葉惠美」），
+/// iTunes 的搜索对中国区又一律回空（M2 在虚拟机里碰到、M1 收尾时实测）。中国区的同一首是另一个编号（535824738），台湾区搜得到它。
+/// 做法：先拿这个编号去第一个地区查（`same_id_tried` 为真时跳过，已经查过）；不行就在用过的后面几个地区（最多两个）按「歌手 歌名」搜同一首
+/// （时长差 2 秒以内、歌名像，同一张专辑、歌名一模一样的排前面），把搜到的编号一次拿去第一个地区查。都不行就照旧用查到的那首
+async fn prefer_first(http: &reqwest::Client, t: ItTrack, tried: &[String], same_id_tried: bool) -> ItTrack {
+    if !lang_store() || tried.len() < 2 {
+        return t;
+    }
+    let first = &tried[0];
+    if !same_id_tried {
+        match lookup_in(http, &[t.id.clone()], first).await {
+            Ok(v) => {
+                if let Some(x) = v.into_iter().find(|x| x.id == t.id) {
+                    return x;
+                }
+            }
+            Err(e) => tracing::info!("iTunes 在 {first} 区查 {} 没成：{e:#}", t.id),
+        }
+    }
+    let term = format!("{} {}", t.meta.artist, t.meta.title);
+    for c in tried[1..].iter().take(2) {
+        let list = match search_in(http, &term, c).await {
+            Ok(l) => l,
+            Err(e) => {
+                tracing::info!("iTunes 在 {c} 区搜「{term}」没成：{e:#}");
+                continue;
+            }
+        };
+        let mut cands: Vec<ItTrack> = list.into_iter().filter(|x| x.id != t.id && same_dur(x, &t) && sim(&x.meta.title, &t.meta.title) >= 0.8).collect();
+        // 同一张专辑的排最前（Rolling in the Deep：台湾区先列单曲版，《21》那一版排在后面），再是歌名一模一样的
+        cands.sort_by_key(|x| (norm(&x.meta.album) != norm(&t.meta.album), norm(&x.meta.title) != norm(&t.meta.title)));
+        let ids: Vec<String> = cands.iter().map(|x| x.id.clone()).take(10).collect();
+        match lookup_in(http, &ids, first).await {
+            Ok(v) => {
+                for id in &ids {
+                    if let Some(x) = v.iter().find(|x| &x.id == id && same_dur(x, &t)) {
+                        tracing::info!("iTunes：{} 区的「{}」换成 {first} 区的「{}」（{}）", tried[tried.len() - 1], t.meta.title, x.meta.title, x.id);
+                        return x.clone();
+                    }
+                }
+            }
+            Err(e) => tracing::info!("iTunes 在 {first} 区查 {} 个编号没成：{e:#}", ids.len()),
+        }
+    }
+    t
 }
 
 // ---------------------------------------------------------------- MusicBrainz
@@ -235,7 +311,8 @@ pub async fn by_title(http: &reqwest::Client, g: &Guess, dur: Option<f64>) -> Op
     };
     let near = |d: Option<f64>| matches!((d, dur), (Some(a), Some(b)) if (a - b).abs() <= 4.0);
     let mut best: Option<(f64, ItTrack)> = None;
-    for t in search(http, &term).await.unwrap_or_default() {
+    let (list, at) = search(http, &term).await.unwrap_or_default();
+    for t in list {
         let (ts, as_) = score(&t.meta.title, &t.meta.artist, g);
         let ok = near(t.dur);
         if acceptable(ts, as_, ok) {
@@ -246,6 +323,8 @@ pub async fn by_title(http: &reqwest::Client, g: &Guess, dur: Option<f64>) -> Op
         }
     }
     if let Some((_, t)) = best {
+        // 是后面的地区搜到的（中文界面一定是：中国区搜不了），换成第一个地区的同一首
+        let t = prefer_first(http, t, &countries()[..=at], false).await;
         return Some((t.meta, t.dur, t.artwork));
     }
     let list = mb_search(http, &g.title, g.artist.as_deref()).await.unwrap_or_default();
@@ -260,7 +339,7 @@ pub async fn by_title(http: &reqwest::Client, g: &Guess, dur: Option<f64>) -> Op
 
 // ---------------------------------------------------------------- Shazam
 
-/// 认歌的几段从哪里开始（秒）：5% 到 95% 之间等距 8 段，每段 12 秒；很短的就从头认一段
+/// 认歌的几段从哪里开始（秒）：5% 到 95% 之间等距 8 段，每段 10 秒（`offset::SEG`）；很短的就从头认一段
 pub fn segments(dur: f64) -> Vec<f64> {
     if dur <= offset::SEG + 2.0 {
         return vec![0.0];
@@ -493,5 +572,16 @@ mod tests {
         assert!(d.is_some() && art.is_some());
         let c = composer(&http, "USUM71301306").await;
         eprintln!("Counting Stars 的作曲：{c:?}");
+        // 中文界面：Shazam 给的晴天是香港区的编号，换成中国区的「晴天 / 周杰伦 / 叶惠美」（M2 在虚拟机里看到的是繁体）
+        crate::i18n::set(crate::i18n::Lang::ZhCn);
+        let t = lookup(&http, "1721464906").await.unwrap().expect("晴天");
+        assert_eq!((t.id.as_str(), t.meta.artist.as_str(), t.meta.album.as_str()), ("535824738", "周杰伦", "叶惠美"), "{t:?}");
+        // 只在美国区有的编号（Rolling in the Deep 的《21》）：换成中国区同一张专辑的那一首，不是先列出来的单曲版
+        let t = lookup(&http, "1544491233").await.unwrap().expect("Rolling in the Deep");
+        assert_eq!((t.id.as_str(), t.meta.album.as_str()), ("403037877", "21"), "{t:?}");
+        // 按标题搜（中国区搜不了，从台湾区搜到）也换成中国区的
+        let g = super::super::title::guess("【高音質】周杰倫-晴天", "x");
+        let (m, _, _) = by_title(&http, &g, Some(269.7)).await.expect("按标题搜得到");
+        assert_eq!((m.artist.as_str(), m.album.as_str()), ("周杰伦", "叶惠美"), "{m:?}");
     }
 }

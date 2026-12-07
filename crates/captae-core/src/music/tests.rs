@@ -65,6 +65,7 @@ fn prepared(by: By, shift: Option<f64>, has_video: bool, cover: Option<&Path>) -
         has_video,
         lyrics: Some(amll_lyrics()),
         subs: vec![],
+        degraded: false,
     }
 }
 
@@ -189,6 +190,28 @@ async fn video_folder_fallback_and_failures() {
     assert!(run(&core, ok.clone(), aid, MusicAddOpts { form: "video".into(), ..Default::default() }).await.is_err());
     let empty = MusicMeta { title: " ".into(), ..Default::default() };
     assert!(run(&core, ok, aid, MusicAddOpts { meta: Some(empty), ..Default::default() }).await.is_err());
+}
+
+#[tokio::test]
+async fn degraded_prepare_is_kept_briefly() {
+    // 存了多久还能用：一般一天，找歌词出错过的 10 分钟
+    assert!(still_fresh(false, 11 * 60 * 1000) && still_fresh(false, 23 * 3600 * 1000) && !still_fresh(false, 25 * 3600 * 1000));
+    assert!(still_fresh(true, 9 * 60 * 1000) && !still_fresh(true, 11 * 60 * 1000));
+    // 刚存的（出错过也一样）：直接用，不会去读那个不是音频的文件
+    let d = tempfile::tempdir().unwrap();
+    let core = core(&d.path().join("home")).await;
+    let mut p = prepared(By::Shazam, Some(5.0), false, None);
+    p.degraded = true;
+    p.id.meta.title = "存下的".into();
+    let file = d.path().join("x.m4a");
+    std::fs::write(&file, b"x").unwrap();
+    let id = put(&core, &file, &p);
+    assert_eq!(prepare(&core, None, id, false).await.unwrap().id.meta.title, "存下的");
+    // 旧版存的（没有 degraded 这一项）照样读得出
+    let mut v = serde_json::to_value(&p).unwrap();
+    v.as_object_mut().unwrap().remove("degraded");
+    core.lib.cache_set(id, "music_meta", &v.to_string()).unwrap();
+    assert!(!prepare(&core, None, id, false).await.unwrap().degraded);
 }
 
 #[test]

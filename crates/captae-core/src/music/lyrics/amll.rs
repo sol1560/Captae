@@ -122,7 +122,8 @@ pub async fn index(core: &Core) -> Result<Vec<Entry>> {
     if fresh && file.exists() {
         return Ok(parse_index(&std::fs::read_to_string(&file)?));
     }
-    let mut req = core.http().get(format!("{BASE}/index.jsonl")).header("User-Agent", super::super::ua()).timeout(std::time::Duration::from_secs(30));
+    // 索引 4 MB 多：网慢时 30 秒下不完（M2 在虚拟机里碰到过，结果退到了 LRCLIB），给 3 分钟；真下不来 lookup 会按编号直接取
+    let mut req = core.http().get(format!("{BASE}/index.jsonl")).header("User-Agent", super::super::ua()).timeout(std::time::Duration::from_secs(180));
     if let (Some(etag), true) = (m["etag"].as_str(), file.exists()) {
         req = req.header("If-None-Match", etag);
     }
@@ -151,24 +152,48 @@ pub async fn index(core: &Core) -> Result<Vec<Entry>> {
     Ok(parse_index(&std::fs::read_to_string(&file)?))
 }
 
-/// 找这首歌的 AMLL 歌词；没有回 None。取到的歌名和要的对不上也当没有
-pub async fn lookup(core: &Core, q: &Query) -> Result<Option<Lyrics>> {
-    let idx = index(core).await?;
-    let Some((e, key)) = find_by(&idx, q) else { return Ok(None) };
-    let r = core.http().get(format!("{BASE}/{}.ttml", e.id)).header("User-Agent", super::super::ua()).timeout(std::time::Duration::from_secs(30)).send().await?;
+/// 取一份歌词文件（`am-lyrics/<编号>.ttml`）；没有回 None
+async fn fetch(core: &Core, id: &str) -> Result<Option<Lyrics>> {
+    let r = core.http().get(format!("{BASE}/{id}.ttml")).header("User-Agent", super::super::ua()).timeout(std::time::Duration::from_secs(30)).send().await?;
     if r.status() == reqwest::StatusCode::NOT_FOUND {
         return Ok(None);
     }
     if !r.status().is_success() {
         bail!("AMLL 的歌词取不到：{}", r.status());
     }
-    let ly = ttml::parse(&r.text().await?, Source::Amll)?;
-    // 按 ISRC 对上的不核对歌名（同一个录音；名字可能是别的地区的写法）
-    if key != Key::Isrc && !title_ok(&ly, q) {
-        tracing::info!("AMLL 的 {} 歌名是 {:?}，和要的「{}」对不上，不用", e.id, ly.titles, q.title);
+    Ok(Some(ttml::parse(&r.text().await?, Source::Amll)?))
+}
+
+/// 找这首歌的 AMLL 歌词；没有回 None。取到的歌名和要的对不上也当没有。
+/// 索引取不到（第一次用、网又慢）时退一步：按 Apple Music 编号直接取那份文件（只认编号一样的，ISRC、歌名对的那两条路要索引），歌名照样核对
+pub async fn lookup(core: &Core, q: &Query) -> Result<Option<Lyrics>> {
+    let idx = match index(core).await {
+        Ok(i) => Some(i),
+        Err(e) => {
+            tracing::warn!("AMLL 的索引取不到（{e:#}），按编号直接找");
+            None
+        }
+    };
+    lookup_with(core, idx.as_deref(), q).await
+}
+
+async fn lookup_with(core: &Core, idx: Option<&[Entry]>, q: &Query) -> Result<Option<Lyrics>> {
+    let Some((id, check_title)) = pick(idx, q) else { return Ok(None) };
+    let Some(ly) = fetch(core, &id).await? else { return Ok(None) };
+    if check_title && !title_ok(&ly, q) {
+        tracing::info!("AMLL 的 {id} 歌名是 {:?}，和要的「{}」对不上，不用", ly.titles, q.title);
         return Ok(None);
     }
     Ok(Some(ly))
+}
+
+/// 取哪份文件、取到以后要不要核对歌名。有索引：按索引对（按 ISRC 对上的不核对歌名，同一个录音，名字可能是别的地区的写法）；
+/// 没有索引：只能按 Apple Music 编号直接取，要核对歌名（编号是纯数字才取，不拿别的东西拼网址）
+pub fn pick(idx: Option<&[Entry]>, q: &Query) -> Option<(String, bool)> {
+    match idx {
+        Some(idx) => find_by(idx, q).map(|(e, key)| (e.id.clone(), key != Key::Isrc)),
+        None => q.apple_id.as_deref().filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())).map(|id| (id.to_string(), true)),
+    }
 }
 
 /// TTML 里记的歌名和要的像不像（没记歌名的不拦）
@@ -201,6 +226,19 @@ not json"#;
     }
 
     #[test]
+    fn pick_with_and_without_index() {
+        let idx = parse_index(IDX);
+        let q = Query { apple_id: Some("999".into()), isrc: Some("TWK970300503".into()), title: "Sunny Day".into(), ..Default::default() };
+        assert_eq!(pick(Some(&idx), &q), Some(("535824738".into(), false)), "按 ISRC 对上的不核对歌名");
+        assert_eq!(pick(Some(&idx), &Query { apple_id: Some("1707581520".into()), ..Default::default() }), Some(("1645308331".into(), true)));
+        assert_eq!(pick(Some(&idx), &Query { apple_id: Some("999".into()), ..Default::default() }), None, "有索引时索引里没有就是没有");
+        // 索引取不到：按编号直接取，要核对歌名
+        assert_eq!(pick(None, &q), Some(("999".into(), true)));
+        assert_eq!(pick(None, &Query { apple_id: Some("../x".into()), ..Default::default() }), None, "编号不是纯数字不取");
+        assert_eq!(pick(None, &Query::default()), None);
+    }
+
+    #[test]
     fn title_check() {
         let ly = Lyrics { titles: vec!["我怀念的".into()], ..Default::default() };
         assert!(!title_ok(&ly, &Query { title: "咕叽咕叽".into(), ..Default::default() }));
@@ -210,6 +248,27 @@ not json"#;
         let ly = Lyrics { titles: vec!["晴天".into()], ..Default::default() };
         assert!(title_ok(&ly, &Query { title: "Sunny Day".into(), alt_titles: vec!["晴天".into()], ..Default::default() }));
         assert!(find_by(&parse_index(IDX), &Query { isrc: Some("TWK970300503".into()), ..Default::default() }).unwrap().1 == Key::Isrc);
+    }
+
+    /// 联网测（设 CAPTAE_TEST_NET=1 才跑）：索引取不到时按编号直接取，歌名照样核对
+    #[tokio::test]
+    async fn live_without_index() {
+        if std::env::var("CAPTAE_TEST_NET").is_err() {
+            return eprintln!("skip: 设 CAPTAE_TEST_NET=1 才联网");
+        }
+        let d = tempfile::tempdir().unwrap();
+        let paths = crate::Paths::portable(d.path());
+        paths.ensure().unwrap();
+        std::fs::write(paths.settings(), r#"{"autoUpdate": false}"#).unwrap();
+        let core = Core::open(crate::Options { paths, sidecar_dir: None, restore: false }).await.unwrap();
+        let q = Query { apple_id: Some("535824738".into()), title: "晴天".into(), ..Default::default() };
+        let ly = lookup_with(&core, None, &q).await.unwrap().expect("按编号取得到晴天");
+        assert!(ly.timing >= crate::music::lyrics::Timing::Word && ly.lines.len() > 10, "{:?}", ly.timing);
+        // 编号对、歌名对不上（索引里写错编号那种）：不用
+        let wrong = Query { apple_id: Some("535824738".into()), title: "咕叽咕叽".into(), ..Default::default() };
+        assert!(lookup_with(&core, None, &wrong).await.unwrap().is_none());
+        // 没有这份文件
+        assert!(lookup_with(&core, None, &Query { apple_id: Some("1".into()), title: "x".into(), ..Default::default() }).await.unwrap().is_none());
     }
 
     /// 真的索引（S1 存过一份，维护者本机才有）：测试歌曲按 Shazam 给的编号 + ISRC 能对上

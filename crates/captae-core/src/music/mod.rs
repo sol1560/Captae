@@ -31,6 +31,13 @@ use std::sync::Arc;
 
 /// 「准备」的结果存多久
 const PREP_MS: i64 = 24 * 3600 * 1000;
+/// 找歌词时有一家因为网络出错没查成：结果只存这么久，过一会儿再打开弹窗重新找（不让一次网慢把差一点的歌词留一整天）
+const PREP_DEGRADED_MS: i64 = 10 * 60 * 1000;
+
+/// 存下的「准备」还能不能用：一般存一天，找歌词出错过的存 10 分钟
+fn still_fresh(degraded: bool, age_ms: i64) -> bool {
+    age_ms < if degraded { PREP_DEGRADED_MS } else { PREP_MS }
+}
 /// 加进「音乐」的哪个播放列表
 pub const PLAYLIST: &str = "Captae";
 
@@ -127,6 +134,9 @@ pub struct Prepared {
     pub lyrics: Option<Lyrics>,
     #[serde(default)]
     pub subs: Vec<SubTrack>,
+    /// 找歌词时有一家（AMLL、LRCLIB）出错没查成（不是查了没有）
+    #[serde(default)]
+    pub degraded: bool,
 }
 
 /// 给界面看的歌词情况
@@ -265,8 +275,8 @@ pub struct MusicDone {
 pub async fn prepare(core: &Core, host: Option<&Arc<dyn MusicHost>>, asset_id: i64, force: bool) -> Result<Prepared> {
     if !force {
         if let Some((v, at)) = core.lib.cache_get(asset_id, "music_meta")? {
-            if crate::util::now_ms() - at < PREP_MS {
-                if let Ok(p) = serde_json::from_str::<Prepared>(&v) {
+            if let Ok(p) = serde_json::from_str::<Prepared>(&v) {
+                if still_fresh(p.degraded, crate::util::now_ms() - at) {
                     return Ok(p);
                 }
             }
@@ -293,10 +303,12 @@ pub async fn prepare(core: &Core, host: Option<&Arc<dyn MusicHost>>, asset_id: i
         isrc: id.meta.isrc.clone(),
         alt_titles: id.alt_titles.iter().cloned().chain(std::iter::once(guess.title.clone())).collect(),
     };
+    let mut degraded = false;
     let mut ly = match lyrics::amll::lookup(core, &q).await {
         Ok(l) => l,
         Err(e) => {
             tracing::warn!("AMLL 歌词库没查成：{e:#}");
+            degraded = true;
             None
         }
     };
@@ -305,6 +317,7 @@ pub async fn prepare(core: &Core, host: Option<&Arc<dyn MusicHost>>, asset_id: i
             Ok(l) => l,
             Err(e) => {
                 tracing::warn!("LRCLIB 没查成：{e:#}");
+                degraded = true;
                 None
             }
         };
@@ -318,7 +331,7 @@ pub async fn prepare(core: &Core, host: Option<&Arc<dyn MusicHost>>, asset_id: i
             Err(_) => tracing::info!("读视频自带的字幕超时了"),
         }
     }
-    let p = Prepared { at: crate::util::now_ms(), id, audio_dur: probe.duration, has_video: probe.kind == "video", lyrics: ly, subs };
+    let p = Prepared { at: crate::util::now_ms(), id, audio_dur: probe.duration, has_video: probe.kind == "video", lyrics: ly, subs, degraded };
     core.lib.cache_set(asset_id, "music_meta", &serde_json::to_string(&p)?)?;
     Ok(p)
 }
