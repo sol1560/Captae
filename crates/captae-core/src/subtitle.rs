@@ -381,7 +381,7 @@ pub fn pick_track<'a>(list: &'a [Track], want: Option<&str>, ui: &str) -> Option
 
 /// 只下网站上的这一条字幕（`code` 是字幕列表里的完整代码），返回字幕文件的内容。下载下来的文件在 `work` 里，读完、出错、被取消都删。
 /// 碰到 429（太多请求）等 3 秒、8 秒各再试一次。`auth`：浏览器插件带来的登录状态（B 站的 CC、AI 字幕要登录）
-async fn fetch_one(core: &Core, url: &str, code: &str, work: &Path, auth: Option<&crate::login::Auth>) -> Result<String> {
+pub(crate) async fn fetch_one(core: &Core, url: &str, code: &str, work: &Path, auth: Option<&crate::login::Auth>) -> Result<String> {
     // 字幕代码当 yt-dlp 的参数用（它按正则匹配）：只认字母、数字、- 和 _
     if code.is_empty() || !code.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
         bail!(tr!("不认识的字幕语言 {code}", code = code));

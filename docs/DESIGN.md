@@ -9,7 +9,7 @@ Captae 是 macOS 上的本地媒体获取和管理工具。它分成四块：桌
 ## 1. 目录
 
 ```
-crates/captae-core        核心库：Captae Engine（站点解析 sites/、各下载引擎 engine/）、队列、素材库、转换、字幕、预设、登录状态、发给 AI、MCP、本地控制接口、插件宿主；
+crates/captae-core        核心库：Captae Engine（站点解析 sites/、各下载引擎 engine/）、队列、素材库、转换、字幕、预设、登录状态、发给 AI、加入 Apple Music（music/）、MCP、本地控制接口、插件宿主；
                           src/ops/ 是各个入口共用的操作和后台工作（第 16 节）
 crates/captae-cli         命令行 captae：MCP stdio、Native Messaging 宿主、probe / download / update / engine / status 等
 crates/captae-api         后端接口（只是库）：核心库上面的一份 HTTP + WebSocket 接口和入口权限表（第 16 节）
@@ -875,6 +875,38 @@ AI 助手 `download` 的 `start` / `end` / `precise`（秒或「1:23」，错的
 - **没做的**：批量截帧（一次 ffmpeg 截多帧，建索引能快几倍）；按相似度留帧；CoreML / 显卡加速；中英以外语言的平均向量；手机上显示小图的接口；Windows 上缺 VC++ 运行库时的提示；
   Linux x86_64、Windows 真机上 fp16 的验证（带 `CAPTAE_TEST_VISION_REQUIRE=1` 执行 `vision::` 的测试、内存和速度）；x86_64 的 Mac 上 int8 对不对；
   macOS 上 int8 没过自检时自动改下 fp16；Linux、Windows 上的下载量比 macOS 大一倍（785 MB 对 412 MB），想小只能等哪天 int8 在这些平台上算得对。
+
+### 6.4 加入 Apple Music（`music/`、`ops/music.rs`，2026-12-07 起）
+
+把素材库里的一条（下载的视频、音频）加进 macOS「音乐」：歌名、歌手、专辑、年份、曲序、作曲、封面、纯文本歌词写进 MP4 标签，逐字时间存成 TTML。
+只有 Mac 版有。计划、验证（S1–S4）和设计稿在维护者本机 `work/apple-music/`。这一节先写核心库（M1）；系统接口、界面、插件、AI 助手接上以后各自补。
+
+- **Apple Music 不显示本地文件的同步歌词**（逐行、逐字都不显示，macOS 27 的手册照样这么写；往 `©lyr` 里写 LRC 会把时间戳原样显示出来）。
+  所以「音乐」里只有纯文本歌词，逐字时间存在素材旁边的 `<素材名>.ttml`（Apple / AMLL 的写法，`ttml::MARK` 标明是 Captae 写的；同名的别人写的不覆盖）。
+- **步骤**（`music::add`，任务种类 `music`，`Reporter::step` 报第几步）：准备（`music::prepare`：认歌、找歌词，结果存 `asset_cache` 的 `music_meta` 一天，弹窗和加入用同一份）→
+  准备文件（`media`：原来是 AAC 就换封装成 .m4a、不重新编码，别的编成 AAC 256k，macOS 用附带 ffmpeg 的 `aac_at`；音乐视频是 H.264 / HEVC + AAC 就换封装成 .m4v，否则转码）→
+  对歌词时间（要对时才有，`align`，计划里的 M3 才接上，现在对不了就只放文字并说明）→ 写入歌曲信息（`tags`）→ 加进「音乐」（`host`）。
+  文件放在「保存位置（没设是音乐 › Captae）/Apple Music/歌手 - 歌名.m4a」；「音乐」默认复制一份进自己的媒体文件夹，这时我们这份删掉；它直接用我们这份（或没说文件在哪）时留着。
+  加入那一步另起一个 tokio 任务做，取消只是不再等它（加了一半不能撤回）。记录存 `asset_cache` 的 `music`（persistent ID、形式、歌名、歌词精度、TTML 位置）；在「音乐」里删掉了就当没加过。
+- **为什么认歌和加入要在桌面端进程里做**（`music::host::MusicHost`，桌面端启动时 `set_host`，照 `webpage::set_reader` 的先例）：系统问「是否允许控制『音乐』」时算在发 Apple 事件的那个进程头上；
+  ShazamKit 按 App ID 认身份，没开通的标识、本地签名一律报 202（S1）。命令行、MCP 在桌面端开着时转给桌面端，没开时 `ops::music::host` 报「打开 Captae 再试」；别的系统报「只有 Mac 版能用」。
+- **认歌**（`identify`）：ShazamKit 认 8 段（5% 到 95% 之间等距，每段 **10 秒**：ShazamKit 的签名最长 12 秒，切出来 12.0003 秒的报 201），两段以上认成同一首才算（按歌名 + 歌手，不按编号）。
+  再用 iTunes 查询补专辑、曲序、碟号、年份、流派、1400 像素封面（`artworkUrl100` 换成 `1400x1400bb`）。**地区按界面语言选**：中文界面先查中国区（查不到再台湾、香港区），日文日本区，韩文韩国区，
+  然后系统的地区、us（美国区回「Sunny Day / Jay Chou」，中国区回「晴天 / 周杰伦」；这台 Mac 的系统地区是美国、界面是中文，实测过）。
+  作曲按 ISRC 查 MusicBrainz（录音 → 作品 → composer / writer，每秒最多一次请求，尽力而为）。认出来的和视频标题差得很远、按标题能搜到时长对得上的歌时用按标题搜到的（「たぶん」被认成英文版）。
+  认不出按标题搜：`title::guess` 拆标题（《》「」【】、「 - 」「|」，87 条真实标题的例子在 `title_cases.json`），搜 iTunes、再搜 MusicBrainz，两种顺序都试（拆标题时歌手歌名可能反了）。
+- **歌词**（`lyrics`）：AMLL TTML 歌词库（逐音节、人工校对，索引 `am-lyrics/index.jsonl` 缓存在 `<数据目录>/cache/`，一天最多更新一次，带 ETag；按 Apple Music 编号列表 → ISRC → 歌名 + 歌手对，
+  对上后核对 TTML 里的歌名，按 ISRC 对上的不核对）→ LRCLIB（`/api/get`，找不到 `/api/search` 按时长 ±2 秒挑；取 lyricsfile / LRC / 纯文本里最细的；**不信 `hasWordSync`**，中文歌常常一行一个「词」，按内容判断精度）。
+  只用合规、免费的来源；请求带 `User-Agent: Captae/<版本> (<仓库地址>)`。
+- **时间对应**（`offset`）：歌词库的时间按原曲标，MV 前面常多一段、中间或结尾剪过。每段的偏移 = 在这段音频里的位置 − 在原曲里的位置，相邻差 0.3 秒以内归一组；
+  夹在同一组中间的单独一段丢掉（副歌重复认错），别处单独一段的地方当不确定；偏移变回前面某一组的（Rolling in the Deep 的 MV 实测 4.94 → −0.14 → 4.94）整个不信。
+  只有 Shazam 认出来、对应画得出来才信外面的时间（`music::fit`）：一组就整份平移；几组各挪各的；有落在不确定地方的行，现在整份只当文字（M3 以后在本机对那几行）。
+  到原曲结尾的那一组 `to` 是无穷大，存 JSON 时写成 null（`offset::inf`）。
+- **剪掉前后多出来的**（`music::trim_of`，用户 12-07 定的，默认开）：只要音频、Shazam 认出来、开头那组从原曲 0 开始、结尾那组到原曲结尾时，留「歌在这段音频里的范围」前后各多 0.5 秒，多出来不到 1 秒的不剪；中间剪过的不动；音乐视频不剪。
+- **标签**（`tags`，lofty）：`©nam ©ART aART ©alb ©day ©gen ©wrt ©lyr ©cmt ©too covr rtng`、ISRC（`----:com.apple.iTunes:ISRC`）。
+  `trkn`（8 字节）、`disk`（6 字节）、`stik`（1 字节，1 音乐 / 6 音乐视频）自己按 iTunes 的格式写：lofty 写的 trkn 只有 6 字节，ffmpeg 读得出、「音乐」读成 0；它的 SignedInteger 写 4 字节，「音乐」只读第一个字节。
+- **测试**：`music::*` 的单元测试不联网（准备好的结果直接放进缓存，假的 `MusicHost` 在 `host::fake`）；`live_*` 设 `CAPTAE_TEST_NET=1` 才跑，用维护者本机的测试歌曲和 S1 的认歌小程序走真的 Shazam、iTunes、AMLL、LRCLIB、MusicBrainz，
+  做出来的文件在 macOS 27 虚拟机的「音乐」里核对过（歌名、歌手、专辑、年份、曲序、作曲、封面、纯文本歌词都读得出）。
 
 ## 7. AI 助手（MCP）
 

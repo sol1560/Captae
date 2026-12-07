@@ -19,6 +19,7 @@
 //! - [`background`]：启动后在后台做的三件事（订阅定时检查、补归类、补逐句字幕）
 //! - [`vision`]：搜画面（按一句话查画面、读状态、开关和下载模型）
 //! - [`player`]：桌面端播放器（libmpv）里和 Tauri 无关的部分：按素材查路径、外挂字幕、轨道的叫法、截一帧进素材库
+//! - [`music`]：加入 Apple Music（只有 Mac 版，加进「音乐」那一步要桌面端）
 
 pub mod app;
 pub mod background;
@@ -27,6 +28,7 @@ pub mod edit;
 pub mod lan;
 pub mod library;
 pub mod login;
+pub mod music;
 pub mod play;
 // 1.0 第 2 阶段 A 块：播放器
 pub mod player;

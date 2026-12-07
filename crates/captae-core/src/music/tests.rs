@@ -1,0 +1,354 @@
+//! 整条任务的测试。
+//!
+//! 不联网的几条：准备好的结果（认歌、歌词）直接放进缓存，用假的 MusicHost（`host::fake`），测准备文件、挪歌词、剪前后、写标签、写 TTML、加进去、没被允许时的退路、出错不留半成品。
+//! 联网的一条（`live_*`，设 CAPTAE_TEST_NET=1 才跑，维护者本机才有测试歌曲和 S1 的认歌小程序）：用真的 Shazam（S1 的 ShazamSpike）、真的 iTunes、AMLL、LRCLIB、MusicBrainz 跑完整的准备和加入，
+//! 加入的那一步换成复制到测试目录。做出来的文件放在 `work/apple-music/m1/live/`，再拿到虚拟机里的「音乐」核对（见 work/apple-music/m1/）。
+
+use super::host::fake::Fake;
+use super::host::{Added, MusicHost, Perm, ShazamHit};
+use super::lyrics::{ttml, Line, Lyrics, Source, Syl, Timing};
+use super::offset::{Group, Mapping};
+use super::*;
+use crate::library::NewAsset;
+use crate::{Options, Paths};
+use futures_util::future::BoxFuture;
+use std::sync::Arc;
+
+async fn core(dir: &Path) -> Core {
+    let paths = Paths::portable(dir);
+    paths.ensure().unwrap();
+    std::fs::write(paths.settings(), r#"{"autoUpdate": false}"#).unwrap();
+    Core::open(Options { paths, sidecar_dir: None, restore: false }).await.unwrap()
+}
+
+fn ff(args: &[&str], out: &Path) -> bool {
+    super::media::tests::make(args, out)
+}
+
+/// 一首「MV」：前面多 5 秒、后面多 5 秒，原曲 30 秒（这里用正弦波顶替）
+fn song_file(dir: &Path, video: bool) -> Option<PathBuf> {
+    let p = dir.join(if video { "mv.mp4" } else { "mv.m4a" });
+    let ok = if video {
+        ff(&["-f", "lavfi", "-i", "testsrc=d=40:size=320x240:r=25", "-f", "lavfi", "-i", "sine=f=440:d=40", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"], &p)
+    } else {
+        ff(&["-f", "lavfi", "-i", "sine=f=440:d=40", "-c:a", "aac"], &p)
+    };
+    ok.then_some(p)
+}
+
+/// 原曲时间的逐字歌词：第 10 秒、第 20 秒各一行
+fn amll_lyrics() -> Lyrics {
+    let l = |s: f64, a: &str, b: &str| Line {
+        start: Some(s),
+        end: Some(s + 2.0),
+        text: format!("{a}{b}"),
+        syls: vec![Syl { start: s, end: s + 1.0, text: a.into() }, Syl { start: s + 1.0, end: s + 2.0, text: b.into() }],
+        ..Default::default()
+    };
+    let mut ly = Lyrics { lines: vec![l(10.0, "故", "事"), l(20.0, "的", "花")], source: Source::Amll, author: Some("tester".into()), ..Default::default() };
+    ly.recompute_timing();
+    ly
+}
+
+fn prepared(by: By, shift: Option<f64>, has_video: bool, cover: Option<&Path>) -> Prepared {
+    Prepared {
+        at: crate::util::now_ms(),
+        id: Identified {
+            by,
+            meta: MusicMeta { title: "晴天".into(), artist: "周杰伦".into(), album: "叶惠美".into(), album_artist: "周杰伦".into(), year: "2003".into(), track: Some([3, 11]), isrc: Some("TWK970300503".into()), ..Default::default() },
+            covers: cover.map(|c| vec![Cover { kind: "frame".into(), src: c.display().to_string() }]).unwrap_or_default(),
+            song_dur: Some(30.0),
+            mapping: shift.map(|s| Mapping { groups: vec![Group { shift: s, from: 0.0, to: f64::INFINITY }] }),
+            alt_titles: vec![],
+        },
+        audio_dur: Some(40.0),
+        has_video,
+        lyrics: Some(amll_lyrics()),
+        subs: vec![],
+    }
+}
+
+/// 放一条素材进素材库，把「准备」的结果放进缓存
+fn put(core: &Core, file: &Path, p: &Prepared) -> i64 {
+    let id = core.lib.add(&NewAsset { kind: if p.has_video { "video" } else { "audio" }.into(), title: "周杰伦 - 晴天".into(), path: file.to_path_buf(), format: "MP4".into(), size: 1, page_url: "https://example.com/v".into(), ..Default::default() }).unwrap();
+    core.lib.cache_set(id, "music_meta", &serde_json::to_string(p).unwrap()).unwrap();
+    id
+}
+
+async fn run(core: &Core, host: Arc<dyn MusicHost>, id: i64, opts: MusicAddOpts) -> Result<MusicDone> {
+    let c = core.clone();
+    let v = core.run_task("music", "t".into(), Some(id), |rep| async move { Ok(serde_json::json!(add(&c, &host, id, opts, &rep).await?)) }).await?;
+    Ok(serde_json::from_value(v)?)
+}
+
+fn tags(p: &Path) -> serde_json::Value {
+    let out = std::process::Command::new("ffprobe").args(["-v", "error", "-show_entries", "format=duration:format_tags", "-of", "json"]).arg(p).output().unwrap();
+    serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()["format"].clone()
+}
+
+#[tokio::test]
+async fn adds_audio_with_trim_lyrics_and_tags() {
+    let d = tempfile::tempdir().unwrap();
+    let Some(src) = song_file(d.path(), false) else { return eprintln!("skip: 没有 ffmpeg") };
+    let cover = d.path().join("thumb.png");
+    assert!(ff(&["-f", "lavfi", "-i", "testsrc=size=640x360", "-frames:v", "1"], &cover));
+    let core = core(&d.path().join("home")).await;
+    let id = put(&core, &src, &prepared(By::Shazam, Some(5.0), false, Some(&cover)));
+    let media = d.path().join("Music Media");
+    let fake = Arc::new(Fake { media_dir: Some(media.clone()), ..Default::default() });
+    let done = run(&core, fake.clone(), id, MusicAddOpts::default()).await.unwrap();
+
+    // 剪掉了前后：歌在这段音频里是 5..35 秒，前后各留 0.5 秒
+    assert_eq!(done.trimmed, Some([4.5, 35.5]));
+    assert_eq!(done.persistent_id.as_deref(), Some("A264200500E7F418"));
+    assert!(!done.via_folder);
+    assert_eq!(done.lyrics_timing, Timing::Syllable);
+    let added = fake.added.lock().unwrap().clone();
+    assert_eq!(added.len(), 1);
+    assert_eq!(added[0].1, "Captae");
+    assert!(!added[0].2);
+    // 「音乐」复制了一份：我们那份删掉了，结果里是它那份
+    assert!(!added[0].0.exists(), "我们那份要删掉");
+    let path = done.path.clone().unwrap();
+    assert!(path.starts_with(&media), "{path:?}");
+    let f = tags(&path);
+    assert!((f["duration"].as_str().unwrap().parse::<f64>().unwrap() - 31.0).abs() < 0.3, "{f}");
+    assert_eq!(f["tags"]["title"], "晴天");
+    assert_eq!(f["tags"]["artist"], "周杰伦");
+    assert_eq!(f["tags"]["album"], "叶惠美");
+    assert_eq!(f["tags"]["track"], "3/11");
+    assert_eq!(f["tags"]["lyrics"], "故事\n\n的花", "纯文本，隔了 6 秒以上另起一段");
+    assert_eq!(f["tags"]["comment"], "https://example.com/v");
+    assert_eq!(f["tags"]["media_type"], "1");
+    // TTML 在素材旁边：原曲第 10 秒 → 这段音频第 15 秒 → 剪掉前面 4.5 秒以后是第 10.5 秒
+    let t = done.ttml.clone().unwrap();
+    assert_eq!(t, src.with_extension("ttml"));
+    let x = std::fs::read_to_string(&t).unwrap();
+    assert!(x.contains(ttml::MARK) && x.contains("ttmlAuthorGithubLogin\" value=\"tester\""));
+    let back = ttml::parse(&x, Source::Amll).unwrap();
+    assert!((back.lines[0].start.unwrap() - 10.5).abs() < 0.001, "{:?}", back.lines[0]);
+    assert!((back.lines[1].syls[1].start - 21.5).abs() < 0.001);
+    // 记下了
+    let rec = super::added(&core, Some(&(fake.clone() as Arc<dyn MusicHost>)), id).await.unwrap();
+    assert_eq!(rec.persistent_id.as_deref(), Some("A264200500E7F418"));
+    assert_eq!(rec.timing, Timing::Syllable);
+    // 中间文件都删了
+    let left: Vec<_> = std::fs::read_dir(&core.paths.work).unwrap().flatten().map(|e| e.file_name()).collect();
+    assert!(left.iter().all(|n| !n.to_string_lossy().starts_with("music-")), "{left:?}");
+
+    // 再加一次（歌名一样）：文件名加序号，不覆盖
+    let fake2 = Arc::new(Fake { media_dir: None, ..Default::default() });
+    let done2 = run(&core, fake2.clone(), id, MusicAddOpts { trim: false, lyrics: LyricsChoice { use_: "text".into(), ..Default::default() }, ..Default::default() }).await.unwrap();
+    // 「音乐」直接用我们这份（没复制）：留着
+    let p2 = done2.path.clone().unwrap();
+    assert!(p2.exists() && p2.parent().unwrap().ends_with("Apple Music"), "{p2:?}");
+    assert_eq!(done2.trimmed, None);
+    assert_eq!(done2.lyrics_timing, Timing::Text);
+    assert!(done2.ttml.is_none(), "只有文字不写 TTML");
+    assert!((tags(&p2)["duration"].as_str().unwrap().parse::<f64>().unwrap() - 40.0).abs() < 0.3);
+
+    // 「音乐」加进去了、但没说文件在哪：我们这份留着（可能它就是直接用这份）
+    let fake3 = Arc::new(Fake { media_dir: Some(d.path().join("other")), no_location: true, ..Default::default() });
+    let done3 = run(&core, fake3, id, MusicAddOpts { trim: false, ..Default::default() }).await.unwrap();
+    assert!(done3.path.as_ref().unwrap().exists(), "{:?}", done3.path);
+}
+
+#[tokio::test]
+async fn video_folder_fallback_and_failures() {
+    let d = tempfile::tempdir().unwrap();
+    let Some(src) = song_file(d.path(), true) else { return eprintln!("skip: 没有 ffmpeg") };
+    let core = core(&d.path().join("home")).await;
+    let id = put(&core, &src, &prepared(By::Shazam, Some(5.0), true, None));
+    // 没被允许控制「音乐」：放进「自动添加到音乐」文件夹
+    let auto = d.path().join("Automatically Add to Music.localized");
+    std::fs::create_dir_all(&auto).unwrap();
+    let fake = Arc::new(Fake { auto_dir: Some(auto.clone()), ..Default::default() });
+    *fake.perm.lock().unwrap() = Some(Perm::No);
+    let done = run(&core, fake.clone(), id, MusicAddOpts { form: "video".into(), lyrics: LyricsChoice { use_: "none".into(), ..Default::default() }, ..Default::default() }).await.unwrap();
+    assert!(done.via_folder);
+    assert_eq!(done.persistent_id, None);
+    assert_eq!(done.trimmed, None, "音乐视频不剪");
+    let p = done.path.clone().unwrap();
+    assert!(p.starts_with(&auto) && p.extension().unwrap() == "m4v", "{p:?}");
+    assert_eq!(tags(&p)["tags"]["media_type"], "6");
+    assert!(tags(&p)["tags"]["lyrics"].is_null());
+    let out_dir = core.paths.music.join("Apple Music");
+    assert_eq!(std::fs::read_dir(&out_dir).unwrap().count(), 0, "挪走了，原处不留");
+
+    // 「音乐」报别的错：任务失败，半成品删掉
+    let bad = Arc::new(Fake { fail_add: Some("Music got an error".into()), ..Default::default() });
+    let e = run(&core, bad, id, MusicAddOpts::default()).await.unwrap_err();
+    assert!(format!("{e:#}").contains("Music got an error"), "{e:#}");
+    assert_eq!(std::fs::read_dir(&out_dir).unwrap().count(), 0, "不留半成品");
+
+    // 只有声音的素材不能加成音乐视频；歌名不能是空的
+    std::fs::create_dir_all(d.path().join("a")).unwrap();
+    let a = song_file(&d.path().join("a"), false).unwrap();
+    let aid = put(&core, &a, &prepared(By::Shazam, Some(5.0), false, None));
+    let ok = Arc::new(Fake::default());
+    assert!(run(&core, ok.clone(), aid, MusicAddOpts { form: "video".into(), ..Default::default() }).await.is_err());
+    let empty = MusicMeta { title: " ".into(), ..Default::default() };
+    assert!(run(&core, ok, aid, MusicAddOpts { meta: Some(empty), ..Default::default() }).await.is_err());
+}
+
+#[test]
+fn fit_and_trim_rules() {
+    // Shazam 认出来、整份平移
+    let p = prepared(By::Shazam, Some(5.0), false, None);
+    let (l, bad) = fit(&p);
+    assert!(!bad && l.as_ref().unwrap().lines[0].start == Some(15.0));
+    assert_eq!(trim_of(&p), Some(TrimInfo { start: 4.5, end: 35.5, head: 4.5, tail: 4.5 }));
+    // 按标题找到的：外面的时间没法核对，去掉
+    let p = prepared(By::Title, None, false, None);
+    let (l, bad) = fit(&p);
+    assert!(bad && l.as_ref().unwrap().timing == Timing::Text);
+    assert_eq!(trim_of(&p), None);
+    // 中间剪过：第二行落在不确定的地方 → 整份只当文字
+    let mut p = prepared(By::Shazam, None, false, None);
+    p.id.mapping = Some(Mapping { groups: vec![Group { shift: 1.0, from: 0.0, to: 15.0 }, Group { shift: 20.0, from: 25.0, to: f64::INFINITY }] });
+    let (l, bad) = fit(&p);
+    assert!(bad && l.unwrap().timing == Timing::Text);
+    // 中间剪过、每行都落在确定的地方：各挪各的
+    p.id.mapping = Some(Mapping { groups: vec![Group { shift: 1.0, from: 0.0, to: 15.0 }, Group { shift: 20.0, from: 15.0, to: f64::INFINITY }] });
+    let (l, bad) = fit(&p);
+    let l = l.unwrap();
+    assert!(!bad && l.lines[0].start == Some(11.0) && l.lines[1].start == Some(40.0));
+    // 多出来不到 1 秒不剪
+    let mut p = prepared(By::Shazam, Some(1.2), false, None);
+    p.audio_dur = Some(31.5);
+    assert_eq!(trim_of(&p), None);
+}
+
+#[tokio::test]
+async fn subs_and_pasted_lyrics() {
+    let d = tempfile::tempdir().unwrap();
+    let Some(src) = song_file(d.path(), false) else { return eprintln!("skip: 没有 ffmpeg") };
+    let core = core(&d.path().join("home")).await;
+    let id = put(&core, &src, &prepared(By::Shazam, Some(5.0), false, None));
+    let fake = Arc::new(Fake::default());
+    // 粘贴的歌词：只放文字；选了在本机对、现在还对不了 → 只放文字并说明
+    let done = run(&core, fake.clone(), id, MusicAddOpts { lyrics: LyricsChoice { use_: "align".into(), text: Some("第一行\n第二行".into()), ..Default::default() }, ..Default::default() }).await.unwrap();
+    assert_eq!(done.lyrics_timing, Timing::Text);
+    assert_eq!(done.lyrics_source, Some(Source::User));
+    assert!(done.note.is_some());
+    assert_eq!(tags(done.path.as_ref().unwrap())["tags"]["lyrics"], "第一行\n第二行");
+    // 要用视频字幕、视频又没有
+    assert!(run(&core, fake, id, MusicAddOpts { lyrics: LyricsChoice { use_: "subs".into(), ..Default::default() }, ..Default::default() }).await.is_err());
+}
+
+// ---------------------------------------------------------------- 联网，真的认歌
+
+/// 用 S1 的认歌小程序（Developer ID 签名、开通了 ShazamKit 的 app.captae.dev）认歌；加进去换成复制到 `media`
+struct LiveHost {
+    spike: PathBuf,
+    media: PathBuf,
+}
+
+impl MusicHost for LiveHost {
+    fn shazam(&self, wav: PathBuf) -> BoxFuture<'static, Result<Option<ShazamHit>>> {
+        let spike = self.spike.clone();
+        Box::pin(async move {
+            let out = wav.with_extension("jsonl");
+            let st = tokio::process::Command::new(&spike).arg(&out).arg("pcm").arg("live").arg(format!("{}@0", wav.display())).output().await?;
+            if !st.status.success() {
+                bail!("认歌小程序没跑成");
+            }
+            let line = std::fs::read_to_string(&out)?;
+            let v: serde_json::Value = serde_json::from_str(line.lines().last().unwrap_or("{}"))?;
+            if let Some(e) = v["error"].as_str() {
+                bail!("{e}");
+            }
+            if v["matched"] != true {
+                return Ok(None);
+            }
+            let s = |k: &str| v[k].as_str().map(str::to_string);
+            Ok(Some(ShazamHit {
+                title: s("title").unwrap_or_default(),
+                artist: s("artist").unwrap_or_default(),
+                apple_music_id: s("appleMusicID"),
+                isrc: s("isrc"),
+                artwork_url: s("artworkURL"),
+                genres: v["genres"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default(),
+                explicit: v["explicit"] == true,
+                match_offset: v["matchOffset"].as_f64().unwrap_or(0.0),
+            }))
+        })
+    }
+    fn permission(&self) -> BoxFuture<'static, Perm> {
+        Box::pin(async { Perm::Yes })
+    }
+    fn add(&self, file: PathBuf, _: String, video: bool) -> BoxFuture<'static, Result<Added>> {
+        let to = self.media.join(file.file_name().unwrap());
+        Box::pin(async move {
+            std::fs::copy(&file, &to)?;
+            Ok(Added { persistent_id: "LIVE".into(), location: Some(to), media_kind: if video { "music video".into() } else { "song".into() } })
+        })
+    }
+    fn auto_add_dir(&self) -> Option<PathBuf> {
+        None
+    }
+    fn exists(&self, _: String) -> BoxFuture<'static, Result<bool>> {
+        Box::pin(async { Ok(true) })
+    }
+    fn reveal(&self, _: String) -> BoxFuture<'static, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn open_privacy(&self) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// 测试歌曲（work/apple-music/songs）里挑几首 MV 走完整的准备和加入。结果写进 work/apple-music/m1/live/result.json
+#[tokio::test]
+async fn live_prepare_and_add_real_songs() {
+    if std::env::var("CAPTAE_TEST_NET").is_err() {
+        return eprintln!("skip: 设 CAPTAE_TEST_NET=1 才联网");
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../work/apple-music");
+    let spike = root.join("spikes/s1/bin/ShazamDev.app/Contents/MacOS/ShazamSpike");
+    let songs = root.join("songs");
+    if !spike.exists() || !songs.join("manifest.json").exists() {
+        return eprintln!("skip: 没有 S1 的认歌小程序或测试歌曲");
+    }
+    let manifest: Vec<serde_json::Value> = serde_json::from_str(&std::fs::read_to_string(songs.join("manifest.json")).unwrap()).unwrap();
+    let out = root.join("m1/live");
+    let _ = std::fs::remove_dir_all(&out);
+    std::fs::create_dir_all(out.join("media")).unwrap();
+    let home = out.join("home");
+    let core = core(&home).await;
+    let host: Arc<dyn MusicHost> = Arc::new(LiveHost { spike, media: out.join("media") });
+    // 光年之外（MV 只差 0.06 秒）、后来的我们（前面多 1.42 秒）、晴天（前面多 14.36 秒、中间剪过）、Shivers（结尾剪过）、Lemon（日文）、Rolling In the Deep（英文）
+    let pick = ["1190070744", "1158763996", "535824738", "1581087034", "1537460612", "403037877"];
+    let mut results = vec![];
+    for sid in pick {
+        let Some(m) = manifest.iter().find(|m| m["id"] == sid) else { continue };
+        let file = songs.join(sid).join("mv.mp4");
+        if !file.exists() {
+            continue;
+        }
+        let mv = &m["mv"];
+        let aid = core.lib.add(&NewAsset { kind: "video".into(), title: mv["videoTitle"].as_str().unwrap_or("").into(), uploader: mv["uploader"].as_str().unwrap_or("").into(), path: file.clone(), format: "MP4".into(), size: 1, ..Default::default() }).unwrap();
+        let t0 = std::time::Instant::now();
+        let p = prepare(&core, Some(&host), aid, true).await.unwrap();
+        let prep_s = t0.elapsed().as_secs_f64();
+        let v = view(&core, Some(&host), aid, &p).await;
+        let done = run(&core, host.clone(), aid, MusicAddOpts::default()).await;
+        let r = serde_json::json!({
+            "id": sid, "want": [m["title"], m["artist"]], "videoTitle": mv["videoTitle"], "prepareSeconds": prep_s,
+            "by": v.identified_by, "meta": v.meta, "covers": v.covers.len(), "mapping": p.id.mapping, "songDur": p.id.song_dur, "audioDur": p.audio_dur,
+            "lyrics": {"timing": v.lyrics.timing, "source": v.lyrics.source, "author": v.lyrics.author, "offsetBad": v.lyrics.offset_bad, "first": v.lyrics.lines.first()},
+            "trim": v.trim, "mvOffsets": mv["offsets"],
+            "done": done.as_ref().map(|d| serde_json::json!(d)).unwrap_or_else(|e| serde_json::json!({"error": format!("{e:#}")})),
+        });
+        eprintln!("{}", serde_json::to_string(&r).unwrap());
+        results.push(r);
+    }
+    std::fs::write(out.join("result.json"), serde_json::to_string_pretty(&results).unwrap()).unwrap();
+    assert!(!results.is_empty());
+    for r in &results {
+        assert!(r["done"]["error"].is_null(), "{r}");
+    }
+    // 认对了几首：认出的歌名和清单里的像
+    let right = results.iter().filter(|r| sim(r["meta"]["title"].as_str().unwrap_or(""), r["want"][0].as_str().unwrap_or("")) >= 0.6).count();
+    assert!(right * 10 >= results.len() * 8, "认对 {right}/{}", results.len());
+}

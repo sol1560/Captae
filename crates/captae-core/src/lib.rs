@@ -32,6 +32,8 @@ pub mod login_server;
 pub mod mcp;
 pub mod mcp_prompts;
 pub mod model;
+// 加入 Apple Music：认歌、找歌词、写标签、加进 macOS「音乐」（加进去那一步只有 Mac 桌面端能做，见 music::host）
+pub mod music;
 // 只有桌面端用（desktop feature），手机端不编进去，见 Cargo.toml
 #[cfg(feature = "desktop")]
 pub mod native_host;

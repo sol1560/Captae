@@ -65,7 +65,7 @@ pub fn discard_partials() {
 pub struct Scratch(std::path::PathBuf);
 
 /// 中间文件的名字开头。新加一种中间文件时加在这里，`sweep_scratch` 也认
-pub const SCRATCH: [&str; 7] = ["subs-", "share-subs-", "whisper-", "burn-", "preset-", "cut-lines-", "edl-"];
+pub const SCRATCH: [&str; 8] = ["subs-", "share-subs-", "whisper-", "burn-", "preset-", "cut-lines-", "edl-", "music-"];
 
 fn is_scratch(p: &std::path::Path) -> bool {
     p.file_name().and_then(|n| n.to_str()).is_some_and(|n| SCRATCH.iter().any(|s| n.starts_with(s)))

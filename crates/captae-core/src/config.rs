@@ -196,6 +196,10 @@ pub struct Settings {
     /// 浏览器插件交来的地址不看这一项，一律拦
     #[serde(skip_serializing_if = "Option::is_none")]
     pub block_internal: Option<bool>,
+    /// 加入 Apple Music 时默认加成什么：audio 只要音频 / video 音乐视频（music/，弹窗里改了也改这里；插件、AI 助手没指定时用它）
+    pub music_form: String,
+    /// 加入 Apple Music 时用 Shazam 认歌（会把几段声音的指纹发给 Apple）。关掉只按视频标题搜
+    pub music_shazam: bool,
 }
 
 impl Default for Settings {
@@ -233,6 +237,8 @@ impl Default for Settings {
             cookies_from_browser: String::new(),
             language: String::new(),
             block_internal: None,
+            music_form: "audio".into(),
+            music_shazam: true,
         }
     }
 }

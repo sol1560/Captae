@@ -8,13 +8,13 @@
 把这个 crate 自带的许可证文件原样附在文末。所有 crate 都没有改过，源码在各自的仓库和 crates.io 上对应的版本里
 （MPL-2.0 的几个也一样：没有改动，源码见表里的仓库地址）。
 
-一共 299 个。许可证表达式的分布：
+一共 309 个。许可证表达式的分布：
 
-- MIT OR Apache-2.0：152
+- MIT OR Apache-2.0：157
 - MIT：48
-- Apache-2.0 OR MIT：39
+- Apache-2.0 OR MIT：40
 - Unicode-3.0：18
-- MIT/Apache-2.0：8
+- MIT/Apache-2.0：9
 - MPL-2.0：7
 - BSD-3-Clause：5
 - Unlicense OR MIT：3
@@ -24,8 +24,11 @@
 - BSD-3-Clause OR MIT OR Apache-2.0：2
 - ISC：2
 - Apache-2.0：2
+- 0BSD OR MIT OR Apache-2.0：1
 - CC0-1.0 OR MIT-0 OR Apache-2.0：1
+- (Apache-2.0 OR MIT) AND BSD-3-Clause：1
 - Apache-2.0 / MIT：1
+- MIT OR Zlib OR Apache-2.0：1
 - Apache-2.0 AND ISC：1
 - Apache-2.0 OR BSL-1.0：1
 - (MIT OR Apache-2.0) AND Unicode-3.0：1
@@ -34,6 +37,7 @@
 
 | crate | 版本 | 平台 | 许可证 | 按 | 来源 | 版权 |
 |---|---|---|---|---|---|---|
+| adler2 | 2.0.1 | iOS + Android | 0BSD OR MIT OR Apache-2.0 | MIT | https://github.com/oyvindln/adler2 | Copyright (C) Jonas Schievink <jonasschievink@gmail.com> |
 | aead | 0.5.2 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/RustCrypto/traits | Copyright (c) 2019 The RustCrypto Project Developers；Copyright (c) 2019 MobileCoin, LLC |
 | aes | 0.8.4 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/RustCrypto/block-ciphers | Copyright (c) 2018 Artyom Pavlov |
 | aes-gcm | 0.10.3 | iOS + Android | Apache-2.0 OR MIT | MIT | https://github.com/RustCrypto/AEADs | Copyright (c) 2019 The RustCrypto Project Developers |
@@ -41,6 +45,7 @@
 | aho-corasick | 1.1.5 | iOS + Android | Unlicense OR MIT | MIT | https://github.com/BurntSushi/aho-corasick | Copyright (c) 2015 Andrew Gallant |
 | anyhow | 1.0.104 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/dtolnay/anyhow | 作者：David Tolnay |
 | argon2 | 0.5.3 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/RustCrypto/password-hashes/tree/master/argon2 | Copyright (c) 2021-2024 The RustCrypto Project Developers |
+| arraydeque | 0.5.1 | iOS + Android | MIT/Apache-2.0 | MIT | https://github.com/andylokandy/arraydeque | Copyright (c) 2018 Andy Lok <andylokandy@hotmail.com> |
 | atomic-waker | 1.1.2 | iOS + Android | Apache-2.0 OR MIT | MIT | https://github.com/smol-rs/atomic-waker | Copyright (c) 2016 Alex Crichton；Copyright (c) 2017 The Tokio Authors |
 | base16ct | 0.2.0 | iOS + Android | Apache-2.0 OR MIT | MIT | https://github.com/RustCrypto/formats/tree/master/base16ct | Copyright (c) 2014 Steve "Sc00bz" Thomas (steve at tobtu dot com)；Copyright (c) 2022 The RustCrypto Project Developers |
 | base64 | 0.22.1 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/marshallpierce/rust-base64 | Copyright (c) 2015 Alice Maz |
@@ -105,6 +110,7 @@
 | ed25519 | 2.2.3 | iOS + Android | Apache-2.0 OR MIT | MIT | https://github.com/RustCrypto/signatures/tree/master/ed25519 | Copyright 2018-2022 RustCrypto Developers；Copyright (c) 2018-2023 RustCrypto Developers |
 | ed25519-dalek | 2.2.0 | iOS + Android | BSD-3-Clause | BSD-3-Clause | https://github.com/dalek-cryptography/curve25519-dalek/tree/main/ed25519-dalek | Copyright (c) 2017-2019 isis agora lovecruft. All rights reserved. |
 | elliptic-curve | 0.13.8 | iOS + Android | Apache-2.0 OR MIT | MIT | https://github.com/RustCrypto/traits/tree/master/elliptic-curve | Copyright (c) 2020-2022 RustCrypto Developers |
+| encoding_rs | 0.8.44 | iOS + Android | (Apache-2.0 OR MIT) AND BSD-3-Clause | MIT + BSD-3-Clause | https://github.com/hsivonen/encoding_rs | Copyright Mozilla Foundation；Copyright © WHATWG (Apple, Google, Mozilla, Microsoft). |
 | equivalent | 1.0.2 | iOS + Android | Apache-2.0 OR MIT | MIT | https://github.com/indexmap-rs/equivalent | Copyright (c) 2016--2023 |
 | errno | 0.3.14 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/lambda-fairy/rust-errno | Copyright (c) 2014 Chris Wong |
 | fallible-iterator | 0.3.0 | iOS + Android | MIT/Apache-2.0 | MIT | https://github.com/sfackler/rust-fallible-iterator | Copyright (c) 2015 The rust-openssl-verify Developers |
@@ -170,10 +176,14 @@
 | linux-raw-sys | 0.12.1 | Android | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | MIT | https://github.com/sunfishcode/linux-raw-sys | 作者：Dan Gohman |
 | litemap | 0.8.3 | iOS + Android | Unicode-3.0 | Unicode-3.0 | https://github.com/unicode-org/icu4x | Copyright © 2020-2024 Unicode, Inc. |
 | lock_api | 0.4.14 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/Amanieu/parking_lot | Copyright (c) 2016 The Rust Project Developers |
+| lofty | 0.25.5 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/Serial-ATA/lofty-rs | 作者：Serial |
+| lofty_attr | 0.13.0 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/Serial-ATA/lofty-rs | 作者：Serial |
 | log | 0.4.34 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/rust-lang/log | Copyright (c) 2014 The Rust Project Developers |
 | md-5 | 0.10.6 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/RustCrypto/hashes | Copyright (c) 2006-2009 Graydon Hoare；Copyright (c) 2009-2013 Mozilla Foundation；Copyright (c) 2016 Artyom Pavlov |
 | memchr | 2.8.3 | iOS + Android | Unlicense OR MIT | MIT | https://github.com/BurntSushi/memchr | Copyright (c) 2015 Andrew Gallant |
+| miniz_oxide | 0.9.1 | iOS + Android | MIT OR Zlib OR Apache-2.0 | MIT | https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide | Copyright 2013-2014 RAD Game Tools and Valve Software；Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC；Copyright (c) 2017 Frommi；Copyright (c) 2017-2024 oyvindln；Copyright (c) 2020 Frommi |
 | mio | 1.2.3 | iOS + Android | MIT | MIT | https://github.com/tokio-rs/mio | Copyright (c) 2014 Carl Lerche and other MIO contributors |
+| multiversion_no_op | 1.0.0 | iOS + Android | Apache-2.0 OR MIT | MIT | https://github.com/hsivonen/multiversion_no_op | Copyright Mozilla Foundation |
 | nom | 8.0.0 | iOS + Android | MIT | MIT | https://github.com/rust-bakery/nom | Copyright (c) 2014-2019 Geoffroy Couprie |
 | num-bigint-dig | 0.8.6 | iOS + Android | MIT/Apache-2.0 | MIT | https://github.com/dignifiedquire/num-bigint | Copyright (c) 2014 The Rust Project Developers |
 | num-conv | 0.2.2 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/jhpratt/num-conv | Copyright (c) Jacob Pratt |
@@ -184,6 +194,7 @@
 | num_enum_derive | 0.7.6 | iOS + Android | BSD-3-Clause OR MIT OR Apache-2.0 | MIT | https://github.com/illicitonion/num_enum | Copyright (c) 2018, Daniel Wagner-Hall |
 | num_threads | 0.1.7 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/jhpratt/num_threads | Copyright 2021 Jacob Pratt；Copyright (c) 2021 Jacob Pratt |
 | ocb3 | 0.1.0 | iOS + Android | Apache-2.0 OR MIT | MIT | https://github.com/RustCrypto/AEADs | Copyright (c) 2023 The RustCrypto Project Developers |
+| ogg_pager | 0.8.0 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/Serial-ATA/lofty-rs | 作者：Serial |
 | once_cell | 1.21.4 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/matklad/once_cell | 作者：Aleksey Kladov |
 | opaque-debug | 0.3.1 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/RustCrypto/utils | Copyright (c) 2018-2024 The RustCrypto Project Developers |
 | option-ext | 0.2.0 | iOS + Android | MPL-2.0 | MPL-2.0 | https://github.com/soc/option-ext.git | 作者：Simon Ochsenreither |
@@ -193,6 +204,7 @@
 | parking_lot | 0.12.5 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/Amanieu/parking_lot | Copyright (c) 2016 The Rust Project Developers |
 | parking_lot_core | 0.9.12 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/Amanieu/parking_lot | Copyright (c) 2016 The Rust Project Developers |
 | password-hash | 0.5.0 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/RustCrypto/traits/tree/master/password-hash | Copyright (c) 2020-2023 RustCrypto Developers |
+| paste | 1.0.15 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/dtolnay/paste | 作者：David Tolnay |
 | pem-rfc7468 | 0.7.0 | iOS + Android | Apache-2.0 OR MIT | MIT | https://github.com/RustCrypto/formats/tree/master/pem-rfc7468 | Copyright (c) 2021 The RustCrypto Project Developers |
 | percent-encoding | 2.3.2 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/servo/rust-url/ | Copyright (c) 2013-2025 The rust-url developers |
 | pgp | 0.21.1 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/rpgp/rpgp | 作者：dignifiedquire |
@@ -252,7 +264,7 @@
 | signature | 2.2.0 | iOS + Android | Apache-2.0 OR MIT | MIT | https://github.com/RustCrypto/traits/tree/master/signature | Copyright (c) 2018-2023 RustCrypto Developers |
 | simd-adler32 | 0.3.10 | iOS + Android | MIT | MIT | https://github.com/mcountryman/simd-adler32 | Copyright (c) [2021] [Marvin Countryman] |
 | simd_cesu8 | 1.2.0 | Android | Apache-2.0 OR MIT | MIT | https://github.com/seancroach/simd_cesu8 | 作者：Sean C. Roach |
-| simdutf8 | 0.1.5 | Android | MIT OR Apache-2.0 | MIT | https://github.com/rusticstuff/simdutf8 | 作者：Hans Kratz |
+| simdutf8 | 0.1.5 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/rusticstuff/simdutf8 | 作者：Hans Kratz |
 | siphasher | 1.0.4 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/jedisct1/rust-siphash | Copyright 2012-2016 The Rust Project Developers.；Copyright 2016-2026 Frank Denis. |
 | slab | 0.4.12 | iOS + Android | MIT | MIT | https://github.com/tokio-rs/slab | Copyright (c) 2019 Carl Lerche |
 | smallvec | 1.16.2 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/servo/rust-smallvec | Copyright (c) 2018 The Servo Project Developers |
@@ -319,6 +331,7 @@
 | writeable | 0.6.4 | iOS + Android | Unicode-3.0 | Unicode-3.0 | https://github.com/unicode-org/icu4x | Copyright © 2020-2024 Unicode, Inc. |
 | wyz | 0.5.1 | iOS + Android | MIT | MIT | https://github.com/myrrlyn/wyz | Copyright (c) 2018 myrrlyn (Alexander Payne) |
 | x25519-dalek | 2.0.1 | iOS + Android | BSD-3-Clause | BSD-3-Clause | https://github.com/dalek-cryptography/curve25519-dalek/tree/main/x25519-dalek | Copyright (c) 2017-2021 isis agora lovecruft. All rights reserved.；Copyright (c) 2019-2021 DebugSteven. All rights reserved. |
+| yaml-rust2 | 0.13.2 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/Ethiraric/yaml-rust2 | 作者：Yuheng Chen、Ethiraric、David Aguilar |
 | yoke | 0.8.3 | iOS + Android | Unicode-3.0 | Unicode-3.0 | https://github.com/unicode-org/icu4x | Copyright © 2020-2024 Unicode, Inc. |
 | yoke-derive | 0.8.4 | iOS + Android | Unicode-3.0 | Unicode-3.0 | https://github.com/unicode-org/icu4x | Copyright © 2020-2024 Unicode, Inc. |
 | zerocopy | 0.8.59 | iOS + Android | BSD-2-Clause OR Apache-2.0 OR MIT | MIT | https://github.com/google/zerocopy | Copyright 2023 The Fuchsia Authors；Copyright 2019 The Fuchsia Authors. |
@@ -369,7 +382,7 @@ DEALINGS IN THE SOFTWARE.
 ```
 Apache License
                         Version 2.0, January 2004
-                     http://www.apache.org/licenses/
+                     https://www.apache.org/licenses/LICENSE-2.0
 
 TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 
@@ -654,6 +667,37 @@ PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
 LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+### encoding_rs 0.8.44（LICENSE-WHATWG）
+
+```
+Copyright © WHATWG (Apple, Google, Mozilla, Microsoft).
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
 ### foldhash 0.2.0（LICENSE）
