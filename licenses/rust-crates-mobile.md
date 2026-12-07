@@ -251,7 +251,7 @@
 | serde | 1.0.229 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/serde | 作者：Erick Tryzelaar、David Tolnay |
 | serde_core | 1.0.229 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/serde | 作者：Erick Tryzelaar、David Tolnay |
 | serde_derive | 1.0.229 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/serde | 作者：Erick Tryzelaar、David Tolnay |
-| serde_json | 1.0.151 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/json | 作者：Erick Tryzelaar、David Tolnay |
+| serde_json | 1.0.157 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/json | — |
 | serde_spanned | 1.1.1 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/toml-rs/toml | Copyright (c) Individual contributors |
 | serde_urlencoded | 0.7.1 | iOS + Android | MIT/Apache-2.0 | MIT | https://github.com/nox/serde_urlencoded | Copyright (c) 2016 Anthony Ramine |
 | serdect | 0.2.0 | iOS + Android | Apache-2.0 OR MIT | MIT | https://github.com/RustCrypto/formats/tree/master/serdect | Copyright (c) 2022 The RustCrypto Project Developers |

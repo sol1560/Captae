@@ -56,7 +56,7 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY apps/desktop/src-tauri ./apps/desktop/src-tauri
-COPY scripts/captae_whisper.py ./scripts/captae_whisper.py
+COPY scripts/captae_whisper.py scripts/captae_align.py ./scripts/
 # 依赖里没有 openssl（webauthn-rs 0.6 是纯 Rust，reqwest 用 rustls）：要 C 编译器的只有 ring 和自带的 SQLite，装对应的交叉 gcc 就够
 RUN --mount=type=cache,id=captae-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=captae-server-target-${TARGETARCH},target=/cache/target,sharing=locked \

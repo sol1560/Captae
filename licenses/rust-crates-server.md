@@ -352,7 +352,7 @@
 | serde_cbor_2 | 0.13.0 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/kanidm/cbor | Copyright (c) 2015 Pyfisch |
 | serde_core | 1.0.229 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/serde | 作者：Erick Tryzelaar、David Tolnay |
 | serde_derive | 1.0.229 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/serde | 作者：Erick Tryzelaar、David Tolnay |
-| serde_json | 1.0.151 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/json | 作者：Erick Tryzelaar、David Tolnay |
+| serde_json | 1.0.157 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/json | — |
 | serde_path_to_error | 0.1.20 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/dtolnay/path-to-error | 作者：David Tolnay |
 | serde_urlencoded | 0.7.1 | 全部 | MIT/Apache-2.0 | MIT | https://github.com/nox/serde_urlencoded | Copyright (c) 2016 Anthony Ramine |
 | serde_with | 3.23.0 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/jonasbb/serde_with/ | Copyright (c) 2015 |
