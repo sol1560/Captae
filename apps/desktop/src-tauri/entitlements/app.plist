@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 主程序（整个 Captae.app）用 Developer ID 签名时带的授权，scripts/sign-macos.sh 会自动带上（[[ -f "$ENT/app.plist" ]]）。
+     com.apple.security.automation.apple-events：加入 Apple Music（M2）要给「音乐」发 Apple 事件。开着 hardened runtime 时没有它，
+     发事件直接报 -1743、不报错也不弹窗，用户永远等不到「是否允许 Captae 控制『音乐』」的窗口（S2 实测）。scripts/check-bundle.sh 第 3 项核对 -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.automation.apple-events</key>
+	<true/>
+</dict>
+</plist>

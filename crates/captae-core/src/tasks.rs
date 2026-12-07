@@ -187,6 +187,10 @@ pub struct TaskStatus {
     /// 分成几步做的任务现在在第几步：`[第几步, 共几步]`（按剪辑方案导出：第几段、共几段）。界面按这两个数写，不从 note 里猜
     #[serde(skip_serializing_if = "Option::is_none")]
     pub step: Option<(u32, u32)>,
+    // ---- 加入 Apple Music（M2）
+    /// 在等用户做什么，界面照着写一句：`perm` 是第一次加入时系统窗口在问「是否允许 Captae 控制『音乐』」（「等你在系统窗口里点『好』」）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wait: Option<String>,
 }
 
 tokio::task_local! {
@@ -241,6 +245,17 @@ impl Reporter {
             s.pct / 100.0
         };
         self.progress(p, note, None);
+    }
+
+    /// （M2 加的）在等用户做什么（`TaskStatus::wait`，`Some("perm")`），`None` 清掉。进度不变，马上发一次进度事件
+    pub fn wait(&self, w: Option<&str>) {
+        let s = {
+            let mut s = self.status.lock().unwrap();
+            s.wait = w.map(str::to_string);
+            s.clone()
+        };
+        self.core.tasks.record(&s);
+        self.core.emit(Event::Task { task: s });
     }
 
     /// 进度加说明：note 是给人看的一句话，eta 是估计剩余秒数。
@@ -325,7 +340,7 @@ impl Core {
         F: FnOnce(Reporter) -> Fut,
         Fut: std::future::Future<Output = Result<serde_json::Value>>,
     {
-        let st = TaskStatus { id, kind: kind.into(), title, asset_id, pct: 0.0, st: "run", result: None, err: None, note: None, eta: None, src: None, step: None };
+        let st = TaskStatus { id, kind: kind.into(), title, asset_id, pct: 0.0, st: "run", result: None, err: None, note: None, eta: None, src: None, step: None, wait: None };
         self.tasks.record(&st);
         self.emit(Event::Task { task: st.clone() });
         let cancel = CancellationToken::new();
@@ -353,6 +368,8 @@ impl Core {
         };
         self.tasks.cancels.lock().unwrap().remove(&id);
         let mut s = rep.status.lock().unwrap().clone();
+        // （M2）结束了就不在等用户了（等系统窗口时被取消、出错，`wait` 不留在最后的状态里）
+        s.wait = None;
         match &r {
             Ok(v) => {
                 s.st = "ok";

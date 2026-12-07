@@ -191,6 +191,57 @@ async fn video_folder_fallback_and_failures() {
     assert!(run(&core, ok, aid, MusicAddOpts { meta: Some(empty), ..Default::default() }).await.is_err());
 }
 
+/// （M2）第一次加入：系统窗口在问权限时，任务带 `wait: "perm"`，加进去以后清掉；之前先让「音乐」在后台打开（不然查不出权限）
+#[tokio::test]
+async fn marks_task_waiting_for_permission() {
+    let d = tempfile::tempdir().unwrap();
+    let Some(src) = song_file(d.path(), false) else { return eprintln!("skip: 没有 ffmpeg") };
+    let core = core(&d.path().join("home")).await;
+    let id = put(&core, &src, &prepared(By::Shazam, Some(5.0), false, None));
+    let mut rx = core.subscribe();
+    let fake = Arc::new(Fake::default());
+    *fake.perm.lock().unwrap() = Some(Perm::Ask);
+    run(&core, fake.clone(), id, MusicAddOpts { lyrics: LyricsChoice { use_: "none".into(), ..Default::default() }, ..Default::default() }).await.unwrap();
+    let mut waits = vec![];
+    while let Ok(ev) = rx.try_recv() {
+        if let crate::Event::Task { task } = ev {
+            waits.push((task.step, task.wait.clone(), task.st));
+        }
+    }
+    let i = waits.iter().position(|w| w.1.as_deref() == Some("perm")).unwrap_or_else(|| panic!("没标上在等权限：{waits:?}"));
+    assert_eq!(waits[i].0, Some((3, 3)), "在「加进『音乐』」这一步等：{waits:?}");
+    assert!(waits[..i].iter().all(|w| w.1.is_none()), "之前不标：{waits:?}");
+    let last = waits.last().unwrap();
+    assert_eq!((last.1.as_deref(), last.2), (None, "ok"), "加完清掉：{waits:?}");
+    assert_eq!(*fake.launched.lock().unwrap(), 1, "查权限之前先在后台打开「音乐」");
+    // 等着的时候出错：最后的状态里不留 wait，报错里带着原因（任务的报错只取最外面一层，原因要写进那一句）
+    let mut rx = core.subscribe();
+    let bad = Arc::new(Fake { fail_add: Some("「音乐」没有回应".into()), ..Default::default() });
+    *bad.perm.lock().unwrap() = Some(Perm::Ask);
+    run(&core, bad, id, MusicAddOpts { lyrics: LyricsChoice { use_: "none".into(), ..Default::default() }, ..Default::default() }).await.unwrap_err();
+    let mut last = None;
+    let mut waited = false;
+    while let Ok(ev) = rx.try_recv() {
+        if let crate::Event::Task { task } = ev {
+            waited |= task.wait.as_deref() == Some("perm");
+            last = Some(task);
+        }
+    }
+    let last = last.unwrap();
+    assert!(waited);
+    assert_eq!((last.st, last.wait.as_deref()), ("err", None));
+    assert_eq!(last.err.as_deref(), Some("没加进「音乐」：「音乐」没有回应"));
+    // 已经允许过：不标
+    let mut rx = core.subscribe();
+    let yes = Arc::new(Fake::default());
+    run(&core, yes, id, MusicAddOpts { lyrics: LyricsChoice { use_: "none".into(), ..Default::default() }, ..Default::default() }).await.unwrap();
+    while let Ok(ev) = rx.try_recv() {
+        if let crate::Event::Task { task } = ev {
+            assert!(task.wait.is_none(), "{task:?}");
+        }
+    }
+}
+
 #[test]
 fn fit_and_trim_rules() {
     // Shazam 认出来、整份平移
