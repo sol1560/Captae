@@ -22,6 +22,7 @@ mod edit;
 mod engine;
 mod import;
 mod page;
+mod relocate;
 mod remote;
 mod types;
 
@@ -206,6 +207,8 @@ impl MobileCore {
         // 手机上视频、声音、图片先放同一个下载目录（存相册 / 「文件」是 App 那边的事，见 PLAN 5.4「保存」）
         let paths = Paths { work: data.join("work"), thumbs: data.join("thumbs"), shares: data.join("shares"), data, movies: dl.clone(), music: dl.clone(), pictures: dl.clone(), documents: dl };
         paths.ensure()?;
+        // 数据容器换了位置（iOS：从备份恢复、换机以后路径里那段编号会变）：先把记着的路径改过来，再打开核心（relocate.rs）
+        relocate::relocate(&paths.data, &paths.movies);
         // 语言写进设置（核心库打开时、改设置时都按设置里的语言来）；iOS 不许在 App 里更新代码，自动更新恒为关
         let sp = paths.settings();
         let mut s = Settings::load(&sp);

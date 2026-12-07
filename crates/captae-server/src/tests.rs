@@ -1062,6 +1062,34 @@ async fn cookies_are_stored_listed_and_never_shown() {
     assert!(x["from"].as_str().is_some_and(|f| f.contains("Edge") && f.contains("Windows")));
     assert_eq!(list.as_array().unwrap().iter().find(|s| s["site"] == "youtube").unwrap()["count"], 1, "插件夹带的别的网站的没收");
 
+    // 没有内置规则的网站、页面在子域名上：设在上级域名上的 cookie 也收（登录用的常常就在那上面），记在交的这个网站名下；
+    // 不相干的域名、内置网站的照旧不收。原来上级域名的全被丢掉：交上去显示成功，下载照样没登录
+    let before = c.cmd("cookies_list", json!({})).await.ok().as_array().unwrap().len();
+    let r = ext
+        .send(
+            "POST",
+            "/ext/v1/cookies",
+            Some(json!({"url": "https://app.sub-site.example/dashboard", "cookies": [
+                {"name": "sid", "value": "SECRET-parent-4be2", "domain": ".sub-site.example", "path": "/", "secure": true, "hostOnly": false},
+                {"name": "csrf", "value": "SECRET-own-90aa", "domain": "app.sub-site.example", "path": "/", "secure": true, "hostOnly": true},
+                {"name": "deep", "value": "SECRET-deeper-1c3d", "domain": ".cdn.app.sub-site.example", "path": "/", "hostOnly": false},
+                {"name": "sibling", "value": "SECRET-sibling-77e1", "domain": "other.sub-site.example", "path": "/", "hostOnly": true},
+                {"name": "auth_token", "value": "SECRET-x-again-5d", "domain": ".x.com", "path": "/", "hostOnly": false},
+                {"name": "tld", "value": "SECRET-tld-0001", "domain": ".example", "path": "/", "hostOnly": false}
+            ]})),
+            &[("authorization", &bearer)],
+        )
+        .await
+        .ok();
+    assert_eq!(r, json!({"site": "host:app.sub-site.example", "count": 3}));
+    let got = t.srv.jar.cookies(vec!["app.sub-site.example".into()]).await.unwrap();
+    let mut names: Vec<&str> = got.iter().map(|c| c.name.as_str()).collect();
+    names.sort();
+    assert_eq!(names, ["csrf", "deep", "sid"], "上级域名的、自己的、下面的都在；旁边的子域名、别的网站的、只有一截的域名不收");
+    assert_eq!(c.cmd("cookies_list", json!({})).await.ok().as_array().unwrap().iter().find(|s| s["site"] == "x").unwrap()["count"], 1, "夹带的内置网站的 cookie 没有动到那个网站");
+    assert_eq!(c.cmd("cookies_remove", json!({"site": "host:app.sub-site.example"})).await.ok().as_array().unwrap().len(), before);
+    assert!(t.srv.jar.cookies(vec!["app.sub-site.example".into()]).await.unwrap().is_empty());
+
     // 下载时读得到（照桌面端的路：login::Store），「已登录的网站」里是登录着
     use captae_core::login::Store;
     let got = t.srv.jar.cookies(vec!["bilibili.com".into()]).await.unwrap();

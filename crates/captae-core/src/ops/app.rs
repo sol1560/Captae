@@ -16,6 +16,8 @@ pub fn boot(core: &Core, mcp_command: &str) -> Result<Value> {
         "lang": crate::i18n::current().code(),
         "settings": c.settings(),
         "jobs": c.jobs(),
+        // 还在跑的后台任务（转换、字幕、导出、传到对象存储……）：页面重连以后拿它换掉自己记着的（见 Core::tasks_now）
+        "tasks": c.tasks_now(),
         "sniffed": sniffed,
         "presets": c.presets(),
         "libraryCount": c.lib.count()?,

@@ -272,3 +272,64 @@ fn language() {
     assert_eq!(m.set_language("ja".into()).unwrap(), "ja");
     assert_eq!(m.settings().language, "ja");
 }
+
+/// 数据容器换了位置（iOS 从备份恢复、换机以后路径里那段编号会变）：素材库里记着的路径跟着改过来，素材照样找得到文件。
+/// 两种都测：上次打开时记下了位置的；这个办法之前装的、没有记录的（从素材库里的路径推）
+#[test]
+fn library_follows_the_data_container_when_it_moves() {
+    for legacy in [false, true] {
+        let d = tempfile::tempdir().unwrap();
+        let old = d.path().join("A1B2/Library/Captae");
+        let open_at = |root: &Path| {
+            let _g = lang_lock();
+            MobileCore::new(InitOptions {
+                data_dir: root.join("data").display().to_string(),
+                downloads_dir: root.join("Downloads").display().to_string(),
+                platform: Platform::IosStore,
+                language: "zh-CN".into(),
+                native_lib_dir: None,
+            })
+            .unwrap()
+        };
+        let (id, thumb_name) = {
+            let core = open_at(&old);
+            let f = old.join("Downloads/FromComputer/片子.mp4");
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(&f, vec![1u8; 99]).unwrap();
+            let cover = d.path().join("cover.jpg");
+            std::fs::write(&cover, b"jpeg").unwrap();
+            let a = core.import_file(f.display().to_string(), ImportInfo { title: Some("片子".into()), thumb_path: Some(cover.display().to_string()), ..Default::default() }).unwrap();
+            assert!(a.path.starts_with(&old.display().to_string()));
+            let t = PathBuf::from(a.thumb.clone().unwrap());
+            assert!(t.starts_with(old.join("data")));
+            (a.id, t.file_name().unwrap().to_owned())
+        };
+        // 记着的别的路径：没下完的任务写到哪（队列）
+        std::fs::write(old.join("data/queue.json"), serde_json::to_vec(&serde_json::json!({"note": "不是路径的不动", "p": old.join("Downloads/x.mp4")})).unwrap()).unwrap();
+        // 整个容器换了编号
+        let new = d.path().join("C3D4/Library/Captae");
+        std::fs::rename(d.path().join("A1B2"), d.path().join("C3D4")).unwrap();
+        if legacy {
+            std::fs::remove_file(new.join("data/roots.json")).unwrap();
+        } else {
+            assert!(new.join("data/roots.json").is_file());
+        }
+        let moved_queue = || serde_json::from_slice::<serde_json::Value>(&std::fs::read(new.join("data/queue.json")).unwrap()).ok();
+        let core = open_at(&new);
+        let page = core.library(LibraryQuery::default()).unwrap();
+        assert_eq!(page.total, 1, "legacy={legacy}");
+        let a = &page.items[0];
+        assert_eq!(a.id, id);
+        assert_eq!(PathBuf::from(&a.path), new.join("Downloads/FromComputer/片子.mp4"), "legacy={legacy}");
+        assert!(Path::new(&a.path).is_file());
+        assert_eq!(PathBuf::from(a.thumb.clone().unwrap()), new.join("data/thumbs").join(&thumb_name), "legacy={legacy}");
+        if let Some(q) = moved_queue() {
+            // 队列文件核心打开时会重写；还在的话里面不该再有旧位置
+            assert!(!q.to_string().contains("A1B2"), "{q}");
+        }
+        // 再打开一次：位置没变，什么都不动
+        drop(core);
+        let core = open_at(&new);
+        assert_eq!(core.library(LibraryQuery::default()).unwrap().items[0].path, new.join("Downloads/FromComputer/片子.mp4").display().to_string());
+    }
+}

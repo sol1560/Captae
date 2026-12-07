@@ -175,7 +175,24 @@ impl ServerJar {
         }
         let now = crate::util::now_ms();
         let mut sites: BTreeMap<String, usize> = BTreeMap::new();
-        let rows: Vec<(String, Cookie)> = cookies.into_iter().filter(|c| c.writable()).map(|c| (site_of_cookie(&c), c)).filter(|(s, _)| only.is_none_or(|o| o == s)).collect();
+        // 没有内置规则的网站（`host:主机名`）：页面在子域名上（app.example.com）时，登录用的 cookie 常常设在上级域名（.example.com）上。
+        // 这些也收，一起记在交的那个网站名下（下载时本来就认上级域名的，Cookie::related_to）。
+        // 原来要求每条 cookie 自己算出来的网站和页面的一字不差：上级域名的全被丢掉，交上去显示成功、下载照样没登录。
+        // 属于内置网站的 cookie（按它自己的规则归类）不跟着别的网站走
+        let host_only_key = only.and_then(|o| o.strip_prefix("host:"));
+        let rows: Vec<(String, Cookie)> = cookies
+            .into_iter()
+            .filter(|c| c.writable())
+            .filter_map(|c| {
+                let s = site_of_cookie(&c);
+                match (only, host_only_key) {
+                    (None, _) => Some((s, c)),
+                    (Some(o), _) if o == s => Some((s, c)),
+                    (Some(o), Some(h)) if s.starts_with("host:") && c.bare_domain().contains('.') && c.related_to(h) => Some((o.to_string(), c)),
+                    _ => None,
+                }
+            })
+            .collect();
         if rows.is_empty() {
             bail!(crate::tr!("没有能用的 cookie"));
         }

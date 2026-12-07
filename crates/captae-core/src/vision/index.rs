@@ -59,6 +59,7 @@ impl std::fmt::Display for Later {
 
 impl std::error::Error for Later {}
 
+#[cfg(any(feature = "vision", test))]
 fn later(e: impl std::fmt::Display) -> anyhow::Error {
     anyhow::Error::new(Later(e.to_string()))
 }

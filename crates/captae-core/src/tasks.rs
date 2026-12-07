@@ -323,6 +323,13 @@ impl Core {
         self.tasks.recent.lock().unwrap().iter().any(f)
     }
 
+    /// 还在跑的后台任务现在的状态（`boot` 的快照里带着）。页面的事件连接断过再连上时靠它对一遍：
+    /// 任务状态平时只靠 task 事件，断开那阵子里做完的那一条收不到，页面上就一直是「进行中」
+    pub fn tasks_now(&self) -> Vec<TaskStatus> {
+        let running = self.tasks.cancels.lock().unwrap();
+        self.tasks.recent.lock().unwrap().iter().filter(|t| t.st == "run" && running.contains_key(&t.id)).cloned().collect()
+    }
+
     /// 还在跑的后台任务有几个（搜画面的后台队列据此让路，vision/index.rs）
     pub fn tasks_running(&self) -> usize {
         self.tasks.cancels.lock().unwrap().len()
