@@ -491,7 +491,7 @@
   "加进「音乐」": "Adding to Music",
   "Captae 没被允许控制「音乐」，也找不到「自动添加到音乐」文件夹。到「系统设置 › 隐私与安全性 › 自动化」里允许 Captae 控制「音乐」再试": "Captae isn’t allowed to control Music, and the “Automatically Add to Music” folder couldn’t be found. Allow Captae to control Music in System Settings › Privacy & Security › Automation, then try again",
   "放不进「自动添加到音乐」文件夹": "Couldn’t put it in the “Automatically Add to Music” folder",
-  "没加进「音乐」": "Couldn’t add it to Music",
+  "没加进「音乐」：{err}": "Couldn’t add it to Music: {err}",
   "写歌曲信息失败：{path}": "Couldn’t write the song info: {path}",
   "加入 Apple Music 只有 Mac 版能用": "Adding to Apple Music is only available on Mac",
   "加入 Apple Music 要在 Captae 里做：打开 Captae 再试": "Adding to Apple Music has to be done in Captae. Open Captae and try again",

@@ -302,5 +302,19 @@
   "这台服务器现在的地址不是 https，手机连不了。先给它配上 https": "This server's address isn't https, so phones can't connect. Set up https for it first",
   "先打开「让手机连接这台服务器」": "Turn on “Let phones connect to this server” first",
   "这台手机还没配对，或者已经在服务器上被断开了": "This phone isn't paired, or it has been disconnected on the server",
-  "服务器上的「让手机连接这台服务器」关着": "“Let phones connect to this server” is turned off on the server"
+  "服务器上的「让手机连接这台服务器」关着": "“Let phones connect to this server” is turned off on the server",
+  "让 Captae 把下载的歌加进「音乐」": "Lets Captae add songs you download to Music",
+  "运行不了 osascript：{err}": "Couldn’t run osascript: {err}",
+  "「音乐」没有回应：那边可能有窗口在等你处理（比如第一次打开时的欢迎窗口）。在「音乐」里关掉它再试": "Music isn’t responding. It may have a window waiting for you (like the welcome window it shows the first time it opens). Close it in Music, then try again",
+  "「音乐」里已经没有这一首了": "This song is no longer in Music",
+  "「音乐」没有在运行": "Music isn’t running",
+  "「音乐」那边出错了：{msg}": "Music reported an error: {msg}",
+  "「音乐」没说加进去的是哪一首": "Music didn’t say which song it added",
+  "这台 Mac 上找不到「音乐」": "Couldn’t find Music on this Mac",
+  "「音乐」打开得太慢，过一会儿再试": "Music is taking too long to open. Try again in a moment",
+  "打不开「音乐」：{err}": "Couldn’t open Music: {err}",
+  "系统窗口问是否允许 Captae 控制「音乐」，等了 10 分钟没有回答": "No answer after 10 minutes to the system prompt asking whether Captae can control Music",
+  "打不开「系统设置」": "Couldn’t open System Settings",
+  "选择一张图片": "Choose an image",
+  "图片§选图片文件的窗口里的文件类型": "Images"
 }

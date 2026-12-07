@@ -40,6 +40,11 @@ mod subs_cmds;
 mod task_cmds;
 // 搜画面（1.0 第 2 阶段 C 块）
 mod vision_cmds;
+// 加入 Apple Music（M2）：系统接口（ShazamKit、Apple 事件）和 Tauri 命令，只在 macOS 有
+#[cfg(target_os = "macos")]
+mod music_cmds;
+#[cfg(target_os = "macos")]
+mod music_mac;
 
 type R<T> = Result<T, String>;
 fn e<E: std::fmt::Display>(x: E) -> String {
@@ -491,6 +496,9 @@ fn main() {
             captae_core::login::set_handoff(std::sync::Arc::new(login::DesktopHandoff(app.handle().clone())));
             // 看不见的网页（抖音这种下载引擎读不了、网页自己拿得到的网站，见 page_reader.rs）
             captae_core::webpage::set_reader(std::sync::Arc::new(page_reader::Reader::new(app.handle().clone())));
+            // 加入 Apple Music（M2）：ShazamKit 认歌、给「音乐」发 Apple 事件都要在 Captae 自己的进程里做（music_mac.rs）
+            #[cfg(target_os = "macos")]
+            captae_core::music::host::set_host(std::sync::Arc::new(music_mac::Host));
             // 再跑一次「用 AI 复刻」时已有的工程移进废纸篓（核心库没有 trash，见 web.rs 的 set_trasher）
             captae_core::web::set_trasher(std::sync::Arc::new(|p: &std::path::Path| library_cmds::move_to_trash(p).map_err(library_cmds::trash_error)));
             if !login::separate_store() {
@@ -802,7 +810,15 @@ fn invoke_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'stat
             // 搜画面（1.0 第 2 阶段 C 块）
             vision_cmds::library_frames_search, vision_cmds::frame_index_status, vision_cmds::frame_index_set,
             // 1.0 第 2 阶段 A 块：播放器
-            player::player_open, player::player_close, player::player_cmd, player::player_rect, player::player_shot
+            player::player_open, player::player_close, player::player_cmd, player::player_rect, player::player_shot,
+            // ---- 加入 Apple Music（M2）：只在 macOS 注册
+            #[cfg(target_os = "macos")] music_cmds::music_prepare,
+            #[cfg(target_os = "macos")] music_cmds::task_music_add,
+            #[cfg(target_os = "macos")] music_cmds::music_reveal,
+            #[cfg(target_os = "macos")] music_cmds::music_permission,
+            #[cfg(target_os = "macos")] music_cmds::music_open_privacy,
+            #[cfg(target_os = "macos")] music_cmds::pick_image_file
+            // ---- M2 到这里
         ]);
     move |invoke| {
         let (label, cmd) = (invoke.message.webview_ref().label().to_string(), invoke.message.command().to_string());

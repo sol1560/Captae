@@ -30,5 +30,10 @@
 	<array>
 		<string>_captae._tcp</string>
 	</array>
+	<!-- 加入 Apple Music（M2）：第一次加入时系统问「是否允许 Captae 控制『音乐』」，窗口里显示这句。写法同上：这里是英文，其他语言 build.rs 生成；
+	     原文是 music_mac.rs 的 APPLE_EVENTS_USAGE（cargo test -p captae-desktop 会核对）。签名时还要带 entitlements/app.plist 的 Apple 事件授权，
+	     漏了不报错、也不弹窗，用户永远等不到这个窗口（scripts/check-bundle.sh 第 3 项核对） -->
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Lets Captae add songs you download to Music</string>
 </dict>
 </plist>

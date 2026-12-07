@@ -2,8 +2,12 @@
 
 use std::path::Path;
 
-/// Info.plist 里要翻译的说明：键和原文（原文要和 src/remote_cmds.rs 的 LOCAL_NETWORK_USAGE 一样，测试会核对）
-const KEYS: &[(&str, &str)] = &[("NSLocalNetworkUsageDescription", "让同一个 Wi-Fi 下配对过的手机找到这台电脑")];
+/// Info.plist 里要翻译的说明：键和原文（原文要和 src/remote_cmds.rs 的 LOCAL_NETWORK_USAGE、src/music_mac.rs 的 APPLE_EVENTS_USAGE 一样，测试会核对）
+const KEYS: &[(&str, &str)] = &[
+    ("NSLocalNetworkUsageDescription", "让同一个 Wi-Fi 下配对过的手机找到这台电脑"),
+    // 加入 Apple Music（M2）：第一次加入时系统问「是否允许 Captae 控制『音乐』」的窗口里的说明
+    ("NSAppleEventsUsageDescription", "让 Captae 把下载的歌加进「音乐」"),
+];
 
 /// 词表的语言 → macOS 的 .lproj 名。简体中文就是原文；繁体中文缺译文时退回原文，其他语言退回英文（和 i18n.rs 一样）
 const LANGS: &[(&str, &str)] = &[("en", "en"), ("zh-CN", "zh-Hans"), ("zh-TW", "zh-Hant"), ("ja", "ja"), ("ko", "ko"), ("es", "es"), ("fr", "fr"), ("de", "de")];
@@ -56,8 +60,22 @@ fn player_native() {
     }
 }
 
+/// macOS：编译加入 Apple Music 用到的系统接口（src/music_mac.m：ShazamKit 认歌、查控制「音乐」的权限、在后台打开「音乐」），M2 加的
+fn music_native() {
+    println!("cargo:rerun-if-changed=src/music_mac.m");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
+        return;
+    }
+    cc::Build::new().file("src/music_mac.m").flag("-fobjc-arc").flag("-Wno-unused-parameter").compile("captae_music_native");
+    // ShazamKit 从 macOS 12 起就有，Captae 最低 12.3（tauri.conf.json），直接链接
+    for f in ["ShazamKit", "AVFoundation", "AppKit", "CoreServices"] {
+        println!("cargo:rustc-link-lib=framework={f}");
+    }
+}
+
 fn main() {
     infoplist_strings();
     player_native();
+    music_native();
     tauri_build::build()
 }
