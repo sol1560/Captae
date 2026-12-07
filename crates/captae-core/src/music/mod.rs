@@ -159,6 +159,9 @@ pub struct TrimInfo {
 pub struct Pack {
     pub key: String,
     pub ok: bool,
+    /// M3：没装时是要下载多大，装了是占多大（字节）
+    #[serde(default)]
+    pub bytes: u64,
 }
 
 /// 加进去过的记录（`asset_cache` 的 `music`）
@@ -323,38 +326,65 @@ pub async fn prepare(core: &Core, host: Option<&Arc<dyn MusicHost>>, asset_id: i
     Ok(p)
 }
 
-/// 找到的歌词挪到这段音频的时间上：只有 Shazam 认出来、时间对应画得出来才信外面的时间；对不上的（中间剪过、落在不确定的地方、没法核对）时间去掉。
-/// 回（挪好的歌词, 时间是不是对不上被去掉了）
-pub fn fit(p: &Prepared) -> (Option<Lyrics>, bool) {
-    let Some(mut l) = p.lyrics.clone() else { return (None, false) };
+/// 找到的歌词能不能直接用（[`fit_detail`]）
+#[derive(Debug, Clone, PartialEq)]
+pub enum FitState {
+    /// 直接用：只有文字，或者时间已经挪到这段音频上了
+    Ready,
+    /// 中间剪过：这几行落在不确定的地方，时间已经去掉，要在本机只对这几行（别的行已经挪好）；对不了就整份只当文字
+    Uncertain(Vec<usize>),
+    /// 没有 Shazam 的时间对应（按标题找到的、没认出来、关了 Shazam、对应画不出来）：外面的时间还是原曲的，
+    /// 要先用本机识别核对（PLAN 2.4，[`align::verify`]）；对不了就只当文字
+    Unverified,
+}
+
+/// 找到的歌词挪到这段音频的时间上：Shazam 认出来、时间对应画得出来的按对应挪；落在不确定地方的行、没法核对的时间交给本机对（M3）
+pub fn fit_detail(p: &Prepared) -> (Option<Lyrics>, FitState) {
+    let Some(mut l) = p.lyrics.clone() else { return (None, FitState::Ready) };
     if !l.timing.timed() {
-        return (Some(l), false);
+        return (Some(l), FitState::Ready);
     }
     let m = match (p.id.by, &p.id.mapping) {
         (By::Shazam, Some(m)) => m,
-        _ => {
-            l.drop_times();
-            return (Some(l), true);
-        }
+        _ => return (Some(l), FitState::Unverified),
     };
     if let Some(s) = m.whole() {
         l.shift(s);
-        return (Some(l), false);
+        return (Some(l), FitState::Ready);
     }
-    let mut bad = 0;
-    for line in &mut l.lines {
+    let mut bad = vec![];
+    for (i, line) in l.lines.iter_mut().enumerate() {
         let Some(a) = line.start else { continue };
         match m.shift_for(a, line.end.unwrap_or(a)) {
             Some(s) => shift_line(line, s),
-            None => bad += 1,
+            None => {
+                bad.push(i);
+                line.start = None;
+                line.end = None;
+                line.syls.clear();
+                line.bg.clear();
+            }
         }
     }
-    if bad > 0 {
-        // 时间不确定的几行：M3 以后在本机对这几行；现在还对不了，整份只当文字（不出一半对一半错的歌词）
-        l.drop_times();
-        return (Some(l), true);
+    if bad.is_empty() {
+        (Some(l), FitState::Ready)
+    } else {
+        (Some(l), FitState::Uncertain(bad))
     }
-    (Some(l), false)
+}
+
+/// 给弹窗看的：回（挪好的歌词, 时间是不是对不上被去掉了）。不确定、没法核对的整份只当文字（加入时能对就在本机对，见 [`add`]）
+pub fn fit(p: &Prepared) -> (Option<Lyrics>, bool) {
+    match fit_detail(p) {
+        (l, FitState::Ready) => (l, false),
+        (l, _) => (
+            l.map(|mut l| {
+                l.drop_times();
+                l
+            }),
+            true,
+        ),
+    }
 }
 
 fn shift_line(l: &mut Line, d: f64) {
@@ -393,7 +423,8 @@ pub async fn view(core: &Core, host: Option<&Arc<dyn MusicHost>>, asset_id: i64,
         Some(h) => h.permission().await,
         None => Perm::Ask,
     };
-    let packs = vec![Pack { key: "whisper".into(), ok: crate::subtitle::whisper_available(&core.toolbox()).await }, Pack { key: "align".into(), ok: false }];
+    let (w, a) = (align::whisper_status(core).await, align::pack_status(core));
+    let packs = vec![Pack { key: "whisper".into(), ok: w.ok, bytes: w.bytes }, Pack { key: "align".into(), ok: a.ok, bytes: a.bytes }];
     MusicPrep {
         asset_id,
         identified_by: p.id.by,
@@ -481,6 +512,18 @@ fn ttml_path(asset: &Path, fallback: &Path) -> PathBuf {
     }
 }
 
+/// 加入时要在本机对什么（M3）
+#[derive(Debug, Clone, PartialEq)]
+enum Todo {
+    No,
+    /// 整份对（只有文字；或者逐行时间、要对到每个字）
+    All,
+    /// 只对这几行（中间剪过、落在不确定地方的），别的行照外面的时间
+    Only(Vec<usize>),
+    /// 先核对外面的时间（没有 Shazam 的时间对应）
+    Verify,
+}
+
 /// 整条任务（`ops::music::add` 套在 `run_task` 里调）。`rep` 报步骤和进度
 pub async fn add(core: &Core, host: &Arc<dyn MusicHost>, asset_id: i64, opts: MusicAddOpts, rep: &Reporter) -> Result<MusicDone> {
     let (a, src) = crate::ops::asset_path(core, asset_id)?;
@@ -502,28 +545,56 @@ pub async fn add(core: &Core, host: &Arc<dyn MusicHost>, asset_id: i64, opts: Mu
     let _work = Scratch::new(&work);
 
     // 歌词先定下来：要不要在本机对时间决定有几步
-    let (fitted, _) = fit(&p);
+    let (fitted, mut state) = fit_detail(&p);
     let mut note = None;
     let use_ = if opts.lyrics.use_.is_empty() { "auto" } else { opts.lyrics.use_.as_str() };
     let mut ly: Option<Lyrics> = match (use_, opts.lyrics.text.as_deref().filter(|t| !t.trim().is_empty())) {
         ("none", _) => None,
-        (_, Some(t)) => Some(Lyrics::from_text(t, Source::User)),
+        (_, Some(t)) => {
+            state = FitState::Ready;
+            Some(Lyrics::from_text(t, Source::User))
+        }
         ("subs", None) => {
+            state = FitState::Ready;
             let page = if a.page.is_empty() { a.url.clone() } else { a.page.clone() };
             let lang = opts.lyrics.subs_lang.clone().or_else(|| p.subs.first().map(|s| s.lang.clone())).ok_or_else(|| anyhow!(tr!("这个视频没有自带的字幕")))?;
             Some(subs_lyrics(core, &page, &lang, &work).await?)
         }
-        ("text", None) => fitted.map(|mut l| {
-            l.drop_times();
-            l
-        }),
+        ("text", None) => {
+            state = FitState::Ready;
+            fitted.map(|mut l| {
+                l.drop_times();
+                l
+            })
+        }
         _ => fitted,
     };
-    // 要不要在本机对：选了 align；auto 时只有文字、能对就对
-    let want_align = ly.as_ref().is_some_and(|l| !l.is_empty()) && (use_ == "align" || (use_ == "auto" && ly.as_ref().is_some_and(|l| !l.timing.timed())));
-    let can_align = want_align && align::available(core);
-    if want_align && !can_align && use_ == "align" {
-        note = Some(tr!("还不能在本机对歌词时间，只放了歌词文字"));
+    // 要在本机做什么（M3）：只有文字时 auto、align 整份对；逐行时间又选了「在本机对到每个字」也整份对（拿逐行时间当窗口）；
+    // 中间剪过的只对不确定的那几行；没有 Shazam 的先核对外面的时间
+    let todo = match &state {
+        _ if ly.as_ref().is_none_or(|l| l.is_empty()) => Todo::No,
+        FitState::Ready => {
+            let t = ly.as_ref().map(|l| l.timing).unwrap_or_default();
+            if ((use_ == "align" || use_ == "auto") && !t.timed()) || (use_ == "align" && t == Timing::Line) {
+                Todo::All
+            } else {
+                Todo::No
+            }
+        }
+        FitState::Uncertain(v) => Todo::Only(v.clone()),
+        FitState::Unverified => Todo::Verify,
+    };
+    let can_align = todo != Todo::No && align::available(core).await;
+    if todo != Todo::No && !can_align {
+        // 对不了：不确定的、没法核对的整份只当文字（不出一半对一半错的歌词）
+        if state != FitState::Ready {
+            if let Some(l) = ly.as_mut() {
+                l.drop_times();
+            }
+        }
+        if use_ == "align" {
+            note = Some(tr!("没装语音识别，没能在本机对歌词时间，只放了歌词文字"));
+        }
     }
     let n = if can_align { 4 } else { 3 };
 
@@ -541,9 +612,9 @@ pub async fn add(core: &Core, host: &Arc<dyn MusicHost>, asset_id: i64, opts: Mu
     } else {
         media::audio(&tools, &src, &out, trim.map(|t| (t.start, t.end)), |x| rep.pct(x * span)).await?;
     }
-    // 剪掉了前面：歌词往前挪
+    // 剪掉了前面：歌词往前挪（还没核对的外面的时间是原曲的，不挪；剪前后要有 Shazam 的时间对应，那时也不会是没核对的）
     if let (Some(t), Some(l)) = (trim, ly.as_mut()) {
-        if l.timing.timed() {
+        if l.timing.timed() && state != FitState::Unverified {
             l.shift(-t.start);
         }
     }
@@ -554,8 +625,18 @@ pub async fn add(core: &Core, host: &Arc<dyn MusicHost>, asset_id: i64, opts: Mu
         k += 1;
         rep.step(k, n, tr!("对歌词时间"));
         let base = span * (k - 1) as f64;
-        match align::align(core, &out, ly.as_ref().unwrap(), None, None, |x| rep.pct(base + x * span)).await {
-            Ok(l) => ly = Some(l),
+        let l0 = ly.as_ref().unwrap();
+        let on = |x: f64| rep.pct(base + x * span);
+        let r = match &todo {
+            Todo::Verify => align::verify(core, &out, l0, None, use_ == "align", on).await,
+            Todo::Only(v) => align::run(core, &out, l0, None, Some(v), on).await,
+            _ => align::run(core, &out, l0, None, None, on).await,
+        };
+        match r {
+            Ok((l, report)) => {
+                tracing::info!("对歌词时间：{}", serde_json::to_string(&report).unwrap_or_default());
+                ly = Some(l);
+            }
             Err(e) => {
                 tracing::warn!("本机对时间没成：{e:#}");
                 note = Some(tr!("歌词时间没对成，只放了歌词文字"));

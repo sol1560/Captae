@@ -12,10 +12,10 @@ use std::path::PathBuf;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
 /// faster-whisper 连同依赖的下载量（实测约 56 MB），pip 事先不告诉总量，用它当分母。
-const PIP_EST: f64 = 60e6;
+pub(crate) const PIP_EST: f64 = 60e6;
 
 /// 各模型的大致体积，脚本报出真实总量之前先用它。
-fn model_est(model: &str) -> f64 {
+pub(crate) fn model_est(model: &str) -> f64 {
     match model {
         "tiny" => 78e6,
         "base" => 145e6,
@@ -25,7 +25,7 @@ fn model_est(model: &str) -> f64 {
     }
 }
 
-fn mb(b: f64) -> String {
+pub(crate) fn mb(b: f64) -> String {
     let m = b / 1e6;
     if m >= 1000.0 {
         // 小数点跟着界面语言（德文、法文、西班牙文用逗号）
@@ -37,16 +37,16 @@ fn mb(b: f64) -> String {
 
 /// 下载速度 → 剩余秒数。速度取最近 10 秒的平均（比逐次加权稳，汇报间隔不规则也不会乱跳）；
 /// 样本不到 3 秒时先不给。
-struct Eta {
+pub(crate) struct Eta {
     samples: std::collections::VecDeque<(std::time::Instant, f64)>,
 }
 
 impl Eta {
     const WINDOW: f64 = 10.0;
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Eta { samples: Default::default() }
     }
-    fn push(&mut self, done: f64, total: f64) -> Option<u64> {
+    pub(crate) fn push(&mut self, done: f64, total: f64) -> Option<u64> {
         let now = std::time::Instant::now();
         self.samples.push_back((now, done));
         while self.samples.len() > 2 && now.duration_since(self.samples[1].0).as_secs_f64() >= Self::WINDOW {
@@ -92,7 +92,7 @@ pub fn whisper_failure(code: Option<i32>, stderr: &str) -> String {
 /// 先找语音识别组件（faster-whisper 依赖的 av、ctranslate2、onnxruntime）一定有现成 wheel 的几个版本（`PREFERRED`），
 /// 电脑上装了好几个 Python 时不挑最新的：2026-11-25 Devin 的 Windows 上 `py` 默认是 3.15，这几个包还没有 3.15 的 wheel，装不上。
 /// 这几个版本都没有，再用默认的那个。返回 (程序, 启动参数)：Windows 的 py 启动器要带 `-3.12` 这样的参数选版本
-async fn system_python() -> Option<(PathBuf, Vec<String>)> {
+pub(crate) async fn system_python() -> Option<(PathBuf, Vec<String>)> {
     let mut tries: Vec<(&str, Vec<String>)> = vec![];
     if cfg!(windows) {
         tries.extend(PREFERRED.iter().map(|v| ("py", vec![format!("-{v}")])));
@@ -146,7 +146,7 @@ pub async fn import_check(py: &std::path::Path) -> Option<(Option<i32>, String)>
 }
 
 /// 这个 Python 能不能跑 pip
-async fn has_pip(py: &std::path::Path) -> bool {
+pub(crate) async fn has_pip(py: &std::path::Path) -> bool {
     let mut c = tokio::process::Command::new(py);
     c.args(["-m", "pip", "--version"]).kill_on_drop(true);
     crate::tools::no_window(&mut c);
@@ -154,7 +154,7 @@ async fn has_pip(py: &std::path::Path) -> bool {
 }
 
 /// 先把虚拟环境里的 pip 升到新版，返回 `--progress-bar` 用的值：pip 24.1 起有 raw（能按字节报进度），更老的用 off
-async fn pip_progress_arg(py: &std::path::Path) -> &'static str {
+pub(crate) async fn pip_progress_arg(py: &std::path::Path) -> &'static str {
     let mut c = tokio::process::Command::new(py);
     c.args(["-m", "pip", "install", "--disable-pip-version-check", "--quiet", "--upgrade", "pip"]).kill_on_drop(true).stdin(std::process::Stdio::null());
     crate::tools::no_window(&mut c);
@@ -182,7 +182,7 @@ fn pip_has_raw(version_line: &str) -> bool {
 }
 
 /// 这个 python 的版本（「3.14」），读不到是 None
-async fn python_version(py: &std::path::Path) -> Option<String> {
+pub(crate) async fn python_version(py: &std::path::Path) -> Option<String> {
     let mut c = tokio::process::Command::new(py);
     c.args(["-c", "import sys; print('%d.%d' % sys.version_info[:2])"]).kill_on_drop(true);
     crate::tools::no_window(&mut c);
@@ -191,7 +191,7 @@ async fn python_version(py: &std::path::Path) -> Option<String> {
 }
 
 /// 没有 Python 3 时怎么装（按系统说）
-fn no_python_hint() -> String {
+pub(crate) fn no_python_hint() -> String {
     if cfg!(target_os = "macos") {
         tr!("这台电脑上没有 Python 3。macOS 可以在终端运行 xcode-select --install，或者用 Homebrew 安装 python")
     } else if cfg!(windows) {
@@ -199,6 +199,132 @@ fn no_python_hint() -> String {
     } else {
         tr!("这台电脑上没有 Python 3。请用系统的软件包管理器安装 python3 和 python3-venv（Ubuntu、Debian：sudo apt install python3 python3-venv）")
     }
+}
+
+/// 用系统里的 Python 3 在 `venv` 建一个虚拟环境（语音识别、「更准的对时间」各一个）。建失败时删掉建了一半的环境。`what` 只用来写日志
+pub(crate) async fn make_venv(venv: &std::path::Path, what: &str) -> Result<()> {
+    // 找一个系统里的 python3 来建环境（设置里的 python_path 可能已经指向旧的虚拟环境）
+    let (base, base_args) = system_python().await.ok_or_else(|| anyhow!(no_python_hint()))?;
+    tracing::info!("用 {} {} 建{what}的 Python 环境", base.display(), base_args.join(" "));
+    // tools::spawn：安装被取消时 Python 连同它起的进程一起结束
+    let make = |exe: PathBuf| {
+        let venv = venv.to_path_buf();
+        let base_args = base_args.clone();
+        async move {
+            let mut c = tokio::process::Command::new(&exe);
+            c.args(&base_args).arg("-m").arg("venv").arg(&venv).kill_on_drop(true).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+            crate::tools::no_window(&mut c);
+            crate::tools::python_utf8(&mut c);
+            crate::tools::spawn(&mut c).context(tr!("启动 Python 失败"))?.output().await.context(tr!("启动 Python 失败"))
+        }
+    };
+    let mut out = make(base.clone()).await?;
+    // 找到的是个链接、用它建失败了：换成它指向的真程序再试一次。uv 装的 Python 在 ~/.local/bin 放的 python3.12 是链接，
+    // 用链接建出来的环境找不到标准库，ensurepip 报错（2026-11-30 维护者的 Mac 上实测）。不一律换成真路径：
+    // Homebrew 的真路径在 Cellar/<版本号> 下，brew upgrade 以后就没了，环境会坏
+    if !out.status.success() {
+        if let Ok(real) = std::fs::canonicalize(&base) {
+            if real != base {
+                tracing::warn!("用 {} 建环境失败（{}），换成它指向的 {} 再试", base.display(), String::from_utf8_lossy(&out.stderr).lines().last().unwrap_or(""), real.display());
+                let _ = tokio::fs::remove_dir_all(venv).await;
+                out = make(real).await?;
+            }
+        }
+    }
+    if !out.status.success() {
+        // 建了一半的环境删掉：留着的话下次点安装会当成建好了（2026-11-30 Devin 的 Ubuntu 上实测：没装 python3-venv 时 venv 建失败、目录还在）
+        let _ = tokio::fs::remove_dir_all(venv).await;
+        // stdout、stderr 一起看：Debian、Ubuntu 的「ensurepip 不可用，请装 python3-venv」打在 stdout 上（2026-11-30 Docker 的 Ubuntu 22.04 实测），
+        // 原来只看 stderr，第一次点安装只说「建 Python 环境失败：」后面是空的
+        let err = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        tracing::warn!("建{what}的 Python 环境失败：{}", err.trim());
+        // Debian、Ubuntu 的 python3 不带 venv（要另装 python3-venv），报的是 ensurepip 不可用
+        if cfg!(target_os = "linux") && (err.contains("ensurepip") || err.contains("python3-venv")) {
+            bail!(tr!("建 Python 环境失败：系统的 Python 没有 venv 组件，请先安装 python3-venv（Ubuntu、Debian：sudo apt install python3-venv）"));
+        }
+        bail!(tr!("建 Python 环境失败：{error}", error = err.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or("")));
+    }
+    Ok(())
+}
+
+/// 环境里没有 pip：Debian、Ubuntu 没装 python3-venv 时 `python3 -m venv` 照样建出环境、退出码也是成功，只是没有 pip
+/// （2026-11-30 Devin 的 Ubuntu 22.04 上实测，报「No module named pip」）；上次建坏的也一直留着，装好 python3-venv 以后还在用它。
+/// 删掉，说清楚，下次点安装重建
+pub(crate) async fn ensure_pip(venv: &std::path::Path, py: &std::path::Path, what: &str) -> Result<()> {
+    if has_pip(py).await {
+        return Ok(());
+    }
+    tracing::warn!("{what}的 Python 环境里没有 pip，删掉重建：{}", venv.display());
+    let _ = tokio::fs::remove_dir_all(venv).await;
+    if cfg!(target_os = "linux") {
+        bail!(tr!("建 Python 环境失败：系统的 Python 没有 venv 组件，请先安装 python3-venv（Ubuntu、Debian：sudo apt install python3-venv）"));
+    }
+    bail!(tr!("建 Python 环境失败：环境里没有 pip。再点一次安装会重新建"));
+}
+
+/// [`pip_install`] 没装成
+#[derive(Debug)]
+pub(crate) enum PipError {
+    /// 这个 Python 版本没有现成的 wheel（版本号，如「3.14」）
+    NoWheel(String),
+    /// 别的原因：pip 报错的那一行
+    Other(String),
+}
+
+/// `python -m pip install <args>`，按字节报进度：`on(已下载的字节, 是不是已经下完、在安装)`。回下载了多少字节。
+/// pip 的 raw 进度是「Progress 已下 of 本文件大小」，一个文件一个文件报；`progress` 是 [`pip_progress_arg`] 给的
+pub(crate) async fn pip_install(py: &std::path::Path, progress: &str, args: &[&str], mut on: impl FnMut(f64, bool)) -> Result<f64, PipError> {
+    let mut c = tokio::process::Command::new(py);
+    c.args(["-m", "pip", "install", "--disable-pip-version-check", "--progress-bar", progress]).args(args);
+    c.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
+    crate::tools::no_window(&mut c);
+    crate::tools::python_utf8(&mut c);
+    let mut child = crate::tools::spawn(&mut c).map_err(|e| PipError::Other(format!("{}: {e}", tr!("启动 pip 失败"))))?;
+    let err = child.stderr.take().unwrap();
+    let err_task = tokio::spawn(async move {
+        let mut s = String::new();
+        let mut r = BufReader::new(err).lines();
+        while let Ok(Some(l)) = r.next_line().await {
+            s.push_str(&l);
+            s.push('\n');
+        }
+        s
+    });
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let (mut finished, mut cur) = (0.0_f64, (0.0_f64, 0.0_f64));
+    while let Ok(Some(l)) = lines.next_line().await {
+        if let Some((x, y)) = parse_pip_progress(&l) {
+            if cur.1 > 0.0 && (y != cur.1 || x < cur.0) {
+                finished += cur.1;
+            }
+            cur = (x, y);
+            on(finished + x, false);
+        } else if !l.trim().is_empty() {
+            // 不是进度的行记进日志（卡住、失败时看得出卡在哪一步）
+            tracing::info!("pip：{}", l.trim());
+        }
+        if l.starts_with("Installing collected packages") {
+            on(finished + cur.1, true);
+        }
+    }
+    let st = child.wait().await.map_err(|e| PipError::Other(e.to_string()))?;
+    let stderr = err_task.await.unwrap_or_default();
+    if !st.success() {
+        tracing::warn!("pip 失败：{}", stderr.trim());
+        if stderr.contains("No matching distribution") || stderr.contains("Could not find a version") || stderr.contains("ResolutionImpossible") {
+            return Err(PipError::NoWheel(python_version(py).await.unwrap_or_default()));
+        }
+        // pip 的报错大多以 ERROR 开头；参数不认这类是 optparse 打印的一行，没有 ERROR，退回最后一行非空的
+        let last = stderr
+            .lines()
+            .rev()
+            .find(|l| l.contains("ERROR"))
+            .or_else(|| stderr.lines().rev().find(|l| !l.trim().is_empty()))
+            .map(|l| l.trim().to_string())
+            .unwrap_or_else(|| tr!("安装失败"));
+        return Err(PipError::Other(last));
+    }
+    Ok(finished + cur.1)
 }
 
 impl Core {
@@ -225,128 +351,39 @@ impl Core {
         // ---- 1. Python 环境 ----
         if !py.exists() {
             on(0.0, tr!("准备 Python 环境（1/2）"), None);
-            // 找一个系统里的 python3 来建环境（设置里的 python_path 可能已经指向旧的虚拟环境）
-            let (base, base_args) = system_python().await.ok_or_else(|| anyhow!(no_python_hint()))?;
-            tracing::info!("用 {} {} 建语音识别的 Python 环境", base.display(), base_args.join(" "));
-            // tools::spawn：安装被取消时 Python 连同它起的进程一起结束
-            let venv = self.whisper_venv();
-            let make = |exe: PathBuf| {
-                let venv = venv.clone();
-                let base_args = base_args.clone();
-                async move {
-                    let mut c = tokio::process::Command::new(&exe);
-                    c.args(&base_args).arg("-m").arg("venv").arg(&venv).kill_on_drop(true).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
-                    crate::tools::no_window(&mut c);
-                    crate::tools::python_utf8(&mut c);
-                    crate::tools::spawn(&mut c).context(tr!("启动 Python 失败"))?.output().await.context(tr!("启动 Python 失败"))
-                }
-            };
-            let mut out = make(base.clone()).await?;
-            // 找到的是个链接、用它建失败了：换成它指向的真程序再试一次。uv 装的 Python 在 ~/.local/bin 放的 python3.12 是链接，
-            // 用链接建出来的环境找不到标准库，ensurepip 报错（2026-11-30 维护者的 Mac 上实测）。不一律换成真路径：
-            // Homebrew 的真路径在 Cellar/<版本号> 下，brew upgrade 以后就没了，环境会坏
-            if !out.status.success() {
-                if let Ok(real) = std::fs::canonicalize(&base) {
-                    if real != base {
-                        tracing::warn!("用 {} 建环境失败（{}），换成它指向的 {} 再试", base.display(), String::from_utf8_lossy(&out.stderr).lines().last().unwrap_or(""), real.display());
-                        let _ = tokio::fs::remove_dir_all(&venv).await;
-                        out = make(real).await?;
-                    }
-                }
-            }
-            if !out.status.success() {
-                // 建了一半的环境删掉：留着的话下次点安装会当成建好了（2026-11-30 Devin 的 Ubuntu 上实测：没装 python3-venv 时 venv 建失败、目录还在）
-                let _ = tokio::fs::remove_dir_all(&venv).await;
-                // stdout、stderr 一起看：Debian、Ubuntu 的「ensurepip 不可用，请装 python3-venv」打在 stdout 上（2026-11-30 Docker 的 Ubuntu 22.04 实测），
-                // 原来只看 stderr，第一次点安装只说「建 Python 环境失败：」后面是空的
-                let err = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-                tracing::warn!("建语音识别的 Python 环境失败：{}", err.trim());
-                // Debian、Ubuntu 的 python3 不带 venv（要另装 python3-venv），报的是 ensurepip 不可用
-                if cfg!(target_os = "linux") && (err.contains("ensurepip") || err.contains("python3-venv")) {
-                    bail!(tr!("建 Python 环境失败：系统的 Python 没有 venv 组件，请先安装 python3-venv（Ubuntu、Debian：sudo apt install python3-venv）"));
-                }
-                bail!(tr!("建 Python 环境失败：{error}", error = err.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or("")));
-            }
+            make_venv(&self.whisper_venv(), "语音识别").await?;
         }
-
-        // 环境里没有 pip：Debian、Ubuntu 没装 python3-venv 时 `python3 -m venv` 照样建出环境、退出码也是成功，只是没有 pip
-        // （2026-11-30 Devin 的 Ubuntu 22.04 上实测，报「No module named pip」）；上次建坏的也一直留着，装好 python3-venv 以后还在用它。
-        // 删掉，说清楚，下次点安装重建
-        if !has_pip(&py).await {
-            tracing::warn!("语音识别的 Python 环境里没有 pip，删掉重建：{}", self.whisper_venv().display());
-            let _ = tokio::fs::remove_dir_all(self.whisper_venv()).await;
-            if cfg!(target_os = "linux") {
-                bail!(tr!("建 Python 环境失败：系统的 Python 没有 venv 组件，请先安装 python3-venv（Ubuntu、Debian：sudo apt install python3-venv）"));
-            }
-            bail!(tr!("建 Python 环境失败：环境里没有 pip。再点一次安装会重新建"));
-        }
+        ensure_pip(&self.whisper_venv(), &py, "语音识别").await?;
 
         // ---- 2. 组件：pip 的 raw 进度是「Progress 已下 of 本文件大小」，一个文件一个文件报 ----
         on(0.0, tr!("下载组件（1/2）"), None);
         // raw 进度是 pip 24.1 才有的。Ubuntu 22.04 的 python3-venv 建出来的环境里是 pip 22.0.2，不认 raw，一上来就报错退出
         // （2026-11-24 Devin 的 Ubuntu 上实测）。先把环境里的 pip 升到新版；升不了（离线、镜像没有）就按版本退回不报进度
         let progress = pip_progress_arg(&py).await;
-        let mut c = tokio::process::Command::new(&py);
         // av<19：faster-whisper 1.2.1 传给 av.open 的 metadata_errors 在 PyAV 19 里删了，转文字会报 TypeError（识别脚本里另有兜底）。
         // --only-binary：只装现成的 wheel。系统的 Python 太新、某个依赖（ctranslate2、av……）还没有这个版本的 wheel 时，
-        // pip 默认会下源码自己编（要编译器、要很久，进度一直停在 0%，2026-11-24 Devin 的 Windows 上碰到），这样会马上报「没有对应的版本」
-        c.args(["-m", "pip", "install", "--disable-pip-version-check", "--progress-bar", progress, "--only-binary", ":all:", "--upgrade", "faster-whisper", "av<19"]);
-        c.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
-        crate::tools::no_window(&mut c);
-        crate::tools::python_utf8(&mut c);
-        let mut child = crate::tools::spawn(&mut c).context(tr!("启动 pip 失败"))?;
-        let err = child.stderr.take().unwrap();
-        let err_task = tokio::spawn(async move {
-            let mut s = String::new();
-            let mut r = BufReader::new(err).lines();
-            while let Ok(Some(l)) = r.next_line().await {
-                s.push_str(&l);
-                s.push('\n');
-            }
-            s
-        });
-        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-        let (mut finished, mut cur) = (0.0_f64, (0.0_f64, 0.0_f64));
-        while let Some(l) = lines.next_line().await? {
-            if let Some((x, y)) = parse_pip_progress(&l) {
-                if cur.1 > 0.0 && (y != cur.1 || x < cur.0) {
-                    finished += cur.1;
-                }
-                cur = (x, y);
-                let got = finished + x;
-                total = total.max(got + model_est(model));
+        // pip 默认会下源码自己编（要编译器、要很久，进度一直停在 0%，2026-11-24 Devin 的 Windows 上碰到），这样会马上报「没有对应的版本」。
+        // zhconv（GPLv2+，纯 Python，0.2 MB）：加入 Apple Music 在本机对歌词时间时把识别出的繁体转成简体再和歌词比（music/align.rs）
+        let pip = pip_install(&py, progress, &["--only-binary", ":all:", "--upgrade", "faster-whisper", "av<19", "zhconv"], |got, installing| {
+            total = total.max(got + model_est(model));
+            if installing {
+                on((got / total).min(0.99), tr!("安装组件（1/2）"), None);
+            } else {
                 // 剩余时间只估这一步：pip 镜像和模型服务器速度差很多，拿这一步的速度去猜模型要多久会差出好几倍
                 let left = eta.push(got, PIP_EST.max(got * 1.02));
                 on((got / total).min(0.99), tr!("下载组件（1/2）· {done} / 约 {total}", done = mb(got), total = mb(PIP_EST.max(got))), left);
-            } else if !l.trim().is_empty() {
-                // 不是进度的行记进日志（卡住、失败时看得出卡在哪一步）
-                tracing::info!("pip：{}", l.trim());
             }
-            if l.starts_with("Installing collected packages") {
-                on(((finished + cur.1) / total).min(0.99), tr!("安装组件（1/2）"), None);
-            }
-        }
-        let st = child.wait().await?;
-        let stderr = err_task.await.unwrap_or_default();
-        if !st.success() {
-            tracing::warn!("pip 失败：{}", stderr.trim());
-            if stderr.contains("No matching distribution") || stderr.contains("Could not find a version") || stderr.contains("ResolutionImpossible") {
-                let ver = python_version(&py).await.unwrap_or_default();
+        })
+        .await;
+        let pip_bytes = match pip {
+            Ok(b) => b,
+            Err(PipError::NoWheel(ver)) => {
                 // 这个环境的 Python 用不了：删掉，装好合适的 Python 以后再点安装会用它重建（不然一直用这个装不上的环境）
                 let _ = tokio::fs::remove_dir_all(self.whisper_venv()).await;
                 bail!(tr!("没有装好语音识别组件：这台电脑上的 Python {version} 还没有现成的语音识别组件。请装 Python 3.12（python.org），装好后再试", version = ver));
             }
-            // pip 的报错大多以 ERROR 开头；参数不认这类是 optparse 打印的一行，没有 ERROR，退回最后一行非空的
-            let last = stderr
-                .lines()
-                .rev()
-                .find(|l| l.contains("ERROR"))
-                .or_else(|| stderr.lines().rev().find(|l| !l.trim().is_empty()))
-                .map(|l| l.trim().to_string())
-                .unwrap_or_else(|| tr!("安装失败"));
-            bail!(tr!("没有装好语音识别组件：{error}", error = last));
-        }
-        let pip_bytes = finished + cur.1;
+            Err(PipError::Other(last)) => bail!(tr!("没有装好语音识别组件：{error}", error = last)),
+        };
         // 装完先试一下几个组件起不起得来：Windows 上缺微软 VC++ 运行库时 onnxruntime（识别前找有声段落用的）加载不了，
         // 不在这里查出来的话会说「可以用了」，一转文字就失败（2026-11-30 Devin 的 Windows Server 2022 上实测）
         if let Some((code, stderr)) = import_check(&py).await {

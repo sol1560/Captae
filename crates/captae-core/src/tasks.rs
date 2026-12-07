@@ -187,6 +187,9 @@ pub struct TaskStatus {
     /// 分成几步做的任务现在在第几步：`[第几步, 共几步]`（按剪辑方案导出：第几段、共几段）。界面按这两个数写，不从 note 里猜
     #[serde(skip_serializing_if = "Option::is_none")]
     pub step: Option<(u32, u32)>,
+    /// M3：加入 Apple Music 的组件（任务种类 `music_pack`）装的是哪一个：`align`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pack: Option<String>,
 }
 
 tokio::task_local! {
@@ -227,6 +230,17 @@ impl Reporter {
         let s = {
             let mut s = self.status.lock().unwrap();
             s.src = Some(url.to_string());
+            s.clone()
+        };
+        self.core.tasks.record(&s);
+        self.core.emit(Event::Task { task: s });
+    }
+
+    /// M3：记下这个任务装的是哪个组件（`music_pack` 任务；马上发一次进度事件，界面马上分得清是哪一行在装）
+    pub fn pack(&self, key: &str) {
+        let s = {
+            let mut s = self.status.lock().unwrap();
+            s.pack = Some(key.to_string());
             s.clone()
         };
         self.core.tasks.record(&s);
@@ -289,6 +303,11 @@ impl Core {
         self.tasks.recent.lock().unwrap().iter().find(|t| t.id == id).cloned()
     }
 
+    /// M3：还记着的任务里有没有这样的（「更准的对时间」是不是正在装）
+    pub fn any_task(&self, f: impl Fn(&TaskStatus) -> bool) -> bool {
+        self.tasks.recent.lock().unwrap().iter().any(f)
+    }
+
     /// 还在跑的后台任务有几个（搜画面的后台队列据此让路，vision/index.rs）
     pub fn tasks_running(&self) -> usize {
         self.tasks.cancels.lock().unwrap().len()
@@ -325,7 +344,7 @@ impl Core {
         F: FnOnce(Reporter) -> Fut,
         Fut: std::future::Future<Output = Result<serde_json::Value>>,
     {
-        let st = TaskStatus { id, kind: kind.into(), title, asset_id, pct: 0.0, st: "run", result: None, err: None, note: None, eta: None, src: None, step: None };
+        let st = TaskStatus { id, kind: kind.into(), title, asset_id, pct: 0.0, st: "run", result: None, err: None, note: None, eta: None, src: None, step: None, pack: None };
         self.tasks.record(&st);
         self.emit(Event::Task { task: st.clone() });
         let cancel = CancellationToken::new();

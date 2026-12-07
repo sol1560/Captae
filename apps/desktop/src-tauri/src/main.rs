@@ -35,6 +35,9 @@ mod player;
 mod remote_cmds;
 #[cfg(target_os = "macos")]
 mod menu;
+// M3：加入 Apple Music 在本机对歌词时间的组件
+#[cfg(target_os = "macos")]
+mod music_pack_cmds;
 mod open_browser;
 mod subs_cmds;
 mod task_cmds;
@@ -802,7 +805,12 @@ fn invoke_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'stat
             // 搜画面（1.0 第 2 阶段 C 块）
             vision_cmds::library_frames_search, vision_cmds::frame_index_status, vision_cmds::frame_index_set,
             // 1.0 第 2 阶段 A 块：播放器
-            player::player_open, player::player_close, player::player_cmd, player::player_rect, player::player_shot
+            player::player_open, player::player_close, player::player_cmd, player::player_rect, player::player_shot,
+            // M3：加入 Apple Music 在本机对歌词时间的组件（只在 macOS 编）
+            #[cfg(target_os = "macos")]
+            music_pack_cmds::music_pack_install,
+            #[cfg(target_os = "macos")]
+            music_pack_cmds::music_pack_remove
         ]);
     move |invoke| {
         let (label, cmd) = (invoke.message.webview_ref().label().to_string(), invoke.message.command().to_string());

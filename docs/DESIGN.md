@@ -885,7 +885,7 @@ AI 助手 `download` 的 `start` / `end` / `precise`（秒或「1:23」，错的
   所以「音乐」里只有纯文本歌词，逐字时间存在素材旁边的 `<素材名>.ttml`（Apple / AMLL 的写法，`ttml::MARK` 标明是 Captae 写的；同名的别人写的不覆盖）。
 - **步骤**（`music::add`，任务种类 `music`，`Reporter::step` 报第几步）：准备（`music::prepare`：认歌、找歌词，结果存 `asset_cache` 的 `music_meta` 一天，弹窗和加入用同一份）→
   准备文件（`media`：原来是 AAC 就换封装成 .m4a、不重新编码，别的编成 AAC 256k，macOS 用附带 ffmpeg 的 `aac_at`；音乐视频是 H.264 / HEVC + AAC 就换封装成 .m4v，否则转码）→
-  对歌词时间（要对时才有，`align`，计划里的 M3 才接上，现在对不了就只放文字并说明）→ 写入歌曲信息（`tags`）→ 加进「音乐」（`host`）。
+  对歌词时间（要对时才有，`align`，见下面「本机对歌词时间」；对不了就只放文字，选了「在本机对时间」的说明一句）→ 写入歌曲信息（`tags`）→ 加进「音乐」（`host`）。
   文件放在「保存位置（没设是音乐 › Captae）/Apple Music/歌手 - 歌名.m4a」；「音乐」默认复制一份进自己的媒体文件夹，这时我们这份删掉；它直接用我们这份（或没说文件在哪）时留着。
   加入那一步另起一个 tokio 任务做，取消只是不再等它（加了一半不能撤回）。记录存 `asset_cache` 的 `music`（persistent ID、形式、歌名、歌词精度、TTML 位置）；在「音乐」里删掉了就当没加过。
 - **为什么认歌和加入要在桌面端进程里做**（`music::host::MusicHost`，桌面端启动时 `set_host`，照 `webpage::set_reader` 的先例）：系统问「是否允许控制『音乐』」时算在发 Apple 事件的那个进程头上；
@@ -900,13 +900,55 @@ AI 助手 `download` 的 `start` / `end` / `precise`（秒或「1:23」，错的
   只用合规、免费的来源；请求带 `User-Agent: Captae/<版本> (<仓库地址>)`。
 - **时间对应**（`offset`）：歌词库的时间按原曲标，MV 前面常多一段、中间或结尾剪过。每段的偏移 = 在这段音频里的位置 − 在原曲里的位置，相邻差 0.3 秒以内归一组；
   夹在同一组中间的单独一段丢掉（副歌重复认错），别处单独一段的地方当不确定；偏移变回前面某一组的（Rolling in the Deep 的 MV 实测 4.94 → −0.14 → 4.94）整个不信。
-  只有 Shazam 认出来、对应画得出来才信外面的时间（`music::fit`）：一组就整份平移；几组各挪各的；有落在不确定地方的行，现在整份只当文字（M3 以后在本机对那几行）。
+  只有 Shazam 认出来、对应画得出来才信外面的时间（`music::fit`）：一组就整份平移；几组各挪各的；有落在不确定地方的行在本机只对那几行（对不了整份只当文字，见下面「本机对歌词时间」）。
   到原曲结尾的那一组 `to` 是无穷大，存 JSON 时写成 null（`offset::inf`）。
 - **剪掉前后多出来的**（`music::trim_of`，用户 12-07 定的，默认开）：只要音频、Shazam 认出来、开头那组从原曲 0 开始、结尾那组到原曲结尾时，留「歌在这段音频里的范围」前后各多 0.5 秒，多出来不到 1 秒的不剪；中间剪过的不动；音乐视频不剪。
 - **标签**（`tags`，lofty）：`©nam ©ART aART ©alb ©day ©gen ©wrt ©lyr ©cmt ©too covr rtng`、ISRC（`----:com.apple.iTunes:ISRC`）。
   `trkn`（8 字节）、`disk`（6 字节）、`stik`（1 字节，1 音乐 / 6 音乐视频）自己按 iTunes 的格式写：lofty 写的 trkn 只有 6 字节，ffmpeg 读得出、「音乐」读成 0；它的 SignedInteger 写 4 字节，「音乐」只读第一个字节。
 - **测试**：`music::*` 的单元测试不联网（准备好的结果直接放进缓存，假的 `MusicHost` 在 `host::fake`）；`live_*` 设 `CAPTAE_TEST_NET=1` 才跑，用维护者本机的测试歌曲和 S1 的认歌小程序走真的 Shazam、iTunes、AMLL、LRCLIB、MusicBrainz，
   做出来的文件在 macOS 27 虚拟机的「音乐」里核对过（歌名、歌手、专辑、年份、曲序、作曲、封面、纯文本歌词都读得出）。
+
+#### 本机对歌词时间（`music/align.rs`、`scripts/captae_align.py`，M3，2026-12-07）
+
+做法和参数来自 S3（25 首歌、AMLL 人工校的逐音节时间当标准答案，维护者本机 `work/apple-music/spikes/s3/RESULT.md`），M3 的实测在 `work/apple-music/m3/RESULT.md`。
+
+- **什么时候对**（`music::add` 里的 `Todo`）：歌词只有文字、选了「有时间就用」或「在本机对时间」→ 整份对；逐行时间又选了「在本机对到每个字」→ 拿逐行时间当窗口整份对；
+  Shazam 的时间对应中间剪过、有的行落在不确定的地方（`music::fit_detail` 回 `Uncertain`）→ 只对那几行，别的行照外面的时间挪；
+  没有 Shazam 的时间对应（按标题找到的、没认出来、关了 Shazam、对应画不出来，`Unverified`）→ 先用本机识别核对外面的时间（下一条）。
+  对不了（没装语音识别）时，不确定的、没核对的整份只当文字（不出一半对一半错的歌词）；插件、AI 助手走 `auto`，只用已经装了的组件，不自己下载任何东西。
+- **没有 Shazam 时核对外面的时间**（`align::verify`、`verify_shifts`）：识别整首、和歌词原文对，每行的偏移 = 识别求出的行开始 − 外面的行开始，按行的顺序相邻差 0.6 秒以内归一组
+  （识别的行开始误差中位约 0.25 秒），3 行以上的组才信，夹在同一组中间的一小撮丢掉，两组之间的行不确定；做法和 Shazam 那套（`offset`）一样。
+  对上的行照外面的时间平移（外面的是人校的，比本机对的准），不确定的行本机重新对；挪完行的顺序乱了就整个不信。
+- **两个组件**：语音识别（已有，`<数据目录>/venv`，M3 起多装 `zhconv`）；「更准的对时间」（新，人声分离 demucs htdemucs + 精确对齐 Qwen3-ForcedAligner-0.6B，**一个组件**，单独的 `<数据目录>/venv-align`：
+  qwen-asr 会把 huggingface_hub、tokenizers 降版本，放进语音识别的环境会互相弄坏）。S3：只用识别就能出逐字（中位 120–170 毫秒，约两成的行只给逐行）；
+  精确对齐直接对整首混音不行，先分离人声再对，中文好 34%～47%，英文、日文只好 5%～16%，所以合成一个组件，说明写「主要让中文歌更准」。
+- **一步一个进程**（`captae_align.py` 和 `captae_whisper.py` 一样 `include_str!` 编进程序、运行前写到数据目录、每行一个 JSON）：
+  `separate`（装了新组件才有：44.1 kHz 立体声 → 16 kHz 人声，MPS，出错退回 CPU）→ `plan`（语音识别的环境里跑 faster-whisper：关 VAD、逐词时间、`condition_on_previous_text=False`、
+  指定语言、中文给一句简体提示；先试 `device="mps"`（CTranslate2 4.9 的实验性后端），报错或识别出的字不到这几段歌词字数的一半就用 CPU 再识别一遍；
+  识别出的字和歌词原文做动态规划求每行窗口，再在「开始 − 0.5 到 结束 + 0.5 秒」里求逐字时间，没对上的字在前后锚点之间按字数插值）→
+  `fa`（装了新组件才有：每行在窗口里精确对齐，8 行一批；窗口用外面的行开始到下一行开始，或者 `plan` 求出来的）。都有开始时间、又装了新组件时不跑识别。
+  比之前统一写法：NFKC、大小写、去标点、繁转简（zhconv）、片假名转平假名。精度单位：中日每个字、韩文每个音节块、拼音文字每个词；标点、空格挂在前一个字后面，拼起来就是原文。
+  一行匹配上的不到 60% 只给这一行逐行时间；八成以上的行有逐字时间才算逐字（`Lyrics::recompute_timing`）。识别出来的字只当锚点，写进 TTML 的是歌词原文。
+  精确对齐常把行首词放在窗口开头：贴着开头时用第二个词的开始减平均词长（S3：英文 239 → 208 毫秒）。日文不用 nagisa 分词，按字交给模型（M3 实测不比分词差）。
+- **装、删**（`align::install`、`remove`；命令 `music_pack_install` / `music_pack_remove { key: "align" }`，只在 macOS 编，任务种类 `music_pack`、进度带 `pack`；`deps_status` 多一项 `musicAlign` 带 `bytes`）：
+  建环境、pip、下模型、试运行，进度照语音识别那一套（`whisper_setup` 里建环境、跑 pip 的两段抽成了 `make_venv`、`ensure_pip`、`pip_install` 两边共用）。
+  包都 `--only-binary :all:`、`--no-cache-dir`；demucs、qwen-asr 用 `--no-deps`，依赖只装推理要的（torch、transformers==4.57.6、huggingface-hub<1.0、einops、julius、pyyaml、safetensors、tqdm），
+  不装 gradio、flask、pandas、librosa、nagisa、torchaudio 这些（脚本里给 qwen-asr import 时要的 nagisa、librosa、soundfile 放空模块）。3.11、3.12、3.13 都有现成的 wheel。
+  模型放 `<数据目录>/models`（Hugging Face 缓存格式，不用 xet 后端），HF_HOME、TORCH_HOME 指进 `venv-align` 里，`~/.cache` 不留东西。装完写 `venv-align/captae-pack.json`（占多少字节）才算装好；
+  删就删环境、两个模型和它们的锁文件，不动语音识别的。实测大小（macOS arm64、Python 3.12）：pip 下载 173 MB（S3 照 qwen-asr 写的依赖全装是 324 MB）、环境占 0.91 GB（S3 1.48 GB）、
+  两个模型 1.92 GB；要下载约 2.1 GB，装好一共占 2.83 GB（`deps_status` 的 `bytes` 照记号里实测的写）。
+  M3 以前装的语音识别没有 zhconv：用户下次点下载（装新组件、语音识别再下一个模型）时补装（`ensure_zhconv`），加入时不联网补（PLAN 2.10）。
+- **实测**（M3，这台 M5 Max；10 首测试歌，中 4、英 4、日 2，和 AMLL 人校的逐字时间比每个字 / 词的开始，口径同 S3）：
+  只用语音识别（small，MPS）：中位 120 毫秒，79% 的字有逐字时间，22% 的行只给逐行；同样这 10 首每首都和 S3 的数一样（差几毫秒），10 首里 5 首够「逐字」，另外 5 首整份写逐行；
+  一首 4 分钟的歌约 11 秒，内存峰值 0.8 GB。装了「更准的对时间」：每行都有逐字时间，只有文字时中文 85、日文 93、英文 184 毫秒（S3：110、124、265），
+  知道每行开始时中文 65、日文 81、英文 159 毫秒（S3：102、123、241），10 首都是「逐字」；一首 4 分钟的歌只有文字时约 35 秒、知道每行开始约 17 秒，
+  每一步一个进程、内存峰值 1.6–3.1 GB，另外 MPS 占约 3 GB。中间剪过的 MV（晴天、Shivers）只对不确定的 4 行、9 行，其余照 AMLL；
+  没有 Shazam 时核对（李白、后来的我们、晴天、Shivers 的 MV，AMLL 的歌词）：剪辑点都找对了，平移后中位误差只用识别 17（中文）/ 70（英文）毫秒，用精确对齐量偏移 76 / 120 毫秒
+  （这 4 首识别碰巧准；10 首里每首整体偏差的中位数识别 131、精确对齐 68 毫秒，所以装了就用精确对齐量）。
+  CPU 退路（三步都用 CPU）：4 分钟的歌约 2 分 45 秒，精确对齐 float32 内存峰值 6.1 GB。MPS 在这台上一次都没出错，没走到退路。
+- **测试**：`music::align::tests` 用系统的 python3 直接测脚本里的切字、统一写法、动态规划、行首修正，整条用 `testkit` 喂现成的识别结果（`plan --words`，不跑模型）；
+  `music::tests` 的 `add_*` 测整条加入的四种情况。要真模型的 `real_*` 设 `CAPTAE_TEST_ALIGN_MODELS=<装过组件的数据目录>` 才跑，验收时再设 `CAPTAE_TEST_ALIGN_REQUIRE=1`（找不到就失败）；
+  端到端 `e2e_*` 设 `CAPTAE_TEST_ALIGN_E2E=<测试数据目录>` 才跑（用 Captae 的安装入口从零装，再拿测试歌曲跑完整的加入，用例和评测脚本在 `work/apple-music/m3/`）。
 
 ## 7. AI 助手（MCP）
 
@@ -1931,6 +1973,7 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
   手机也不能连 `/events`、不能取 `/files`：事件里有完整的设置和电脑上的路径，`captae-remote` 给手机的是筛过的事件、按素材编号取的文件。
 - 桌面端另外 49 条命令不在表里：它们要的是用户面前那台电脑的窗口、访达、剪贴板、浏览器、登录窗口、应用内更新、本机 MCP 配置、主窗口里的原生播放器，在服务器上没有意义。
   `table.rs` 的 `ELSEWHERE` 逐条记着它们在网页版（第 3 阶段）换成什么。68 + 49 = 117，就是桌面端全部的 Tauri 命令（S3 归类时是 59 + 43 = 102，1.0 加了 `engine_parts`、只在桌面端有的 `open_licenses`，简单剪辑的 5 条（`edl_get`、`edl_set`、`task_export_edl`、`library_keyframes`、`library_frames_at`），和搜画面的 3 条（`library_frames_search`、`frame_index_status`、`frame_index_set`），和只在桌面端有的播放器 5 条 `player_*`：网页版用浏览器的 `<video>`），测试里核对这个数。
+  （加入 Apple Music M3：`ELSEWHERE` 多了只在 Mac 版编的 `music_pack_install`、`music_pack_remove`，网页版没有 Apple Music；合起来 68 + 51 = 119。M2、M4 的命令合进来时各自再加。）
 
 除了「能不能调」，有几条命令按入口多管一层参数（`guard.rs`）：
 
