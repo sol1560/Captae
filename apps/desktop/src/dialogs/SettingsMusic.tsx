@@ -150,7 +150,9 @@ function AlignRow() {
         )}
       </div>
       {task ? (
-        <span />
+        <Button variant="ghost" size="sm" onClick={align.cancel}>
+          {t("取消")}
+        </Button>
       ) : align.ok ? (
         <Button variant="ghost" size="sm" onClick={align.remove}>
           {t("删除")}

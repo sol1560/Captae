@@ -329,7 +329,7 @@ export const musicHandlers: Record<string, MockHandler> = {
       return true;
     }
     const t = ctx.state.tasks.get(n);
-    if (t && t.kind === "music" && t.st === "run") {
+    if (t && (t.kind === "music" || t.kind === "music_pack") && t.st === "run") {
       const c = { ...t, st: "cancel" as const, err: "CANCELLED" };
       ctx.state.tasks.set(n, c);
       ctx.emit({ type: "task", task: c });

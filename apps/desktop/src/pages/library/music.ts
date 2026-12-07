@@ -119,7 +119,7 @@ const ALIGN_DOWNLOAD = 2.1e9;
 export const alignSize = (bytes?: number) => approx(bytes || ALIGN_DOWNLOAD);
 
 /** 「更准的对时间」装没装、在不在下载。supported：后端认不认这个组件（deps_status 里有 musicAlign 这个键；M3 合进来以前没有，界面上不出这一行） */
-export function useAlignPack(): { supported: boolean; ok: boolean; bytes?: number; task?: TaskStatus; install: () => void; remove: () => void } {
+export function useAlignPack(): { supported: boolean; ok: boolean; bytes?: number; task?: TaskStatus; install: () => void; remove: () => void; cancel: () => void } {
   const deps = useApp((s) => s.deps);
   const tasks = useApp((s) => s.tasks);
   const dep = deps?.find((d) => d.key === "musicAlign");
@@ -132,7 +132,12 @@ export function useAlignPack(): { supported: boolean; ok: boolean; bytes?: numbe
   );
   const act = (cmd: "music_pack_install" | "music_pack_remove") => () =>
     void invoke(cmd, { key: "align" })
-      .catch((e) => notify(cmd === "music_pack_install" ? t("「更准的对时间」没有装好") : t("「更准的对时间」没有删掉"), errText(e)))
+      // 自己点了「取消」的（后端回 CANCELLED，没装完的部分它已经删了）不算出错，不弹提示
+      .catch((e) => errText(e) !== "CANCELLED" && notify(cmd === "music_pack_install" ? t("「更准的对时间」没有装好") : t("「更准的对时间」没有删掉"), errText(e)))
       .finally(() => loadDeps().catch(() => undefined));
-  return { supported: !!dep, ok: !!dep?.ok, bytes: dep?.bytes, task, install: act("music_pack_install"), remove: act("music_pack_remove") };
+  // 下载中途取消（2.1 GB，同设置里「搜画面」的模型下载那样给「取消」）
+  const cancel = () => {
+    if (task) void invoke<boolean>("task_cancel", { id: task.id }).catch((e) => notify(t("没能取消"), errText(e)));
+  };
+  return { supported: !!dep, ok: !!dep?.ok, bytes: dep?.bytes, task, install: act("music_pack_install"), remove: act("music_pack_remove"), cancel };
 }

@@ -81,12 +81,21 @@ pub async fn pack_install(core: &Core, key: &str) -> Result<Value> {
     }
     let c2 = core.clone();
     let key = key.to_string();
-    core.run_task("music_pack", tr!("更准的对时间"), None, |rep| async move {
-        rep.pack(&key);
-        let st = music::align::install(&c2, |p, note, eta| rep.progress(p, note, eta)).await?;
-        Ok(json!({"key": key, "ok": st.ok, "bytes": st.bytes}))
-    })
-    .await
+    let r = core
+        .run_task("music_pack", tr!("更准的对时间"), None, |rep| async move {
+            rep.pack(&key);
+            let st = music::align::install(&c2, |p, note, eta| rep.progress(p, note, eta)).await?;
+            Ok(json!({"key": key, "ok": st.ok, "bytes": st.bytes}))
+        })
+        .await;
+    // 用户点了「取消」：没装完的环境和模型（可能已经下了一两 GB）一起删掉，不悄悄占着磁盘。
+    // 下载失败的照旧留着，下次点「下载」接着装（install 里「上次没装完的环境接着用」）
+    if r.as_ref().is_err_and(|e| e.to_string() == crate::tasks::CANCELLED) {
+        if let Err(e) = music::align::remove(core).await {
+            tracing::warn!("取消以后删「更准的对时间」没装完的部分失败：{e:#}");
+        }
+    }
+    r
 }
 
 /// `music_pack_remove { key }`：删掉一个组件（环境和模型，磁盘上不留东西）。正在装的时候不删（先取消）

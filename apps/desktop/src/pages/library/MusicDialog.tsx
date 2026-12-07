@@ -823,6 +823,10 @@ function AlignSetup() {
     return (
       <div className="am-more-packs">
         <span className="grow">{align.task.note || t("正在下载「更准的对时间」")}</span>
+        {/* 不叫「取消」：页脚的「取消」是关弹窗，同一个弹窗里两个「取消」分不清 */}
+        <Button variant="ghost" size="sm" onClick={align.cancel}>
+          {t("停止")}
+        </Button>
         <div className="cp-tprog">
           <ProgressBar p={align.task.pct / 100} indeterminate={align.task.pct <= 0} tick={900} label={t("下载进度")} />
           <span className="num">{etaText(align.task.eta) || `${Math.round(align.task.pct)}%`}</span>
