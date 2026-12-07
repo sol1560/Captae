@@ -745,7 +745,7 @@ pub async fn download(ctx: &Ctx, media_url: &str, audio_url: Option<&str>, out: 
         .await?;
         ctx.h.update(|j| j.merge = 100.0);
         let _ = tokio::fs::remove_dir_all(&work).await;
-        return Ok(Output { path: out.to_path_buf(), format_done: true });
+        return Ok(Output { path: out.to_path_buf(), format_done: true, reused: false });
     }
     let total = media.duration();
     let mut c = ctx.tools.command(Tool::Ffmpeg)?;
@@ -784,7 +784,7 @@ pub async fn download(ctx: &Ctx, media_url: &str, audio_url: Option<&str>, out: 
     }
     ctx.h.update(|j| j.merge = 100.0);
     let _ = tokio::fs::remove_dir_all(&work).await;
-    Ok(Output { path: out.to_path_buf(), format_done: true })
+    Ok(Output { path: out.to_path_buf(), format_done: true, reused: false })
 }
 
 // ------------------------------------------------------------------ 录直播（插件嗅探到的直播列表、粘贴的直播 M3U8）
@@ -960,7 +960,7 @@ pub async fn record(ctx: &Ctx, media_url: &str, audio_url: Option<&str>, out: &P
     let afile = a.as_ref().and_then(|a| a.file.clone()).filter(|_| a.as_ref().is_some_and(|a| a.bytes > 0));
     let path = crate::ffmpeg::tidy_recording(&ctx.tools, &vfile, afile.as_deref(), dir, &stem).await?;
     let _ = tokio::fs::remove_dir_all(&work).await;
-    Ok(Output { path, format_done: true })
+    Ok(Output { path, format_done: true, reused: false })
 }
 
 /// 录直播的中间目录里录到的部分（Captae 在录制中途退出、下次打开时整理用）：画面那一路和单独一路的声音

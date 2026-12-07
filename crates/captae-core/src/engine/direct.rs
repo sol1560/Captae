@@ -365,7 +365,7 @@ async fn finish(ctx: &Ctx, total: u64, mark_p: &Path, target: &Path) -> Result<O
         j.speed = 0.0;
     });
     let _ = tokio::fs::remove_file(mark_p).await;
-    Ok(Output { path: target.to_path_buf(), format_done: false })
+    Ok(Output { path: target.to_path_buf(), format_done: false, reused: false })
 }
 
 /// 这次请求带上任务的请求头和登录状态

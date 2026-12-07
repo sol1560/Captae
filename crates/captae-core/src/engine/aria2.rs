@@ -298,7 +298,7 @@ async fn record(ctx: &Ctx, url: &str, out_dir: &Path, final_name: &str, builtin:
     }
     ctx.h.update(|j| j.log(tr!("正在把录到的部分整理成能播放的文件")));
     let path = tidy_stream(&ctx.tools, &raw).await?;
-    Ok(Output { path, format_done: true })
+    Ok(Output { path, format_done: true, reused: false })
 }
 
 /// 录下来的电台流（aria2 直接写在保存位置的那个文件）整理成能拖动、时长准确的文件，换掉原来那个。
@@ -412,7 +412,7 @@ async fn run(ctx: &Ctx, url: &str, out_dir: &Path, final_name: &str, threads: u3
     let err = err_task.await.unwrap_or_default();
     // 录电台点了停止：aria2c 被请求退出时报「没下完」，不算出错
     if stop_by.is_some() {
-        return Ok(Output { path: target, format_done: false });
+        return Ok(Output { path: target, format_done: false, reused: false });
     }
     if !st.success() {
         let mut out: Vec<String> = tail.into_iter().collect();
@@ -420,7 +420,7 @@ async fn run(ctx: &Ctx, url: &str, out_dir: &Path, final_name: &str, threads: u3
         // 报错进任务记录和错误原文之前，先把 cookie 的值抹掉
         return Err(crate::errors::classify_aria2(st.code(), &ctx.auth.redact(&out.join("\n")), url).into());
     }
-    Ok(Output { path: target, format_done: false })
+    Ok(Output { path: target, format_done: false, reused: false })
 }
 
 #[cfg(test)]

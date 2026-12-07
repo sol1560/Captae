@@ -379,3 +379,65 @@ async fn section_download() {
     let full = dur(www.join("clip.mp4")).await;
     assert!((dur(j.path.clone().unwrap()).await - full).abs() < 0.6, "整个视频");
 }
+
+/// 标题一样的两条视频各是各的文件、各是各的素材。yt-dlp 的文件名只有标题：第二条它看到同名的文件就不下、直接给出第一条的，
+/// 原来 Captae 照收（把第一条素材的来源换成第二条的链接，内容还是第一条）。同一条链接再下一次才是「直接用已有的」
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn same_title_videos_do_not_share_a_file() {
+    if !(have("ffmpeg") && have("yt-dlp")) {
+        eprintln!("skip: ffmpeg/yt-dlp not installed");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let www = tmp.path().join("www");
+    std::fs::create_dir_all(&www).unwrap();
+    let s = |p: &str| www.join(p).display().to_string();
+    // 两段不一样长的片子（6 秒、3 秒），两个网页，标题一样
+    ffmpeg(&["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25:duration=6", "-f", "lavfi", "-i", "sine=frequency=440:duration=6", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", &s("one.mp4")]);
+    ffmpeg(&["-f", "lavfi", "-i", "testsrc=size=320x180:rate=25:duration=3", "-f", "lavfi", "-i", "sine=frequency=880:duration=3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", &s("two.mp4")]);
+    for (page, clip) in [("a.html", "one.mp4"), ("b.html", "two.mp4")] {
+        std::fs::write(www.join(page), format!("<html><head><title>Video by someone</title><meta property=\"og:title\" content=\"Video by someone\"></head><body><video src=\"{clip}\" controls></video></body></html>")).unwrap();
+    }
+    let app = axum::Router::new().route("/{*p}", get(serve_file)).with_state(www.clone());
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    let paths = Paths::portable(&tmp.path().join("home"));
+    paths.ensure().unwrap();
+    Settings { pick_seconds: 1, threads: 4, language: "zh-CN".into(), ..Default::default() }.save(&paths.settings()).unwrap();
+    let core = Core::open(Options { paths: paths.clone(), sidecar_dir: None, restore: false }).await.unwrap();
+    core.patch_settings(&json!({"hwEncode": false})).unwrap();
+
+    let get = |page: &'static str| {
+        let (core, base) = (core.clone(), base.clone());
+        async move {
+            let j = core.add(AddRequest { url: format!("{base}/{page}"), ..Default::default() }).unwrap();
+            assert_eq!(j.eng, Engine::YtDlp);
+            let j = done(&core, j.id).await;
+            assert_eq!(j.state, JobState::Done, "{:?} {:?}", j.err, j.log);
+            j
+        }
+    };
+    let dur = |p: PathBuf| {
+        let core = core.clone();
+        async move { ffmpeg::probe(&core.toolbox(), &p).await.unwrap().duration.unwrap_or(0.0) }
+    };
+    let a = get("a.html").await;
+    let b = get("b.html").await;
+    let (pa, pb) = (a.path.clone().unwrap(), b.path.clone().unwrap());
+    assert_ne!(pa, pb, "标题一样的两条视频不共用一个文件");
+    assert_ne!(a.asset_id, b.asset_id, "也各是各的素材");
+    assert!((dur(pa.clone()).await - 6.0).abs() < 0.5 && (dur(pb.clone()).await - 3.0).abs() < 0.5, "内容各是各的：{pa:?} {pb:?}");
+    let first = core.lib.get(a.asset_id.unwrap()).unwrap().unwrap();
+    assert!(first.url.ends_with("/a.html") && first.path == pa, "第一条素材没被第二条改掉：{} {:?}", first.url, first.path);
+    assert!(!b.log.iter().any(|l| l.1.contains("直接用它")), "第二条是真的下了一遍：{:?}", b.log);
+
+    // 同一条链接再下一次：才是直接用已有的那个文件，写一句说明，素材还是那一条
+    let again = get("a.html").await;
+    assert_eq!((again.path.clone(), again.asset_id), (Some(pa), a.asset_id));
+    assert!(again.log.iter().any(|l| l.1.contains("直接用它")), "{:?}", again.log);
+    // 第二条再下一次：用的是带编号的那个文件
+    let again = get("b.html").await;
+    assert_eq!((again.path.clone(), again.asset_id), (Some(pb), b.asset_id));
+    assert_eq!(core.lib.count().unwrap(), 2);
+}

@@ -1081,19 +1081,26 @@ pub fn parse_line(l: &str) -> Line {
 }
 
 pub async fn download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &Path, no_watermark: bool) -> Result<Output> {
+    download_as(ctx, url, info_json, out_dir, no_watermark, false).await
+}
+
+/// 同 [`download`]。`with_id`：文件名在标题后面带上视频编号（「标题 [编号].mp4」）。
+/// 平常的文件名只有标题：保存位置里已经有同名的文件时 yt-dlp 不下、直接给出它（[`Output::reused`]）。那个文件要是另一条视频的
+///（标题一样的两条：Instagram 的标题都是「Video by 某某」，同一个人的第二条就会碰上），调用方就带上编号再下一次
+pub async fn download_as(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &Path, no_watermark: bool, with_id: bool) -> Result<Output> {
     // 交给 yt-dlp 之前查一次内网地址（要拦时才查）。它自己跟的跳转、网页里写的地址查不到，见 DESIGN 4.4
     crate::net::guard_url(&ctx.tools, url).await?;
     let snap = ctx.h.snapshot();
     let shape = Shape::of(snap.meta.as_ref());
     let tmp = temp_dir(out_dir, url, snap.req.playlist_item);
     let mp4 = !snap.req.audio_only && !shape.image && snap.req.format.as_deref().unwrap_or("MP4").eq_ignore_ascii_case("MP4");
-    let r = run_download(ctx, url, info_json, out_dir, &tmp, no_watermark, shape, true).await;
+    let r = run_download(ctx, url, info_json, out_dir, &tmp, no_watermark, shape, true, with_id).await;
     let out = match r {
         // 只有 MP4 装不下的格式（Theora 这类）：yt-dlp 转封装失败。按原格式下，再由 Captae 用 ffmpeg 转成 MP4（FIXES 第 16 项）。
         // 录直播不重下（直播回不去了），录到的部分在 run_download 里已经整理过
         Err(e) if mp4 && !snap.live && errors::failure_in(&e).is_some_and(|f| f.raw.to_ascii_lowercase().contains("conversion failed")) => {
             ctx.h.update(|j| j.warn(tr!("这个视频的格式装不进 MP4，先按原格式下完，再转成 MP4")));
-            let mut o = run_download(ctx, url, info_json, out_dir, &tmp, no_watermark, shape, false).await?;
+            let mut o = run_download(ctx, url, info_json, out_dir, &tmp, no_watermark, shape, false, with_id).await?;
             o.format_done = false;
             o
         }
@@ -1127,7 +1134,7 @@ pub fn prepare_info(v: &mut Value) {
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn run_download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &Path, tmp: &Path, no_watermark: bool, shape: Shape, remux: bool) -> Result<Output> {
+async fn run_download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &Path, tmp: &Path, no_watermark: bool, shape: Shape, remux: bool, with_id: bool) -> Result<Output> {
     let snap = ctx.h.snapshot();
     let live = snap.live;
     let mut req = snap.req;
@@ -1139,6 +1146,9 @@ async fn run_download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &
     // 只下一段、没写结束时间：文件名里的结束时间用读取信息时拿到的时长
     if let (Some(sec), Some(i)) = (req.section.filter(|s| s.end.is_none()), args.iter().position(|x| x == "-o")) {
         args[i + 1] = out_template(Some(&sec), snap.meta.as_ref().and_then(|m| m.duration));
+    }
+    if let (true, Some(i)) = (with_id, args.iter().position(|x| x == "-o")) {
+        args[i + 1] = args[i + 1].replacen("%(title).150B", "%(title).150B [%(id)s]", 1);
     }
     // 读取信息时 YouTube 换过客户端：信息过期重新解析时也用那一组
     args.extend(snap.probe_args.iter().cloned());
@@ -1282,7 +1292,7 @@ async fn run_download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &
                 }
                 _ => p,
             };
-            return Ok(Output { path: p, format_done: true });
+            return Ok(Output { path: p, format_done: true, reused: false });
         }
         // 没收好尾（被直接结束、网络断了）：中间目录里写了一半的那个就是录到的部分
         let why = (!ok && stop_by.is_none()).then(|| errors::classify(&stderr, url));
@@ -1293,12 +1303,15 @@ async fn run_download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &
     }
     let path = file.ok_or_else(|| anyhow!(tr!("yt-dlp 没有返回文件路径")))?;
     // 同一个链接下到同一个文件夹、成品已经在了：yt-dlp 不重下，直接给出那个文件（0.4.0 起就这样）。
-    // 原来任务记录里什么都没写，零点几秒就「完成」，看着像出错（0.5.0 发版前 Devin Windows BL2）：写一句说清楚。
-    // 用了 --no-mtime，这次写出来的文件修改时间一定在开始之后，所以早于开始的就是原来就在的
-    if !saw_progress && std::fs::metadata(&path).and_then(|m| m.modified()).is_ok_and(|t| t < started) {
-        ctx.h.update(|j| j.log(tr!("保存位置里已经有这个文件（之前下过），没有重新下载，直接用它")));
-    }
-    Ok(Output { path, format_done: true })
+    // 用了 --no-mtime，这次写出来的文件修改时间一定在开始之后，所以早于开始的就是原来就在的。
+    // 是不是同一条视频这里看不出（文件名只有标题），交给调用方核对；是的话它调 [`note_reused`] 写一句
+    let reused = !saw_progress && std::fs::metadata(&path).and_then(|m| m.modified()).is_ok_and(|t| t < started);
+    Ok(Output { path, format_done: true, reused })
+}
+
+/// 任务记录里写一句「直接用了已有的文件」。原来什么都没写，零点几秒就「完成」，看着像出错（0.5.0 发版前 Devin Windows BL2）
+pub fn note_reused(h: &crate::queue::JobHandle) {
+    h.update(|j| j.log(tr!("保存位置里已经有这个文件（之前下过），没有重新下载，直接用它")));
 }
 
 /// 点了「停止并保存」以后，最多等 yt-dlp 自己收尾多久（ffmpeg 写完文件，再把 MPEG-TS 原样转成 MP4；长的录像要多等一会儿）
@@ -1321,7 +1334,7 @@ async fn leftover(ctx: &Ctx, tmp: &Path, out_dir: &Path, why: Option<Failure>) -
     let stem = if snap.untitled { raw.file_name().map(|n| n.to_string_lossy().split('.').next().unwrap_or("").to_string()).unwrap_or_default() } else { snap.title.clone() };
     let path = crate::ffmpeg::tidy_recording(&ctx.tools, &raw, None, out_dir, &stem).await?;
     let _ = tokio::fs::remove_dir_all(tmp).await;
-    Ok(Output { path, format_done: true })
+    Ok(Output { path, format_done: true, reused: false })
 }
 
 /// 用于标题：没读到时用 host 兜住。

@@ -136,6 +136,16 @@ const CHANNELS_URL_FRESH_SECS: u64 = 1800;
 
 /// 视频号重新解析以后：和上次解析的是同一个文件（同一个视频、同一档）就留着上次没下完的，接着下；
 /// 不是（换了档位、上次的解析结果没了）就删掉上次下的（没下完的、下完还没解开的），清掉 path 换新名字。
+/// 素材库里的这条素材是不是这个任务要下的那条视频（yt-dlp 给出已有的同名文件时核对，见 pipeline）：
+/// 来源是同一个链接，而且时长对得上（多视频帖子里的几条是同一个链接，时长两边都知道时差在 1.5 秒以内才算）
+fn same_video(a: &crate::library::Asset, job: &Job) -> bool {
+    let norm = |u: &str| detect::canonical(u).trim_end_matches('/').to_string();
+    let want = norm(&job.url);
+    let same_url = [a.url.as_str(), a.page.as_str()].into_iter().any(|u| !u.is_empty() && norm(u) == want);
+    let dur = job.meta.as_ref().and_then(|m| m.duration);
+    same_url && !matches!((a.duration, dur), (Some(x), Some(y)) if (x - y).abs() > 1.5)
+}
+
 /// 任务没完成、没进素材库时 path 上的文件是这个任务自己建的（unique_path 取的新名字），和取消时一样可以删
 async fn channels_keep_or_drop(h: &JobHandle, info_json: &Path, new: &crate::channels::Video) {
     let old: Option<crate::channels::Video> = tokio::fs::read(info_json).await.ok().and_then(|b| serde_json::from_slice(&b).ok());
@@ -1576,7 +1586,7 @@ impl Core {
                 }
                 let tmp = ytdlp::temp_dir(&out_dir, &job.url, req.playlist_item);
                 h.update(|j| j.tmp = Some(tmp));
-                match ytdlp::download(&ctx, &job.url, ij, &out_dir, no_watermark).await {
+                let out = match ytdlp::download(&ctx, &job.url, ij, &out_dir, no_watermark).await {
                     // YouTube 下载时偶发 403：读取阶段有「换一组客户端」，下载阶段也来一次，还不行才说要验证（FIXES 第 17 项）
                     Err(e) if ytdlp::is_youtube(&job.url) && !h.snapshot().probe_args.iter().any(|a| a.contains("player_client")) && crate::errors::failure_in(&e).is_some_and(|f| f.code == crate::errors::ErrorCode::NeedVerify && f.raw.contains("403")) => {
                         h.update(|j| j.warn(tr!("YouTube 拒绝了下载（403），换一组客户端（{clients}）重新读取，再下一次", clients = ytdlp::YT_ALT_CLIENTS)));
@@ -1598,6 +1608,23 @@ impl Core {
                         ytdlp::download(&ctx, &job.url, Some(&info_json), &out_dir, no_watermark).await?
                     }
                     r => r?,
+                };
+                // yt-dlp 没下、直接给出了保存位置里已有的同名文件：是这条视频以前下的那一份才用它。
+                // 素材库里记着它是另一条视频的（标题一样的两条视频，文件名只有标题）：带上视频编号再下一次，
+                // 不然入库是把原来那条素材的来源换成这条链接，内容还是原来那条视频（0.4.0 起就这样）
+                if out.reused && self.lib.by_path(&out.path).ok().flatten().is_some_and(|a| !same_video(&a, &h.snapshot())) {
+                    tracing::info!("任务 {id}：保存位置里同名的文件是另一条视频的，文件名带上编号重新下");
+                    let ij = info_json.exists().then_some(info_json.as_path());
+                    let again = ytdlp::download_as(&ctx, &job.url, ij, &out_dir, no_watermark, true).await?;
+                    if again.reused {
+                        ytdlp::note_reused(&h);
+                    }
+                    again
+                } else {
+                    if out.reused {
+                        ytdlp::note_reused(&h);
+                    }
+                    out
                 }
             }
             Engine::Aria2 => {

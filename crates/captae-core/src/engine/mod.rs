@@ -142,6 +142,8 @@ pub struct Output {
     pub path: PathBuf,
     /// 引擎已经按请求处理好了格式，不需要再转
     pub format_done: bool,
+    /// 没有下载：保存位置里已经有同名的成品，下载引擎直接给出了它（只有 yt-dlp 会）。是不是同一条视频由调用方核对（queue.rs）
+    pub reused: bool,
 }
 
 /// 把 "12.5MiB" / "340KiB" / "1.2GB" 转成字节。
