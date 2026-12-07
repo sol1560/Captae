@@ -115,6 +115,13 @@ fn io_err(e: std::io::Error) -> anyhow::Error {
     }
 }
 
+/// `target` 旁边的标记是不是这个下载器自己写的（JSON；aria2c 写的是它自己的二进制格式）。
+/// `aria2::download` 靠它定半截文件交给谁接着下：自己留下的交给 aria2c 的话，它读不了这个标记、直接报错退出
+///（2026-12-08 拿 aria2 1.37 实测），任务每次重试都失败，只能取消重来
+pub(super) async fn own_mark(target: &Path) -> bool {
+    tokio::fs::read(mark_path(target)).await.is_ok_and(|b| serde_json::from_slice::<Mark>(&b).is_ok())
+}
+
 async fn save_mark(p: &Path, m: &Mark) -> Result<()> {
     tokio::fs::write(p, serde_json::to_vec(m)?).await.map_err(io_err)
 }
@@ -541,6 +548,21 @@ mod tests {
         assert_eq!(total_of("bytes */4096"), Some(4096));
         assert_eq!(total_of("bytes 0-99/*"), None);
         assert_eq!(mark_path(Path::new("/a/b.mp4")), PathBuf::from("/a/b.mp4.aria2"));
+    }
+
+    /// 半截文件旁边的标记是谁写的：自己的是 JSON，aria2c 的是二进制
+    #[tokio::test]
+    async fn tells_its_own_mark_from_aria2s() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("a.mp4");
+        assert!(!own_mark(&f).await, "没有标记");
+        save_mark(&mark_path(&f), &Mark { url: "https://a.example/a.mp4".into(), size: Some(10), ..Default::default() }).await.unwrap();
+        assert!(own_mark(&f).await);
+        // aria2 的控制文件：开头是版本号 00 01，后面是二进制
+        std::fs::write(mark_path(&f), [0u8, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0x10, 0, 0]).unwrap();
+        assert!(!own_mark(&f).await);
+        std::fs::write(mark_path(&f), b"{}").unwrap();
+        assert!(!own_mark(&f).await, "不是标记的 JSON 不算");
     }
 
     #[test]

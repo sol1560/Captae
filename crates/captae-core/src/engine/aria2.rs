@@ -234,7 +234,8 @@ pub async fn download(ctx: &Ctx, url: &str, out_dir: &Path, name: &str, own: boo
             ctx.h.update(|j| j.log(why));
             true
         }
-        (true, None) => false,
+        // 这个任务的半截是 Captae 自己的下载器留下的（上次走的是 socks 代理、现在换了，或者服务器上改过「也下内网里的东西」）：接着用它下
+        (true, None) => resume && super::direct::own_mark(&target).await,
     };
     // 录电台要 ffmpeg 整理；手机上还没有，direct::run 里报「手机上还不能录电台直播」
     if ctx.live() && (!builtin || ctx.tools.has(Tool::Ffmpeg)) {
