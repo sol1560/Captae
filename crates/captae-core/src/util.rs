@@ -177,9 +177,37 @@ pub fn fix_lone_surrogates(s: &str) -> std::borrow::Cow<'_, str> {
     std::borrow::Cow::Owned(out)
 }
 
-/// 同名文件已存在时加 " (2)"、" (3)"。
+/// 「这个路径有没有人占着」除了看盘上，另外要问的（[`also_taken`]）
+pub type Taken = dyn Fn(&std::path::Path) -> bool + Send + Sync;
+
+static ALSO_TAKEN: std::sync::Mutex<Vec<(Vec<std::path::PathBuf>, std::sync::Weak<Taken>)>> = std::sync::Mutex::new(Vec::new());
+
+/// 登记：`roots` 下面的路径，盘上没有也可能有人占着，问 `f`。
+/// 对象存储用它：文件传完以后本地那一份会删，名字在盘上空出来了，但那条素材、桶里那个对象还用着这个路径；
+/// 这时再有同名的文件落到这里，会把原来那条素材的内容和记录一起换掉（见 `storage/`）。
+/// 只记一个弱引用：`f` 没人拿着了这一条自己失效
+pub fn also_taken(roots: Vec<std::path::PathBuf>, f: &std::sync::Arc<Taken>) {
+    let mut g = ALSO_TAKEN.lock().unwrap_or_else(|e| e.into_inner());
+    g.retain(|(_, w)| w.strong_count() > 0);
+    g.push((roots, std::sync::Arc::downgrade(f)));
+}
+
+/// 这个路径有没有人占着：盘上有，或者登记过的地方说有（[`also_taken`]）。取新文件名时用它，不直接看 `exists()`
+pub fn taken(p: &std::path::Path) -> bool {
+    if p.exists() {
+        return true;
+    }
+    let asks: Vec<std::sync::Arc<Taken>> = {
+        let mut g = ALSO_TAKEN.lock().unwrap_or_else(|e| e.into_inner());
+        g.retain(|(_, w)| w.strong_count() > 0);
+        g.iter().filter(|(roots, _)| roots.iter().any(|r| p.starts_with(r))).filter_map(|(_, w)| w.upgrade()).collect()
+    };
+    asks.iter().any(|f| f(p))
+}
+
+/// 同名文件已存在（或者名字有人占着，[`taken`]）时加 " (2)"、" (3)"。
 pub fn unique_path(p: std::path::PathBuf) -> std::path::PathBuf {
-    if !p.exists() {
+    if !taken(&p) {
         return p;
     }
     let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
@@ -187,7 +215,7 @@ pub fn unique_path(p: std::path::PathBuf) -> std::path::PathBuf {
     let dir = p.parent().map(|d| d.to_path_buf()).unwrap_or_default();
     for n in 2.. {
         let c = dir.join(format!("{stem} ({n}){ext}"));
-        if !c.exists() {
+        if !taken(&c) {
             return c;
         }
     }

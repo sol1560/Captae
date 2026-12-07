@@ -602,6 +602,28 @@ async fn origin_is_checked_on_writes_and_websocket() {
 
 // ------------------------------------------------------------------ 限速
 
+/// 同时到的一批请求也过不了限速：「看锁没锁 → 验 → 记失败」是一个一个来的。
+/// 原来失败要等 argon2 算完才记，同一时刻到的请求全都过得了「看锁没锁」，各算一次（各占 19 MiB）
+#[tokio::test]
+async fn sign_in_limit_holds_for_requests_arriving_together() {
+    let t = start(PW).await;
+    let _owner = t.owner().await;
+    let a = &t.srv.auth;
+    const N: usize = 24;
+    let codes: Vec<String> = std::thread::scope(|s| {
+        let hs: Vec<_> = (0..N).map(|_| s.spawn(|| a.password_login("nope nope nope", ip(7), "", false).unwrap_err().code.to_string())).collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    assert_eq!(codes.iter().filter(|c| *c == "WRONG").count(), IP_FAILS as usize, "{codes:?}");
+    assert_eq!(codes.iter().filter(|c| *c == "LOCKED").count(), N - IP_FAILS as usize, "{codes:?}");
+    // 恢复码那个入口一样（各自换一个来源：数的是全局那一道）
+    let codes: Vec<String> = std::thread::scope(|s| {
+        let hs: Vec<_> = (0..(GLOBAL_FAILS + 12)).map(|i| s.spawn(move || a.recovery_login("AAAAA-AAAAA", ip(3000 + i), "", false).unwrap_err().code.to_string())).collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    assert_eq!(codes.iter().filter(|c| *c == "WRONG").count(), GLOBAL_FAILS as usize, "{codes:?}");
+}
+
 #[tokio::test]
 async fn sign_in_is_rate_limited_per_source_and_globally() {
     let t = start(PW).await;
@@ -1345,6 +1367,12 @@ async fn server_commands_status_update_proxy_settings() {
     assert_eq!(t.srv.core.settings().proxy_url, "socks5://sol:hunter2secret@127.0.0.1:9");
     c.cmd("set_settings", json!({"patch": {"proxyUrl": "socks5://sol:***@127.0.0.1:10"}})).await.ok();
     assert_eq!(t.srv.core.settings().proxy_url, "socks5://sol:hunter2secret@127.0.0.1:10", "只改了端口：密码还是原来的");
+    // 换了一台机器、密码照写 ***：不带着原来的密码去连它（不然知道用户名就能让服务器把密码送到任意一台机器上）
+    c.cmd("set_settings", json!({"patch": {"proxyUrl": "socks5://sol:***@203.0.113.9:10"}})).await.ok();
+    assert_eq!(t.srv.core.settings().proxy_url, "socks5://sol:***@203.0.113.9:10", "换了机器：不把原来的密码配给它");
+    assert_eq!(captae_api::keep_proxy_password("http://sol:***@[2001:db8::1]:8080", "http://sol:pw123456@[2001:db8::1]:3128"), "http://sol:pw123456@[2001:db8::1]:8080");
+    assert_eq!(captae_api::keep_proxy_password("http://sol:***@[2001:db8::2]:3128", "http://sol:pw123456@[2001:db8::1]:3128"), "http://sol:***@[2001:db8::2]:3128");
+    c.cmd("set_settings", json!({"patch": {"proxyUrl": "socks5://sol:hunter2secret@127.0.0.1:10"}})).await.ok();
     c.cmd("set_settings", json!({"patch": {"proxyUrl": "socks5://other:***@127.0.0.1:10"}})).await.ok();
     assert_eq!(t.srv.core.settings().proxy_url, "socks5://other:***@127.0.0.1:10", "换了用户名：不把原来的密码配给它");
     assert!(!c.seen.lock().unwrap().contains("hunter2secret"));
@@ -1635,6 +1663,26 @@ async fn uploads_move_on_to_object_storage() {
     assert_eq!(raw_get(&c, &thumb, &[], &[]).await.status().as_u16(), 302);
     // 「忙不忙」：都做完了
     assert_eq!(t.srv.busy()["busy"], false, "{}", t.srv.busy());
+
+    // 再传一个同名、内容不一样的：是另一条素材、另一个对象，原来那条的内容不动。
+    // 原来取名只看盘上（第一个传完本地就删了），第二个会落到同一个路径：回的是旧素材的编号，新内容进不了对象存储
+    let clip2 = t.dir.path().join("clip2.mkv");
+    make_clip(&clip2, &["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"]);
+    let bytes2 = std::fs::read(&clip2).unwrap();
+    assert_ne!(bytes, bytes2);
+    let r = upload(&c, "clip.mkv", bytes2.clone().into(), None).await;
+    assert_eq!(r.status, 200, "{}", r.text);
+    let (id2, path2) = (r.json()["assetId"].as_i64().unwrap(), PathBuf::from(r.json()["path"].as_str().unwrap()));
+    assert_ne!(id2, id, "同名的第二个文件是一条新素材");
+    assert_eq!(path2.file_name().and_then(|n| n.to_str()), Some("clip (2).mkv"));
+    for _ in 0..200 {
+        if !path2.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    assert_eq!(f.objects.lock().unwrap().get("files/Movies/clip.mkv"), Some(&bytes), "第一条的内容没被换掉");
+    assert_eq!(f.objects.lock().unwrap().get("files/Movies/clip (2).mkv"), Some(&bytes2));
 }
 
 /// 服务器模式下数据目录里没有那几个记状态的文件：已有的搬进库、改名留着；设置改了重启还在

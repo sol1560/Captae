@@ -97,6 +97,9 @@ impl Srv {
         let paths = Paths::portable(&cfg.home);
         check_writable(&cfg.home, &paths)?;
         let core = Core::open_server_with(Options { paths, sidecar_dir: cfg.sidecar_dir.clone(), restore: true }, Arc::new(captae_core::tools::DesktopRunner), cfg.storage.clone()).await?;
+        // 上次收到一半的上传（`upload.rs` 的 `.part`）：平时请求一断就随手删了，但进程被停掉、被系统杀掉时走不到那一步，
+        // 一个最大能有 4 GB，界面的用量里还看不到。这时没有任何上传在进行，整个清掉
+        let _ = std::fs::remove_dir_all(core.paths.work.join("upload"));
         if cfg.engine_update_off && core.settings().auto_update {
             // 设置里那个开关跟着关掉（它在库里，库是跟着走的）：界面上看到的和实际的一样
             core.patch_settings(&json!({"autoUpdate": false}))?;

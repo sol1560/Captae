@@ -61,8 +61,15 @@ pub async fn trim(core: &Core, id: i64, opts: TrimOpts) -> Result<Value> {
     let tools = core.toolbox();
     // 任务标题先单独算好（同 subtitle）
     let title = tr!("{title} 片段", title = a.title);
+    let c2 = core.clone();
     let out = core
         .run_task("trim", title, Some(id), |rep| async move {
+            // 对象存储：要换上的那段声音也是素材库里的文件，一样要先取回临时盘（被剪的那条 run_task 已经取了）。
+            // 原来漏了这一个：声音文件转存以后本地没有，换声音必然报「找不到要换上的声音文件」
+            let _audio = match &opts.replace_audio {
+                Some(a) => Some(c2.hold(std::path::Path::new(a)).await?),
+                None => None,
+            };
             let o = crate::ffmpeg::trim(&tools, &p, &opts, None, vec![], |x| rep.pct(x)).await?;
             Ok(json!(o))
         })

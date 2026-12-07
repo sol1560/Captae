@@ -76,10 +76,25 @@ fn proxy_userinfo(u: &str) -> Option<(std::ops::Range<usize>, std::ops::Range<us
     Some((start..colon, colon + 1..at))
 }
 
-/// 页面发回来的代理地址里密码还是抹掉的样子（`***`）、用户名也没变：换回存着的那个密码。别的情况原样用页面给的
+/// `@` 后面那台代理的地址（不带端口；IPv6 带着方括号）。`at` 是 `@` 的位置
+fn proxy_host(u: &str, at: usize) -> &str {
+    let rest = &u[at + 1..];
+    let auth = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
+    match (auth.starts_with('['), auth.find(']'), auth.rfind(':')) {
+        (true, Some(end), _) => &auth[..=end],
+        (false, _, Some(colon)) => &auth[..colon],
+        _ => auth,
+    }
+}
+
+/// 页面发回来的代理地址里密码还是抹掉的样子（`***`），用户名没变、**还是原来那台机器**（端口可以改）：换回存着的那个密码。
+/// 别的情况原样用页面给的。
+/// 换了机器就不换回：不然只要知道用户名（页面上本来就看得到），把地址改成别的机器、密码照写 `***`，
+/// 服务器就会带着真密码去连那台机器（「测试代理」当场就连），密码打码就白打了
 pub fn keep_proxy_password(new: &str, stored: &str) -> String {
     if let (Some((nu, np)), Some((su, sp))) = (proxy_userinfo(new), proxy_userinfo(stored)) {
-        if &new[np.clone()] == "***" && new[nu] == stored[su] {
+        let same_host = proxy_host(new, np.end).eq_ignore_ascii_case(proxy_host(stored, sp.end));
+        if &new[np.clone()] == "***" && new[nu] == stored[su] && same_host {
             return format!("{}{}{}", &new[..np.start], &stored[sp], &new[np.end..]);
         }
     }

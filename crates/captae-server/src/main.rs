@@ -8,18 +8,28 @@ use std::time::{Duration, Instant};
 /// 给镜像的健康检查用（镜像里不另装 curl）。监听地址照同一组环境变量算
 fn healthcheck() -> i32 {
     use std::io::{Read, Write};
-    let port = Config::from_env(|k| std::env::var(k).ok()).map(|c| c.listen.port()).unwrap_or(8787);
-    let ask = || -> std::io::Result<bool> {
-        let mut s = std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_secs(3))?;
+    // 监听的是「所有地址」（0.0.0.0、::）时问本机回环；写了具体地址（192.168.1.5:8787、[::1]:8787）就问那一个——
+    // 原来一律问 127.0.0.1，监听具体地址时服务好好的，健康检查却一直不通，容器显示 unhealthy
+    let listen = Config::from_env(|k| std::env::var(k).ok()).map(|c| c.listen).unwrap_or_else(|_| std::net::SocketAddr::from(([127, 0, 0, 1], 8787)));
+    let to = match listen.ip() {
+        ip if ip.is_unspecified() && ip.is_ipv6() => std::net::SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, listen.port())),
+        ip if ip.is_unspecified() => std::net::SocketAddr::from(([127, 0, 0, 1], listen.port())),
+        _ => listen,
+    };
+    let ask = |to: std::net::SocketAddr| -> std::io::Result<bool> {
+        let mut s = std::net::TcpStream::connect_timeout(&to, Duration::from_secs(3))?;
         s.set_read_timeout(Some(Duration::from_secs(3)))?;
         s.write_all(b"GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")?;
         let mut buf = [0u8; 64];
         let n = s.read(&mut buf)?;
         Ok(buf[..n].starts_with(b"HTTP/1.1 200"))
     };
-    match ask() {
-        Ok(true) => 0,
-        _ => 1,
+    // `::` 上的监听在有的系统上只收 IPv6、有的两样都收：回环的 IPv6 不通时再问一次 IPv4 的
+    let ok = ask(to).unwrap_or(false) || (listen.ip().is_unspecified() && listen.is_ipv6() && ask(std::net::SocketAddr::from(([127, 0, 0, 1], listen.port()))).unwrap_or(false));
+    if ok {
+        0
+    } else {
+        1
     }
 }
 

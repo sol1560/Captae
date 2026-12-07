@@ -114,6 +114,25 @@ struct Remote {
     keep: RwLock<Duration>,
     /// 传一段失败以后隔多久再试（测试里调短）
     retry: RwLock<Vec<Duration>>,
+    /// 「这个名字对象存储里有没有人用着」的那个问法（[`Storage::claim_names`]）：拿在这里它才一直有效
+    names: Mutex<Option<Arc<crate::util::Taken>>>,
+}
+
+/// 「正在传」的计数：建的时候加一，丢掉的时候减一。传到一半任务被暂停、取消时那个 future 是直接被丢掉的，
+/// 写成两行 `fetch_add` / `fetch_sub` 的话后一行走不到，计数再也回不来（服务器一直算「在忙」，按用量计费的平台上实例不睡）
+struct Uploading(Arc<Remote>);
+
+impl Uploading {
+    fn begin(r: &Arc<Remote>) -> Uploading {
+        r.uploading.fetch_add(1, Ordering::SeqCst);
+        Uploading(r.clone())
+    }
+}
+
+impl Drop for Uploading {
+    fn drop(&mut self) {
+        self.0.uploading.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 /// 存到哪。便宜，可以随便 clone
@@ -148,6 +167,7 @@ impl Storage {
                 before_evict: RwLock::new(vec![]),
                 keep: RwLock::new(Duration::from_secs(600)),
                 retry: RwLock::new(vec![Duration::from_secs(1), Duration::from_secs(4), Duration::from_secs(10)]),
+                names: Mutex::new(None),
             })))),
         }
     }
@@ -207,6 +227,15 @@ impl Storage {
     pub fn set_retry(&self, v: Vec<Duration>) {
         if let Some(r) = &self.0 {
             *r.retry.write().unwrap() = v;
+        }
+    }
+
+    /// 对象存储下取新文件名时，`roots`（保存位置）下面的路径除了看盘上还要问 `f`（库里记着这个路径在对象存储里就算有人用着）。
+    /// 本地卷什么都不做。见 `util::also_taken`
+    pub fn claim_names(&self, roots: Vec<PathBuf>, f: Arc<crate::util::Taken>) {
+        if let Some(r) = &self.0 {
+            crate::util::also_taken(roots, &f);
+            *r.names.lock().unwrap() = Some(f);
         }
     }
 
@@ -370,10 +399,10 @@ impl Core {
         if let Some(s) = self.stored(path).filter(|s| s.size == size && s.mtime == mtime) {
             return Ok(s);
         }
-        r.uploading.fetch_add(1, Ordering::SeqCst);
-        let done = self.put_object(&r, path, &key, size, mtime, on).await;
-        r.uploading.fetch_sub(1, Ordering::SeqCst);
-        let etag = done?;
+        let etag = {
+            let _busy = Uploading::begin(&r);
+            self.put_object(&r, path, &key, size, mtime, on).await?
+        };
         // 传完再问一遍：大小对得上才算数（之后调用方才会删本地那一份）
         let head = r.s3.head(&key).await?.ok_or_else(|| anyhow!(tr!("传完以后对象存储里没有这个文件：{key}", key = key)))?;
         if head.size != size {
@@ -572,7 +601,10 @@ impl Core {
     /// 临时盘不够时回一句明说的错误，不去取
     pub async fn hold(&self, path: &Path) -> Result<Held> {
         let Some(r) = self.storage.0.clone() else { return Ok(Held::none()) };
-        let Some(s) = self.stored(path) else { return Ok(Held::none()) };
+        // 不在保存位置里的（拖进来的本机文件）不归对象存储管
+        if key_of(&self.paths, path).is_none() {
+            return Ok(Held::none());
+        }
         let take = |r: &Arc<Remote>| {
             let mut h = r.held.lock().unwrap();
             let u = h.entry(path.to_path_buf()).or_insert(Use { users: 0, last: Instant::now() });
@@ -582,6 +614,9 @@ impl Core {
         };
         // 先占住再看在不在：清理那一圈看到有人占着就不会删
         let held = take(&r);
+        // 还没传上去（刚下完、刚上传完，正在传）：本地那一份就是要用的，占着就行。
+        // 不占的话它一传完本地的就被删掉，正用着它的转换、导出（要起好几次 ffmpeg 的）做到一半会找不到文件
+        let Some(s) = self.stored(path) else { return Ok(held) };
         let lock = Storage::lock_of(&r, path);
         let _one = lock.lock().await;
         if tokio::fs::metadata(path).await.is_ok_and(|m| m.is_file() && m.len() == s.size) {
@@ -630,6 +665,30 @@ impl Core {
             bail!(tr!("取回来的大小不对（应该 {want} 字节，拿到 {got} 字节）", want = s.size, got = n));
         }
         Ok(())
+    }
+
+    /// 对象存储：刚下好的文件落在一个别的素材还用着的名字上时，给它换一个没人用的名字再入库，回新的路径。
+    /// 自己取名的地方都问过 `util::taken`，走不到这里；yt-dlp 的文件名是它自己定的，它只看盘上有没有同名的，
+    /// 而那条素材本地的一份早就传走删掉了——标题一样的第二条视频（不少网站的标题是「Video by 某某」）会写到同一个路径，
+    /// 不改名的话入库是更新原来那一行、再传是覆盖原来那个对象，第一条视频的内容就没了。
+    /// 记着的大小和这个文件一样的不动（同一个任务重下了一遍同一个文件）。本地卷什么都不做
+    pub(crate) async fn settle_name(&self, path: &Path) -> PathBuf {
+        let Some(s) = self.stored(path) else { return path.to_path_buf() };
+        let Ok(meta) = tokio::fs::metadata(path).await else { return path.to_path_buf() };
+        if !meta.is_file() || meta.len() == s.size {
+            return path.to_path_buf();
+        }
+        let to = crate::util::unique_path(path.to_path_buf());
+        match tokio::fs::rename(path, &to).await {
+            Ok(()) => {
+                tracing::info!("这个名字对象存储里已经有别的素材在用，新下的改名成 {}", to.display());
+                to
+            }
+            Err(e) => {
+                tracing::warn!("新下的文件和对象存储里的重名，改名没成（{e}）：{}", path.display());
+                path.to_path_buf()
+            }
+        }
     }
 
     /// 取回一条素材的文件（[`Core::hold`]）。素材不在了回一个空把手
@@ -717,8 +776,9 @@ impl Core {
                     _ => continue,
                 }
             }
-            // 封面留着当缓存（小）；别的只有对象存储里确实有才删
-            if p.starts_with(&self.paths.thumbs) || self.stored(&p).is_none() {
+            // 封面留着当缓存（小）；别的只有对象存储里确实有、而且就是这一份（一样大）才删
+            let Some(s) = self.stored(&p) else { continue };
+            if p.starts_with(&self.paths.thumbs) || !tokio::fs::metadata(&p).await.is_ok_and(|m| m.len() == s.size) {
                 continue;
             }
             if tokio::fs::remove_file(&p).await.is_ok() {
@@ -758,11 +818,12 @@ impl Core {
     /// 列不出来（连不上）就什么都不动
     pub async fn storage_reconcile(&self) -> Result<(usize, usize)> {
         let Some(r) = self.storage.0.clone() else { return Ok((0, 0)) };
+        // 先读库里记的，再去列桶：反过来的话，列的那几秒里刚传完、刚记进库的对象不在列出来的结果里，会被当成「桶里没有」去掉记录
+        let rows: Vec<(String, String, i64)> = self.lib.with_db(|db| Ok(db.prepare("SELECT path, key, size FROM server_objects")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.filter_map(|x| x.ok()).collect()))?;
         let mut have: HashMap<String, u64> = HashMap::new();
         for prefix in ["files/", "thumbs/"] {
             have.extend(r.s3.list(prefix).await?);
         }
-        let rows: Vec<(String, String, i64)> = self.lib.with_db(|db| Ok(db.prepare("SELECT path, key, size FROM server_objects")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.filter_map(|x| x.ok()).collect()))?;
         let (mut gone, mut cleaned) = (0, 0);
         for (path, key, size) in rows {
             let p = PathBuf::from(&path);
@@ -770,8 +831,9 @@ impl Core {
                 tracing::warn!("对象存储里没有 {key} 了（或者大小变了），去掉记录");
                 self.lib.with_db(|db| Ok(db.execute("DELETE FROM server_objects WHERE path = ?1", [&path])?))?;
                 gone += 1;
-            } else if !p.starts_with(&self.paths.thumbs) && p.is_file() && !r.held.lock().unwrap().contains_key(&p) {
-                // 对象存储里有、本地也有一份、没人记着在用：上次传完没来得及删，或者取回来以后进程被结束了
+            } else if !p.starts_with(&self.paths.thumbs) && std::fs::metadata(&p).is_ok_and(|m| m.is_file() && m.len() == size as u64) && !r.held.lock().unwrap().contains_key(&p) {
+                // 对象存储里有、本地也有一样大的一份、没人记着在用：上次传完没来得及删，或者取回来以后进程被结束了。
+                // 大小不一样的不删：那是另一份内容（还没传上去的新文件），删了就没了
                 if tokio::fs::remove_file(&p).await.is_ok() {
                     cleaned += 1;
                 }

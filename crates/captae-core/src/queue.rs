@@ -292,6 +292,15 @@ impl Core {
             state,
             storage,
         }));
+        if core.storage.is_remote() {
+            // 对象存储：取新文件名时，库里记着在对象存储里的路径也算有人用着（本地那一份传完就删了）
+            let weak = Arc::downgrade(&core.0);
+            let p = &core.paths;
+            core.storage.claim_names(
+                vec![p.movies.clone(), p.music.clone(), p.pictures.clone(), p.documents.clone()],
+                Arc::new(move |path: &Path| weak.upgrade().is_some_and(|i| i.lib.with_db(|db| Ok(crate::storage::in_object_store(db, path))).unwrap_or(false))),
+            );
+        }
         if o.restore {
             core.restore_queue();
             // 每日检查新版 yt-dlp：桌面端（macOS 目录版）和 Android 完整版（zipapp，updater::Flavor）。iOS 不许在 App 里更新代码，不跑
@@ -1155,6 +1164,18 @@ impl Core {
         if h.snapshot().rec.as_ref().is_some_and(|r| r.interrupted) {
             return self.recover_recording(&h, &ctx).await;
         }
+        // 对象存储：上次已经下完、入了库，停在往对象存储传的那一步（那时被暂停，或者服务器重启了）：
+        // 文件就是那条素材，把没传完的接着传就行。不这样的话直链、M3U8 会整个重新下一遍，素材库里多出一条「x (2).mp4」
+        if self.storage.is_remote() {
+            let snap = h.snapshot();
+            if let (true, Some(aid), Some(p)) = (snap.storing, snap.asset_id, snap.path.clone()) {
+                if self.lib.get(aid).ok().flatten().is_some_and(|a| a.path == p) && (p.is_file() || self.stored(&p).is_some()) {
+                    self.stash_for_job(&h, aid).await;
+                    self.finish_done(&h, &p, aid, None);
+                    return Ok(());
+                }
+            }
+        }
         // lnkd.in 这种要联网才拆得开的跳转：换成目标链接再往下走（FIXES 第 11 项）
         if let Some(t) = detect::unwrap_remote(&ctx.http, &h.snapshot().url).await {
             if let Some(d2) = detect::detect(&t) {
@@ -1630,6 +1651,8 @@ impl Core {
         }
 
         // ---- 3.5 核对、4. 入库 ----
+        // 对象存储：下载工具自己定的文件名可能落在别的素材还用着的名字上（storage/ 的 settle_name）
+        let path = self.settle_name(&path).await;
         let (asset_id, media) = self.check_and_ingest(&h, &ctx.tools, &path).await?;
 
         // ---- 5. 预设里下载之后的步骤 ----

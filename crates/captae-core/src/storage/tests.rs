@@ -373,3 +373,99 @@ async fn stash_later_reports_through_task_events() {
     assert!(done.is_ok() && states.last() == Some(&"ok"), "{states:?}");
     assert!(!p.exists() && f.objects.lock().unwrap().contains_key("files/Movies/later.mp4"));
 }
+
+/// 取新文件名：对象存储里已经有素材用着的名字也算「有人用」。
+/// 原来只看盘上：文件传完本地那份就删了，同名的第二个文件会写到同一个路径，入库是更新原来那一行、再传是覆盖原来那个对象，
+/// 第一条素材的内容和记录一起没了
+#[tokio::test]
+async fn names_in_the_bucket_count_as_taken() {
+    let (f, url) = fake().await;
+    let dir = tempfile::tempdir().unwrap();
+    let core = server(dir.path(), cfg(&url, false)).await;
+    let (id, p, _, first) = asset(&core, "same.mp4", 50_000, 1);
+    core.stash(id, None).await.unwrap();
+    assert!(!p.exists() && core.stored(&p).is_some());
+    assert!(crate::util::taken(&p), "盘上没有，但对象存储里有素材用着它");
+    let p2 = crate::util::unique_path(p.clone());
+    assert_eq!(p2, core.paths.movies.join("same (2).mp4"));
+    // 第二个传上去以后，第三个接着往后排
+    std::fs::write(&p2, b"second").unwrap();
+    let id2 = core.lib.add(&NewAsset { kind: "video".into(), title: "same".into(), path: p2.clone(), format: "MP4".into(), size: 6, ..Default::default() }).unwrap();
+    core.stash(id2, None).await.unwrap();
+    assert_eq!(crate::util::unique_path(p.clone()), core.paths.movies.join("same (3).mp4"));
+    assert_ne!(id, id2);
+    assert_eq!(f.objects.lock().unwrap().get("files/Movies/same.mp4"), Some(&first), "第一条的内容还是它自己的");
+    // 保存位置以外的、别的 Core 的目录：不归这里管
+    assert!(!crate::util::taken(Path::new("/nonexistent/same.mp4")));
+
+    // 下载工具自己定的名字落在别的素材用着的路径上（yt-dlp：它只看盘上有没有同名的）：入库前改名，原来那条不动
+    std::fs::write(&p, b"another video with the same title").unwrap();
+    let moved = core.settle_name(&p).await;
+    assert_eq!(moved, core.paths.movies.join("same (3).mp4"));
+    assert!(!p.exists() && moved.exists());
+    assert_eq!(core.stored(&p).map(|s| s.size), Some(50_000));
+    // 一样大的（同一个任务把同一个文件又下了一遍）不动
+    std::fs::write(&p, &first).unwrap();
+    assert_eq!(core.settle_name(&p).await, p);
+
+    // 这个 Core 关了以后登记自己失效：不再去问一个已经没有的库
+    drop(core);
+    assert!(!crate::util::taken(&core_gone(dir.path())));
+}
+
+fn core_gone(dir: &Path) -> PathBuf {
+    Paths::portable(dir).movies.join("never-there.mp4")
+}
+
+/// 传到一半被丢掉（任务被暂停、取消：那个 future 直接被丢）：「正在传」的计数要回来。
+/// 原来是前后两行 fetch_add / fetch_sub，后一行走不到，服务器从此一直算「在忙」
+#[tokio::test]
+async fn a_dropped_upload_gives_the_busy_count_back() {
+    let (f, url) = fake().await;
+    let dir = tempfile::tempdir().unwrap();
+    let core = server(dir.path(), cfg(&url, false)).await;
+    let (id, p, _, _) = asset(&core, "drop.mp4", 100_000, 5);
+    // 第一次失败以后要等很久才再试：这时把它丢掉
+    core.storage().set_retry(vec![Duration::from_secs(600)]);
+    f.fail_next("PUT", usize::MAX);
+    let c2 = core.clone();
+    let t = tokio::spawn(async move { c2.stash(id, None).await });
+    for _ in 0..200 {
+        if core.storage().uploading() == 1 && f.count("PUT") >= 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(core.storage().uploading(), 1, "正在传（等着重试）");
+    t.abort();
+    let _ = t.await;
+    assert_eq!(core.storage().uploading(), 0, "丢掉以后计数回来了");
+    assert!(p.exists(), "本地那一份没动");
+}
+
+/// 文件还没传上去就有人在用（刚下完、刚上传完就点了导出）：传完以后本地那一份先不删，等用的人放手、放够久了再清。
+/// 原来还没传上去的拿到的是空把手，一传完本地的就被删掉，做到一半的转换、导出找不到文件
+#[tokio::test]
+async fn a_file_in_use_survives_its_own_upload() {
+    let (_f, url) = fake().await;
+    let dir = tempfile::tempdir().unwrap();
+    let core = server(dir.path(), cfg(&url, false)).await;
+    let (id, p, _, bytes) = asset(&core, "busy.mp4", 80_000, 2);
+    core.storage().set_keep(Duration::from_millis(60));
+    let held = core.hold(&p).await.unwrap();
+    assert!(core.stash(id, None).await.unwrap());
+    assert!(core.stored(&p).is_some());
+    assert_eq!(std::fs::read(&p).unwrap(), bytes, "有人拿着：传完了本地那一份还在");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(core.storage_sweep().await, 0);
+    assert!(p.exists());
+    drop(held);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(core.storage_sweep().await, 1);
+    assert!(!p.exists() && core.lib.get(id).unwrap().unwrap().exists);
+
+    // 清理、对账只删和对象存储里那一份一样大的：同一个路径上另一份内容（还没传上去的）不删
+    std::fs::write(&p, b"not the stored one").unwrap();
+    assert_eq!(core.storage_reconcile().await.unwrap(), (0, 0));
+    assert!(p.exists(), "大小对不上的不是「上次没来得及清的副本」");
+}

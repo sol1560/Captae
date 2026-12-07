@@ -65,16 +65,18 @@ pub fn clean_name(raw: &str) -> String {
 }
 
 /// 保存位置里没人用的名字：`a.mp4`、`a (2).mp4`、`a (3).mp4`……
+/// 「有人用」连对象存储里的也算（`captae_core::util::taken`）：文件转存以后本地那份删了，盘上看不出这个名字还有素材在用
 fn free_name(dir: &Path, name: &str) -> PathBuf {
+    use captae_core::util::taken;
     let p = dir.join(name);
-    if !p.exists() {
+    if !taken(&p) {
         return p;
     }
     let (stem, ext) = match name.rsplit_once('.') {
         Some((a, b)) if !a.is_empty() => (a.to_string(), format!(".{b}")),
         _ => (name.to_string(), String::new()),
     };
-    (2..).map(|i| dir.join(format!("{stem} ({i}){ext}"))).find(|p| !p.exists()).expect("总有没人用的名字")
+    (2..).map(|i| dir.join(format!("{stem} ({i}){ext}"))).find(|p| !taken(p)).expect("总有没人用的名字")
 }
 
 /// 收到一半的文件：占着的额度和盘上的半成品。丢掉它（传完挪走以后、出错、请求断了）就把两样都放掉

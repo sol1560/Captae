@@ -172,6 +172,10 @@ pub struct Auth {
     cfg: Arc<Config>,
     pub limiter: Limiter,
     inner: Mutex<Inner>,
+    /// 恢复码、访问密码这两个要算 argon2 的入口一次只验一个：「看锁没锁 → 验 → 记失败」中间不许别的请求插进来。
+    /// 不然同时到的一批请求都能过「看锁没锁」那一步（失败要验完才记），限速对并发不成立，
+    /// 而且每个请求各占 19 MiB，不登录就能把小内存的容器顶爆
+    verify_gate: Mutex<()>,
 }
 
 fn now() -> i64 {
@@ -263,6 +267,7 @@ impl Auth {
                 grants: HashMap::new(),
                 denied: HashMap::new(),
             }),
+            verify_gate: Mutex::new(()),
         };
         if let Some(r) = a.cfg.reset_login {
             a.reset(r)?;
@@ -698,6 +703,7 @@ impl Auth {
 
     /// 用恢复码登录：每个只能用一次
     pub fn recovery_login(&self, code: &str, ip: IpAddr, agent: &str, secure: bool) -> Res<String> {
+        let _one = self.verify_gate.lock().unwrap_or_else(|e| e.into_inner());
         self.limiter.check(Gate::Recovery, ip).map_err(Deny::locked)?;
         let code = normalize_code(code);
         let rows: Vec<(i64, String)> = self.db(|db| {
@@ -763,6 +769,7 @@ impl Auth {
     /// 登录着的主人改访问密码（还没设过的就是设一个）。设过的要先给对原来的
     pub fn password_change(&self, old: Option<&str>, new: &str, ip: IpAddr) -> Res<()> {
         self.check_new_password(new)?;
+        let _one = self.verify_gate.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(stored) = self.kv("password") {
             self.limiter.check(Gate::Password, ip).map_err(Deny::locked)?;
             if !verify_secret(old.unwrap_or(""), &stored) {
@@ -779,6 +786,7 @@ impl Auth {
         if !self.cfg.allow_password {
             return Err(Deny::new(404, "NO_PASSWORD", tr!("这台服务器没有打开访问密码")));
         }
+        let _one = self.verify_gate.lock().unwrap_or_else(|e| e.into_inner());
         self.limiter.check(Gate::Password, ip).map_err(Deny::locked)?;
         // 没设过密码时也照样算一次，花的时间一样
         let stored = self.kv("password");
