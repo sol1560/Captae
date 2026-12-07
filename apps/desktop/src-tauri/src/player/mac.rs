@@ -745,14 +745,13 @@ impl Engine {
         let v = self.view.load(Ordering::SeqCst);
         if !v.is_null() {
             // 标记见 native.m 的 cap_player_set_rect：1 钉满，2 等窗口变了大小再钉，4 钉着时不把窗口底色换成黑的
+            #[cfg_attr(not(debug_assertions), allow(unused_mut))]
             let mut flags = (fill as c_int) | ((wait as c_int) << 1) | ((keep_bg as c_int) << 2);
             // 调试版的测试开关 CAPTAE_TEST_PLAYER_KEEP_BG：量位置同步时窗口底色是洋红，钉着时也留着（不然露出来的是黑的，数不出来）
             #[cfg(debug_assertions)]
             if std::env::var_os("CAPTAE_TEST_PLAYER_KEEP_BG").is_some() {
                 flags |= 4;
             }
-            #[cfg(not(debug_assertions))]
-            let flags = flags;
             unsafe { cap_player_set_rect(v, x, y, w, h, vh, flags) };
         }
     }

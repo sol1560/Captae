@@ -23,6 +23,8 @@ pub fn init(app: &AppHandle, core: &Core) {
     let on_change = std::sync::Arc::new(move || {
         let _ = h.emit("captae://event", json!({"type": "remote"}));
     });
+    // 正式版里下面那段不编译，opts 不会再改
+    #[cfg_attr(not(debug_assertions), allow(unused_mut))]
     let mut opts = Opts { name: computer_name(), on_change: Some(on_change), bind: None, bonjour: true };
     // 开发调试：只听 127.0.0.1、不广播 Bonjour（实测时不弹防火墙和「本地网络」的询问，局域网上也看不到测试版；正式版不包含）
     #[cfg(debug_assertions)]

@@ -331,11 +331,17 @@ for bin in "$main" "$C/MacOS/captae"; do
   if [[ -n "$hits" ]]; then fail "$(basename "$bin") 里有调试钩子：$hits"; else pass "$(basename "$bin") 里没有 CAPTAE_TEST_、login-test.json、clip-test.json、eval.js"; fi
 done
 # Rust 默认把源码路径写进程序（依赖在 ~/.cargo/registry/src/ 下），带着打包人的用户名。只数不打印，免得把用户名印出来。
-# aria2c、libmpv 也是在打包这台电脑上编的（scripts/fetch-sidecars.sh），一起查
+# aria2c、libmpv 也是在打包这台电脑上编的（scripts/fetch-sidecars.sh），一起查。
+# /Users/runner/ 不算：那是 GitHub 构建机上的固定账号，不是打包人。搜画面用的 ONNX Runtime 是别人预编译好再链进来的静态库
+# （ort 从 cdn.pyke.io 取，在 GitHub 的 macOS 机器上编的），里面带着六百多处 /Users/runner/work/ort-artifacts/…，这边编译时去不掉。数出来写在通过的那一行里
 for bin in "$main" "$C/MacOS/captae" "$C/MacOS/aria2c" "$C/Frameworks/libmpv.2.dylib"; do
   [[ -f "$bin" ]] || continue
-  n="$(strings -a "$bin" | grep -E '/Users/[^/[:space:]]+/' | grep -c -v '/Users/Shared/' || true)"
-  if [[ "${n:-0}" == 0 ]]; then pass "$(basename "$bin") 里没有本机主目录的路径"; else fail "$(basename "$bin") 里有 $n 处本机主目录的路径（里面有用户名）：用 scripts/build-release.sh 打包，编译时会去掉"; fi
+  paths="$(strings -a "$bin" | grep -E '/Users/[^/[:space:]]+/' | grep -v '/Users/Shared/' || true)"
+  ci="$(grep -c '/Users/runner/' <<<"$paths" || true)"
+  n="$(grep -v '/Users/runner/' <<<"$paths" | grep -c -E '/Users/[^/[:space:]]+/' || true)"
+  note=""
+  [[ "${ci:-0}" != 0 ]] && note="（另有 ${ci} 处 /Users/runner/…，是预编译的库带的 GitHub 构建机路径，不是打包人的）"
+  if [[ "${n:-0}" == 0 ]]; then pass "$(basename "$bin") 里没有本机主目录的路径${note}"; else fail "$(basename "$bin") 里有 $n 处本机主目录的路径（里面有用户名）：用 scripts/build-release.sh 打包，编译时会去掉"; fi
 done
 
 # 硬引用的 libc++ 符号不能比最低系统新（对照表 scripts/libcxx-availability.txt，里面写了为什么要查、出处、只列了哪几类）。

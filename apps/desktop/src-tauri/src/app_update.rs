@@ -409,6 +409,8 @@ pub fn init(app: &AppHandle, data: &Path) {
 
 /// 打开 1 分钟后查一次，之后每 10 分钟看一眼离上次检查满没满 24 小时（电脑睡眠醒来也能赶上）
 async fn daily(app: AppHandle) {
+    // 正式版里下面那段不编译，first 不会再改
+    #[cfg_attr(not(debug_assertions), allow(unused_mut))]
     let mut first = Duration::from_secs(60);
     // 调试版：实测时把第一次检查提前（秒）
     #[cfg(debug_assertions)]
