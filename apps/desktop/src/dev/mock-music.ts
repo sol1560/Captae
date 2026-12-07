@@ -137,7 +137,7 @@ function seed(ctx: MockCtx) {
   const run: TaskStatus[] = [];
   if (PACKS === "installing") run.push({ id: 900, kind: "setup", title: "语音转文字", pct: 46, st: "run", note: "正在下载「均衡」模型", eta: 70 });
   if (PACKS === "more") {
-    run.push({ id: 911, kind: "music_pack", pack: "align", title: "更准的对时间", pct: 28, st: "run", note: "正在下载模型 · 0.6 / 2.2 GB", eta: 260 });
+    run.push({ id: 911, kind: "music_pack", pack: "align", title: "更准的对时间", pct: 28, st: "run", note: "正在下载模型 · 0.6 / 2.1 GB", eta: 260 });
   }
   for (const t of run) {
     ctx.state.tasks.set(t.id, t);
@@ -212,8 +212,8 @@ function lyricsOf(id: number): MusicLyrics {
 }
 
 const whisperOk = () => PACKS === "whisper" || PACKS === "more" || PACKS === "all";
-/** 「更准的对时间」：没装时是要下载多大，装了是占多大（S3 量的，M3 以后以它量的为准） */
-const ALIGN_BYTES = () => (PACKS === "all" ? 3.4e9 : 2.2e9);
+/** 「更准的对时间」：没装时是要下载多大，装了是占多大（M3 实测：下载约 2.10 GB、装好占约 2.83 GB） */
+const ALIGN_BYTES = () => (PACKS === "all" ? 2.83e9 : 2.1e9);
 
 async function prepare(id: number, ctx: MockCtx): Promise<MusicPrep> {
   seed(ctx);

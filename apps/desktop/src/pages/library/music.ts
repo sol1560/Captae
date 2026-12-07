@@ -113,8 +113,9 @@ export function trimText(x: MusicTrim): string {
 
 /* ---------------- 更准的对时间（人声分离 + 精确对齐，一个组件；M3 加的 deps_status 键 musicAlign、命令 music_pack_install / remove） ---------------- */
 
-/** S3 量的：要下载约 2.2 GB（wheel 0.3 GB + 两个模型 1.9 GB），装好占约 3.4 GB。deps_status 给了 bytes 就以它为准（M3 量的） */
-const ALIGN_DOWNLOAD = 2.2e9;
+/** M3 实测：要下载约 2.1 GB（依赖挑过以后 wheel 0.17 GB + 两个模型 1.9 GB），装好占约 2.8 GB。
+ *  平时用 deps_status 的 musicAlign.bytes（没装时是要下载多大、装了是占多大）；它没给时才用这个数 */
+const ALIGN_DOWNLOAD = 2.1e9;
 export const alignSize = (bytes?: number) => approx(bytes || ALIGN_DOWNLOAD);
 
 /** 「更准的对时间」装没装、在不在下载。supported：后端认不认这个组件（deps_status 里有 musicAlign 这个键；M3 合进来以前没有，界面上不出这一行） */

@@ -458,8 +458,8 @@ export type MusicLyrics = {
   subs?: { lang: string; name: string }[];
 };
 
-/** 一个组件装没装（music_prepare 带回来；大小看 deps_status：语音识别照旧、更准的对时间是 M3 加的 musicAlign） */
-export type MusicPack = { key: MusicPackKey; ok: boolean };
+/** 一个组件装没装（music_prepare 带回来；M3 以后带 bytes：没装时是要下载多大、装了是占多大。界面上的大小看 deps_status 的 musicAlign，跟着装、删实时变） */
+export type MusicPack = { key: MusicPackKey; ok: boolean; bytes?: number };
 
 /** 加过了（asset_cache 的 music）：在「音乐」里被删掉了就当没加过，后端不返回 */
 export type MusicAdded = {

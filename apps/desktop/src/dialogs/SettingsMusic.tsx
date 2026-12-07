@@ -124,7 +124,7 @@ function WhisperRow() {
   );
 }
 
-/** 更准的对时间：人声分离 + 精确对齐（S3：主要让中文歌更准）。下载约 2.2 GB、装好占约 3.4 GB（deps_status 的 bytes 以 M3 量的为准） */
+/** 更准的对时间：人声分离 + 精确对齐（S3：主要让中文歌更准）。大小用 deps_status 的 bytes（M3 实测：下载约 2.1 GB、装好占约 2.8 GB） */
 function AlignRow() {
   const align = useAlignPack();
   const task = align.task;

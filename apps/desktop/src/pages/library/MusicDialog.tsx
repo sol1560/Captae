@@ -93,8 +93,6 @@ function Flow({ a, open, n }: { a: Asset; open: boolean; n: number }) {
     setPrep(null);
     setDone(null);
     setErr("");
-    // 这一条正在加（点过「在后台继续」又打开、AI 助手发起的）：直接看步骤
-    const running = op?.st === "run" ? (task?.step?.[1] ?? 4) : 0;
     // 语音识别装没装（素材库页平时不查）和认歌一起问；默认选哪种歌词要看它，等两样都回来再定。查外部工具失败不挡认歌
     Promise.all([invoke<MusicPrep>("music_prepare", { id: a.id }), loadDeps().catch(() => undefined)])
       .then(([p]) => {
@@ -111,6 +109,8 @@ function Flow({ a, open, n }: { a: Asset; open: boolean; n: number }) {
         setPeek(false);
         setEditing(false);
         setMore(false);
+        // 这一条正在加（点过「在后台继续」又打开、AI 助手或插件发起的）：直接看步骤。等准备好了再看一次，打开以后才开始的任务也算
+        const running = runningSteps(a.id);
         if (running) {
           setNames([t("准备音频"), ...(running > 3 ? [t("对歌词时间")] : []), t("写入歌曲信息"), t("加进「音乐」")]);
           setStep("adding");
@@ -499,6 +499,18 @@ function StepHeight({ k, children }: { k: string; children: ReactNode }) {
       <div ref={inner}>{children}</div>
     </div>
   );
+}
+
+/** 这条素材有没有正在跑的加入任务（这个页面发起的，或者别处发起的）：有就回它一共几步（还不知道时当 4 步），没有回 0。在回调里读，不用等下一次渲染 */
+function runningSteps(id: number): number {
+  const st = getState();
+  const own = getOp(id, "music");
+  const ext = Object.values(st.tasks)
+    .filter((x) => x.st === "run" && x.kind === "music" && x.assetId === id)
+    .sort((x, y) => y.id - x.id)[0];
+  const t = own?.st === "run" && own.task != null ? st.tasks[own.task] : ext;
+  if (own?.st !== "run" && !ext) return 0;
+  return t?.step?.[1] ?? 4;
 }
 
 /** 语音识别现在能不能用（和 lib/whisper.ts 的 useWhisper 同一个判断，这里在回调里读，不用等下一次渲染） */
