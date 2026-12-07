@@ -880,8 +880,10 @@ function Adding({ names, pct, at, eta, note, perm }: { names: string[]; pct: num
         label,
         s: (i < k ? "done" : i === k ? "now" : "todo") as "done" | "now" | "todo",
         fresh: seen.current.has(i),
-        sub: i === k && note ? note : undefined,
-        trail: i === k ? <span className="num am-trail">{perm ? t("等你在系统窗口里点「好」") : etaText(eta) || `${Math.round(pct)}%`}</span> : undefined,
+        // 核心库换步时把步骤名也放进 note（Reporter::step），和这一行的名字一样时不再写一遍
+        sub: i === k && note && note !== label ? note : undefined,
+        // 百分比是整个任务的；刚换步、后端还没报新进度时是 0，不写（进行中的那一步有呼吸点）
+        trail: i === k ? <span className="num am-trail">{perm ? t("等你在系统窗口里点「好」") : etaText(eta) || (pct > 0 ? `${Math.round(pct)}%` : "")}</span> : undefined,
       })),
     [names, k, note, perm, eta, pct],
   );
