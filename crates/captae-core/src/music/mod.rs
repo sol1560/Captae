@@ -533,6 +533,34 @@ fn ttml_path(asset: &Path, fallback: &Path) -> PathBuf {
     }
 }
 
+/// 正在准备的输出文件名。两条加入任务同时进行、歌名一样时（同一首歌的两个来源，一个视频版一个音频版）不取到同一个文件名：
+/// 取名到 ffmpeg 真的把文件建出来之间有一小会儿，光看盘上有没有会两边都取到「歌手 - 歌名.m4a」、写同一个文件
+static BUSY_OUT: std::sync::Mutex<std::collections::BTreeSet<PathBuf>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+
+/// 占着的一个输出文件名，丢掉时放开
+struct OutName(PathBuf);
+
+impl Drop for OutName {
+    fn drop(&mut self) {
+        BUSY_OUT.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.0);
+    }
+}
+
+/// `p` 没人用（盘上没有、也没有别的加入任务占着）就是它，不然加 " (2)"、" (3)"
+fn reserve_out(p: PathBuf) -> OutName {
+    let mut g = BUSY_OUT.lock().unwrap_or_else(|e| e.into_inner());
+    let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let ext = p.extension().map(|s| format!(".{}", s.to_string_lossy())).unwrap_or_default();
+    let mut c = p.clone();
+    let mut n = 2;
+    while crate::util::taken(&c) || g.contains(&c) {
+        c = p.with_file_name(format!("{stem} ({n}){ext}"));
+        n += 1;
+    }
+    g.insert(c.clone());
+    OutName(c)
+}
+
 /// 加入时要在本机对什么（M3）
 #[derive(Debug, Clone, PartialEq)]
 enum Todo {
@@ -630,7 +658,8 @@ pub async fn add(core: &Core, host: &Arc<dyn MusicHost>, asset_id: i64, opts: Mu
     std::fs::create_dir_all(&dir).with_context(|| tr!("建不了文件夹：{path}", path = dir.display()))?;
     let artist = if meta.artist.trim().is_empty() { String::new() } else { format!("{} - ", meta.artist.trim()) };
     let name = crate::util::safe_name(&format!("{artist}{}", meta.title.trim()));
-    let out = crate::util::unique_path(dir.join(format!("{name}.{}", if video { "m4v" } else { "m4a" })));
+    let out_name = reserve_out(dir.join(format!("{name}.{}", if video { "m4v" } else { "m4a" })));
+    let out = out_name.0.clone();
     rep.step(1, n, tr!("准备音频"));
     let span = 1.0 / n as f64;
     if video {
@@ -724,6 +753,8 @@ pub async fn add(core: &Core, host: &Arc<dyn MusicHost>, asset_id: i64, opts: Mu
     let timing = ly.as_ref().map(|l| l.timing).unwrap_or_default();
     let (h, core2, out2, asset_path, meta2, form2) = (host.clone(), core.clone(), out.clone(), a.path.clone(), meta.clone(), form.clone());
     let fin = tokio::spawn(async move {
+        // 文件名占到这一步做完
+        let _out_name = out_name;
         let (pid, path, via_folder) = match h.add(out2.clone(), PLAYLIST.to_string(), video).await {
             Ok(r) => {
                 // 「音乐」没说文件在哪：可能就是直接用我们这份，留着（不确定的时候不删）

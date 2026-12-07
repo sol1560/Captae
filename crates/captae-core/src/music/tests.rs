@@ -843,3 +843,25 @@ async fn add_uses_what_the_dialog_showed_even_when_it_is_old() {
     assert_eq!((done.title.as_str(), done.lyrics_timing, done.trimmed), ("晴天", Timing::Syllable, Some([4.5, 35.5])));
     assert_eq!(*fake.shazam_calls.lock().unwrap(), 0, "没有重新认歌");
 }
+
+/// 同时加两条歌名一样的（同一首歌的两个来源）：各写各的文件，不抢同一个文件名
+#[tokio::test]
+async fn two_adds_of_the_same_song_get_two_files() {
+    let d = tempfile::tempdir().unwrap();
+    let Some(src) = song_file(d.path(), false) else { return eprintln!("skip: 没有 ffmpeg") };
+    std::fs::create_dir_all(d.path().join("b")).unwrap();
+    let src2 = song_file(&d.path().join("b"), false).unwrap();
+    let core = core(&d.path().join("home")).await;
+    let (id1, id2) = (put(&core, &src, &prepared(By::Shazam, Some(5.0), false, None)), put(&core, &src2, &prepared(By::Shazam, Some(5.0), false, None)));
+    let (f1, f2) = (Arc::new(Fake::default()), Arc::new(Fake::default()));
+    let opts = || MusicAddOpts { lyrics: LyricsChoice { use_: "none".into(), ..Default::default() }, ..Default::default() };
+    let (a, b) = tokio::join!(run(&core, f1.clone(), id1, opts()), run(&core, f2.clone(), id2, opts()));
+    let (pa, pb) = (a.unwrap().path.unwrap(), b.unwrap().path.unwrap());
+    assert_ne!(pa, pb);
+    assert!(pa.exists() && pb.exists());
+    let mut names: Vec<String> = [&pa, &pb].iter().map(|p| p.file_name().unwrap().to_string_lossy().to_string()).collect();
+    names.sort();
+    assert_eq!(names, ["周杰伦 - 晴天 (2).m4a", "周杰伦 - 晴天.m4a"]);
+    // 做完以后名字放开了：占着的表是空的
+    assert!(BUSY_OUT.lock().unwrap().iter().all(|p| !p.starts_with(d.path())));
+}

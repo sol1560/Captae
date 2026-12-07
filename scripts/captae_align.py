@@ -177,12 +177,20 @@ def similar(a, b, lang):
     return 0
 
 
+# dp_align 的两张表最多多少格（约二十分钟的歌：四千个字对四千个识别出来的字）
+DP_MAX_CELLS = 16_000_000
+
+
 def dp_align(L, A, lang, free_ends=False):
     """对齐两个单位序列（L 歌词，A 识别结果），返回 L 每个单位对上的 A 下标（没对上为 None）。
     free_ends：A 开头结尾多出来的不扣分（逐行细化时窗口里会带上前后行的字）"""
     n, m = len(L), len(A)
     if n == 0 or m == 0:
         return [None] * n
+    # 下面两张表各有 n×m 格。一首歌是几百乘几百；一小时的现场配上几千行歌词是上亿格，要占几个 GB、算很久。
+    # 太大的不做，明说（调用方照「没对成」处理：歌词只放文字，或者照外面给的逐行时间）
+    if n * m > DP_MAX_CELLS:
+        raise Fail(f"这段声音和歌词太长了，没法在本机对时间（{n} × {m}）", "TOO_LONG")
     MATCH, SIM, MIS, GAP = 2, 1, -1, -1
     score = [[0] * (m + 1) for _ in range(n + 1)]
     back = [[0] * (m + 1) for _ in range(n + 1)]  # 0 对角 1 上（L 跳过）2 左（A 跳过）

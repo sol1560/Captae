@@ -143,23 +143,44 @@ async fn search_in(http: &reqwest::Client, term: &str, country: &str) -> Result<
 /// 按编号查（按 [`countries`] 的顺序，查到为止）；是后面的地区查到的，设法换成第一个地区的同一首（[`prefer_first`]）
 pub async fn lookup(http: &reqwest::Client, id: &str) -> Result<Option<ItTrack>> {
     let cs = countries();
+    // 一个地区没查成（那个地区的接口一时出错、被限流）不耽误后面的地区；都没查到、其中有出错的才算这次没查成
+    let mut failed = None;
     for (i, c) in cs.iter().enumerate() {
-        if let Some(t) = lookup_in(http, &[id.to_string()], c).await?.into_iter().find(|t| t.id == id) {
-            return Ok(Some(prefer_first(http, t, &cs[..=i], true).await));
+        match lookup_in(http, &[id.to_string()], c).await {
+            Ok(v) => {
+                if let Some(t) = v.into_iter().find(|t| t.id == id) {
+                    return Ok(Some(prefer_first(http, t, &cs[..=i], true).await));
+                }
+            }
+            Err(e) => {
+                tracing::info!("iTunes 在 {c} 区查 {id} 没成：{e:#}");
+                failed = Some(e);
+            }
         }
     }
-    Ok(None)
+    match failed {
+        Some(e) => Err(e),
+        None => Ok(None),
+    }
 }
 
 /// 按「歌手 歌名」搜（按 [`countries`] 的顺序，搜到为止）。回搜到的和是第几个地区搜到的。iTunes 的搜索对中国区一律回空，中文界面实际上从台湾区开始
 pub async fn search(http: &reqwest::Client, term: &str) -> Result<(Vec<ItTrack>, usize)> {
+    let mut failed = None;
     for (i, c) in countries().iter().enumerate() {
-        let list = search_in(http, term, c).await?;
-        if !list.is_empty() {
-            return Ok((list, i));
+        match search_in(http, term, c).await {
+            Ok(list) if !list.is_empty() => return Ok((list, i)),
+            Ok(_) => {}
+            Err(e) => {
+                tracing::info!("iTunes 在 {c} 区搜「{term}」没成：{e:#}");
+                failed = Some(e);
+            }
         }
     }
-    Ok((vec![], 0))
+    match failed {
+        Some(e) => Err(e),
+        None => Ok((vec![], 0)),
+    }
 }
 
 /// 两首的时长差 2 秒以内（同一个录音在不同地区的发行）
@@ -205,7 +226,11 @@ async fn prefer_first(http: &reqwest::Client, t: ItTrack, tried: &[String], same
                 for id in &ids {
                     if let Some(x) = v.iter().find(|x| &x.id == id && same_dur(x, &t)) {
                         tracing::info!("iTunes：{} 区的「{}」换成 {first} 区的「{}」（{}）", tried[tried.len() - 1], t.meta.title, x.meta.title, x.id);
-                        return x.clone();
+                        // 名字、专辑用这个地区的写法；时长留着原来那一首的：Shazam 认出来的、时间对应照着画的是那一首，
+                        // 两个发行的时长能差到 2 秒，拿这一首的去算「歌到哪结束」会把结尾多剪掉一截
+                        let mut x = x.clone();
+                        x.dur = t.dur.or(x.dur);
+                        return x;
                     }
                 }
             }
