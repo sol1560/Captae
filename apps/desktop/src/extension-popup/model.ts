@@ -90,6 +90,8 @@ export type State = {
   localUsable?: boolean;
   /** 上一次连服务器的结果，只说一次：连上了 / 主人点了「不允许」 / 等了十分钟没等到 */
   note?: { kind: "connected" | "denied" | "expired"; host: string } | null;
+  /** server 是后台记着的那一份：服务器一时没回话，后台还在等。面板先照它画，再发 server-state 要等到的那一份（extension/background.js 的 serverState） */
+  srvWait?: boolean;
 };
 /** 素材库里有没有（宿主的 check） */
 export type Check = { found: boolean; assetId?: number; title?: string; where?: string; dur?: string; kind?: string; /** 查的是我的服务器的素材库 */ srv?: boolean };

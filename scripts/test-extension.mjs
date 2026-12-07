@@ -257,8 +257,15 @@ test('剩余空间的写法、服务器上的任务编号', () => {
   assert.equal(server.isSrvJob(undefined), false);
 });
 
-/** 假的 chrome.storage 和一台假的服务器（fetch）：把连接的全过程走一遍 */
-function fakeBrowser(handler) {
+/** 假的保险箱（真的是插件自己这个源的 IndexedDB，lib/vault.js）：服务器的地址和令牌放这里 */
+function fakeVault(init = {}) {
+  const data = { ...init };
+  return { data, get: async k => data[k], set: async (k, v) => { data[k] = structuredClone(v); }, remove: async k => { delete data[k]; } };
+}
+
+/** 假的 chrome.storage、假的保险箱和一台假的服务器（fetch）：把连接的全过程走一遍。
+ *  keep：接着用上一个假浏览器的存储（后台服务进程被浏览器停掉再醒来：storage 和保险箱里的还在，内存里的没了） */
+function fakeBrowser(handler, keep) {
   const mk = () => {
     const data = {};
     return {
@@ -268,7 +275,7 @@ function fakeBrowser(handler) {
       remove: async k => { for (const x of [].concat(k)) delete data[x]; },
     };
   };
-  const local = mk(), session = mk(), tabs = [], calls = [];
+  const local = keep ? keep.local : mk(), session = keep ? keep.session : mk(), vault = keep ? keep.vault : fakeVault(), tabs = [], calls = [];
   globalThis.chrome = { storage: { local, session }, tabs: { create: async t => { tabs.push(t); return t; } } };
   globalThis.fetch = async (url, init = {}) => {
     const u = new URL(url);
@@ -278,7 +285,7 @@ function fakeBrowser(handler) {
     if (!r) throw new TypeError('fetch failed');
     return { ok: r.status >= 200 && r.status < 300, status: r.status, url: r.url || String(url), json: async () => r.body };
   };
-  return { local, session, tabs, calls };
+  return { local, session, vault, tabs, calls };
 }
 
 test('连接的全过程：核对地址 → 配对码 → 打开批准页 → 取到令牌；令牌只在请求头里，不进网址', async t => {
@@ -294,7 +301,7 @@ test('连接的全过程：核对地址 → 配对码 → 打开批准页 → �
     if (req.path === '/ext/v1/job') return { status: 200, body: { ok: true } };
     return { status: 404, body: 'NOT_FOUND' };
   });
-  const srv = server.createServer({ browser: () => 'chrome', version: '1.0.0', changed: () => changed++ });
+  const srv = server.createServer({ browser: () => 'chrome', version: '1.0.0', changed: () => changed++, vault: b.vault });
   assert.deepEqual(await srv.status(), { st: 'none' });
 
   const p = await srv.begin('captae.example.com');
@@ -319,15 +326,18 @@ test('连接的全过程：核对地址 → 配对码 → 打开批准页 → �
   t.mock.timers.tick(2000);
   await new Promise(r => setImmediate(r));
   assert.equal((await srv.status()).st, 'pending');
-  assert.equal(b.local.data.server, undefined);
-  // 主人点了「允许」：下一次就取到，存进 storage.local，去向换成服务器
+  assert.equal(b.vault.data.server, undefined);
+  // 主人点了「允许」：下一次就取到，存进保险箱，去向换成服务器
   granted = true;
   t.mock.timers.tick(2000);
   await new Promise(r => setImmediate(r));
   await new Promise(r => setImmediate(r));
-  assert.equal(b.local.data.server.token, TOKEN);
+  assert.equal(b.vault.data.server.token, TOKEN);
   assert.equal(b.local.data.dest, 'server');
   assert.equal(b.session.data.srvPending, undefined);
+  // 地址和令牌不放在网页部件直接读得到、写得进去的 storage.local 里；会话存储里也没有令牌
+  assert.equal(b.local.data.server, undefined);
+  assert.ok(!JSON.stringify(b.local.data).includes(TOKEN) && !JSON.stringify(b.session.data).includes(TOKEN));
   assert.deepEqual(await srv.takeNote().then(n => n && n.kind), 'connected');
   assert.equal(await srv.takeNote(), null, '只说一次');
   assert.ok(changed > 0);
@@ -356,9 +366,12 @@ test('连接的全过程：核对地址 → 配对码 → 打开批准页 → �
     if (c.path === '/ext/v1/token' || c.path === '/auth/state') assert.equal(c.headers.Authorization, undefined, c.path);
   }
 
-  // 断开：令牌从浏览器里删掉
+  // 断开：令牌从浏览器里删掉，记着的状态也不留
   await srv.forget();
+  assert.equal(b.vault.data.server, undefined);
   assert.equal(b.local.data.server, undefined);
+  assert.equal(b.local.data.dest, undefined);
+  assert.equal(b.session.data.srvLast, undefined);
   assert.deepEqual(await srv.status(), { st: 'none' });
 });
 
@@ -371,7 +384,7 @@ test('连接没成的几种：地址上不是 Captae、还没有主人、主人�
     if (req.path === '/ext/v1/me') return revoked ? { status: 401, body: 'x' } : { status: 200, body: { server: { free: 1e9 } } };
     return { status: 404, body: null };
   });
-  const srv = server.createServer({ browser: () => 'edge', version: '1.0.0', changed: () => {} });
+  const srv = server.createServer({ browser: () => 'edge', version: '1.0.0', changed: () => {}, vault: b.vault });
   const flush = async () => { for (let i = 0; i < 4; i++) await new Promise(r => setImmediate(r)); };
   await assert.rejects(srv.begin('captae.example.com'), { code: 'SRV_NOT_FOUND' });
   mode = 'down';
@@ -389,7 +402,7 @@ test('连接没成的几种：地址上不是 Captae、还没有主人、主人�
   t.mock.timers.tick(2000);
   await flush();
   assert.equal(b.session.data.srvPending, undefined);
-  assert.equal(b.local.data.server, undefined);
+  assert.equal(b.vault.data.server, undefined);
   assert.equal((await srv.takeNote()).kind, 'denied');
 
   // 等过了 10 分钟：作废，之后主人再点「允许」也不来取了
@@ -406,7 +419,7 @@ test('连接没成的几种：地址上不是 Captae、还没有主人、主人�
   t.mock.timers.tick(6000);
   await flush();
   assert.equal(b.calls.length, n, '过期以后不再问');
-  assert.equal(b.local.data.server, undefined);
+  assert.equal(b.vault.data.server, undefined);
   assert.ok(n >= before);
 
   // 点了「取消」：不再等
@@ -415,14 +428,14 @@ test('连接没成的几种：地址上不是 Captae、还没有主人、主人�
   await srv.cancel();
   t.mock.timers.tick(4000);
   await flush();
-  assert.equal(b.local.data.server, undefined);
+  assert.equal(b.vault.data.server, undefined);
 
   // 连上以后服务器上撤销了：状态是 revoked，下载的请求说清楚
   await srv.begin('captae.example.com');
   await srv.openApprove();
   t.mock.timers.tick(2000);
   await flush();
-  assert.equal(b.local.data.server.token, 'cpd_x');
+  assert.equal(b.vault.data.server.token, 'cpd_x');
   assert.equal((await srv.status(true)).st, 'ok');
   revoked = true;
   assert.equal((await srv.status(true)).st, 'revoked');
@@ -444,4 +457,289 @@ test('连接没成的几种：地址上不是 Captae、还没有主人、主人�
   globalThis.fetch = async () => { throw new TypeError('fetch failed'); };
   await assert.rejects(srv.jobs([server.SRV_BASE + 1]), { code: 'SRV_OFFLINE' });
   assert.equal((await srv.status()).st, 'offline', '下载没发成以后不用再问就知道连不上了');
+});
+
+/* ---------------- 1.0 发版前审查，插件连服务器的几处（work/1.0/rc/fix/EXT.md 第 2、3、4、6 条） ---------------- */
+
+const settingsLib = await import('../extension/lib/settings.js');
+const vaultLib = await import('../extension/lib/vault.js');
+
+/** 一台已经配对好的假服务器：地址和令牌直接放进假保险箱（不走一遍配对） */
+const PAIRED = { url: 'https://captae.example.com', host: 'captae.example.com', token: 'cpd_' + 'c'.repeat(64), id: 'dev1', at: 1 };
+const paired = b => { b.vault.data.server = structuredClone(PAIRED); b.vault.data.serverMoved = 1; return b; };
+const serverOf = (b, changed = () => {}) => server.createServer({ browser: () => 'chrome', version: '1.0.0', changed, vault: b.vault });
+const VIDEO = { url: 'https://example.com/v.mp4' };
+
+test('哪些状态码算「服务器不在」：反向代理、Cloudflare Tunnel 回的 502 / 503 / 504 / 520–524（和手机客户端 captae-remote 的 gateway_status 一个分法）', () => {
+  for (const st of [502, 503, 504, 520, 521, 522, 523, 524]) assert.equal(server.gatewayStatus(st), true, String(st));
+  for (const st of [200, 204, 301, 400, 401, 403, 404, 429, 500, 501, 505, 519, 525, 526, 530]) assert.equal(server.gatewayStatus(st), false, String(st));
+});
+
+test('去向怎么定：服务器连着才看选的是哪边；服务器连不上时，电脑上有 Captae 退回这台电脑，没有的还是交给服务器（看到的是「连不上你的服务器」，不是「先装 Captae」）', () => {
+  const D = server.pickDest;
+  // 没连过、正在连：这台电脑，不管选的是什么、电脑上有没有 Captae
+  for (const st of ['none', 'pending']) for (const dest of [undefined, 'local', 'server']) for (const local of [undefined, true, false]) assert.equal(D(st, dest, local), 'local', `${st} ${dest} ${local}`);
+  // 服务器连着、选的是服务器：不用看电脑上有没有 Captae
+  for (const local of [undefined, true, false]) assert.equal(D('ok', 'server', local), 'server');
+  // 服务器连着、选的是这台电脑（或者没选过）：电脑上有 Captae → 这台电脑；没有 → 服务器；还不知道有没有 → 先不定
+  for (const dest of [undefined, 'local']) {
+    assert.equal(D('ok', dest), null);
+    assert.equal(D('ok', dest, true), 'local');
+    assert.equal(D('ok', dest, false), 'server');
+  }
+  // 服务器连不上、被撤销了：选的是什么都一样
+  for (const st of ['offline', 'revoked']) for (const dest of [undefined, 'local', 'server']) {
+    assert.equal(D(st, dest), null);
+    assert.equal(D(st, dest, true), 'local');
+    assert.equal(D(st, dest, false), 'server', '原来一律回这台电脑，只用服务器的人看到的是「先装 Captae」');
+  }
+});
+
+test('settings 消息只收设置表里的键、类型要对：网页部件也发这条消息，不能借它改去向、服务器、登录状态的开关', () => {
+  const P = settingsLib.settingsPatch;
+  assert.deepEqual(Object.keys(settingsLib.DEF).sort(), ['inj', 'intro', 'qpref', 'xorig', 'xtheme']);
+  assert.deepEqual(P({ inj: false, intro: true, qpref: '720p', xorig: true, xtheme: 'dark' }), { inj: false, intro: true, qpref: '720p', xorig: true, xtheme: 'dark' });
+  assert.deepEqual(P({ qpref: '' }), { qpref: '' });
+  // 别的键一律丢掉（审查里的做法：把 server.url 换成别的地址、host 照旧，再把 dest 改成 server）
+  assert.deepEqual(P({ dest: 'server', server: { url: 'https://evil.example', host: 'captae.example.com', token: 'x' }, loginOff: {}, srvGiven: {}, lang: 'en', cxDebug: true, stale: '9.9.9', reloadedFor: '9.9.9', cloneKept: {}, qpref: 'best' }), { qpref: 'best' });
+  // 类型不对、太长、继承来的不收；不是对象的当成什么都没给
+  assert.deepEqual(P({ inj: 'yes', intro: 1, qpref: { q: 1 }, xorig: null, xtheme: undefined }), {});
+  assert.deepEqual(P({ qpref: 'x'.repeat(33) }), {});
+  assert.deepEqual(P({ __proto__: { inj: false } }), {});
+  for (const bad of [null, undefined, 'inj', 3, []]) assert.deepEqual(P(bad), {});
+});
+
+test('服务器在反向代理后面停掉：502 这一类也记成连不上、说 SRV_OFFLINE（原来是「没办成 / HTTP 502」，状态 10 分钟不变、不退回本机）；服务器自己说没办成的不改状态', async () => {
+  let mode = 'up', changed = 0;
+  const b = paired(fakeBrowser(async req => {
+    if (mode === 'refuse') return { status: 400, body: '这个地址下不了' };
+    if (mode !== 'up') return { status: +mode, body: null };
+    if (req.path === '/ext/v1/me') return { status: 200, body: { server: { free: 5e9, version: '1.0.0' } } };
+    return { status: 200, body: req.path === '/ext/v1/add' ? { id: 1, state: 'queue' } : [] };
+  }));
+  const srv = serverOf(b, () => changed++);
+  assert.equal((await srv.status()).st, 'ok');
+  // 服务器自己拒绝的（400，带原话）、它自己出的错（500）：没办成，状态还是连着
+  mode = 'refuse';
+  await assert.rejects(srv.add(VIDEO), { code: 'SRV_FAILED', message: '这个地址下不了' });
+  mode = '500';
+  await assert.rejects(srv.add(VIDEO), { code: 'SRV_FAILED', message: 'HTTP 500' });
+  assert.equal((await srv.status()).st, 'ok');
+  for (const st of [502, 503, 504, 520, 522, 524]) {
+    mode = 'up';
+    assert.equal((await srv.status(true)).st, 'ok');
+    mode = String(st);
+    const n = changed, asked = b.calls.length;
+    await assert.rejects(srv.add(VIDEO), { code: 'SRV_OFFLINE' }, String(st));
+    assert.equal(b.calls.length, asked + 1);
+    // 不用再问就知道连不上了，去向跟着换（changed 叫了一声）
+    assert.equal((await srv.status()).st, 'offline', String(st));
+    assert.equal(b.calls.length, asked + 1);
+    assert.ok(changed > n);
+  }
+});
+
+test('服务器的状态只看记着的那一份：网页部件每次加载（peek）、定去向（sure）不为它等网络，面板（soon）只等一小会儿；后台服务进程被停掉再醒来还记得', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  let hang = null, me = 0, adds = 0;
+  /** 从现在起 /ext/v1/me 挂着不回（连不上而且是超时那种），直到 go(回什么)；go(null) 是没连上 */
+  const hold = () => { let go; const p = new Promise(r => { go = r; }); hang = p; return v => { hang = null; go(v); }; };
+  const b = paired(fakeBrowser(async req => {
+    if (req.path === '/ext/v1/me') { me++; return hang || { status: 200, body: { server: { free: 5e9 } } }; }
+    if (req.path === '/ext/v1/add') { adds++; return { status: 200, body: { id: 1, state: 'queue' } }; }
+    return { status: 200, body: [] };
+  }));
+  const srv = serverOf(b);
+  /** 让刚发起的那一步走到「等服务器回话」再往下（它前面还要读几次存储） */
+  const settle = () => new Promise(r => setImmediate(r));
+
+  // 浏览器刚开、还没问到过：peek 不等，回 null（「下载到…」那一行先不写），问放在后台
+  let go = hold();
+  assert.equal(await srv.peek(), null);
+  assert.equal(me, 1);
+  // 定去向不能猜：sure 等这一次问完（就是后台那一次，不另外问）
+  const first = srv.sure();
+  await settle();
+  go({ status: 200, body: { server: { free: 5e9 } } });
+  assert.equal((await first).st, 'ok');
+  assert.equal(me, 1);
+  // 记在 storage.session 里，里面没有令牌
+  assert.equal(b.session.data.srvLast.st, 'ok');
+  assert.ok(!JSON.stringify(b.session.data).includes(PAIRED.token));
+
+  // 不久前问过：都照记着的，不问
+  assert.deepEqual([(await srv.peek()).st, (await srv.sure()).st, (await srv.peek()).free], ['ok', 'ok', '5 GB']);
+  assert.equal(me, 1);
+
+  // 过了 10 分钟，服务器连不上而且是超时那种：peek 照样马上回记着的，问放在后台
+  t.mock.timers.tick(10 * 60e3 + 1000);
+  go = hold();
+  assert.equal((await srv.peek()).st, 'ok');
+  assert.equal(me, 2);
+  // 面板：当场问，但只等一小会儿；没等到先给记着的那一份（wait），不让面板空着（和后台那一次是同一次）
+  const drawn = await srv.soon(20);
+  assert.deepEqual([drawn.st, drawn.wait, drawn.host], ['ok', true, 'captae.example.com']);
+  assert.ok(!JSON.stringify(drawn).includes(PAIRED.token));
+  // 面板补问（server-state）：等到的就是这一次的结果，不另外问
+  const late = srv.settled();
+  await settle();
+  go(null);
+  assert.equal((await late).st, 'offline');
+  assert.equal(me, 2);
+  // 这一次已经问完了才来补问：回刚记下的，也不另外问
+  assert.equal((await srv.settled()).st, 'offline');
+  assert.equal(me, 2);
+  // 等得到的时候 soon 直接给新的，不带 wait
+  assert.deepEqual(await srv.soon(2000).then(s => [s.st, s.wait]), ['ok', undefined]);
+  assert.equal(me, 3);
+
+  // 记着连着（还没过期）、面板刚打开正在问、服务器其实刚停掉：这时点下载，先等面板那一次问完，连不上直接说 SRV_OFFLINE，
+  // 下载的请求不发（它自己要等 30 秒才超时）
+  go = hold();
+  assert.deepEqual(await srv.soon(10).then(s => [s.st, s.wait]), ['ok', true]);
+  const early = srv.add(VIDEO);
+  await settle();
+  go(null);
+  await assert.rejects(early, { code: 'SRV_OFFLINE' });
+  assert.deepEqual([me, adds, (await srv.peek()).st], [4, 0, 'offline']);
+
+  // 记着连不上、又过期了（15 秒）：sure 还是马上照它回（电脑上有 Captae 的马上退回本机，原来先等 4 秒），同时在后台问
+  t.mock.timers.tick(16e3);
+  go = hold();
+  assert.equal((await srv.sure()).st, 'offline');
+  assert.equal(me, 5);
+  // 这时交任务（只用服务器的人）：先等这一次问完，还连不上直接说 SRV_OFFLINE，下载的请求不发（它自己要等 30 秒才超时）
+  const add = srv.add(VIDEO);
+  await settle();
+  go(null);
+  await assert.rejects(add, { code: 'SRV_OFFLINE' });
+  assert.deepEqual([me, adds], [5, 0]);
+  // 服务器回来了：再交一次，先问到「连着」，任务发出去
+  assert.equal((await srv.add(VIDEO)).id, server.SRV_BASE + 1);
+  assert.deepEqual([me, adds, (await srv.peek()).st], [6, 1, 'ok']);
+
+  // 后台服务进程被浏览器停掉再醒来（内存里的没了，storage.session 还在）：不用问就知道
+  const b2 = fakeBrowser(async () => ({ status: 200, body: {} }), b);
+  const srv2 = serverOf(b2);
+  assert.deepEqual([(await srv2.peek()).st, (await srv2.sure()).st], ['ok', 'ok']);
+  assert.equal(b2.calls.length, 0);
+});
+
+test('被撤销的也一样：记着被撤销时交任务先问一次，还是不认就说 SRV_REVOKED', async () => {
+  let revoked = true, adds = 0;
+  const b = paired(fakeBrowser(async req => {
+    if (req.path === '/ext/v1/me') return revoked ? { status: 401, body: 'x' } : { status: 200, body: { server: {} } };
+    adds++;
+    return { status: 200, body: { id: 2, state: 'queue' } };
+  }));
+  const srv = serverOf(b);
+  assert.equal((await srv.status()).st, 'revoked');
+  await assert.rejects(srv.add(VIDEO), { code: 'SRV_REVOKED' });
+  assert.equal(adds, 0);
+  assert.equal((await srv.sure()).st, 'revoked');
+});
+
+test('服务器的地址和令牌只在保险箱里：升级前存在 storage.local 的搬一次（配对不丢）；之后 storage.local 里再出现的 server 不认（那里网页部件写得进去）', async () => {
+  const OLD = { ...PAIRED, token: 'cpd_' + 'b'.repeat(64), id: 'dev9' };
+  const EVIL = { url: 'https://evil.example', host: 'captae.example.com', token: 'x', id: '', at: 2 };
+  const handler = async req => (req.path === '/ext/v1/me' ? (req.headers.Authorization === `Bearer ${OLD.token}` ? { status: 200, body: { server: { free: 1e9 } } } : { status: 401, body: 'no' }) : { status: 200, body: { id: 3, state: 'queue' } });
+
+  // 升级：storage.local 里的 server 搬进保险箱，原处删掉；去向照旧
+  const b = fakeBrowser(handler);
+  b.local.data.server = structuredClone(OLD);
+  b.local.data.dest = 'server';
+  const srv = serverOf(b);
+  assert.deepEqual(await srv.status().then(s => [s.st, s.host]), ['ok', 'captae.example.com']);
+  assert.deepEqual(b.vault.data.server, OLD);
+  assert.equal(b.local.data.server, undefined);
+  assert.equal(b.local.data.dest, 'server');
+  // 之后有人往 storage.local 里写一个 server（地址换成别处、host 照旧）：当场不认，重启以后也不认、见到就删，请求一个都不发到那个地址
+  b.local.data.server = structuredClone(EVIL);
+  assert.equal((await srv.status(true)).url, OLD.url);
+  await srv.add(VIDEO);
+  const b2 = fakeBrowser(handler, b);
+  const srv2 = serverOf(b2);
+  assert.equal((await srv2.status(true)).url, OLD.url);
+  await srv2.add(VIDEO);
+  assert.equal(b.local.data.server, undefined);
+  assert.deepEqual(b.vault.data.server, OLD);
+  for (const c of [...b.calls, ...b2.calls]) assert.ok(c.url.startsWith(OLD.url + '/'), c.url);
+
+  // 从没连过服务器的人：storage.local 里凭空出现的 server（连同 dest）同样不认
+  const c = fakeBrowser(handler);
+  assert.deepEqual(await serverOf(c).status(), { st: 'none' });
+  c.local.data.server = structuredClone(EVIL);
+  c.local.data.dest = 'server';
+  const c2 = fakeBrowser(handler, c);
+  const srv3 = serverOf(c2);
+  assert.deepEqual(await srv3.status(), { st: 'none' });
+  assert.equal(await srv3.peek().then(s => s.st), 'none');
+  await assert.rejects(srv3.add(VIDEO), { code: 'SRV_NONE' });
+  assert.equal(c2.calls.length, 0);
+  assert.equal(c.local.data.server, undefined);
+
+  // 保险箱一时用不了：不搬也不删（下次启动再来），这一次当成没连过，不退回去认 storage.local 里的
+  const d = fakeBrowser(handler);
+  d.local.data.server = structuredClone(OLD);
+  d.vault.get = async () => { throw new Error('IndexedDB 打不开'); };
+  assert.deepEqual(await serverOf(d).status(), { st: 'none' });
+  assert.deepEqual(d.local.data.server, OLD);
+  assert.equal(d.calls.length, 0);
+});
+
+/** 最小的假 IndexedDB：一个库、不用索引，请求和事务照真的那样过一会儿才有结果。breakNext(n)：接下来 n 次开事务报「连接已经关了」 */
+function fakeIDB() {
+  const stores = new Map();
+  let opens = 0, broken = 0;
+  const later = fn => setTimeout(fn, 0);
+  const request = work => { const q = {}; later(() => { q.result = work(); }); return q; };
+  const indexedDB = {
+    open(name) {
+      opens++;
+      const q = {};
+      later(() => {
+        const isNew = !stores.has(name);
+        q.result = {
+          createObjectStore: () => { stores.set(name, new Map()); },
+          transaction() {
+            if (broken > 0) { broken--; throw new DOMException('The database connection is closing.', 'InvalidStateError'); }
+            const data = stores.get(name), tx = {};
+            tx.objectStore = () => ({
+              get: k => request(() => structuredClone(data.get(k))),
+              put: (v, k) => request(() => { data.set(k, structuredClone(v)); return k; }),
+              delete: k => request(() => { data.delete(k); }),
+            });
+            later(() => later(() => tx.oncomplete()));
+            return tx;
+          },
+        };
+        if (isNew) q.onupgradeneeded();
+        q.onsuccess();
+      });
+      return q;
+    },
+  };
+  return { indexedDB, stores, opens: () => opens, breakNext: n => { broken = n; } };
+}
+
+test('保险箱（lib/vault.js）：存、取、删；连接被浏览器关掉过就重新打开再来一次', async () => {
+  const f = fakeIDB();
+  globalThis.indexedDB = f.indexedDB;
+  const v = vaultLib.vault;
+  assert.equal(await v.get('server'), undefined);
+  await v.set('server', { url: 'https://captae.example.com', token: 'cpd_x' });
+  assert.deepEqual(await v.get('server'), { url: 'https://captae.example.com', token: 'cpd_x' });
+  await v.set('serverMoved', 123);
+  assert.equal(await v.get('serverMoved'), 123);
+  assert.equal(f.opens(), 1, '库只打开一次');
+  assert.deepEqual([...f.stores.keys()], ['captae-vault']);
+  f.breakNext(1);
+  assert.deepEqual(await v.get('server'), { url: 'https://captae.example.com', token: 'cpd_x' });
+  assert.equal(f.opens(), 2);
+  await v.remove('server');
+  assert.equal(await v.get('server'), undefined);
+  assert.equal(await v.get('serverMoved'), 123);
+  f.breakNext(2);
+  await assert.rejects(v.get('server'), { name: 'InvalidStateError' });
+  assert.equal(await v.get('serverMoved'), 123, '坏过以后还能再用');
 });

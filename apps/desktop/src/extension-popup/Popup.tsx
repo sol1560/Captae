@@ -72,12 +72,27 @@ const HOST_DOWN = /HOST_MISSING|HOST_BROKEN|APP_NOT_RUNNING|HOST_GONE|TIMEOUT/;
 /** 交给我的服务器没成：连不上、服务器上撤销了这个浏览器（extension/lib/server.js 的 srvError） */
 const SRV_DOWN = /SRV_OFFLINE|SRV_REVOKED/;
 
+/** 连接要哪几个源的权限：填的那个；填的是 http 时再加上同一个主机的 https（不限端口）。
+ *  服务器前面的反向代理常把 http 转到 https：后台核对地址时跟着跳过去，之后取令牌、交任务都发给 https 那个源
+ *  （extension/lib/server.js 的 begin）。只申请了 http 的话，发给 https 的请求没有主机权限、服务器又不回跨域的头，都被浏览器拦住。
+ *  IPv6 的字面地址（http://[::1]:8787）不加：没有人给它配转到 https 的反向代理，方括号的写法浏览器认不认也没验过 */
+function accessOrigins(origin: string): string[] {
+  const out = [`${origin}/*`];
+  try {
+    const u = new URL(origin);
+    if (u.protocol === "http:" && !u.hostname.startsWith("[")) out.push(`https://${u.hostname}/*`);
+  } catch {
+    /* 不像网址：照旧只申请填的那个 */
+  }
+  return out;
+}
+
 /** 连接前按填的那个地址单独要主机权限。插件装上时已经有所有网站的权限，一般这里什么都不会弹；
- *  用户在浏览器里把「网站访问权限」收紧过（只在点击时、只在指定网站）时，后台去连这台服务器会被拦，这里对着这一个源申请。
+ *  用户在浏览器里把「网站访问权限」收紧过（只在点击时、只在指定网站）时，后台去连这台服务器会被拦，这里对着这一个源申请（http 的连同 https，见 accessOrigins）。
  *  要在用户点按钮的那一下里调（浏览器的规定），所以放在面板里。回 false = 用户没同意 */
 async function hostAccess(origin: string): Promise<boolean> {
   if (!inExtension || typeof chrome === "undefined" || !chrome.permissions) return true;
-  const want = { origins: [`${origin}/*`] };
+  const want = { origins: accessOrigins(origin) };
   try {
     if (await chrome.permissions.contains(want)) return true;
     return await chrome.permissions.request(want);
@@ -119,12 +134,23 @@ export function Popup() {
   const [srvUrl, setSrvUrl] = useState("");
   const [note, setNote] = useState<{ text: string; warn?: boolean } | null>(null);
 
+  /** 第几次读后台的状态：补问服务器的回话回来时，只有它还是最新的那一次才用 */
+  const loads = useRef(0);
   /** 读一次后台的状态：连接、这个页面的条目、进行中的下载、开关 */
   const load = useCallback(async () => {
+    const seq = ++loads.current;
     const s = await send<State>({ t: "state" });
     setSt(s);
     setDl(s.dl || {});
     setQual(s.qual || {});
+    // 服务器一时没回话（连不上而且是超时那种）：后台先给了记着的那一份，面板照它画出来、不空着等；
+    // 这里接着等服务器的回话（最多几秒），到了只换服务器那几样（样子、去向、登录状态交没交过），别的不动
+    if (s.srvWait)
+      void send<Partial<State>>({ t: "server-state" })
+        .then((f) => {
+          if (seq === loads.current) setSt((x) => x && { ...x, ...f, cookies: f.cookies, note: x.note });
+        })
+        .catch(() => undefined);
     // 上一次连服务器的结果（后台只说一次）：连上了、主人点了「不允许」、等太久了
     const n = s.note;
     if (n)
@@ -383,7 +409,13 @@ export function Popup() {
       setNote(null);
       try {
         if (!(await hostAccess(url))) throw new Error(t("浏览器没有让插件访问这个地址，连不了"));
-        await send({ t: "server-begin", url });
+        const begun = await send<{ url?: string } | null>({ t: "server-begin", url });
+        // 后台核对时地址被转到了别处，用的是转过去的那个源：http → https 上面已经一起申请了；转到别的主机名的这里补一次。
+        // 没有那个源的权限，之后取令牌的请求都发不出去：这一次不连了，说清楚
+        if (begun?.url && begun.url !== url && !(await hostAccess(begun.url))) {
+          await send({ t: "server-cancel" }).catch(() => undefined);
+          throw new Error(t("浏览器没有让插件访问这个地址，连不了"));
+        }
         await load();
         setView("main");
       } catch (e) {
@@ -427,11 +459,11 @@ export function Popup() {
       .then(() => load())
       .catch(() => undefined);
   }, [load]);
-  /** 把这个网站的登录状态交给服务器（确认过才调） */
+  /** 把这个网站的登录状态交给服务器（确认过才调）。带上确认页上写的那个网站：面板开着的时候标签页换了网站的话，后台对不上就不交 */
   const sendCookies = useCallback(async () => {
     setSrvBusy(true);
     try {
-      await send({ t: "cookies-send" });
+      await send({ t: "cookies-send", site: st?.cookies?.site ?? "" });
       const s = await load();
       setView("main");
       setNote({ text: t("{site} 的登录状态已经交给服务器", { site: s.cookies?.site ?? "" }) });
@@ -442,7 +474,7 @@ export function Popup() {
     } finally {
       setSrvBusy(false);
     }
-  }, [load]);
+  }, [load, st?.cookies?.site]);
 
   const views = useMemo(() => {
     const v: Record<string, RowView> = {};

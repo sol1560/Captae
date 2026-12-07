@@ -69,7 +69,7 @@
   addEventListener('keydown', e => { if (!e.metaKey && !e.ctrlKey) byKey = true; }, true);
   addEventListener('pointerdown', () => { byKey = false; }, true);
   const focusIfKey = el => { if (byKey && el) el.focus({ preventScroll: true }); };
-  /* dest：连着「我的 Captae 服务器」时，下载现在会交给谁（{to: 'server' | 'local', host}；没连过是 null），清晰度菜单最下面一行写它 */
+  /* dest：连着「我的 Captae 服务器」时，下载现在会交给谁（{to: 'server' | 'local', host}；没连过、后台还不知道服务器连不连得上是 null），清晰度菜单最下面一行写它 */
   let S = { inj: true, intro: false, qpref: '', xorig: false, xtheme: '', dest: null };
   try { S = { ...S, ...(await send({ t: 'get-settings' })) }; } catch { /* 用默认值 */ }
   // 界面语言由后台定（Captae 里选的，或者浏览器的界面语言）；换了语言以后新出来的按钮、卡片用新的
@@ -85,9 +85,9 @@
   if (siteMod) {
     try { site = await import(chrome.runtime.getURL(`lib/sites/${siteMod}.js`)); } catch { /* 读不到就照旧按标签页 */ }
   }
-  /* 调试开关（测试脚本在插件后台里设 chrome.storage.local 的 cxDebug）：认出来的帖子、比对结果写在 <video> 的 data-captae-* 上，测试从网页上读 */
-  let DEBUG = false;
-  try { DEBUG = !!(await chrome.storage.local.get('cxDebug')).cxDebug; } catch { /* 正式用的时候没有 */ }
+  /* 调试开关（测试脚本在插件后台里设 chrome.storage.local 的 cxDebug）：认出来的帖子、比对结果写在 <video> 的 data-captae-* 上，测试从网页上读。
+   * 由后台在 get-settings 里转过来（debug）：网页部件不直接读 chrome.storage.local（后台把它对网页部件关掉了，见 background.js 开头） */
+  const DEBUG = !!S.debug;
 
   chrome.runtime.onMessage.addListener((m, _sender, reply) => {
     if (m.t === 'collect') { reply(domMedia()); return; }
