@@ -229,6 +229,8 @@ export type Boot = {
   lang?: string;
   settings: Settings;
   jobs: Job[];
+  /** 现在还在跑的后台任务，每一项和 task 事件里的 task 一样（core tasks.rs 的 tasks_now）。旧后端没有这一项，当空 */
+  tasks?: TaskStatus[];
   sniffed: Sniffed[];
   presets: Preset[];
   libraryCount: number;

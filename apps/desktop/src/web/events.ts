@@ -2,7 +2,9 @@
 // 界面靠一条 WebSocket 收服务器推来的事件（任务进度、素材库变了……）。在没人用就休眠、按用量计费的平台上（Cloudflare Containers），
 // 页面开着这条连接，实例就一直不睡、一直计费。所以：
 //   - 标签页看不见了（切到别的标签页、浏览器收起来、手机锁屏）就断开；
-//   - 看得见了马上再连。断开那段时间的事件没收到，连上以后叫一次 onResume，让界面重新取一遍快照；
+//   - 看得见了马上再连。没连着那段时间的事件没收到，每次连上都叫一次 onOpen，让界面重新取一遍快照
+//     （第一次连上也叫：页面是先取启动快照、画出界面、再来连的，服务器在连接建立时才开始往这条连接发事件、不补发快照，
+//     启动快照到连上之间的变化不重新取就看不到；在后台标签页里打开时这一段可以很长）；
 //   - 看得见的时候连接自己断了（服务器重启、网络抖了）：隔一会儿重试，间隔越来越长，连上了重新从短的开始；看不见的时候不重试。
 // 下载在服务器上进行，和这条连接无关；有任务时实例不睡是服务器那头的事（Durable Object 的闹钟）。
 //
@@ -34,8 +36,8 @@ export type LinkOptions = {
   env: LinkEnv;
   /** 状态变了 */
   onState?: (s: LinkState) => void;
-  /** 断过又连上了（不算第一次连上）：断开期间的事件没收到，该重新取一遍快照 */
-  onResume?: () => void;
+  /** 连上了（每一次，第一次也算）：没连着的时候的事件没收到，该重新取一遍快照 */
+  onOpen?: () => void;
   /** 看不见以后等多久再断，毫秒。默认 0：马上断。手机上页面一到后台定时器就可能不走了，等一会儿再断不保险 */
   hideGrace?: number;
   /** 连接自己断了以后第几次重试等多久，毫秒；用完了一直用最后一个 */
@@ -60,8 +62,6 @@ export function createEventLink(o: LinkOptions): EventLink {
   /** 每开一条连接换一个号：旧连接晚到的 onOpen / onClose 对不上号，不理 */
   let gen = 0;
   let tries = 0;
-  /** 连上过没有：第一次连上不算「断过又连上」 */
-  let opened = false;
   let retryTimer: unknown = null;
   let hideTimer: unknown = null;
   let offVisibility: (() => void) | null = null;
@@ -94,9 +94,7 @@ export function createEventLink(o: LinkOptions): EventLink {
         if (mine !== gen || !running) return;
         tries = 0;
         set("open");
-        const again = opened;
-        opened = true;
-        if (again) o.onResume?.();
+        o.onOpen?.();
       },
       onClose: () => {
         if (mine !== gen || !running) return;
@@ -161,7 +159,6 @@ export function createEventLink(o: LinkOptions): EventLink {
       retryTimer = hideTimer = null;
       drop();
       tries = 0;
-      opened = false;
       set("idle");
     },
     state: () => state,

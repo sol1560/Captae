@@ -1,4 +1,4 @@
-// 网页版：把事件连接的开合（events.ts）接到浏览器上。标签页看不见时断开，看得见了再连，连上以后重新取一遍快照。
+// 网页版：把事件连接的开合（events.ts）接到浏览器上。标签页看不见时断开，看得见了再连，每次连上（第一次也算）重新取一遍快照。
 // 真的连接是一条 WebSocket（wss://<这台服务器>/events），由网页版的 bridge 开（web/bridge.ts 的 openEvents），收到的事件交给 store。
 // 演示构建里事件是演示后端直接推的（lib/bridge 的 mock.listen），那里的「连接」不传东西（demoOpen），
 // 只是把什么时候连、什么时候断走一遍（<html data-link> 上看得到现在的状态，演示和排查用）。
@@ -49,8 +49,9 @@ export function startWebLink(open: Opener = defaultOpen()): EventLink {
     onState: (s) => {
       document.documentElement.dataset.link = s;
     },
-    // 断开期间的事件没收到：重新取一遍快照，任务、素材库、设置都对上
-    onResume: () => void resync(),
+    // 没连着的时候的事件没收到（第一次连上之前的也是：启动快照到连上之间）：重新取一遍快照，任务、素材库、设置都对上。
+    // 启动快照没取到、主区写着「连不上 Captae 服务器」时也靠这一次恢复
+    onOpen: () => void resync(),
   });
   link.start();
   return link;

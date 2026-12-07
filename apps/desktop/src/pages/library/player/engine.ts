@@ -453,6 +453,11 @@ let unbind: (() => void) | null = null;
 let stall = 0;
 /** 点了以后多久还没读出画面就算放不了（同 Detail.tsx 的 STALL_MS：有的格式不报错、只是一直停着） */
 const STALL_MS = 6000;
+/** iPhone、iPad 上的浏览器（不管哪一家，内核都是系统的 WebKit）：用户点播放之前不取媒体数据，只读到时长和大小（loadedmetadata），
+ *  preload="auto" 也一样，所以等不到 loadeddata。这两种设备上读到时长就算准备好了，点了播放以后还读不出数据才算放不了。
+ *  只认这两种设备、不放宽到所有浏览器：桌面上「放不了的文件」有一种正是读得到时长、读不出画面的（一直停着），放宽了它就会被当成放得了。
+ *  iPad 的 Safari 默认报自己是 Mac，靠「Mac 而且是多点触屏」认 */
+export const LAZY_MEDIA: boolean = http && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
 
 function openVideo(a: Asset, g: number) {
   // 网页版：先问服务器这台浏览器放不放得了。放不了的直接说（Player.tsx 的遮罩里写原因和两条出路），不去试
@@ -506,6 +511,13 @@ export function bindMedia(el: HTMLMediaElement | null) {
     el.addEventListener(k, f);
     return () => el.removeEventListener(k, f);
   };
+  /** 准备好了，能播了 */
+  const ready = () => {
+    window.clearTimeout(stall);
+    const kind = el instanceof HTMLVideoElement && el.videoWidth > 0 ? "video" : "audio";
+    const dur = Number.isFinite(el.duration) ? el.duration : live.dur;
+    if (live.status !== "ready") set({ status: "ready", dur, info: { status: "ready", kind, dur, subs: live.subs, audio: [], sid: live.sid, aid: null } });
+  };
   const offs = [
     on("loadedmetadata", () => {
       if (!mine()) return;
@@ -513,13 +525,12 @@ export function bindMedia(el: HTMLMediaElement | null) {
       el.playbackRate = live.speed;
       el.volume = live.volume / 100;
       el.muted = live.muted;
+      // iPhone、iPad：数据要等用户点了播放才取，读到时长就算准备好（见 LAZY_MEDIA）
+      if (LAZY_MEDIA) ready();
     }),
     on("loadeddata", () => {
       if (!mine()) return;
-      window.clearTimeout(stall);
-      const kind = el instanceof HTMLVideoElement && el.videoWidth > 0 ? "video" : "audio";
-      const dur = Number.isFinite(el.duration) ? el.duration : live.dur;
-      if (live.status !== "ready") set({ status: "ready", dur, info: { status: "ready", kind, dur, subs: live.subs, audio: [], sid: live.sid, aid: null } });
+      ready();
       if (live.playing) void el.play().catch(() => mine() && set({ playing: false }));
     }),
     on("timeupdate", () => mine() && performance.now() >= hold.until && set({ pos: el.currentTime })),
@@ -528,7 +539,17 @@ export function bindMedia(el: HTMLMediaElement | null) {
       hold.until = 0;
       set({ pos: el.currentTime, seeking: false, restarts: live.restarts + 1 });
     }),
-    on("play", () => mine() && set({ playing: true, ended: false })),
+    on("play", () => {
+      if (!mine()) return;
+      set({ playing: true, ended: false });
+      // iPhone、iPad：这时才开始取数据。过了 STALL_MS 还一点都没读出来的，和别处一样算放不了（之后读出来了，loadeddata 会把它改回来）
+      if (LAZY_MEDIA && el.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+        window.clearTimeout(stall);
+        stall = window.setTimeout(() => {
+          if (mine() && el.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) set({ status: "cant", playing: false, info: live.info ? { ...live.info, status: "cant" } : null });
+        }, STALL_MS);
+      }
+    }),
     on("pause", () => mine() && set({ playing: false })),
     on("ended", () => mine() && set({ playing: false, ended: true })),
     on("ratechange", () => mine() && set({ speed: el.playbackRate })),

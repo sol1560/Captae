@@ -249,7 +249,9 @@ const retry = (id: number) => {
 
 /* ---------------- 拖进窗口 ---------------- */
 
-/** 浏览器的拖放：带着文件进来是上传，带着链接进来是下载。有弹窗开着时不接（蒙层在弹窗下面，看不见） */
+/** 浏览器的拖放：带着文件进来是上传，带着链接进来是下载。有弹窗开着时不接（蒙层在弹窗下面，看不见）。
+ *  不接归不接，带着文件的拖动这时照样要拦下来（不显示蒙层、不上传）：不拦的话一松手，浏览器就离开应用去打开那个文件，
+ *  正在上传的全部中断（「设置 › 已登录的网站」里有上传 cookies.txt 的按钮，往弹窗上拖很自然） */
 export function useWebDrop(): Drag {
   const [drag, setDrag] = useState<Drag>(DEMO === "drag" ? { kind: "files" } : DEMO === "link" ? { kind: "link", url: "https://www.youtube.com/watch?v=eRsGyueVLvQ" } : null);
   useEffect(() => {
@@ -262,20 +264,30 @@ export function useWebDrop(): Drag {
       if (types.includes("text/uri-list")) return { kind: "link", url: "" };
       return null;
     };
+    /** 弹窗开着时拖进来的是文件：拦下来，告诉浏览器这里放不了（指针变成禁止），什么都不做 */
+    const refused = (e: DragEvent): boolean => {
+      if (!e.dataTransfer?.types.includes("Files") || !document.querySelector("dialog[open]")) return false;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "none";
+      return true;
+    };
     const enter = (e: DragEvent) => {
+      if (refused(e)) return;
       const k = kind(e);
       if (!k) return;
       e.preventDefault();
       depth++;
       setDrag(k);
     };
-    const over = (e: DragEvent) => kind(e) && e.preventDefault();
+    const over = (e: DragEvent) => refused(e) || (kind(e) && e.preventDefault());
     const leave = () => {
       depth = Math.max(0, depth - 1);
       if (!depth) setDrag(null);
     };
     const drop = (e: DragEvent) => {
-      const k = kind(e);
+      // 有的浏览器不看 dropEffect、照样把 drop 发过来：一样拦下，不上传
+      const no = refused(e);
+      const k = no ? null : kind(e);
       depth = 0;
       setDrag(null);
       if (!k) return;

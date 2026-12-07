@@ -35,33 +35,52 @@ export type EdlState = {
 /** 停手多久以后存（毫秒） */
 const SAVE_MS = 400;
 
-/** 一条素材这次打开的存盘状态 */
-type Box = { id: number; ready: boolean; h: History; saved: Edl; timer: ReturnType<typeof setTimeout> | null; failed: boolean };
+/** 一条素材这次打开的存盘状态。saving = 正在路上的那一次保存 */
+type Box = { id: number; ready: boolean; h: History; saved: Edl; timer: ReturnType<typeof setTimeout> | null; failed: boolean; saving: Promise<void> | null };
 
 /** 还没存进去的改动：导出之前先存（后端按存着的那一份导出） */
 const boxes = new Map<number, Box>();
 
+/** 存一次。存上了、本来就没有要存的：完成；没存上：以那个错误结束（导出要知道，见 exportEdl）。
+ *  一次只发一条：上一次还在路上就等它回来再看要不要再存。发出去的那一刻 saved 就记成新的了，不等的话，
+ *  紧跟着的一次（导出之前的那一次）会因为「内容一样」马上算完成，导出的请求和这条保存谁先到服务器就没有保证；
+ *  连着两条保存同时在路上也一样，后发的可能先到、被先发的盖掉 */
 function save(b: Box): Promise<void> {
   if (b.timer) clearTimeout(b.timer);
   b.timer = null;
+  if (!b.ready) return Promise.resolve();
+  if (b.saving) {
+    const again = () => save(b);
+    return b.saving.then(again, again);
+  }
   const e = b.h.base;
-  if (!b.ready || sameEdl(e, b.saved)) return Promise.resolve();
+  if (sameEdl(e, b.saved)) return Promise.resolve();
   const before = b.saved;
   b.saved = e;
-  return invoke("edl_set", { id: b.id, edl: e }).then(
-    () => {
-      b.failed = false;
-    },
-    (err) => {
-      // 没存上：下次改动再试；同一个毛病只说一次
-      if (b.saved === e) b.saved = before;
-      if (!b.failed) notify(t("剪辑方案没有存上"), errText(err));
-      b.failed = true;
-    },
-  );
+  const p: Promise<void> = invoke("edl_set", { id: b.id, edl: e })
+    .then(
+      () => {
+        b.failed = false;
+      },
+      (err) => {
+        // 没存上：下次改动再试；同一个毛病只说一次
+        if (b.saved === e) b.saved = before;
+        if (!b.failed) notify(t("剪辑方案没有存上"), errText(err));
+        b.failed = true;
+        throw err;
+      },
+    )
+    .finally(() => {
+      if (b.saving === p) b.saving = null;
+    });
+  b.saving = p;
+  return p;
 }
 
-/** 把这条素材还没存的剪辑方案马上存进去（导出之前调） */
+/** 顺手存一次（停手以后、换素材、离开这一页）：没存上 save 里已经说过了，这里不用再管 */
+const autosave = (b: Box) => void save(b).catch(() => undefined);
+
+/** 把这条素材还没存的剪辑方案马上存进去（导出之前调）。没存上时以那个错误结束：调的人不能当成存好了 */
 export const flushEdl = (id: number): Promise<void> => {
   const b = boxes.get(id);
   return b ? save(b) : Promise.resolve();
@@ -73,7 +92,7 @@ export function useEdl(a: Asset): EdlState {
   const box = useRef<Box | null>(null);
 
   useEffect(() => {
-    const b: Box = { id: a.id, ready: false, h: newHistory(NO_EDL), saved: NO_EDL, timer: null, failed: false };
+    const b: Box = { id: a.id, ready: false, h: newHistory(NO_EDL), saved: NO_EDL, timer: null, failed: false, saving: null };
     box.current = b;
     boxes.set(a.id, b);
     setH(b.h);
@@ -92,12 +111,12 @@ export function useEdl(a: Asset): EdlState {
       })
       // 读不出来（更新版本存的、素材库出了问题）：不让改，免得一改就把原来的盖掉
       .catch((err) => on && notify(t("剪辑方案没有读出来"), errText(err)));
-    const bye = () => void save(b);
+    const bye = () => autosave(b);
     addEventListener("pagehide", bye);
     return () => {
       on = false;
       removeEventListener("pagehide", bye);
-      void save(b);
+      autosave(b);
       if (boxes.get(a.id) === b) boxes.delete(a.id);
     };
   }, [a.id]);
@@ -109,7 +128,7 @@ export function useEdl(a: Asset): EdlState {
     setH(b.h);
     if (!later) return;
     if (b.timer) clearTimeout(b.timer);
-    b.timer = setTimeout(() => void save(b), SAVE_MS);
+    b.timer = setTimeout(() => autosave(b), SAVE_MS);
   }, []);
 
   return {
@@ -232,9 +251,18 @@ export async function exportEdl(a: Asset, n: number, secs: number, opts: ExportO
   const mine = () => runs.get(a.id) === run;
   stopping.delete(a.id);
   put(a.id, { st: "run", pct: 0, seg: 1, n });
+  // 后端按存着的方案导出：刚改的先存进去。没存上就不导出：导出来的会是上一次存下的旧方案，界面还报成功
+  const told = !boxes.get(a.id)?.failed;
   try {
-    // 后端按存着的方案导出：刚改的先存进去
     await flushEdl(a.id);
+  } catch (e) {
+    if (!mine()) return;
+    // 「没存上」同一个毛病只说一次（save）；之前说过、这次没再说的，这里连原因补一句
+    if (!told) notify(t("剪辑方案没有存上"), errText(e));
+    put(a.id, { st: "err", err: t("剪辑方案没有存上") });
+    return;
+  }
+  try {
     const r = await invoke<ExportReply>("task_export_edl", { id: a.id, opts });
     if (mine()) put(a.id, { st: "ok", n, join: opts.join && r.files === 1, secs: r.secs ?? secs, assetId: r.assetId, files: r.files });
   } catch (e) {

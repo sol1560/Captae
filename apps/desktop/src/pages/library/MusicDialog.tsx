@@ -35,7 +35,7 @@ import { installWhisper, modelInfo, useWhisper } from "@/lib/whisper";
 import { Collapse, Icon, ProgressBar, StepTimeline, Swap } from "@/parts";
 import { addToMusic, cancelOp, getOp, revealInMusic, useOp } from "./act";
 import type { Asset } from "./model";
-import { alignSize, closeMusic, lyricsLine, lyricsResult, musicOpenFor, subsOption, timingName, trimText, useAlignPack, useMusicTarget } from "./music";
+import { alignSize, closeMusic, hostMusic, lyricsLine, lyricsResult, musicOpenFor, subsOption, timingName, trimText, useAlignPack, useMusicTarget } from "./music";
 import "./music.css";
 
 type Step = "identify" | "confirm" | "adding" | "done" | "added" | "error";
@@ -53,6 +53,8 @@ function useLast<T>(v: T | null | undefined): T | null {
 export function MusicDialog() {
   const tg = useMusicTarget();
   const a = useLast(tg?.a);
+  // 素材库页被换走时弹窗跟着卸掉：把「开给谁」清掉（music.ts 的 hostMusic）
+  useEffect(() => hostMusic(), []);
   if (!a) return null;
   return <Flow a={a} open={!!tg} n={tg?.n ?? 0} />;
 }
@@ -79,24 +81,49 @@ function Flow({ a, open, n }: { a: Asset; open: boolean; n: number }) {
   const [done, setDone] = useState<MusicDone | null>(null);
   const [err, setErr] = useState("");
   const [names, setNames] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
+  /** 这个弹窗发起、还没回来的加入是哪几条素材。按素材记：一首点了「在后台继续」还在加的时候给别的素材打开弹窗，只挡正在加的那一条 */
+  const [busy, setBusy] = useState<ReadonlySet<number>>(() => new Set());
+  const mine = busy.has(a.id);
   const op = useOp(a.id, "music");
   const tasks = useApp((s) => s.tasks);
-  const task = op?.task != null ? tasks[op.task] : undefined;
+  /** 这条素材现在有加入任务在跑（这里发起的，或者别处发起的） */
+  const running = op?.st === "run";
+  /** 「加入中」那一步看着的任务编号。别处发起的任务一结束 useOp 就不再回它（它只认还在跑的），结果要拿着编号自己去 tasks 里读 */
+  const [watch, setWatch] = useState<number | null>(null);
+  const liveId = running ? op.task : undefined;
+  useEffect(() => {
+    if (step === "adding" && liveId != null) setWatch(liveId);
+  }, [step, liveId]);
+  const taskId = liveId ?? (step === "adding" ? watch : null);
+  const task = taskId != null ? tasks[taskId] : undefined;
   /** 这次打开的第几次「准备」：关掉、重开、再试一次以后，前一次晚回来的结果不要 */
   const seq = useRef(0);
+  /** music_prepare 还在路上 */
+  const preparing = useRef(false);
+  /** 能选的封面现在是哪几张（「从文件选…」回来时用：那时候的 covers 可能已经不是点的那一刻的） */
+  const coversNow = useRef(covers);
+  coversNow.current = covers;
+  /** 改文字以前歌词那一行选的是什么：文字改回原样时换回去 */
+  const before = useRef<Choice | null>(null);
 
   // 认歌、找歌词（music_prepare，一般 3–10 秒；结果后端按素材存一天，再开很快）
   const load = () => {
     const me = ++seq.current;
+    preparing.current = true;
     setStep("identify");
     setPrep(null);
+    // 上一首的歌名、封面不留着：换了一条素材、认歌那一步就出错时，错误页上画的要是这条素材自己（Source0）
+    setMeta(null);
+    setCovers([]);
+    setCover(0);
     setDone(null);
     setErr("");
+    setWatch(null);
     // 语音识别装没装（素材库页平时不查）和认歌一起问；默认选哪种歌词要看它，等两样都回来再定。查外部工具失败不挡认歌
     Promise.all([invoke<MusicPrep>("music_prepare", { id: a.id }), loadDeps().catch(() => undefined)])
       .then(([p]) => {
         if (me !== seq.current) return;
+        preparing.current = false;
         setPrep(p);
         setMeta({ ...p.meta });
         setCovers(p.covers);
@@ -106,18 +133,22 @@ function Flow({ a, open, n }: { a: Asset; open: boolean; n: number }) {
         setTrim(true);
         setChoice(firstChoice(p, whisperReady()));
         setText(null);
+        before.current = null;
         setPeek(false);
         setEditing(false);
         setMore(false);
         // 这一条正在加（点过「在后台继续」又打开、AI 助手或插件发起的）：直接看步骤。等准备好了再看一次，打开以后才开始的任务也算
-        const running = runningSteps(a.id);
-        if (running) {
-          setNames([t("准备音频"), ...(running > 3 ? [t("对歌词时间")] : []), t("写入歌曲信息"), t("加进「音乐」")]);
+        const now = runningTask(a.id);
+        if (now) {
+          setNames([t("准备音频"), ...(now.steps > 3 ? [t("对歌词时间")] : []), t("写入歌曲信息"), t("加进「音乐」")]);
+          // 任务编号当场记下：它要是紧接着就结束了，等下一次渲染再从 useOp 里认就认不到了
+          setWatch(now.task);
           setStep("adding");
         } else setStep(p.added ? "added" : "confirm");
       })
       .catch((e) => {
         if (me !== seq.current) return;
+        preparing.current = false;
         setErr(errText(e));
         setStep("error");
       });
@@ -127,6 +158,7 @@ function Flow({ a, open, n }: { a: Asset; open: boolean; n: number }) {
   useEffect(() => {
     if (!open) {
       seq.current++;
+      preparing.current = false;
       return;
     }
     load();
@@ -143,17 +175,20 @@ function Flow({ a, open, n }: { a: Asset; open: boolean; n: number }) {
     return () => removeEventListener("focus", f);
   }, [open, step]);
 
-  // 不是这个弹窗发起的任务（打开时已经在跑）做完了：弹窗跟着换到结果
+  // 不是这个弹窗这一次发起的任务（打开时已经在跑：别处发起的，或者素材库页换走以前这里发起的）结束了：弹窗跟着换到结果。
+  // 成了、没成从任务最后的状态里读（拿着记下的编号：任务一结束 useOp 就不再回它）；
+  // 被取消了、结果读不到（没记到编号、事件连接重连时对账去掉了）就重新准备一遍，加没加进去 music_prepare 会说，不停在「加入中」
+  const watched = watch != null ? tasks[watch] : undefined;
   useEffect(() => {
-    if (!open || step !== "adding" || busy) return;
-    if (task?.st === "ok" && task.result) {
-      setDone(task.result as MusicDone);
+    if (!open || step !== "adding" || mine || running) return;
+    if (watched?.st === "ok" && watched.result) {
+      setDone(watched.result as MusicDone);
       setStep("done");
-    } else if (task?.st === "err") {
-      setErr(task.err ?? "");
+    } else if (watched?.st === "err") {
+      setErr(watched.err ?? "");
       setStep("error");
-    }
-  }, [task?.st]); // eslint-disable-line react-hooks/exhaustive-deps
+    } else load();
+  }, [open, step, mine, running, watched?.st]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const L = prep?.lyrics;
   const edited = text != null && choice !== "paste" && !!L && text !== L.text;
@@ -175,11 +210,26 @@ function Flow({ a, open, n }: { a: Asset; open: boolean; n: number }) {
     const lyr = use();
     const steps = [form === "video" ? t("准备视频") : t("准备音频"), ...(lyr.use === "align" ? [t("对歌词时间")] : []), t("写入歌曲信息"), t("加进「音乐」")];
     setNames(steps);
+    setWatch(null);
     setStep("adding");
-    setBusy(true);
+    setBusy((s) => new Set(s).add(a.id));
     const r = await addToMusic(a, { form, meta, cover: covers[cover]?.src ?? null, lyrics: lyr, trim: canTrim && trim }, steps, () => musicOpenFor(a.id));
-    setBusy(false);
+    setBusy((s) => {
+      const next = new Set(s);
+      next.delete(a.id);
+      return next;
+    });
     if (r === "stopped" || !musicOpenFor(a.id)) return;
+    // 这一条加着的时候弹窗关掉又打开过、认歌还没回来：让那一次认歌作废（它晚回来会把这里的结果盖成「确认」那一步，没成的原因就没人说了），
+    // 歌名、封面换回点「加入」那一刻的（重开时清掉了；形式、歌词这些要等认歌回来才重填，现在还是那一刻的）
+    if (preparing.current) {
+      seq.current++;
+      preparing.current = false;
+      setPrep(prep);
+      setMeta(meta);
+      setCovers(covers);
+      setCover(cover);
+    }
     if (r) {
       setDone(r);
       setStep("done");
@@ -190,16 +240,21 @@ function Flow({ a, open, n }: { a: Asset; open: boolean; n: number }) {
   };
 
   /** 「换一张 › 从文件选…」：选了就加进候选、换成它 */
-  const pickFile = () =>
+  const pickFile = () => {
+    const me = seq.current;
     invoke<string | null>("pick_image_file")
       .then((p) => {
-        if (!p) return;
-        const at = covers.findIndex((c) => c.src === p);
+        // 选的时候弹窗关了、换了一条、重新认了一遍：这张图不是给现在这一首选的，不要
+        if (!p || me !== seq.current) return;
+        // 候选按现在的算，不按点的那一刻的
+        const C = coversNow.current;
+        const at = C.findIndex((c) => c.src === p);
         if (at >= 0) return setCover(at);
-        setCovers((C) => [...C, { kind: "file", src: p }]);
-        setCover(covers.length);
+        setCovers([...C, { kind: "file", src: p }]);
+        setCover(C.length);
       })
-      .catch((e) => notify(t("没选上图片"), errText(e)));
+      .catch((e) => me === seq.current && notify(t("没选上图片"), errText(e)));
+  };
 
   const close = () => closeMusic();
   const stop = () => {
@@ -225,7 +280,7 @@ function Flow({ a, open, n }: { a: Asset; open: boolean; n: number }) {
         <Button variant="secondary" className="cp-pill" onClick={close}>
           {t("取消")}
         </Button>
-        <Button className="cp-pill" data-autofocus disabled={!meta?.title.trim() || needWhisper || busy} onClick={add}>
+        <Button className="cp-pill" data-autofocus disabled={!meta?.title.trim() || needWhisper || mine} onClick={add}>
           {t("加入 Apple Music")}
         </Button>
       </>
@@ -381,8 +436,19 @@ function Flow({ a, open, n }: { a: Asset; open: boolean; n: number }) {
                   }}
                   onText={(v) => {
                     setText(v);
-                    // 改了文字：原来的时间作废，能在本机对就默认对，对不了只放文字（PLAN 1.1）
-                    if (choice !== "paste" && v !== L.text && (choice === "timed" || choice.startsWith("subs:"))) setChoice(ready ? "align" : "text");
+                    if (choice === "paste") return;
+                    const was = text != null && text !== L.text;
+                    const now = v !== L.text;
+                    if (now && !was) {
+                      // 改了文字：原来的时间作废，能在本机对就默认对，对不了只放文字（PLAN 1.1）。改之前选的记着
+                      before.current = choice;
+                      if (choice === "timed" || choice.startsWith("subs:")) setChoice(ready ? "align" : "text");
+                    } else if (!now && was) {
+                      // 又改回原样了：找到的时间还能用，歌词那一行选的换回改之前的。
+                      // 不换回来的话，这一行已经写回「逐音节时间」，加进去的却是只有文字的歌词
+                      setChoice(before.current ?? firstChoice(prep, ready));
+                      before.current = null;
+                    }
                   }}
                 />
               </Collapse>
@@ -501,16 +567,17 @@ function StepHeight({ k, children }: { k: string; children: ReactNode }) {
   );
 }
 
-/** 这条素材有没有正在跑的加入任务（这个页面发起的，或者别处发起的）：有就回它一共几步（还不知道时当 4 步），没有回 0。在回调里读，不用等下一次渲染 */
-function runningSteps(id: number): number {
+/** 这条素材有没有正在跑的加入任务（这个页面发起的，或者别处发起的）：有就回它一共几步（还不知道时当 4 步）和任务编号（还没认出来时是 null），没有回 null。
+ *  在回调里读，不用等下一次渲染 */
+function runningTask(id: number): { steps: number; task: number | null } | null {
   const st = getState();
   const own = getOp(id, "music");
   const ext = Object.values(st.tasks)
     .filter((x) => x.st === "run" && x.kind === "music" && x.assetId === id)
     .sort((x, y) => y.id - x.id)[0];
+  if (own?.st !== "run" && !ext) return null;
   const t = own?.st === "run" && own.task != null ? st.tasks[own.task] : ext;
-  if (own?.st !== "run" && !ext) return 0;
-  return t?.step?.[1] ?? 4;
+  return { steps: t?.step?.[1] ?? 4, task: t?.id ?? (own?.st === "run" ? (own.task ?? null) : null) };
 }
 
 /** 语音识别现在能不能用（和 lib/whisper.ts 的 useWhisper 同一个判断，这里在回调里读，不用等下一次渲染） */

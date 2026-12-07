@@ -7,7 +7,7 @@ import { t } from "@/i18n";
 import { errText, invoke } from "@/lib/bridge";
 import { notify } from "@/lib/notify";
 import { go } from "@/lib/route";
-import { getState, onEvent, setPresets, setSettings, setState } from "@/lib/store";
+import { getState, onEvent, onTasksGone, setPresets, setSettings, setState } from "@/lib/store";
 import type { McpClient, Preset, TaskStatus } from "@/lib/types";
 import { openSiteLogin } from "@/shell/actions";
 import { normTool, shortPath, STEP_OPTS, type AgentInfo, type AssetLite, type Client, type StepResult } from "./model";
@@ -278,6 +278,16 @@ onEvent("task", (ev) => {
   const hit = Object.entries(trialCell.get()).find(([, x]) => x.task === task.id);
   if (hit) finish(hit[0], task);
   else ended.set(task.id, task);
+});
+
+// 网页版：事件连接没连着的那阵子里试运行结束了（重连以后对账，任务已经不在跑，结果不知道）。结束事件再也不会来：
+// 结果那一行收起来，不一直停在「正在试运行」（那时「取消」也点不动：任务早就不在了）。成没成不知道，所以不出提示
+onTasksGone((gone) => {
+  for (const task of gone) {
+    if (task.kind !== "preset") continue;
+    const hit = Object.entries(trialCell.get()).find(([, x]) => x.task === task.id && x.st === "run");
+    if (hit) dropTrial(hit[0]);
+  }
 });
 
 /* ---------------- 调用记录：去登录 ---------------- */

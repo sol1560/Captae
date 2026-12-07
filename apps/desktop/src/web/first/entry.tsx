@@ -30,6 +30,27 @@ function Offline() {
   );
 }
 
+/** 已经登录、却拿到了登录前这一页：去主界面，地址里的 # 留着。
+ *  会话 Cookie 是 SameSite=Strict，从别处点过来的那一次不带它（浏览器插件的「在 Captae 里打开」拼的是 <服务器>/#/library?asset=N），
+ *  服务器给的就是这一页；这里自己再走一次，Cookie 带得上。原来一律去「/」，# 后面要打开的那条素材就丢了。
+ *  已经在「/」上、又带着 # 时，换到同一个地址只算页内跳到 #、不会重新取页面，所以这种是重新加载；
+ *  重新加载以后要是还回到这里（有的浏览器重新加载时照着第一次的来路算，还是不带 Cookie），10 秒内不再来第二次，照原来的去「/」 */
+function toMain() {
+  const KEY = "captae.toMain";
+  if (location.pathname !== "/") return location.replace("/" + location.hash);
+  if (location.hash) {
+    try {
+      if (Date.now() - Number(sessionStorage.getItem(KEY) || 0) > 10_000) {
+        sessionStorage.setItem(KEY, String(Date.now()));
+        return location.reload();
+      }
+    } catch {
+      // 存不了（隐私模式）：分不清是不是已经试过一次，照原来的办
+    }
+  }
+  location.replace("/");
+}
+
 async function start() {
   await loadAndSetLang(parseLang(navigator.language) ?? "en").catch((e) => console.error(e));
   const root = createRoot(document.getElementById("root")!);
@@ -50,8 +71,8 @@ async function start() {
     return;
   }
   const page = pageFor(st);
-  // 已经登录了（在别的标签页登录的、按了后退）：去主界面
-  if (!page) return location.replace("/");
+  // 已经登录了（在别的标签页登录的、按了后退、从别处点过来的）：去主界面
+  if (!page) return toMain();
   root.render(
     <StrictMode>
       <FirstRun page={page} />

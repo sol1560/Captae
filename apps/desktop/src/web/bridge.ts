@@ -4,10 +4,12 @@
 //   - 事件：一条 WebSocket（/events），什么时候连、什么时候断在 link.ts / events.ts；收到的事件交给 listenEvents 登记的函数
 //   - 文件：/files?p=<服务器上的路径>
 //   - 没登录（401）：整页重新打开，服务器这时给的是登录页
+//   - 时间长的命令（转换、字幕、导出……）被中间的代理掐断了：不马上算失败，跟着后台任务把结果等回来（longcall.ts）
 // 这个文件不引用 Tauri 的任何东西。
 import { t } from "@/i18n";
 import type { CaptaeEvent } from "@/lib/types";
 import type { Opener } from "./events";
+import { createLongCalls, fromProxy, LONG, type TaskLite } from "./longcall";
 
 export const native = false;
 /** 经 HTTP 连着自己部署的 Captae 服务器（桌面端的 lib/bridge.ts 里是 false）。播放器据此用浏览器的 <video>，不是演示用的假播放器 */
@@ -30,25 +32,52 @@ function toLogin() {
   location.reload();
 }
 
+/** 时间长的命令被掐断以后跟着后台任务等结果（longcall.ts）。任务的状态从这里经过的 task 事件和启动快照里认，不引用 store */
+const calls = createLongCalls({
+  setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+  clearTimeout: (id) => window.clearTimeout(id as number),
+  hidden: () => document.visibilityState === "hidden",
+  // 素材库里最新的几条（新的在前）：任务做完以后按路径认刚入库的结果
+  recent: (n) => invoke<{ items: { id: number; path: string }[] }>("library_query", { q: { limit: n } }).then((r) => r.items),
+});
+document.addEventListener("visibilitychange", () => calls.poke());
+
 export async function invoke<T = unknown>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   // 启动快照：顺带把浏览器的语言告诉服务器（「跟随浏览器」时服务器生成的文字也用它）
-  const body = cmd === "boot" ? { ...args, lang: navigator.language } : (args ?? {});
+  const boot = cmd === "boot";
+  const body = boot ? { ...args, lang: navigator.language } : (args ?? {});
+  // 时间长的命令：记下现在见过的最大任务编号，请求被掐断时好认出这次调用起的任务
+  const mark = LONG[cmd] ? calls.mark() : null;
+  const since = boot ? calls.stamp() : 0;
   let r: Response;
   try {
     r = await fetch(`/api/${encodeURIComponent(cmd)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), credentials: "same-origin" });
   } catch {
-    throw new Error(t("连不上 Captae 服务器"));
+    const fail = new Error(t("连不上 Captae 服务器"));
+    if (boot) calls.snapshotFailed();
+    // 连接断了：请求也许已经到了服务器、那头还在做
+    if (mark != null) return calls.recover<T>(cmd, args ?? {}, mark, fail);
+    throw fail;
   }
   if (r.status === 401) {
     toLogin();
     throw new Error(t("还没有登录"));
   }
   const v: unknown = await r.json().catch(() => null);
-  if (!r.ok) throw new Error(typeof v === "string" && v ? v : `HTTP ${r.status}`);
+  if (!r.ok) {
+    const fail = new Error(typeof v === "string" && v ? v : `HTTP ${r.status}`);
+    if (boot) calls.snapshotFailed();
+    // 不是服务器自己回的（中间的代理等不及了：504、524、408……）：服务器那头多半还在做
+    if (mark != null && fromProxy(r.status, r.headers.has("x-captae-code"))) return calls.recover<T>(cmd, args ?? {}, mark, fail);
+    throw fail;
+  }
+  if (boot) calls.snapshot((v as { tasks?: TaskLite[] } | null)?.tasks, since);
   return v as T;
 }
 
 const listeners = new Set<(ev: CaptaeEvent) => void>();
+/** 现在连着的那条事件连接 */
+let linked: WebSocket | null = null;
 
 /** 后端广播的事件（任务进度、设置、素材库变了……），返回取消订阅的函数。事件从 openEvents 开的那条连接来 */
 export function listenEvents(fn: (ev: CaptaeEvent) => void): () => void {
@@ -63,7 +92,18 @@ export function openEvents(onResync: () => void): Opener {
   return (h) => {
     let closed = false;
     const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/events`);
-    ws.onopen = () => !closed && h.onOpen();
+    /** 这条连接不连着了：告诉等结果的那一头（只在它确实是现在连着的那一条时） */
+    const down = () => {
+      if (linked !== ws) return;
+      linked = null;
+      calls.link(false);
+    };
+    ws.onopen = () => {
+      if (closed) return;
+      linked = ws;
+      calls.link(true);
+      h.onOpen();
+    };
     ws.onmessage = (m) => {
       if (closed || typeof m.data !== "string") return;
       let ev: { type?: string };
@@ -73,16 +113,19 @@ export function openEvents(onResync: () => void): Opener {
         return;
       }
       if (ev.type === "resync") return onResync();
+      if (ev.type === "task") calls.task((ev as Extract<CaptaeEvent, { type: "task" }>).task);
       for (const fn of listeners) fn(ev as CaptaeEvent);
     };
     ws.onclose = () => {
       if (closed) return;
       closed = true;
+      down();
       h.onClose();
     };
     return {
       close() {
         closed = true;
+        down();
         ws.close();
       },
     };

@@ -5,6 +5,7 @@ import { loadLang, parseLang, setLang, loadAndSetLang, t, type Lang } from "@/i1
 import { errText, invoke, listenEvents } from "./bridge";
 import type { AddRequest, AppUpdateStatus, Boot, CallRecord, CaptaeEvent, Category, DepStatus, Job, McpClient, Preset, Settings, Sniffed, TaskStatus } from "./types";
 import { notify } from "./notify";
+import { reconcileTasks } from "./reconcile";
 import { WEB } from "@/web/env";
 
 export type AppState = {
@@ -117,7 +118,23 @@ export function onEvent<K extends CaptaeEvent["type"]>(type: K, fn: (ev: Extract
   };
 }
 
+/** resync 取快照的那一会儿收到的事件，每一次 resync 记一份（见 resync） */
+const holds = new Set<CaptaeEvent[]>();
+
 function handle(ev: CaptaeEvent) {
+  for (const h of holds) h.push(ev);
+  apply(ev);
+  bus.get(ev.type)?.forEach((f) => {
+    try {
+      f(ev);
+    } catch (e) {
+      console.error(e);
+    }
+  });
+}
+
+/** 事件对状态的改动（只改状态，不发给各页面） */
+function apply(ev: CaptaeEvent) {
   switch (ev.type) {
     case "job":
       setState((s) => ({ jobs: { ...s.jobs, [ev.job.id]: ev.job } }));
@@ -159,13 +176,17 @@ function handle(ev: CaptaeEvent) {
       setState({ appUpdate: ev.status });
       break;
   }
-  bus.get(ev.type)?.forEach((f) => {
-    try {
-      f(ev);
-    } catch (e) {
-      console.error(e);
-    }
-  });
+}
+
+/** 重连以后对账去掉的任务（事件连接没连着的那阵子里结束了，结果不知道；见 lib/reconcile.ts）。
+ *  只看 state.tasks 的地方（useOp、语音识别的安装状态、下载页的字幕任务、上传卡的转存行）任务一去掉自己就走出来了；
+ *  自己另记着「在等某个任务的结束事件」的地方（预设试运行）那条事件再也不会来，靠这里知道 */
+const goneSubs = new Set<(gone: TaskStatus[]) => void>();
+export function onTasksGone(fn: (gone: TaskStatus[]) => void): () => void {
+  goneSubs.add(fn);
+  return () => {
+    goneSubs.delete(fn);
+  };
 }
 
 /* ---------------- 素材库的分类 ---------------- */
@@ -229,6 +250,8 @@ export async function boot() {
         settings: b.settings,
         // 启动快照到之前事件可能已经先到了，以事件里的为准
         jobs: { ...jobs, ...s.jobs },
+        // 还在跑的后台任务（上次打开时开始的、别处发起的）：页面刚打开，记着的都是刚收到的事件，同样以事件里的为准
+        tasks: { ...Object.fromEntries((b.tasks ?? []).map((x) => [x.id, x])), ...s.tasks },
         sniffed: b.sniffed,
         presets: b.presets,
         libraryCount: b.libraryCount,
@@ -257,19 +280,42 @@ export async function boot() {
     .catch(() => undefined);
 }
 
-/** 网页版：事件连接断过又连上（标签页看不见时会断开，web/link.ts）。断开那段时间的事件没收到，重新取一遍快照对上：
- *  任务整个换成快照里的（断开期间删掉的任务不会再留着），素材库的数量和分类重新要，再告诉各页面「素材库变了」让它们自己刷新。
- *  取不到就算了，界面留着原来的样子，下一次连上再对 */
+/** 网页版：事件连接连上了（第一次连上也算：启动快照到连上之间的事件没人收；标签页看不见时会断开，web/link.ts）。
+ *  没连着那段时间的事件没收到，重新取一遍快照对上：
+ *  任务整个换成快照里的（断开期间删掉的任务不会再留着），后台任务拿快照对一遍（reconcileTasks），素材库的数量和分类重新要，
+ *  再告诉各页面「素材库变了」让它们自己刷新。取不到就算了，界面留着原来的样子，下一次连上再对。
+ *  快照可能比已经收到的事件旧（连上以后事件已经在流入，快照的回应晚到）：取快照的那一会儿收到的事件照常处理，同时记下，
+ *  快照放进状态以后把记下的再往状态里写一遍（只改状态，不再发给各页面），「做完了」不会被旧数据盖掉 */
 export async function resync() {
+  const got: CaptaeEvent[] = [];
+  holds.add(got);
   try {
     const b = await invoke<Boot>("boot");
     const jobs: Record<number, Job> = {};
     for (const j of b.jobs) jobs[j.id] = j;
-    setState({ offline: null, settings: b.settings, jobs, sniffed: b.sniffed, presets: b.presets, libraryCount: b.libraryCount, tools: b.tools, calls: b.calls }, true);
-    switchLang(effectiveLang(b.settings));
+    const { tasks, gone } = reconcileTasks(state.tasks, b.tasks);
+    setState({ offline: null, settings: b.settings, jobs, tasks, sniffed: b.sniffed, presets: b.presets, libraryCount: b.libraryCount, tools: b.tools, calls: b.calls }, true);
+    holds.delete(got);
+    // 「素材库变了」这一类没有可重放的状态（下面反正会整个重新要一遍）
+    for (const ev of got) if (ev.type !== "library") apply(ev);
+    switchLang(effectiveLang(state.settings));
     handle({ type: "library" } as CaptaeEvent);
+    // 对账去掉的任务里，取快照的那一会儿才开始的（快照生成时它还没开始）上面重放时已经放回来了，不算
+    const lost = gone.filter((x) => !state.tasks[x.id]);
+    // 断开那阵子里装完了语音识别：装没装要重新查，不然「正在安装」一去掉，界面会退回「还没装」
+    if (state.deps && lost.some((x) => x.kind === "setup")) void loadDeps();
+    if (lost.length)
+      goneSubs.forEach((f) => {
+        try {
+          f(lost);
+        } catch (e) {
+          console.error(e);
+        }
+      });
   } catch (e) {
     console.error(e);
+  } finally {
+    holds.delete(got);
   }
 }
 

@@ -47,7 +47,7 @@ import { fullTime, isAudio, isImage, isMedia, isSite, isVideo, isWeb, placeOf, s
 import { Subtitle } from "./Subtitle";
 import { canMusic, openMusic } from "./music";
 import { Trim } from "./Trim";
-import { BACKEND } from "./player/engine";
+import { BACKEND, LAZY_MEDIA } from "./player/engine";
 import { MiniPreview } from "./player/Mini";
 // 网页版：下载到这台设备、放不了的编码、位置写服务器上的（web/MainParts.tsx）
 import { WEB } from "@/web/env";
@@ -235,7 +235,10 @@ export function LegacyPreview({ a, seek, onSeeked, onConvert, onBig }: { a: Asse
     if (!play || bad) return;
     const timer = window.setTimeout(() => {
       const m = media.current;
-      if (m && m.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) setBad(true);
+      if (!m || m.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) return;
+      // iPhone、iPad：点系统控件上的播放之前不取数据，只读到时长（player/engine.ts 的 LAZY_MEDIA）。读到了时长、还没开始播的是在等人点，不算放不了
+      if (LAZY_MEDIA && m.paused && m.readyState >= HTMLMediaElement.HAVE_METADATA) return;
+      setBad(true);
     }, STALL_MS);
     return () => window.clearTimeout(timer);
   }, [play, bad]);

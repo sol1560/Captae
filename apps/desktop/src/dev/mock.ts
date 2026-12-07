@@ -853,6 +853,8 @@ export function createMock() {
       systemLang: "zh-CN",
       settings: { ...state.settings },
       jobs: [...state.jobs.values()].map(copy),
+      // 还在跑的后台任务（和真后端 boot 的 tasks 一样）：网页版的事件连接连上以后拿它对一遍，不带的话演示里正在跑的任务会被当成「已经结束」去掉
+      tasks: [...state.tasks.values()].filter((x) => x.st === "run").map((x) => ({ ...x })),
       sniffed: state.sniffed,
       presets: state.presets,
       libraryCount: state.libraryCount,

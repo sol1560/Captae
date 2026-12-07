@@ -33,6 +33,22 @@ export function closeMusic() {
 /** 弹窗现在开着吗（加好了以后用弹窗说还是用提示条说，看它） */
 export const musicOpenFor = (id: number) => target?.a.id === id;
 
+/** 挂着的弹窗有几个（素材库页上那一个） */
+let hosts = 0;
+/** 弹窗挂上时叫一次，返回卸掉时要叫的函数（MusicDialog 的 useEffect）。
+ *  素材库页被换走（插件、命令行让 Captae 跳到下载页）时弹窗跟着卸掉，这时把「开给谁」清掉：
+ *  不清的话，还在加的那一首做完时以为弹窗开着、不出提示条，结果没人说；回到素材库弹窗还会自己再打开。
+ *  换语言时整个窗口重新挂一次（main.tsx 的 Root）：旧的卸掉、新的紧跟着挂上是同一轮里的事，所以等这一轮过了再看，那种不算换走 */
+export function hostMusic(): () => void {
+  hosts++;
+  return () => {
+    hosts--;
+    queueMicrotask(() => {
+      if (!hosts) closeMusic();
+    });
+  };
+}
+
 export function useMusicTarget() {
   return useSyncExternalStore(
     (f) => {

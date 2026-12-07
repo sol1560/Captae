@@ -58,14 +58,68 @@ const IDLE_MS = 2500;
 /** 键盘调了音量以后，画面上那一小块显示多久 */
 const OSD_MS = 1100;
 
+/** 空格本来就归它们自己的控件：按钮、开关、勾选框、页签（链接不算：链接认的是回车，空格在它上面是滚动页面） */
+const TAKES_SPACE = "button, [role=button], summary, input[type=checkbox], input[type=radio], [role=switch], [role=checkbox], [role=radio], [role=tab]";
+
+/** 现在的焦点是鼠标（或者手指）点出来的，还是别的办法过去的（键盘 Tab、方向键，脚本挪的）。
+ *  不能问 :focus-visible：Chrome 里只要按下任何一个键，鼠标点出来的焦点也马上开始算 :focus-visible，
+ *  按下空格的那一刻已经分不出来了（无界面 Chrome 里试过）。所以自己记：焦点换地方之前的半秒里有没有按下、松开过指针
+ *  （点菜单里的一项、菜单收起时把焦点还给按钮，也算点出来的）；中间按过键就不算 */
+let pointerAt = -Infinity;
+let focusByPointer = false;
+const notePointer = () => {
+  pointerAt = performance.now();
+};
+addEventListener("pointerdown", notePointer, true);
+addEventListener("pointerup", notePointer, true);
+addEventListener(
+  "focusin",
+  () => {
+    focusByPointer = performance.now() - pointerAt < 500;
+  },
+  true,
+);
+
+/** 用键盘走到了一个按钮（或者开关这一类）上：这时空格是按它，不是播放暂停。
+ *  鼠标点过的按钮也留着焦点（Chrome、Firefox；macOS 的 WebKit 点按钮不给焦点），那时按空格要的还是播放暂停，照旧归播放器 */
+function keyboardOnButton(target: EventTarget | null | undefined): boolean {
+  return target instanceof Element && !!target.closest(TAKES_SPACE) && !focusByPointer;
+}
+
+/** 这一次按下的空格被播放器用掉了。Firefox 里按钮是空格「松开」时才算被按的，keydown 上的 preventDefault 拦不住：
+ *  焦点正好在某个按钮上（鼠标点过它）时，播放暂停切完一次、按钮跟着又被按一次（焦点在播放按钮上就是连着切两次）。
+ *  所以用掉了空格就把接下来那一次松开也拦下；每次重新按下先清掉，不会拦到别的 */
+let spaceUsed = false;
+addEventListener(
+  "keydown",
+  (e) => {
+    // 按过键了：这以后焦点再换地方，就不是指针点出来的
+    pointerAt = -Infinity;
+    if (e.key === " " && !e.repeat) spaceUsed = false;
+  },
+  true,
+);
+addEventListener(
+  "keyup",
+  (e) => {
+    if (e.key !== " " || !spaceUsed) return;
+    spaceUsed = false;
+    e.preventDefault();
+  },
+  true,
+);
+
 /** 播放器里的快捷键（放大后整页都认，小预览只在焦点在里面时认）。返回 true = 这个键用掉了。
  *  照 mpv / IINA 的习惯：空格播放暂停，←→ 跳 5 秒，↑↓ 调音量，M 静音，, . 逐帧，[ ] 调速；I O 标段、F 全屏在 Workspace.tsx */
-export function playerKey(e: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, p: Player): boolean {
+export function playerKey(e: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; target?: EventTarget | null }, p: Player): boolean {
   if (e.metaKey || e.ctrlKey || e.altKey || p.status !== "ready") return false;
   const i = SPEEDS.indexOf(p.speed as (typeof SPEEDS)[number]);
   switch (e.key) {
     case " ":
+      // 用键盘走到按钮上时，空格留给按钮自己（它本来就认空格），不然一按既切了播放又按了按钮
+      if (keyboardOnButton(e.target)) return false;
       p.toggle();
+      spaceUsed = true;
       return true;
     case "ArrowLeft":
       p.seek(p.pos - 5);

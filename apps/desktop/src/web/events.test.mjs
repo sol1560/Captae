@@ -73,14 +73,14 @@ function setup(opts = {}, w = world(opts.world)) {
     open: w.open,
     env: w.env,
     onState: (s) => states.push(s),
-    onResume: () => resumes++,
+    onOpen: () => resumes++,
     hideGrace: opts.hideGrace,
     retry: opts.retry,
   });
   return { w, link, states, resumes: () => resumes };
 }
 
-test("看得见时一开始就连，连上了是 open，第一次连上不叫 onResume", () => {
+test("看得见时一开始就连，连上了是 open，第一次连上也叫 onOpen（启动快照到连上之间的事件没人收，要重新取一遍）", () => {
   const { w, link, states, resumes } = setup();
   link.start();
   assert.equal(link.state(), "connecting");
@@ -88,7 +88,7 @@ test("看得见时一开始就连，连上了是 open，第一次连上不叫 on
   w.last().h.onOpen();
   assert.equal(link.state(), "open");
   assert.deepEqual(states, ["connecting", "open"]);
-  assert.equal(resumes(), 0);
+  assert.equal(resumes(), 1);
 });
 
 test("看不见了马上断开，状态是 paused，不留连接也不留定时器", () => {
@@ -102,7 +102,7 @@ test("看不见了马上断开，状态是 paused，不留连接也不留定时�
   assert.equal(w.timers.size, 0);
 });
 
-test("看得见了再连，连上以后叫一次 onResume", () => {
+test("看得见了再连，连上以后再叫一次 onOpen", () => {
   const { w, link, resumes } = setup();
   link.start();
   w.last().h.onOpen();
@@ -110,23 +110,24 @@ test("看得见了再连，连上以后叫一次 onResume", () => {
   w.show();
   assert.equal(link.state(), "connecting");
   assert.equal(w.conns.length, 2);
-  assert.equal(resumes(), 0, "还没连上，不该叫");
+  assert.equal(resumes(), 1, "还没连上，不该再叫");
   w.last().h.onOpen();
   assert.equal(link.state(), "open");
-  assert.equal(resumes(), 1);
+  assert.equal(resumes(), 2);
   assert.equal(w.live(), 1, "同一时间只有一条连接");
 });
 
-test("一开始就看不见：先不连，看得见了才连，这是第一次连上、不叫 onResume", () => {
+test("一开始就看不见：先不连，看得见了才连，这是第一次连上、也叫 onOpen（在后台标签页里打开，过一阵才回来）", () => {
   const { w, link, resumes } = setup({ world: { visible: false } });
   link.start();
   assert.equal(link.state(), "paused");
   assert.equal(w.conns.length, 0);
   w.show();
   assert.equal(w.conns.length, 1);
+  assert.equal(resumes(), 0, "还没连上，不该叫");
   w.last().h.onOpen();
   assert.equal(link.state(), "open");
-  assert.equal(resumes(), 0);
+  assert.equal(resumes(), 1);
 });
 
 test("看不见的那段时间不重连：过多久都没有新连接", () => {
@@ -180,7 +181,7 @@ test("看得见时连接自己断了：按间隔重试，间隔越来越长，�
   assert.equal(w.conns.length, 5);
 });
 
-test("重试连上了：叫 onResume，间隔从头算", () => {
+test("重试连上了：叫 onOpen，间隔从头算", () => {
   const { w, link, resumes } = setup({ retry: [100, 200, 400] });
   link.start();
   w.last().h.onOpen();
@@ -190,7 +191,7 @@ test("重试连上了：叫 onResume，间隔从头算", () => {
   w.tick(200);
   w.last().h.onOpen();
   assert.equal(link.state(), "open");
-  assert.equal(resumes(), 1);
+  assert.equal(resumes(), 2, "第一次连上一次，重试连上一次");
   // 又断了：等的是第一个间隔 100，不是 400
   w.last().h.onClose();
   const n = w.conns.length;
@@ -238,7 +239,7 @@ test("看不见时连接是服务器那头断的：算 paused，不重试", () =
   assert.equal(w.timers.size, 0);
 });
 
-test("hideGrace：看不见以后等一会儿才断；这一会儿之内回来，连接不动、不叫 onResume", () => {
+test("hideGrace：看不见以后等一会儿才断；这一会儿之内回来，连接不动、不再叫 onOpen", () => {
   const { w, link, resumes } = setup({ hideGrace: 3000 });
   link.start();
   w.last().h.onOpen();
@@ -249,7 +250,7 @@ test("hideGrace：看不见以后等一会儿才断；这一会儿之内回来�
   w.tick(10_000);
   assert.equal(link.state(), "open");
   assert.equal(w.conns.length, 1);
-  assert.equal(resumes(), 0);
+  assert.equal(resumes(), 1, "只有第一次连上那一次");
   // 这次等够了
   w.hide();
   w.tick(3000);
@@ -274,7 +275,7 @@ test("stop：断开，不再听，不再重试；之后的事件都不理", () =
   assert.equal(link.state(), "idle");
 });
 
-test("stop 以后能重新 start，重新开始的第一次连上不叫 onResume", () => {
+test("stop 以后能重新 start，重新开始的第一次连上也叫 onOpen", () => {
   const { w, link, resumes } = setup();
   link.start();
   w.last().h.onOpen();
@@ -282,7 +283,18 @@ test("stop 以后能重新 start，重新开始的第一次连上不叫 onResume
   link.start();
   w.last().h.onOpen();
   assert.equal(link.state(), "open");
-  assert.equal(resumes(), 0);
+  assert.equal(resumes(), 2);
+});
+
+test("同一条连接的 onOpen 晚到两次、断开以后才到：都不多叫", () => {
+  const { w, link, resumes } = setup();
+  link.start();
+  const c = w.last();
+  c.h.onOpen();
+  w.hide();
+  c.h.onOpen();
+  assert.equal(resumes(), 1);
+  assert.equal(link.state(), "paused");
 });
 
 test("start 叫两次只连一条", () => {
