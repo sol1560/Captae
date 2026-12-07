@@ -602,6 +602,21 @@ impl Client {
         if st != 200 && st != 206 {
             return Err(self.json(r).await.unwrap_err());
         }
+        // 接着下的前提是那头的文件还是原来那个版本。靠的是 If-Range：版本换了那头应该回 200、给整个文件。
+        // 但不是每个地方都认它（文件在对象存储里时，这个请求被转到对象存储的限时地址上，有的对象存储只看 Range）：
+        // 回了 206、版本却和记着的不一样，就是没认。这时接着写会把两个版本拼成一个文件，所以丢掉这次的回话、从头下
+        if st == 206 {
+            let norm = |t: &str| t.trim().trim_start_matches("W/").trim_matches('"').to_string();
+            let now = r.headers().get("etag").and_then(|v| v.to_str().ok()).map(norm);
+            if let (Some(old), Some(now)) = (etag.as_deref().map(norm), now) {
+                if old != now {
+                    drop(r);
+                    let _ = tokio::fs::remove_file(dest).await;
+                    let _ = tokio::fs::remove_file(&tag_file).await;
+                    return Box::pin(self.download_to(id, dest, progress)).await;
+                }
+            }
+        }
         if let Some(t) = r.headers().get("etag").and_then(|v| v.to_str().ok()) {
             tokio::fs::write(&tag_file, t).await?;
         }

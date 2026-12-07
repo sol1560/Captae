@@ -215,7 +215,11 @@ async fn pair(State(r): St, body: Bytes) -> Response {
     }
     {
         let mut p = s.pairing.lock().unwrap();
-        let x = p.as_mut().unwrap();
+        // 上面看的时候还在配对、到这里已经没了（另一个请求刚把这一轮作废，或者电脑上关了配对）：照「没有在配对」回。
+        // 原来这里直接 unwrap，撞上就 panic，还把这把锁弄坏，之后「设置 › 手机」里的每个动作都跟着 panic
+        let Some(x) = p.as_mut() else {
+            return reply(StatusCode::CONFLICT, code::PAIR_CLOSED, tr!("电脑上没有在显示配对码，在电脑上打开 Captae › 设置 › 手机"));
+        };
         if !proto::same(&x.qr, req.code.trim()) {
             x.qr_wrong += 1;
             // 128 位的码猜不中；有人乱试 20 次，整轮作废，电脑上会换新的
@@ -248,7 +252,11 @@ async fn pair_start(State(r): St, body: Bytes) -> Response {
     }
     let (gen, digits) = {
         let mut p = s.pairing.lock().unwrap();
-        let x = p.as_mut().unwrap();
+        // 上面看的时候还在配对、到这里已经没了（另一个请求刚把这一轮作废，或者电脑上关了配对）：照「没有在配对」回。
+        // 原来这里直接 unwrap，撞上就 panic，还把这把锁弄坏，之后「设置 › 手机」里的每个动作都跟着 panic
+        let Some(x) = p.as_mut() else {
+            return reply(StatusCode::CONFLICT, code::PAIR_CLOSED, tr!("电脑上没有在显示配对码，在电脑上打开 Captae › 设置 › 手机"));
+        };
         if x.void || x.tries >= proto::PAIR_MAX_TRIES {
             x.void = true;
             return reply(StatusCode::GONE, code::PAIR_VOID, tr!("配对码错了 5 次，已经作废，在电脑上换一个新的"));
@@ -304,7 +312,11 @@ async fn pair_finish(State(r): St, body: Bytes) -> Response {
     let ok = proto::unb64(&req.confirm).is_some_and(|c| proto::spake_check(&ss.key, b"phone", &fp, &ss.msg_phone, &ss.msg_desktop, &c));
     {
         let mut p = s.pairing.lock().unwrap();
-        let x = p.as_mut().unwrap();
+        // 上面看的时候还在配对、到这里已经没了（另一个请求刚把这一轮作废，或者电脑上关了配对）：照「没有在配对」回。
+        // 原来这里直接 unwrap，撞上就 panic，还把这把锁弄坏，之后「设置 › 手机」里的每个动作都跟着 panic
+        let Some(x) = p.as_mut() else {
+            return reply(StatusCode::CONFLICT, code::PAIR_CLOSED, tr!("电脑上没有在显示配对码，在电脑上打开 Captae › 设置 › 手机"));
+        };
         if x.gen != ss.gen {
             return reply(StatusCode::GONE, code::PAIR_EXPIRED, tr!("配对码过期了，在电脑上换一个新的"));
         }
