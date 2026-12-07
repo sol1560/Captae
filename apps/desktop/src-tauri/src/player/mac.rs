@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use std::ffi::c_char;
 use std::ffi::{c_int, c_void, CStr};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
@@ -231,6 +231,12 @@ struct Engine {
 pub struct Mac {
     app: AppHandle,
     eng: Mutex<Option<Arc<Engine>>>,
+    /// 建引擎的时候拿着（同时来的两次打开只建一个）。不拿 `eng` 那把锁去建：建的时候要等主线程把原生层接上，
+    /// 而主线程上的 `set_rect`、退出时的 `shutdown` 都要读 `eng`，那样会互相等到 10 秒超时
+    init: Mutex<()>,
+    /// 页面最近一次要的是哪一次打开（每次 open、close 加一）。第一次建引擎要一会儿，这期间页面换了素材、关了播放器的，
+    /// 建好以后就不再去加载原来那一条（不然它在没有界面的地方自己放起来）
+    seq: AtomicU64,
 }
 
 fn yes(b: bool) -> &'static str {
@@ -243,7 +249,7 @@ fn yes(b: bool) -> &'static str {
 
 impl Mac {
     pub fn new(app: AppHandle) -> Mac {
-        Mac { app, eng: Mutex::new(None) }
+        Mac { app, eng: Mutex::new(None), init: Mutex::new(()), seq: AtomicU64::new(0) }
     }
 
     fn current(&self) -> Option<Arc<Engine>> {
@@ -252,17 +258,21 @@ impl Mac {
 
     /// 取引擎，没有就建（加载 libmpv、建 mpv、接上原生层）。在阻塞线程上调
     fn engine(&self) -> Result<Arc<Engine>, String> {
-        let mut g = self.eng.lock().unwrap();
-        if let Some(e) = g.as_ref() {
-            return Ok(e.clone());
+        if let Some(e) = self.current() {
+            return Ok(e);
+        }
+        let _one = self.init.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(e) = self.current() {
+            return Ok(e);
         }
         let e = Engine::start(self.app.clone())?;
-        *g = Some(e.clone());
+        *self.eng.lock().unwrap() = Some(e.clone());
         Ok(e)
     }
 
     pub async fn open(&self, src: Source, at: Option<f64>, play: Option<bool>, volume: Option<f64>, muted: Option<bool>) -> R<Info> {
         let (kind, dur) = (src.kind, src.asset.duration.unwrap_or(0.0));
+        let mine = self.seq.fetch_add(1, Ordering::SeqCst) + 1;
         // 引擎在阻塞线程上建：要等主线程把原生层接好
         let eng = {
             let app = self.app.clone();
@@ -275,10 +285,20 @@ impl Mac {
                 return Ok(Info::cant(kind, dur, why));
             }
         };
-        tokio::task::spawn_blocking(move || eng.open(src, at, play, volume, muted)).await.map_err(e)?
+        let app = self.app.clone();
+        tokio::task::spawn_blocking(move || {
+            // 建引擎的这一会儿页面已经换了一条、关掉了：这一条不加载了（页面按自己的序号不认这次的结果）
+            if app.state::<super::Player>().mac.seq.load(Ordering::SeqCst) != mine {
+                return Err(tr!("已经换了一条素材"));
+            }
+            eng.open(src, at, play, volume, muted)
+        })
+        .await
+        .map_err(e)?
     }
 
     pub fn close(&self) {
+        self.seq.fetch_add(1, Ordering::SeqCst);
         let Some(eng) = self.current() else { return };
         {
             let mut l = eng.live.lock().unwrap();
@@ -454,7 +474,16 @@ impl Engine {
             let win = app.get_webview_window("main").ok_or("没有主窗口")?;
             let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
             let e2 = eng.clone();
+            // （接的结果，这边是不是已经不等了）。等的这一头超时以后会让 mpv 退出、销毁；排在主线程队列里的这一段要是那以后才轮到，
+            // 手里的 mpv 句柄已经没了，不能再拿去接（主线程卡过 10 秒以上才会碰到）。两头靠这把锁分先后：
+            // 这一段拿着锁接；那一头超时以后拿锁，已经接完了就照接完的结果算，还没开始就标上「不等了」
+            let state = Arc::new(Mutex::new((None::<Result<(), String>>, false)));
+            let st2 = state.clone();
             win.with_webview(move |wv| {
+                let mut g = st2.lock().unwrap_or_else(|e| e.into_inner());
+                if g.1 {
+                    return;
+                }
                 let wk = wv.inner() as *mut c_void;
                 let r = unsafe {
                     // 没有背景的 webview 才透得出下面的画面。wry 0.57 在窗口配了背景色时自己关的；万一没关，这里关
@@ -475,10 +504,23 @@ impl Engine {
                         Ok(())
                     }
                 };
+                g.0 = Some(r.clone());
                 let _ = tx.send(r);
             })
             .map_err(|x| x.to_string())?;
-            rx.recv_timeout(Duration::from_secs(10)).map_err(|_| "等主线程接原生画面层超时".to_string())?
+            match rx.recv_timeout(Duration::from_secs(10)) {
+                Ok(r) => r,
+                Err(_) => {
+                    let mut g = state.lock().unwrap_or_else(|e| e.into_inner());
+                    match g.0.take() {
+                        Some(r) => r,
+                        None => {
+                            g.1 = true;
+                            Err("等主线程接原生画面层超时".to_string())
+                        }
+                    }
+                }
+            }
         };
         if let Err(why) = attach() {
             // 没接上：让 mpv 退出、等事件线程结束再销毁
@@ -579,6 +621,12 @@ impl Engine {
         let l = self.lock();
         let (mut l, _) = self.changed.wait_timeout_while(l, OPEN_TIMEOUT, |l| l.gen == gen && l.status == Status::Loading).unwrap();
         if l.gen != gen {
+            // 这期间页面关掉了播放器（不是换成了另一条）：关的那一下「stop」可能到得比上面的 loadfile 早，
+            // 这里再停一次，不留一个没有界面的在放
+            if l.asset.is_none() {
+                drop(l);
+                let _ = self.mpv.command_async(&["stop"]);
+            }
             return Err(tr!("已经换了一条素材"));
         }
         match l.status.clone() {

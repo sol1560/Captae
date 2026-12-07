@@ -43,8 +43,9 @@ pub async fn music_permission() -> R<Perm> {
 
 /// 打开「系统设置 › 隐私与安全性 › 自动化」
 #[tauri::command]
-pub fn music_open_privacy() -> R<()> {
-    ops::music::open_privacy().map_err(e)
+pub async fn music_open_privacy() -> R<()> {
+    // 里面要等 `open` 这个子进程退出：放到阻塞线程上（不写 async 的命令是在主线程上跑的，系统设置冷启动慢的时候窗口会跟着卡住）
+    tokio::task::spawn_blocking(ops::music::open_privacy).await.map_err(e)?.map_err(e)
 }
 
 /// 「换一张 › 从文件选…」：从电脑里选一张图片当封面，回路径（取消了回 null）。选的图片放行给页面显示。
