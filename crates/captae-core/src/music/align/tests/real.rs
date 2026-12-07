@@ -133,3 +133,29 @@ async fn real_pack_aligns_a_chinese_song() {
     assert!(med < 0.15, "中位误差 {med}");
     assert!(err.len() * 10 >= units * 9, "有逐字时间的字不到九成：{}/{units}", err.len());
 }
+
+/// （12-07）老的语音识别环境没有 zhconv：对中文歌之前自己补装（`ensure_zhconv`，0.2 MB，从 PyPI）。
+/// 会改那个数据目录里的环境（先卸掉 zhconv 再看它装回来），所以另外要设 `CAPTAE_TEST_ALIGN_ZHCONV=1` 才跑；用的是那个数据目录自己（不是借出去的），
+/// 因为补装只往 Captae 自己建的环境里装
+#[tokio::test]
+async fn real_whisper_reinstalls_missing_zhconv() {
+    if std::env::var_os("CAPTAE_TEST_ALIGN_ZHCONV").is_none() {
+        return eprintln!("跳过 real_whisper_reinstalls_missing_zhconv：会改数据目录里的环境，设 CAPTAE_TEST_ALIGN_ZHCONV=1 才跑");
+    }
+    let Some(d) = data_dir("real_whisper_reinstalls_missing_zhconv", false) else { return };
+    let Some(songs) = songs("real_whisper_reinstalls_missing_zhconv") else { return };
+    assert_eq!(d.file_name().and_then(|n| n.to_str()), Some("data"), "{ENV} 要指到 <CAPTAE_HOME>/data");
+    let paths = crate::Paths::portable(d.parent().unwrap());
+    let c = Core::open(crate::Options { paths, sidecar_dir: None, restore: false }).await.unwrap();
+    testkit::no_pack(&c, true);
+    let py = d.join("venv/bin/python3");
+    let has = |py: &Path| std::process::Command::new(py).args(["-c", "import zhconv"]).status().is_ok_and(|s| s.success());
+    let st = std::process::Command::new(&py).args(["-m", "pip", "uninstall", "-y", "-q", "zhconv"]).status().unwrap();
+    assert!(st.success() && !has(&py), "先卸掉 zhconv");
+    let (mut err, units, _, rep) = chinese_song(&c, &songs).await;
+    assert!(has(&py), "对中文歌之前补装了 zhconv");
+    assert!(!rep.no_zhconv, "{rep:?}");
+    let med = median(&mut err);
+    eprintln!("补装 zhconv 以后只用语音识别：{} 个字里 {} 个有逐字时间，中位误差 {:.0} 毫秒", units, err.len(), med * 1000.0);
+    assert!(med < 0.3, "中位误差 {med}");
+}

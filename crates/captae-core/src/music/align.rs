@@ -317,9 +317,9 @@ async fn stage(core: &Core, whisper: bool, cmd: &str, args: Vec<OsString>, repor
 }
 
 /// 语音识别的环境里没有 zhconv 就补装（M3 以前装的语音识别没有它，识别出的繁体字转不了简体，中文歌对得差）。
-/// 要联网（PyPI，0.2 MB），所以只在用户自己点了下载的时候做：装「更准的对时间」、语音识别再下一个模型（`ops::app::install_whisper`）。
-/// 加入时不做（PLAN 2.10：PyPI、Hugging Face 只在用户点了下载时连；插件、AI 助手不自己下载任何东西）。
-/// 只往 Captae 自己建的环境（`<数据目录>/venv`）里装，用户在设置里指了别的 Python 时不动它；装不上只记日志
+/// 要联网（PyPI，0.2 MB）。装「更准的对时间」、语音识别再下一个模型（`ops::app::install_whisper`）时补；
+/// **对中文歌词时间之前也补**（12-07 定的：它是已经装了的语音识别的一部分、只有 0.2 MB，不算「大模型要用户点了才下」那一条；不补的话识别出的繁体字对不上简体歌词）。
+/// 只往 Captae 自己建的环境（`<数据目录>/venv`）里装，用户在设置里指了别的 Python 时不动它；装不上只记日志，照样往下对
 pub async fn ensure_zhconv(core: &Core) {
     #[cfg(test)]
     if testkit::fake(core).is_some() {
@@ -445,6 +445,10 @@ impl<'a> Session<'a> {
 
     /// 识别 + 动态规划（`plan`）。回脚本给的每行结果
     async fn plan(&mut self, job: &Value, part: Part, on: &mut impl FnMut(f64)) -> Result<Vec<OutLine>> {
+        // 中文歌：M3 以前装的语音识别没有 zhconv，先补上（[`ensure_zhconv`]，已经有就只是 import 一下）
+        if matches!(self.lang.as_str(), "zh" | "yue") {
+            ensure_zhconv(self.core).await;
+        }
         let jp = self.write_job("job-plan.json", job)?;
         let audio = self.asr_audio().await?;
         let model = self.report.model.clone().ok_or_else(|| anyhow!(tr!("还没有下载识别模型")))?;
@@ -460,7 +464,7 @@ impl<'a> Session<'a> {
         let r = stage(core, true, "plan", args, &mut self.report, |x| on(part.from + x * part.span)).await?;
         self.report.model = self.report.model.clone().map(|m| format!("{m}@{}", r["device"].as_str().unwrap_or("?")));
         if r["zhconv"] == false && matches!(self.lang.as_str(), "zh" | "yue") {
-            // M3 以前装的语音识别没有 zhconv；下次用户点下载（装「更准的对时间」、再下一个识别模型）时补上（[`ensure_zhconv`]）
+            // 上面补装 zhconv 没成（没联网、PyPI 上不去、用户指了别的 Python）
             tracing::warn!("语音识别的环境里没有 zhconv：识别出的繁体字没转成简体，中文歌对得会差一些");
             self.report.no_zhconv = true;
         }

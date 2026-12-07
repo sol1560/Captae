@@ -327,7 +327,9 @@ pub fn write(ly: &Lyrics, meta: &Meta) -> Result<String> {
     if !ly.timing.timed() {
         bail!("没有时间的歌词不写 TTML");
     }
-    let word = ly.timing >= Timing::Word;
+    // 逐字的 <span> 按行写：可靠的行（`real_syls`）就写，整首够不够「逐字」（八成以上的行）不影响。
+    // 只装语音识别时常有两三成的行对不上、整首只算逐行，对上的那几行照样把逐字时间存下来（12-07 定的）；对不上的行只写整行时间
+    let word = ly.lines.iter().any(super::real_syls);
     let mut agents: Vec<String> = vec![];
     for l in &ly.lines {
         if let Some(a) = &l.agent {
@@ -506,6 +508,34 @@ mod tests {
         assert_eq!(parse_time("1:02:03.5"), Some(3723.5));
         assert_eq!(parse_time("29.2s"), Some(29.2));
         assert_eq!(unescape("a&#x4E2D;&#25991;&bogus;&"), "a中文&bogus;&");
+    }
+
+    #[test]
+    fn reliable_lines_keep_word_timing_when_the_song_is_line_level() {
+        // 三行里只有一行对上（不到八成，整首只算逐行）：对上的那行照样写逐字，别的行写整行时间
+        let mut l = Lyrics::from_text("故事的\n小黄花\n从出生", Source::User);
+        for (i, line) in l.lines.iter_mut().enumerate() {
+            line.start = Some(i as f64 * 3.0);
+            line.end = Some(i as f64 * 3.0 + 2.0);
+        }
+        l.lines[0].syls = vec![Syl { start: 0.0, end: 0.5, text: "故".into() }, Syl { start: 0.5, end: 1.2, text: "事".into() }, Syl { start: 1.2, end: 2.0, text: "的".into() }];
+        l.recompute_timing();
+        assert_eq!(l.timing, Timing::Line);
+        let x = write(&l, &Meta::default()).unwrap();
+        assert!(x.contains("itunes:timing=\"Word\""), "{x}");
+        assert!(x.contains(">事</span>") && x.contains(">小黄花</p>"), "{x}");
+        let b = parse(&x, Source::User).unwrap();
+        assert_eq!(b.lines[0].syls.len(), 3);
+        assert!(b.lines[1].syls.is_empty() && b.lines[1].start == Some(3.0));
+        assert_eq!(b.timing, Timing::Line, "读回来照样只算逐行");
+        // 一行一个「词」、就是整行的（LRCLIB 中文歌那种）不算对上，不写 span
+        let mut w = Lyrics::from_text("故事的小黄花从出生那年就飘着", Source::Lrclib);
+        w.lines[0].start = Some(1.0);
+        w.lines[0].end = Some(5.0);
+        w.lines[0].syls = vec![Syl { start: 1.0, end: 5.0, text: "故事的小黄花从出生那年就飘着".into() }];
+        w.recompute_timing();
+        let x = write(&w, &Meta::default()).unwrap();
+        assert!(x.contains("itunes:timing=\"Line\"") && !x.contains("<span begin"), "{x}");
     }
 
     /// 测试歌曲里的 AMLL 文件都读得了（work/apple-music/songs，维护者本机才有，没有就跳过）
