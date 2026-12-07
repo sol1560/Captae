@@ -199,6 +199,19 @@ pub struct Asset {
     pub when: String,
     pub day: i64,
     pub exists: bool,
+    /// M4 加入 Apple Music：加进去过的才有（`asset_cache` 的 `music`，music/mod.rs 的 `MusicAdded`），桌面端详情的音符按它画「加过了」。
+    /// 在「音乐」里删掉了这里还在（要问「音乐」才知道），弹窗打开时 `music_prepare` 再核对
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub music: Option<MusicMark>,
+}
+
+/// M4：素材上「加进 Apple Music 过」的记号（只带界面要的两样）
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MusicMark {
+    pub at: i64,
+    /// 改放进「自动添加到音乐」文件夹的没有
+    pub persistent_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -446,6 +459,13 @@ impl Library {
         Ok(v)
     }
 
+    /// M4：加入 Apple Music 的记号（`asset_cache` 的 `music`）；读不出、写坏了都当没加过
+    fn music_of(db: &Connection, id: i64) -> Option<MusicMark> {
+        let mut st = db.prepare_cached("SELECT value FROM asset_cache WHERE asset_id = ?1 AND key = 'music'").ok()?;
+        let v: String = st.query_row([id], |r| r.get(0)).optional().ok()??;
+        serde_json::from_str(&v).ok()
+    }
+
     fn tags_of(db: &Connection, id: i64) -> Result<Vec<String>> {
         let mut st = db.prepare_cached("SELECT tag FROM tags WHERE asset_id = ?1 ORDER BY rowid")?;
         let v = st.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
@@ -497,6 +517,7 @@ impl Library {
             day,
             // 对象存储下文件不在本地盘上：在不在看库里记的（storage/ 的 server_objects 表）。本地有就不问
             exists: path.exists() || crate::storage::in_object_store(db, &path),
+            music: Self::music_of(db, id),
             path,
         })
     }

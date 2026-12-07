@@ -42,6 +42,9 @@ import { GridSkeleton, Tile } from "./library/Grid";
 import { assetMenu, type Tool } from "./library/menu";
 import { clearAiTags, fileRest } from "./library/categories";
 import { OrganizeDialog, type OrganizeMode } from "./library/Organize";
+// 加入 Apple Music 的弹窗（只在 Mac 版桌面端有入口，work/apple-music/PLAN.md 1.1）
+import { MusicDialog } from "./library/MusicDialog";
+import { canMusic, openMusic } from "./library/music";
 import { openSettingsAt } from "@/shell/actions";
 import { anyFilter, DAYS, emptyText, extraFilters, filterLabel, gridColumns, isMedia, NO_FILTERS, siteKeyOf, type Asset, type Filters, type KindFilter } from "./library/model";
 import "./library/library.css";
@@ -230,6 +233,12 @@ export function Library() {
       if (tl === "subtitle" || tl === "convert" || tl === "trim") {
         setTool(tl);
         setToolBump((n) => n + 1);
+      }
+      // ?then=music：选中以后打开「加入 Apple Music」（浏览器插件的「在 Captae 里重试」，PLAN 2.9）
+      if (p.get("then") === "music") {
+        const a = knownAsset(id);
+        if (a && canMusic(a)) openMusic(a);
+        else fetchAsset(id).then((x) => x && canMusic(x) && openMusic(x));
       }
       // ?view=big：直接放大（&mode=edit 进剪辑，&tab=lines 逐句，&at=40 从第 40 秒，&as=layer 另一种版式）
       if (p.get("view") === "big") setBig({ id, mode: p.get("mode") === "edit" ? "edit" : "view", tab: p.get("tab") === "lines" ? "lines" : "segs", at: p.has("at") ? Number(p.get("at")) : undefined, layer: p.get("as") === "layer" });
@@ -824,6 +833,7 @@ export function Library() {
       )}
 
       <OrganizeDialog open={!!org} mode={org ?? lastOrg.current} onClose={() => setOrg(null)} onMode={setOrg} />
+      <MusicDialog />
 
       <AlertDialog
         className="cp"

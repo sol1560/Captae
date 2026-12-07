@@ -1,0 +1,4 @@
+/* 设置里的「Apple Music」（SettingsMusic.tsx）：状态色只上小字（docs/design/README.md 第 1 节第 4 条） */
+.cp-set-row small.am-on {
+  color: var(--ok);
+}

@@ -14,6 +14,8 @@ import type subs from "./locales/en/subs.json";
 import type player from "./locales/en/player.json";
 // 1.0：网页版（登录前的几页、主界面里网页版才有的几块）在分册 web
 import type web from "./locales/en/web.json";
+// 加入 Apple Music（work/apple-music/，只在 Mac 版桌面端）在分册 music
+import type music from "./locales/en/music.json";
 
 export type Key =
   | keyof typeof agent
@@ -26,4 +28,5 @@ export type Key =
   | keyof typeof settings
   | keyof typeof subs
   | keyof typeof player
-  | keyof typeof web;
+  | keyof typeof web
+  | keyof typeof music;

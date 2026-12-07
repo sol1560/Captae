@@ -910,7 +910,6 @@ AI 助手 `download` 的 `start` / `end` / `precise`（秒或「1:23」，错的
   `trkn`（8 字节）、`disk`（6 字节）、`stik`（1 字节，1 音乐 / 6 音乐视频）自己按 iTunes 的格式写：lofty 写的 trkn 只有 6 字节，ffmpeg 读得出、「音乐」读成 0；它的 SignedInteger 写 4 字节，「音乐」只读第一个字节。
 - **测试**：`music::*` 的单元测试不联网（准备好的结果直接放进缓存，假的 `MusicHost` 在 `host::fake`）；`live_*` 设 `CAPTAE_TEST_NET=1` 才跑，用维护者本机的测试歌曲和 S1 的认歌小程序走真的 Shazam、iTunes、AMLL、LRCLIB、MusicBrainz，
   做出来的文件在 macOS 27 虚拟机的「音乐」里核对过（歌名、歌手、专辑、年份、曲序、作曲、封面、纯文本歌词都读得出）。
-
 #### 系统接口（`apps/desktop/src-tauri/src/music_mac.rs`、`music_mac.m`、`music_cmds.rs`，M2，2026-12-07）
 
 桌面端启动时 `music::host::set_host(music_mac::Host)`（只在 macOS 编）。一小块 Objective-C（`music_mac.m`，照播放器 `player/native.m` 的写法由 `build.rs` 用 `cc` 编、链接 ShazamKit、AVFoundation、AppKit、CoreServices）
@@ -985,6 +984,29 @@ AI 助手 `download` 的 `start` / `end` / `precise`（秒或「1:23」，错的
 - **测试**：`music::align::tests` 用系统的 python3 直接测脚本里的切字、统一写法、动态规划、行首修正，整条用 `testkit` 喂现成的识别结果（`plan --words`，不跑模型）；
   `music::tests` 的 `add_*` 测整条加入的四种情况。要真模型的 `real_*` 设 `CAPTAE_TEST_ALIGN_MODELS=<装过组件的数据目录>` 才跑，验收时再设 `CAPTAE_TEST_ALIGN_REQUIRE=1`（找不到就失败）；
   端到端 `e2e_*` 设 `CAPTAE_TEST_ALIGN_E2E=<测试数据目录>` 才跑（用 Captae 的安装入口从零装，再拿测试歌曲跑完整的加入，用例和评测脚本在 `work/apple-music/m3/`）。
+
+#### 界面（`pages/library/MusicDialog.tsx`、`music.ts`、`dialogs/SettingsMusic.tsx`，M4，2026-12-07）
+
+只在 Mac 版桌面端，入口的判断 `isMac && !WEB && isMedia(a) && a.exists`（`pages/library/music.ts` 的 `canMusic`）。
+- 入口：素材库右键和「更多」菜单（同一份 `menu.ts` 的 `assetMenu`）「剪辑…」后面的「加入 Apple Music…」；详情按钮行「发给 AI」后面的音符（平时 / 正在加转圈 / 加过了带小对勾）。
+  「加过了」读素材上的 `music`（核心库 `library.rs` 从 `asset_cache` 的 `music` 带出来的 `MusicMark`：加入时刻、persistent ID），在「音乐」里删掉了这里还在，弹窗打开时 `music_prepare` 再问一次「音乐」。
+  浏览器插件的「在 Captae 里重试」走 `?asset=<id>&then=music`，素材库选中以后直接打开弹窗。
+- 弹窗 `pages/library/MusicDialog.tsx`（affectUI Dialog，蓝本是「用 AI 整理」的多步弹窗）：认歌中（`music_prepare`）→ 确认（改歌名歌手专辑年份、更多信息、换封面、形式、剪掉前后、歌词怎么放、控制权限）→
+  加入中（`task_music_add`，步骤线照后端的 `step`，第一次加入时最后一步右边写「等你在系统窗口里点『好』」，看任务的 `wait`）→ 加好了（「在『音乐』中显示」= `music_reveal`，按素材编号）；
+  已经加过的第一步换成「这首已经加进『音乐』了」+「改了再加」（不给「再加一份」：S2 实测内容一样的文件「音乐」认得出，再加只回原来那首）；认歌那一步就出错（比如没有 `MusicHost`）也停在弹窗里说核心库给的原因，「再试一次」重新准备。
+  弹窗开着时结果画在弹窗里，点了「在后台继续」关掉以后用提示条说（`act.ts` 的 `addToMusic`）。
+- 歌词默认怎么放：有逐字、逐行时间的直接用；只有文字或时间对不上的，语音识别装着就在本机对、没装只放文字（不默认挡住「加入」）；改了文字以后时间作废，同样按能不能在本机对换成对或只放文字。
+  选了「在本机对」而语音识别没装时「加入」是灰的，旁边就地安装；装了语音识别、没装「更准的对时间」时只出一行小字 +「下载」（`music_pack_install { key: "align" }`，M3），不挡着「加入」。
+  「更准的对时间」那一行看 `deps_status` 里有没有 `musicAlign` 这个键：后端还不认这个组件时界面上不出。
+- 剪掉前后：`music_prepare` 回了 `trim` 才有，挂在「形式」下面，默认开、能关（`MusicAddOpts.trim`）；选了「音乐视频」收起来。
+- 设置（`dialogs/SettingsMusic.tsx`，「字幕」后面）：「Apple Music」一组（加入时默认 `musicForm`、用 Shazam 认歌 `musicShazam`、控制「音乐」的权限 +「打开系统设置」），
+  「在本机对歌词时间」一组（语音识别只写状态、点了滚到「字幕」那一组；更准的对时间：下载 / 删除，进度在原地）。弹窗里改了形式也改设置里的默认。窗口回到前面时两处都再问一次权限。
+- 命令是上面「系统接口」一段的 `music_cmds.rs`。界面不自己猜原因：出错时弹窗那一步、提示条都把后端给的整句显示出来（「没加进『音乐』：…」带着原因，长路径也折行）。
+  「音乐」没开着时 `music_permission` 一律回「还没问过」（查不了），所以那一行说的是「可能会问」「加入时会再查一次」，不说一定会弹窗；
+  只换封面再加，「音乐」会当成同一首、封面不换，「改了再加」那行小字照实写。第一次加入时任务停在最后一步、带 `wait: "perm"`，步骤线那一步右边写「等你在系统窗口里点『好』」，这时「停止」是灰的。
+- 开发版（debug 编译）设了 `CAPTAE_TEST_MUSIC_HOST=<目录>` 时登记一个假的「音乐」（`music_test_host.rs`，登记在 M2 的真实现后面、后登记的算数：认歌默认认不出，`CAPTAE_TEST_MUSIC_SHAZAM=<json>` 按段给结果；加入是复制进那个目录；`CAPTAE_TEST_MUSIC_PERM` / `CAPTAE_TEST_MUSIC_FAIL` 换权限和出错），
+  在没有 Apple 开发者签名、不能碰「音乐」资料库的机器上也能把界面从头点到尾；正式版里没有这段代码。
+- 演示后端 `dev/mock-music.ts`（带 `&music`），各种情况的网址参数写在文件头；动效见 `docs/MOTION.md` 配方 r。
 
 ## 7. AI 助手（MCP）
 

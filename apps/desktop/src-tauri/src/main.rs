@@ -48,6 +48,9 @@ mod vision_cmds;
 mod music_cmds;
 #[cfg(target_os = "macos")]
 mod music_mac;
+// M4：开发版测试用的假「音乐」（只在 debug 编译里有）
+#[cfg(all(target_os = "macos", debug_assertions))]
+mod music_test_host;
 
 type R<T> = Result<T, String>;
 fn e<E: std::fmt::Display>(x: E) -> String {
@@ -502,6 +505,9 @@ fn main() {
             // 加入 Apple Music（M2）：ShazamKit 认歌、给「音乐」发 Apple 事件都要在 Captae 自己的进程里做（music_mac.rs）
             #[cfg(target_os = "macos")]
             captae_core::music::host::set_host(std::sync::Arc::new(music_mac::Host));
+            // M4：开发版设了 CAPTAE_TEST_MUSIC_HOST 时换成假的「音乐」（music_test_host.rs），后登记的算数，不碰这台 Mac 真的「音乐」
+            #[cfg(all(target_os = "macos", debug_assertions))]
+            music_test_host::install();
             // 再跑一次「用 AI 复刻」时已有的工程移进废纸篓（核心库没有 trash，见 web.rs 的 set_trasher）
             captae_core::web::set_trasher(std::sync::Arc::new(|p: &std::path::Path| library_cmds::move_to_trash(p).map_err(library_cmds::trash_error)));
             if !login::separate_store() {
