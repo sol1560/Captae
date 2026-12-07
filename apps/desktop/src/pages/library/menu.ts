@@ -11,6 +11,7 @@ import {
   Folder01Icon,
   Globe02Icon,
   Link01Icon,
+  MusicNote03Icon,
   ScissorIcon,
   SquareArrowUpRight02Icon,
   Cancel01Icon,
@@ -20,6 +21,7 @@ import { t } from "@/i18n";
 import { COPY_FILES_TIP } from "@/lib/os";
 import { copyFiles, copyLink, copyPath, moveToTrash, openFile, openSource, redownload, REVEAL, revealFile, shareToAI } from "./act";
 import { isImage, isMedia, isWeb, sourceUrl, type Asset } from "./model";
+import { canMusic, openMusic } from "./music";
 // D2 网页版：菜单里换掉、去掉几项（下载到这台设备、没有复制文件和本机路径）
 import { WEB } from "@/web/env";
 
@@ -61,6 +63,8 @@ export function assetMenu(a: Asset, h: MenuHandlers): DropdownMenuItem[] {
           ? [
               { label: t("字幕…"), icon: ClosedCaptionIcon, onSelect: () => h.tool!(a, "subtitle") },
               { label: t("剪辑…"), icon: ScissorIcon, onSelect: () => h.tool!(a, "trim") },
+              // 加入 Apple Music（只在 Mac 版桌面端；详情里看得见的入口是按钮行的音符，work/apple-music/PLAN.md 1.1）
+              ...(canMusic(a) ? [{ label: t("加入 Apple Music…"), icon: MusicNote03Icon, onSelect: () => openMusic(a) }] : []),
             ]
           : []),
       ]

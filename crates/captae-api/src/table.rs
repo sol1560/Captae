@@ -144,7 +144,7 @@ pub fn full_access(entry: Entry) -> bool {
     matches!(entry, Desktop | Web)
 }
 
-/// 桌面端另外 49 条 Tauri 命令不在表里（等于拒绝）：它们要的是用户面前那台电脑的窗口、访达、剪贴板、浏览器，在服务器上没有意义。
+/// 桌面端另外 55 条 Tauri 命令不在表里（等于拒绝）：它们要的是用户面前那台电脑的窗口、访达、剪贴板、浏览器，在服务器上没有意义。
 /// 这里记着每一条在网页版（第 3 阶段）换成什么，`(命令, 换成什么)`
 pub const ELSEWHERE: &[(&str, &str)] = &[
     ("reveal", "没有访达。素材详情里换成「下载到这台设备」（GET /files?p=…&dl=1）"),
@@ -197,6 +197,14 @@ pub const ELSEWHERE: &[(&str, &str)] = &[
     ("player_cmd", "不需要，同上：播放暂停、跳转、倍速、音量直接操作 <video>；逐帧按帧率挪 currentTime；字幕由页面按逐句字幕画，换音轨没有"),
     ("player_rect", "不需要：没有原生画面层，<video> 就在页面里"),
     ("player_shot", "网页版 1.0 不做截一帧（按钮藏掉）；以后做的话由服务器用 ffmpeg 按秒数截"),
+    // ---- M4 加入 Apple Music（work/apple-music/，只在 Mac 版桌面端注册）。网页版没有 Apple Music：加进「音乐」要在用户那台 Mac 的 Captae 进程里发 Apple 事件、调 ShazamKit。
+    //      M2 也登记这几条，合并时只留一份；M3 另加 music_pack_install / music_pack_remove
+    ("music_prepare", "网页版没有 Apple Music（加进「音乐」只能在 Mac 版桌面端做），界面上没有入口"),
+    ("task_music_add", "网页版没有 Apple Music，同上"),
+    ("music_reveal", "网页版没有 Apple Music，同上"),
+    ("music_permission", "网页版没有 Apple Music，同上"),
+    ("music_open_privacy", "网页版没有 Apple Music，同上（打开的是那台 Mac 的系统设置）"),
+    ("pick_image_file", "网页版没有 Apple Music（这是「换一张封面 › 从文件选…」的选文件窗口），同上"),
 ];
 
 #[cfg(test)]
@@ -206,18 +214,18 @@ mod tests {
     #[test]
     fn table_is_sane() {
         assert_eq!(COMMANDS.len(), 68, "S3 归的类 26 + 33，加 1.0 新加的 engine_parts、简单剪辑的 5 条、搜画面的 3 条");
-        assert_eq!(ELSEWHERE.len(), 49, "S3 归的类：服务器上没有意义的 43 条，加 1.0 新加的 open_licenses 和播放器的 5 条");
+        assert_eq!(ELSEWHERE.len(), 55, "S3 归的类：服务器上没有意义的 43 条，加 1.0 新加的 open_licenses 和播放器的 5 条，加 Apple Music 的 6 条（M4）");
         let mut names: Vec<&str> = COMMANDS.iter().map(|c| c.name).chain(ELSEWHERE.iter().map(|c| c.0)).collect();
         names.sort_unstable();
         let n = names.len();
         names.dedup();
-        assert_eq!((n, names.len()), (117, 117), "117 条 Tauri 命令每条只归一类");
+        assert_eq!((n, names.len()), (123, 123), "123 条 Tauri 命令每条只归一类");
         // 桌面端什么都能调；手机能调的网页版都能调
         for c in COMMANDS {
             assert!(c.entries.contains(&Desktop), "{}", c.name);
             assert!(!c.entries.contains(&Lan) || c.entries.contains(&Web), "{}", c.name);
         }
-        // 这 49 条谁都调不到
+        // 这 55 条谁都调不到
         for (name, how) in ELSEWHERE {
             assert!(!how.is_empty());
             for e in [Desktop, Lan, Web] {

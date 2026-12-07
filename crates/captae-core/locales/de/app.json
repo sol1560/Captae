@@ -305,5 +305,7 @@
   "这台服务器现在的地址不是 https，手机连不了。先给它配上 https": "Die jetzige Adresse dieses Servers ist nicht https, Smartphones können sich nicht verbinden. Richte zuerst https ein",
   "先打开「让手机连接这台服务器」": "Aktiviere zuerst „Smartphone-Verbindungen zu diesem Server erlauben“",
   "这台手机还没配对，或者已经在服务器上被断开了": "Dieses Smartphone ist noch nicht gekoppelt oder wurde auf dem Server getrennt",
-  "服务器上的「让手机连接这台服务器」关着": "„Smartphone-Verbindungen zu diesem Server erlauben“ ist auf dem Server ausgeschaltet"
+  "服务器上的「让手机连接这台服务器」关着": "„Smartphone-Verbindungen zu diesem Server erlauben“ ist auf dem Server ausgeschaltet",
+  "选择一张图片": "Bild auswählen",
+  "图片§选图片的窗口里的文件类型": "Bilder"
 }

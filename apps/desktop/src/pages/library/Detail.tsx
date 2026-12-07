@@ -14,6 +14,7 @@ import {
   Folder01Icon,
   Link01Icon,
   MoreHorizontalIcon,
+  MusicNote03Icon,
   PlayIcon,
   PlusSignIcon,
   SparklesIcon,
@@ -44,6 +45,7 @@ import { ConcatOp } from "./Steps";
 import { assetMenu, type Tool } from "./menu";
 import { fullTime, isAudio, isImage, isMedia, isSite, isVideo, isWeb, placeOf, sitePages, sourceUrl, type Asset } from "./model";
 import { Subtitle } from "./Subtitle";
+import { canMusic, openMusic } from "./music";
 import { Trim } from "./Trim";
 import { BACKEND } from "./player/engine";
 import { MiniPreview } from "./player/Mini";
@@ -311,6 +313,7 @@ function Actions({ a, onAskTrash, onAskRemove, onTool }: DetailProps) {
       {WEB ? !isSite(a) && <SaveButton a={a} /> : <TipIcon size="sm" variant="secondary" icon={Folder01Icon} label={t(REVEAL)} onClick={() => revealFile(a)} />}
       {isSite(a) && <SiteButtons a={a} />}
       {!isImage(a) && !isWeb(a) && !WEB && <ShareButton a={a} />}
+      {canMusic(a) && <MusicButton a={a} />}
       {url && <TipIcon size="sm" variant="secondary" icon={Link01Icon} label={t("复制来源链接")} onClick={() => copyLink(a)} />}
       {more}
       <span className="end">
@@ -373,6 +376,41 @@ function ShareButton({ a }: { a: Asset }) {
         </IconSwap>
       }
       onClick={() => !busy && shareToAI(a)}
+    />
+  );
+}
+
+/** 加入 Apple Music（work/apple-music/PLAN.md 1.1）：右键菜单「加入 Apple Music…」在详情里看得见的入口。
+ *  三种样子：平时；正在加（照 ShareButton，图标换成转圈，配方 c7 的 IconSwap 100ms）；加过了（音符右下角一个小对勾）。
+ *  正在加时点它打开弹窗看步骤（弹窗认得这个任务，直接是「加入中」那一步）；加过了点它是「这首已经加进「音乐」了」 */
+function MusicButton({ a }: { a: Asset }) {
+  const op = useOp(a.id, "music");
+  const busy = op?.st === "run";
+  const added = !busy && (!!a.music || op?.st === "ok");
+  return (
+    <TipIcon
+      size="sm"
+      variant="secondary"
+      label={busy ? t("正在加入 Apple Music {pct}%", { pct: Math.round(op?.p ?? 0) }) : added ? t("已在 Apple Music 里") : t("加入 Apple Music")}
+      aria-busy={busy || undefined}
+      icon={
+        <IconSwap k={busy ? "busy" : added ? "added" : "idle"}>
+          {busy ? (
+            <Spinner size={14} />
+          ) : (
+            <span className="lib-am-ico" data-added={added || undefined}>
+              <Icon icon={MusicNote03Icon} size={16} />
+              {added && (
+                <svg className="ok" viewBox="0 0 10 10" aria-hidden>
+                  <circle cx="5" cy="5" r="5" />
+                  <path d="M2.9 5.1l1.4 1.4 2.8-3" />
+                </svg>
+              )}
+            </span>
+          )}
+        </IconSwap>
+      }
+      onClick={() => openMusic(a)}
     />
   );
 }

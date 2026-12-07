@@ -53,6 +53,9 @@ export type Asset = {
   category_by?: string;
   /** tags 里哪些是 AI 加的 */
   ai_tags?: string[];
+  /** M4 加入 Apple Music：加过了才有（核心库 library.rs 从 asset_cache 的 music 读；改放进「自动添加到音乐」文件夹的没有 persistentId）。
+   *  详情里那颗音符按它画「加过了」；在「音乐」里删掉了这里还在，弹窗打开时 music_prepare 再核对一次 */
+  music?: { at: number; persistentId?: string | null } | null;
 };
 
 /** library_query 的返回：这一页、符合筛选的总数、库里一共多少、筛选条要用的来源和标签（按数量排） */

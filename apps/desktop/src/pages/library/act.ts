@@ -12,7 +12,7 @@ import { openInTab, saveToDevice } from "@/web/server";
 import { notify } from "@/lib/notify";
 import { go } from "@/lib/route";
 import { addJob, getState, onEvent, useApp } from "@/lib/store";
-import type { TaskStatus } from "@/lib/types";
+import type { MusicAddOpts, MusicDone, TaskStatus } from "@/lib/types";
 import { copyWithToast } from "@/shell/actions";
 import { setHidden } from "./data";
 import { fileName, sourceUrl, type Asset, type NewFile, type SubResult } from "./model";
@@ -25,7 +25,7 @@ export const moveToTrash = () => (WEB ? t("删除") : t("移到{trash}", { trash
 
 /* ---------------- 进度 ---------------- */
 
-export type OpKind = "convert" | "subtitle" | "trim" | "share" | "concat";
+export type OpKind = "convert" | "subtitle" | "trim" | "share" | "concat" | "music";
 export type Op = {
   st: "queued" | "run" | "ok" | "err";
   /** 0–100 */
@@ -93,7 +93,7 @@ export function useOps(): Record<string, Op> {
 export const opOf = (all: Record<string, Op>, id: number, k: OpKind): Op | undefined => all[opKey(id, k)];
 
 /** 后端 task 事件的 kind → 这里的种类 */
-const KIND: Record<string, OpKind> = { convert: "convert", subtitle: "subtitle", trim: "trim", share: "share", concat: "concat" };
+const KIND: Record<string, OpKind> = { convert: "convert", subtitle: "subtitle", trim: "trim", share: "share", concat: "concat", music: "music" };
 
 /** 这一条素材这种处理的进度：这个页面发起的（ops），或者别处发起、还在跑的后台任务（AI 助手、预设、上次打开时开始的……）。
  *  别处发起的不知道步骤，只有百分比；转换的目标格式从任务标题「xx → ProRes 422」里取 */
@@ -169,6 +169,8 @@ const STOP_NOTE: Record<OpKind, [Key, Key | null]> = {
   trim: [N_("已取消导出片段"), N_("没导出完的文件已经删掉")],
   concat: [N_("已取消拼接"), N_("没拼完的文件已经删掉")],
   share: [N_("已取消"), null],
+  // M4 加入 Apple Music：停在加进「音乐」以前（最后一步不响应取消，PLAN 2.2），准备好的文件后端删掉
+  music: [N_("已停止加入 Apple Music"), N_("没做完的文件已经删掉")],
 };
 
 /** 取消一个处理：排着队的（批量转换）直接从队里拿掉；在跑的叫后端停下（task_cancel），
@@ -453,4 +455,28 @@ export async function concat(L: Asset[]) {
   if (r === STOPPED) return;
   if (r) notify(t("拼接好了"), t("已经放进素材库"), { label: t("查看"), run: () => showAsset(r.assetId) });
   else notify(t("拼接没有完成"), getOp(L[0].id, "concat")?.err);
+}
+
+/* ---------------- M4 加入 Apple Music（work/apple-music/PLAN.md 1.1） ---------------- */
+
+/** 在「音乐」里选中加进去的那一首（music_reveal：后端按这条素材记下的 persistent ID 找到、reveal 加 activate） */
+export function revealInMusic(id: number) {
+  invoke("music_reveal", { id }).catch((e) => notify(t("在「音乐」里没找到这一首"), errText(e)));
+}
+
+/** 加进「音乐」：任务种类 music，进度画在卡片底边和弹窗的步骤线上。
+ *  open() 说的是弹窗还开不开着：开着时结果画在弹窗里，关掉了（点了「在后台继续」）才用提示条说 */
+export async function addToMusic(a: Asset, opts: MusicAddOpts, steps: string[], open: () => boolean): Promise<MusicDone | null | "stopped"> {
+  const r = await run<MusicDone>(a, "music", "task_music_add", { id: a.id, opts }, { steps });
+  if (r === STOPPED) return "stopped";
+  if (open()) return r;
+  if (r)
+    notify(
+      r.viaFolder ? t("已放进「自动添加到音乐」文件夹") : t("已加入 Apple Music"),
+      [r.title, r.artist].filter(Boolean).join(" · "),
+      r.viaFolder ? undefined : { label: t("在「音乐」中显示"), run: () => revealInMusic(a.id) },
+    );
+  // 原因整句给（M2：「『音乐』没有回应：那边可能有窗口在等你处理…」这类），句子长，提示条多留一会儿
+  else notify(t("没加进 Apple Music"), getOp(a.id, "music")?.err, undefined, { duration: 12000 });
+  return r;
 }

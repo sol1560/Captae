@@ -145,6 +145,10 @@ export type Settings = {
   cookiesFromBrowser?: string;
   /** 界面语言：空 = 跟随系统；zh-CN / en / zh-TW / ja / ko / es / fr / de（i18n/index.ts 的 LANGS） */
   language?: string;
+  /** M4 加入 Apple Music（只在 Mac 版桌面端）：形式是只要音频还是音乐视频，默认 audio；弹窗里改了也改这里，插件和 AI 助手也用它（PLAN 2.8） */
+  musicForm?: MusicForm;
+  /** 加入 Apple Music：用 Shazam 认歌，默认开；关掉以后只按视频标题搜 */
+  musicShazam?: boolean;
 };
 
 /** 浏览器插件发现的资源 */
@@ -206,6 +210,10 @@ export type TaskStatus = {
   src?: string;
   /** 分成几步做的任务现在在第几步：[第几步, 共几步]（按剪辑方案导出：第几段、共几段） */
   step?: [number, number];
+  /** M4 加入 Apple Music 的组件（kind = music_pack，M3）：装的是哪一个 */
+  pack?: MusicPackKey;
+  /** M4 在等用户：perm = 加入 Apple Music 时系统在问能不能控制「音乐」（第一次加入，系统窗口等着用户点「好」；M2 在核心库加这个字段） */
+  wait?: "perm";
 };
 
 /** AI 助手调用记录 */
@@ -312,7 +320,16 @@ export type RemoteStatus = { enabled: boolean; running: boolean; port?: number |
 export type RemotePairing = { uri: string; code: string; expiresAt: number; void: boolean; left: number };
 
 /** 外部工具的状态（deps_status）：ytdlp / ffmpeg / aria2 / deno（JS 运行时）/ whisper；source 是 custom / managed / bundled / system */
-export type DepStatus = { key: "ytdlp" | "ffmpeg" | "aria2" | "deno" | "whisper" | string; ok: boolean; version?: string; path?: string; source?: string; models?: string[] };
+export type DepStatus = {
+  key: "ytdlp" | "ffmpeg" | "aria2" | "deno" | "whisper" | "musicAlign" | string;
+  ok: boolean;
+  version?: string;
+  path?: string;
+  source?: string;
+  models?: string[];
+  /** M4 加入 Apple Music 的「更准的对时间」（musicAlign，M3 加）：没装时是要下载多大，装了是占多大（字节） */
+  bytes?: number;
+};
 
 /** AI 助手的连接状态（mcp_status） */
 export type McpClient = { name: string; connected: boolean; [k: string]: unknown };
@@ -390,3 +407,129 @@ export type ProxyStatus = {
   /** 谁走这个代理（1.0，net.rs 的 status）：socks 时直链换成 Captae 自己的下载器，ffmpeg 自己读网络的几步用不了 */
   through?: { captae?: boolean; ytdlp?: boolean; direct?: boolean; directBy?: "builtin" | "aria2" | string; ffmpeg?: boolean };
 };
+
+/* ==== M4 加入 Apple Music（work/apple-music/PLAN.md）开始：字段和核心库 crates/captae-core/src/music/mod.rs 的 serde 一样（camelCase） ==== */
+
+/** 形式：只要音频（.m4a）/ 音乐视频（.m4v） */
+export type MusicForm = "audio" | "video";
+/** 歌名是怎么来的：Shazam 认出来的 / 按视频标题在 iTunes、MusicBrainz 找到的 / 没认出来（用拆出来的标题） */
+export type MusicIdentifiedBy = "shazam" | "title" | "none";
+/** 歌词时间的精度：逐音节、逐字（中日韩按字，拼音文字按词）、逐行、只有文字、没有 */
+export type LyricsTiming = "syllable" | "word" | "line" | "text" | "none";
+/** 歌词从哪来：AMLL TTML 歌词库、LRCLIB、视频自带的字幕（人工上传的）、用户粘贴或改过的 */
+export type LyricsSource = "amll" | "lrclib" | "subs" | "user";
+/** Captae 能不能控制「音乐」（AEDeterminePermissionToAutomateTarget）：已允许 / 还没问过 / 没允许 */
+export type MusicPerm = "yes" | "ask" | "no";
+/** 在本机对歌词时间的两个组件：语音识别（已有的 faster-whisper）、更准的对时间（人声分离 + 精确对齐，一个组件，M3） */
+export type MusicPackKey = "whisper" | "align";
+
+/** 歌曲信息（写进标签的那些）。track、disc 是 [第几, 共几]，不知道「共几」时写 0 */
+export type MusicMeta = {
+  title: string;
+  artist: string;
+  album: string;
+  albumArtist: string;
+  /** 年份（发行日期只取年） */
+  year: string;
+  genre: string;
+  composer: string;
+  track: [number, number] | null;
+  disc: [number, number] | null;
+  /** Shazam 给的「含不雅内容」 */
+  explicit?: boolean | null;
+  appleMusicId?: string | null;
+  isrc?: string | null;
+};
+
+/** 「换一张」里能选的封面：iTunes 的（网址）、视频画面（本机文件）、从文件选的（本机文件）。放进 <img> 前过一道 fileSrc */
+export type MusicCover = { kind: "itunes" | "frame" | "file"; src: string };
+
+/** 找到的歌词（弹窗第 1 步一起拿到，后端按素材存一天，时间已经挪到这段音频上）。lines 是前几行（「看看」只读），text 是全文（「改文字」从它开始） */
+export type MusicLyrics = {
+  timing: LyricsTiming;
+  source: LyricsSource | null;
+  /** AMLL 的作者（他们要求写出来） */
+  author?: string | null;
+  /** 找到了带时间的，但这段音频和原曲长度不一样（PLAN 2.4），时间已经去掉，要在本机重新对 */
+  offsetBad?: boolean;
+  lines: string[];
+  text: string;
+  /** 视频自带的人工字幕（不是自动生成的）：不自动用，下拉里多一项 */
+  subs?: { lang: string; name: string }[];
+};
+
+/** 一个组件装没装（music_prepare 带回来；大小看 deps_status：语音识别照旧、更准的对时间是 M3 加的 musicAlign） */
+export type MusicPack = { key: MusicPackKey; ok: boolean };
+
+/** 加过了（asset_cache 的 music）：在「音乐」里被删掉了就当没加过，后端不返回 */
+export type MusicAdded = {
+  /** 改放进「自动添加到音乐」文件夹的没有 */
+  persistentId: string | null;
+  /** 加入的时刻（毫秒） */
+  at: number;
+  form: MusicForm;
+  title: string;
+  artist: string;
+  album: string;
+  timing: LyricsTiming;
+  ttml?: string | null;
+  viaFolder?: boolean;
+};
+
+/** 只要音频时默认剪掉的前后（Shazam 认出来、时间对应画得清楚时才有）：留 [start, end)，前面去掉 head 秒、后面去掉 tail 秒 */
+export type MusicTrim = { start: number; end: number; head: number; tail: number };
+
+/** music_prepare（弹窗第 1 步：认歌、找歌词、看权限和组件）的结果 */
+export type MusicPrep = {
+  assetId: number;
+  identifiedBy: MusicIdentifiedBy;
+  meta: MusicMeta;
+  /** 第一张是默认用的 */
+  covers: MusicCover[];
+  lyrics: MusicLyrics;
+  /** 素材有画面（只有声音时没有「形式」这一行） */
+  hasVideo: boolean;
+  perm: MusicPerm;
+  packs: MusicPack[];
+  /** 已经加过的（这时弹窗第一步换成「这首已经加进「音乐」了」） */
+  added?: MusicAdded | null;
+  trim?: MusicTrim | null;
+};
+
+/** 歌词怎么放：用找到的时间（timed）/ 在本机对时间（align，逐行的是「对到每个字」）/ 只放文字 / 不要 / 用视频自带的字幕；
+ *  改过、粘贴的文字放在 text（按 align 或 text 处理）。auto 是插件、AI 助手用的（有时间就用，只有文字时能对就对） */
+export type MusicLyricsUse = "auto" | "timed" | "align" | "text" | "none" | "subs";
+
+/** task_music_add 的参数（插件、AI 助手不走弹窗时后端自己按设置和找到的东西定） */
+export type MusicAddOpts = {
+  form: MusicForm;
+  meta: MusicMeta;
+  /** 用哪张封面（MusicCover 的 src）；不给用第一张 */
+  cover?: string | null;
+  lyrics: { use: MusicLyricsUse; text?: string | null; subsLang?: string | null };
+  /** 只要音频时剪掉前后多出来的部分（后端默认剪） */
+  trim: boolean;
+};
+
+/** 加入的结果（task_music_add 的返回，也是任务的 result） */
+export type MusicDone = {
+  /** 没允许控制「音乐」、改放进「自动添加到音乐」文件夹时没有 */
+  persistentId: string | null;
+  title: string;
+  artist: string;
+  album: string;
+  identifiedBy: MusicIdentifiedBy;
+  lyricsSource: LyricsSource | null;
+  lyricsTiming: LyricsTiming;
+  ttml: string | null;
+  /** 改放进了「自动添加到音乐」文件夹 */
+  viaFolder: boolean;
+  /** 放进去的文件（viaFolder 时在那个文件夹里；不然是「音乐」记的位置） */
+  path: string | null;
+  /** 剪掉了前后：留下的 [开始, 结束] 秒 */
+  trimmed?: [number, number] | null;
+  /** 要跟用户说一声的（「还不能在本机对歌词时间，只放了歌词文字」这类） */
+  note?: string | null;
+};
+
+/* ==== M4 加入 Apple Music 结束 ==== */

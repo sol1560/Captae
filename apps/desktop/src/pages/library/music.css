@@ -1,0 +1,411 @@
+/* M4 「加入 Apple Music」弹窗（MusicDialog.tsx）。颜色、圆角、字号都是 theme.css 的变量和现有的档；
+   弹窗里的内容不透明，不用玻璃（docs/design/README.md 第 1 节第 2 条）；状态色只上小图标（.cp-note 自己管）。 */
+
+/* 四边留 2px：换步骤时外面那层（StepHeight）是 overflow: hidden，文本框的描边是画在框外 1px 的阴影，贴边会被裁掉 */
+.am-body {
+  display: grid;
+  gap: 12px;
+  padding: 2px;
+}
+.am-body > .cp-note {
+  margin: 0;
+}
+
+/* 认歌中：是哪一条素材 + 一行扫光字 */
+.am-ident {
+  gap: 16px;
+  padding: 4px 0 8px;
+}
+.am-src,
+.am-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.am-src .th {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 54px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--well);
+  color: var(--ink-4);
+}
+.am-src .th img,
+.am-head .img img,
+.am-cover .img img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.am-src .grow,
+.am-head .grow {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.am-src b,
+.am-head b {
+  font-size: 13.5px;
+  font-weight: 560;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.am-src small,
+.am-head small {
+  font-size: 12px;
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.am-wait {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.am-head .img {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--well);
+  color: var(--ink-4);
+  box-shadow: 0 0 0 0.5px var(--line-2);
+}
+
+/* 确认：左边封面，右边一行一个字段（照 affectUI Settings / Profile 的版式） */
+.am-meta {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  column-gap: 16px;
+  align-items: start;
+}
+.am-cover {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+.am-cover .img {
+  display: grid;
+  place-items: center;
+  width: 120px;
+  height: 120px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--well);
+  color: var(--ink-4);
+  box-shadow: 0 0 0 0.5px var(--line-2);
+}
+/* 「换一张」：ghost 按钮的字和封面左边对齐（按钮自己有 10px 内边距） */
+.am-pop {
+  position: relative;
+  display: inline-block;
+  margin-left: -6px;
+}
+/* 字段：左边一列名字按最长的那个定宽，右边是框 */
+.am-fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 12px;
+  row-gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+.am-field {
+  display: contents;
+}
+.am-field > .k,
+.am-opts > .k {
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+.am-year {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.am-n4 {
+  width: 72px;
+  flex: none;
+}
+/* 「更多信息 ⌄」：展开时箭头转过来（200ms --ease-in-out-cubic，同详情里的分节） */
+.am-more .chev {
+  transition: transform 200ms var(--ease-in-out-cubic);
+}
+.am-more[aria-expanded="true"] .chev {
+  transform: rotate(180deg);
+}
+.am-span {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.am-extra {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px 12px;
+  padding-top: 4px;
+}
+.am-extra .wide {
+  grid-column: 1 / -1;
+}
+/* 框上面的名字和左边那一列一样轻（affectUI TextField 的标签默认是 13px 的深色字，从外面换） */
+.am-extra .ui-tf__label {
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--ink-3);
+}
+
+/* 换一张：几张封面并排，下面一行写从哪来。ToggleGroup 原样，只从外面换它的尺寸变量（docs/design/README.md 第 8 节） */
+.am-covers-pop .ui-popover__body,
+.am-covers-pop {
+  max-width: 360px;
+}
+.am-covers {
+  --ui-tgl-h: auto;
+  --ui-tgl-icon-size: 96px;
+  --ui-tgl-px: 6px;
+  --ui-tgl-pad: 4px;
+}
+.am-covers .ui-tgl__item {
+  flex-direction: column;
+  gap: 6px;
+  width: 108px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  white-space: normal;
+}
+.am-covers .ui-tgl__icon {
+  border-radius: 6px;
+}
+.am-covers .ui-tgl__icon img {
+  object-fit: cover;
+}
+.am-covers .ui-tgl__label {
+  font-size: 12px;
+  line-height: 1.3;
+  text-align: center;
+}
+.am-file {
+  margin-top: 8px;
+}
+
+/* 形式、剪掉前后、歌词 */
+.am-opts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 16px;
+  row-gap: 10px;
+  align-items: center;
+  padding: 2px 0;
+}
+.am-opts > .v {
+  min-width: 0;
+}
+/* 剪掉前后：挂在「形式」下面，开关和上面的分段控件左边对齐（第二列）。选了音乐视频时用 Collapse 收起：
+   这一格平时也占一行，row-gap 的 10px 用负的上边距抵掉、放进收起的内容里，收起时整行是 0、展开时那 10px 跟着高度一起出来。
+   左边多留 4px、下边 3px：Collapse 是 overflow: hidden，开关的焦点光圈画在框外 */
+.am-trim {
+  grid-column: 2;
+  min-width: 0;
+  margin: -10px 0 0 -4px;
+}
+.am-trim .in {
+  padding: 10px 0 3px 4px;
+}
+.am-trim .ui-sw__label {
+  font-size: 13px;
+  color: var(--ink);
+}
+/* 歌词这一行：左边的说法自己折行，右边的按钮、下拉不缩；说法窄到不到 120px 时（德、法文的长句），右边那个整个折到下一行、靠右
+   （docs/design/README.md 第 7 节「放不下时谁让位」） */
+.am-lyr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.am-lyr .what {
+  flex: 1 1 120px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink);
+}
+.am-lyr > :last-child {
+  flex: none;
+  margin-left: auto;
+}
+.am-lsel-w {
+  flex: none;
+  display: inline-flex;
+}
+.am-lsel {
+  width: max-content;
+  min-width: var(--w, 132px);
+  max-width: 280px;
+}
+
+/* 看看、改文字、粘贴：凹面里一块 */
+.am-box {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--well);
+}
+.am-lines p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+.am-lines .more {
+  color: var(--ink-4);
+}
+.am-edit {
+  justify-self: start;
+}
+.am-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-3);
+}
+
+/* 在本机对时间要先装语音识别：灰底一块（照字幕面板的 .lib-setup），右边一个按钮，装着的时候进度在原地 */
+.am-setup {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 12px 11px 14px;
+  border-radius: var(--r-md);
+  background: var(--well);
+}
+.am-setup .grow {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.am-setup b {
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--ink);
+}
+.am-setup small {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-3);
+}
+.am-setup .cp-tprog {
+  width: 100%;
+  margin-top: 6px;
+}
+.am-setup > .ui-button {
+  flex: none;
+}
+/* 再装两个组件会更准：一行小字，不挡着「加入」 */
+.am-more-packs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 0 0 0 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-3);
+}
+.am-more-packs .grow {
+  flex: 1;
+  min-width: 0;
+}
+.am-more-packs .cp-tprog {
+  margin-top: 0;
+  width: 100%;
+}
+
+/* 没允许控制「音乐」：说明自己折行，右边「打开系统设置」不缩；说明窄到不到 240px 时按钮折到下一行、靠右（同上） */
+.am-perm {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.am-perm > .grow {
+  flex: 1 1 240px;
+}
+.am-perm > .ui-button {
+  flex: none;
+  margin-left: auto;
+}
+
+/* 出错、加好了的小字整句显示：原因里常有很长的路径，没有空格也要折行，不撑破弹窗 */
+.am-body > .cp-note small {
+  overflow-wrap: anywhere;
+}
+
+/* 加入中：步骤线，右边是正在做的那一步的进度 */
+.am-steps {
+  padding: 6px 2px 4px;
+}
+.am-trail {
+  font-size: 12px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 窄窗口（affectUI 的弹窗在 520px 以下变成底部面板，dialog.tsx 的 @container ui-dlg）：封面和字段改成上下排 */
+@container ui-dlg (max-width: 520px) {
+  .am-meta {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 12px;
+  }
+  .am-cover {
+    grid-template-columns: 96px auto;
+    align-items: end;
+    column-gap: 12px;
+  }
+  .am-cover .img {
+    width: 96px;
+    height: 96px;
+  }
+}
+
+/* 详情按钮行的音符（Detail.tsx 的 MusicButton）：加过了在右下角一个小对勾。状态色只上这个小图标；白边把它和音符隔开 */
+.lib-am-ico {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
+.lib-am-ico .ok {
+  position: absolute;
+  right: -4px;
+  bottom: -3px;
+  width: 11px;
+  height: 11px;
+  overflow: visible;
+}
+.lib-am-ico .ok circle {
+  fill: var(--ok);
+  stroke: var(--card);
+  stroke-width: 1.6;
+}
+.lib-am-ico .ok path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

@@ -23,6 +23,8 @@ import { Collapse, Icon, ProgressBar, SiteIcon } from "@/parts";
 import { restartOnboarding } from "@/dialogs/Onboarding";
 import { Phones } from "@/dialogs/SettingsPhones";
 import { EngineCard, SearchSettings } from "@/dialogs/SettingsEngine";
+import { MusicSettings } from "@/dialogs/SettingsMusic";
+import { isMac } from "@/lib/os";
 import { NoteList } from "@/shell/AppUpdate";
 import { openSiteLogin, takeSettingsAt } from "@/shell/actions";
 import "./settings-login.css";
@@ -150,10 +152,15 @@ function Body({ s, open }: { s: Settings; open: boolean }) {
         </div>
       </div>
 
-      <h3 className="cp-set-h">{t("字幕")}</h3>
+      <h3 className="cp-set-h" id="set-subs">
+        {t("字幕")}
+      </h3>
       <div className="cp-group">
         <Whisper />
       </div>
+
+      {/* 加入 Apple Music 的两组（只在 Mac 版桌面端，work/apple-music/PLAN.md 1.2）：放在「字幕」后面，「在本机对歌词时间」用的就是那里的语音识别 */}
+      {isMac && <MusicSettings s={s} open={open} />}
 
       <SearchSettings open={open} />
 
