@@ -68,6 +68,11 @@ fn pack_key(key: &str) -> Result<()> {
     Ok(())
 }
 
+/// 装、取消以后的清理、删，同一时间只做一样。
+/// 原来只看「有没有正在装的任务」：点了取消以后任务先变成「已取消」、然后才去删没装完的环境，这一两秒里界面上「下载」已经回来了，
+/// 这时再点，新的安装和删除同时动同一个环境（pip 往正在被删的目录里写），留下一个装了一半、之后每次都「装好了但起不来」的环境
+static PACK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// 这个组件是不是正在装
 fn pack_running(core: &Core, key: &str) -> bool {
     core.any_task(|t| t.kind == "music_pack" && t.st == "run" && t.pack.as_deref() == Some(key))
@@ -79,6 +84,8 @@ pub async fn pack_install(core: &Core, key: &str) -> Result<Value> {
     if pack_running(core, key) {
         return Err(anyhow!(tr!("正在下载，等它装好")));
     }
+    // 上一次取消以后的清理还没做完时在这里等它（一两秒）
+    let _one = PACK.lock().await;
     let c2 = core.clone();
     let key = key.to_string();
     let r = core
@@ -104,5 +111,6 @@ pub async fn pack_remove(core: &Core, key: &str) -> Result<()> {
     if pack_running(core, key) {
         return Err(anyhow!(tr!("正在下载，先取消再删")));
     }
+    let _one = PACK.lock().await;
     music::align::remove(core).await
 }

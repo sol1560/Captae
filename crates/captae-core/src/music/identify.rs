@@ -34,6 +34,10 @@ pub struct Identified {
     /// 这首歌别的写法（Shazam 给的名字），找歌词时核对歌名也认
     #[serde(default)]
     pub alt_titles: Vec<String>,
+    /// 这次认的时候有地方一时出了错（Shazam 有的段认两次都报错、最后没认出来；iTunes 查这首歌出错）：
+    /// 结果可能不全（没认出、缺专辑和原曲时长）。`prepare` 据此只存十分钟。不存进库
+    #[serde(skip)]
+    pub shaky: bool,
 }
 
 // ---------------------------------------------------------------- iTunes
@@ -381,6 +385,11 @@ pub fn vote(hits: &[(f64, ShazamHit)]) -> Option<(ShazamHit, Vec<Hit>)> {
 
 /// 切几段、交给 ShazamKit 认（一次 4 段同时认；某段报错重试一次）
 pub async fn shazam(core: &Core, host: &Arc<dyn MusicHost>, src: &Path, dur: f64, work: &Path) -> Vec<(f64, ShazamHit)> {
+    shazam_noting(core, host, src, dur, work).await.0
+}
+
+/// 同 [`shazam`]，另外回有没有哪一段是认两次都报错的（不是「认了、没认出来」）
+async fn shazam_noting(core: &Core, host: &Arc<dyn MusicHost>, src: &Path, dur: f64, work: &Path) -> (Vec<(f64, ShazamHit)>, bool) {
     let tools = core.toolbox();
     let mut segs = vec![];
     for (i, at) in segments(dur).into_iter().enumerate() {
@@ -391,26 +400,27 @@ pub async fn shazam(core: &Core, host: &Arc<dyn MusicHost>, src: &Path, dur: f64
             Err(e) => tracing::warn!("认歌的第 {i} 段切不出来：{e:#}"),
         }
     }
-    let results: Vec<Option<(f64, ShazamHit)>> = futures_util::stream::iter(segs)
+    let results: Vec<Result<Option<(f64, ShazamHit)>, ()>> = futures_util::stream::iter(segs)
         .map(|(at, w)| {
             let h = host.clone();
             async move {
                 for attempt in 0..2 {
                     match h.shazam(w.clone()).await {
-                        Ok(r) => return r.map(|x| (at, x)),
+                        Ok(r) => return Ok(r.map(|x| (at, x))),
                         Err(e) => {
                             tracing::info!("Shazam 认第 {at:.0} 秒那段报错（第 {} 次）：{e:#}", attempt + 1);
                             tokio::time::sleep(Duration::from_millis(800)).await;
                         }
                     }
                 }
-                None
+                Err(())
             }
         })
         .buffered(4)
         .collect()
         .await;
-    results.into_iter().flatten().collect()
+    let failed = results.iter().any(|r| r.is_err());
+    (results.into_iter().filter_map(|r| r.ok().flatten()).collect(), failed)
 }
 
 /// 整个认歌：Shazam → iTunes → 作曲；认不出按标题搜。`dur` 是这段音频的时长
@@ -420,9 +430,11 @@ pub async fn identify(core: &Core, host: Option<&Arc<dyn MusicHost>>, src: &Path
     let shazam_on = core.settings().music_shazam;
     let mut shazam_hit: Option<(ShazamHit, Vec<Hit>)> = None;
     if let (Some(h), Some(d), true) = (host, dur, shazam_on) {
-        let hits = shazam(core, h, src, d, work).await;
+        let (hits, failed) = shazam_noting(core, h, src, d, work).await;
         tracing::info!("Shazam 认出 {} 段", hits.len());
         shazam_hit = vote(&hits);
+        // 有的段是报错、不是没认出来，而且最后没认出来：这次的结果不算数
+        out.shaky = failed && shazam_hit.is_none();
     }
     if let Some((hit, pts)) = shazam_hit {
         // 和视频标题差得很远：按标题搜搜看，搜到时长对得上的就用它
@@ -447,10 +459,15 @@ pub async fn identify(core: &Core, host: Option<&Arc<dyn MusicHost>>, src: &Path
             out.alt_titles.push(hit.title.clone());
             out.mapping = offset::map(&pts);
             let it = match hit.apple_music_id.as_deref() {
-                Some(id) => lookup(&http, id).await.unwrap_or_else(|e| {
-                    tracing::warn!("iTunes 查 {id} 没成：{e:#}");
-                    None
-                }),
+                Some(id) => match lookup(&http, id).await {
+                    Ok(t) => t,
+                    Err(e) => {
+                        tracing::warn!("iTunes 查 {id} 没成：{e:#}");
+                        // 缺专辑、曲序、原曲时长（剪前后也跟着用不了）：这次的结果不全
+                        out.shaky = true;
+                        None
+                    }
+                },
                 None => None,
             };
             match it {

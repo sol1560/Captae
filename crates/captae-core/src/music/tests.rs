@@ -60,6 +60,7 @@ fn prepared(by: By, shift: Option<f64>, has_video: bool, cover: Option<&Path>) -
             song_dur: Some(30.0),
             mapping: shift.map(|s| Mapping { groups: vec![Group { shift: s, from: 0.0, to: f64::INFINITY }] }),
             alt_titles: vec![],
+            shaky: false,
         },
         audio_dur: Some(40.0),
         has_video,
@@ -722,6 +723,7 @@ async fn e2e_add_songs() {
                 song_dur: Some(if kind == "line" { audio_dur } else { song_dur }),
                 mapping,
                 alt_titles: vec![],
+                shaky: false,
             },
             audio_dur: Some(audio_dur),
             has_video: mv,
@@ -754,4 +756,90 @@ async fn e2e_add_songs() {
     for r in &results {
         assert!(r["done"]["error"].is_null(), "{}", r["done"]);
     }
+}
+
+/// 最后一步（交给「音乐」）进行中任务被取消：这一步照样做完——文件不删（「音乐」正用着它）、歌词文件写上、素材上记下「加过了」。
+/// 原来另起的只有交给「音乐」那一下：一取消准备好的文件马上被删，歌进了「音乐」，Captae 这边却没有「加过了」
+#[tokio::test]
+async fn cancel_during_the_last_step_still_finishes_it() {
+    let d = tempfile::tempdir().unwrap();
+    let Some(src) = song_file(d.path(), false) else { return eprintln!("skip: 没有 ffmpeg") };
+    let core = core(&d.path().join("home")).await;
+    let id = put(&core, &src, &prepared(By::Shazam, Some(5.0), false, None));
+    let fake = Arc::new(Fake { slow_add: Some(std::time::Duration::from_millis(500)), ..Default::default() });
+    let tid = core.new_task_id();
+    let (c, c2, h): (Core, Core, Arc<dyn MusicHost>) = (core.clone(), core.clone(), fake.clone());
+    let t = tokio::spawn(async move { c2.run_task_as(tid, "music", "t".into(), Some(id), |rep| async move { Ok(serde_json::json!(add(&c, &h, id, MusicAddOpts::default(), &rep).await?)) }).await });
+    for _ in 0..1500 {
+        if !fake.added.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(fake.added.lock().unwrap().len(), 1, "已经交给「音乐」了");
+    assert!(core.cancel_task(tid));
+    assert_eq!(t.await.unwrap().unwrap_err().to_string(), crate::tasks::CANCELLED);
+    let file = fake.added.lock().unwrap()[0].0.clone();
+    assert!(file.exists(), "取消的那一刻「音乐」还在读这个文件：不删");
+    assert!(core.lib.cache_get(id, "music").unwrap().is_none(), "还没加完，先不记");
+    for _ in 0..300 {
+        if core.lib.cache_get(id, "music").unwrap().is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let rec: MusicAdded = serde_json::from_str(&core.lib.cache_get(id, "music").unwrap().expect("加完以后记下了").0).unwrap();
+    assert_eq!(rec.persistent_id.as_deref(), Some("A264200500E7F418"));
+    assert!(file.exists(), "「音乐」直接用的是我们这份：留着");
+    assert_eq!(rec.ttml.as_deref(), Some(src.with_extension("ttml").as_path()));
+    assert!(src.with_extension("ttml").exists());
+}
+
+/// 没加成：素材旁边不留歌词文件（原来在加之前就写了）；上一次成功时写的那份也不被这次没成的盖掉
+#[tokio::test]
+async fn a_failed_add_leaves_no_lyrics_file_behind() {
+    let d = tempfile::tempdir().unwrap();
+    let Some(src) = song_file(d.path(), false) else { return eprintln!("skip: 没有 ffmpeg") };
+    let core = core(&d.path().join("home")).await;
+    let id = put(&core, &src, &prepared(By::Shazam, Some(5.0), false, None));
+    let bad = Arc::new(Fake { fail_add: Some("Music got an error".into()), ..Default::default() });
+    run(&core, bad.clone(), id, MusicAddOpts::default()).await.unwrap_err();
+    assert!(!src.with_extension("ttml").exists(), "没加成不留歌词文件");
+    run(&core, Arc::new(Fake::default()), id, MusicAddOpts::default()).await.unwrap();
+    let first = std::fs::read_to_string(src.with_extension("ttml")).unwrap();
+    // 改了歌词再加、没成：上一次的那份原样
+    let opts = MusicAddOpts { trim: false, ..Default::default() };
+    run(&core, bad, id, opts).await.unwrap_err();
+    assert_eq!(std::fs::read_to_string(src.with_extension("ttml")).unwrap(), first);
+
+    // 素材旁边有一份别人写的同名 .ttml：我们的写成「名 (2).ttml」，再加一次还是用它，不再多出「名 (3).ttml」
+    let d2 = d.path().join("b");
+    std::fs::create_dir_all(&d2).unwrap();
+    let src2 = song_file(&d2, false).unwrap();
+    std::fs::write(src2.with_extension("ttml"), "<tt>别人的</tt>").unwrap();
+    let id2 = put(&core, &src2, &prepared(By::Shazam, Some(5.0), false, None));
+    let ours = d2.join("mv (2).ttml");
+    for _ in 0..2 {
+        let done = run(&core, Arc::new(Fake::default()), id2, MusicAddOpts::default()).await.unwrap();
+        assert_eq!(done.ttml.as_deref(), Some(ours.as_path()));
+    }
+    assert!(!d2.join("mv (3).ttml").exists());
+    assert_eq!(std::fs::read_to_string(src2.with_extension("ttml")).unwrap(), "<tt>别人的</tt>");
+}
+
+/// 加入用的是弹窗里看过的那一份认歌结果，存了多久都用它，不在这时悄悄重认
+#[tokio::test]
+async fn add_uses_what_the_dialog_showed_even_when_it_is_old() {
+    let d = tempfile::tempdir().unwrap();
+    let Some(src) = song_file(d.path(), false) else { return eprintln!("skip: 没有 ffmpeg") };
+    let core = core(&d.path().join("home")).await;
+    let mut p = prepared(By::Shazam, Some(5.0), false, None);
+    p.degraded = true;
+    let id = put(&core, &src, &p);
+    // 存了两天（结果不全的只算十分钟新鲜）
+    core.lib.with_db(|db| Ok(db.execute("UPDATE asset_cache SET at = at - 172800000 WHERE asset_id = ?1 AND key = 'music_meta'", [id])?)).unwrap();
+    let fake = Arc::new(Fake::default());
+    let done = run(&core, fake.clone(), id, MusicAddOpts::default()).await.unwrap();
+    assert_eq!((done.title.as_str(), done.lyrics_timing, done.trimmed), ("晴天", Timing::Syllable, Some([4.5, 35.5])));
+    assert_eq!(*fake.shazam_calls.lock().unwrap(), 0, "没有重新认歌");
 }

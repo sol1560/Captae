@@ -306,7 +306,8 @@ pub async fn prepare(core: &Core, host: Option<&Arc<dyn MusicHost>>, asset_id: i
         isrc: id.meta.isrc.clone(),
         alt_titles: id.alt_titles.iter().cloned().chain(std::iter::once(guess.title.clone())).collect(),
     };
-    let mut degraded = false;
+    // 认歌、找歌词时有地方一时出了错（不是「查了没有」）：这次的结果不全，只存十分钟
+    let mut degraded = id.shaky;
     let mut ly = match lyrics::amll::lookup(core, &q).await {
         Ok(l) => l,
         Err(e) => {
@@ -511,7 +512,14 @@ async fn subs_lyrics(core: &Core, page: &str, lang: &str, work: &Path) -> Result
 fn ttml_path(asset: &Path, fallback: &Path) -> PathBuf {
     let p = asset.with_extension("ttml");
     let ours = |p: &Path| std::fs::read_to_string(p).map(|s| s.contains(lyrics::ttml::MARK)).unwrap_or(false);
-    let p = if p.exists() && !ours(&p) { crate::util::unique_path(p) } else { p };
+    let p = if p.exists() && !ours(&p) {
+        // 「名 (2).ttml」「名 (3).ttml」里有上次自己写的就接着用它（原来每加一次多出一个编号文件，旧的没人删）
+        let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        let again = (2..100).map(|n| p.with_file_name(format!("{stem} ({n}).ttml"))).take_while(|c| c.exists()).find(|c| ours(c));
+        again.unwrap_or_else(|| crate::util::unique_path(p))
+    } else {
+        p
+    };
     let dir_ok = p.parent().is_some_and(|d| {
         let probe = d.join(format!(".captae-write-{}", std::process::id()));
         let ok = std::fs::write(&probe, b"").is_ok();
@@ -540,7 +548,13 @@ enum Todo {
 /// 整条任务（`ops::music::add` 套在 `run_task` 里调）。`rep` 报步骤和进度
 pub async fn add(core: &Core, host: &Arc<dyn MusicHost>, asset_id: i64, opts: MusicAddOpts, rep: &Reporter) -> Result<MusicDone> {
     let (a, src) = crate::ops::asset_path(core, asset_id)?;
-    let p = prepare(core, Some(host), asset_id, false).await?;
+    // 存着认歌的结果就用它，不管过没过期：那是弹窗里用户看过、确认过的一份。
+    // 原来过期了（结果不全的只存十分钟）会在这里悄悄重认一遍，这时网不通的话加进去的就和弹窗里看到的不一样（歌词没了、剪前后失效），也不报错
+    let seen = core.lib.cache_get(asset_id, "music_meta")?.and_then(|(v, _)| serde_json::from_str::<Prepared>(&v).ok());
+    let p = match seen {
+        Some(p) => p,
+        None => prepare(core, Some(host), asset_id, false).await?,
+    };
     let form = if opts.form.is_empty() { core.settings().music_form } else { opts.form.clone() };
     let video = form == "video";
     if video && !p.has_video {
@@ -617,7 +631,6 @@ pub async fn add(core: &Core, host: &Arc<dyn MusicHost>, asset_id: i64, opts: Mu
     let artist = if meta.artist.trim().is_empty() { String::new() } else { format!("{} - ", meta.artist.trim()) };
     let name = crate::util::safe_name(&format!("{artist}{}", meta.title.trim()));
     let out = crate::util::unique_path(dir.join(format!("{name}.{}", if video { "m4v" } else { "m4a" })));
-    let part = Partial::new(&out);
     rep.step(1, n, tr!("准备音频"));
     let span = 1.0 / n as f64;
     if video {
@@ -625,6 +638,9 @@ pub async fn add(core: &Core, host: &Arc<dyn MusicHost>, asset_id: i64, opts: Mu
     } else {
         media::audio(&tools, &src, &out, trim.map(|t| (t.start, t.end)), |x| rep.pct(x * span)).await?;
     }
+    // 写的时候 ffmpeg 那一层自己看着这个文件（没写完就停会删）；写完以后归这里看：后面几步出错、被取消、Captae 退出时删掉。
+    // 要等它写完再挂：两处同时登记同一个路径的话，里面那个写完一撤，退出时就不知道还有这个文件了（留下一个没标签的 .m4a）
+    let part = Partial::new(&out);
     // 剪掉了前面：歌词往前挪（还没核对的外面的时间是原曲的，不挪；剪前后要有 Shazam 的时间对应，那时也不会是没核对的）
     if let (Some(t), Some(l)) = (trim, ly.as_mut()) {
         if l.timing.timed() && state != FitState::Unverified {
@@ -652,9 +668,13 @@ pub async fn add(core: &Core, host: &Arc<dyn MusicHost>, asset_id: i64, opts: Mu
             }
             Err(e) => {
                 tracing::warn!("本机对时间没成：{e:#}");
-                note = Some(tr!("歌词时间没对成，只放了歌词文字"));
-                if let Some(l) = ly.as_mut() {
-                    l.drop_times();
+                // 外面给的、已经确认对得上的逐行时间（只是想再对到每个字）照旧用；只有文字的、时间没核对过或者有不确定的行的，才只放文字
+                let keep = todo == Todo::All && state == FitState::Ready && ly.as_ref().is_some_and(|l| l.timing.timed());
+                if !keep {
+                    note = Some(tr!("歌词时间没对成，只放了歌词文字"));
+                    if let Some(l) = ly.as_mut() {
+                        l.drop_times();
+                    }
                 }
             }
         }
@@ -681,13 +701,12 @@ pub async fn add(core: &Core, host: &Arc<dyn MusicHost>, asset_id: i64, opts: Mu
     let page = if a.page.is_empty() { a.url.clone() } else { a.page.clone() };
     let plain = ly.as_ref().map(|l| l.plain()).filter(|t| !t.trim().is_empty());
     tags::write(&out, &tags::Tags { meta: &meta, cover, lyrics: plain, video, comment: page })?;
-    let mut ttml = None;
-    if let Some(l) = ly.as_ref().filter(|l| l.timing.timed()) {
-        let path = ttml_path(&a.path, &out);
-        let x = lyrics::ttml::write(l, &lyrics::ttml::Meta { title: meta.title.clone(), artist: meta.artist.clone(), album: meta.album.clone(), apple_music_id: meta.apple_music_id.clone(), isrc: meta.isrc.clone() })?;
-        std::fs::write(&path, x).with_context(|| tr!("歌词文件写不进去：{path}", path = path.display()))?;
-        ttml = Some(path);
-    }
+    // 带时间的歌词文件：内容先备好，等真的加进「音乐」以后才写到素材旁边。
+    // 原来在这里就写了：后面那一步没成、被取消时它留在那儿；「改了再加」没成时，上一次的那份已经被这次的盖掉了
+    let ttml_text = match ly.as_ref().filter(|l| l.timing.timed()) {
+        Some(l) => Some(lyrics::ttml::write(l, &lyrics::ttml::Meta { title: meta.title.clone(), artist: meta.artist.clone(), album: meta.album.clone(), apple_music_id: meta.apple_music_id.clone(), isrc: meta.isrc.clone() })?),
+        None => None,
+    };
 
     // 4. 加进「音乐」：这一步开始就做完，不响应取消（另起一个任务做，取消只是不再等它）
     k += 1;
@@ -699,40 +718,56 @@ pub async fn add(core: &Core, host: &Arc<dyn MusicHost>, asset_id: i64, opts: Mu
     if asking {
         rep.wait(Some("perm"));
     }
-    let h = host.clone();
-    let out2 = out.clone();
-    let added = tokio::spawn(async move { h.add(out2.clone(), PLAYLIST.to_string(), video).await }).await;
+    // 交给「音乐」、留不留我们这份文件、写歌词文件、记下「加过了」，整个放在另起的任务里做完：
+    // 这个任务在这一步被取消（界面上「停止」是灰的，但取消是异步的，上一步快结束时点的到这里才生效；手机、本机接口没有这层限制）
+    // 只是不再等它。原来另起的只有交给「音乐」那一下：一取消，准备好的文件马上被删，「音乐」还在读它；歌进了「音乐」，素材上却没有「加过了」
+    let timing = ly.as_ref().map(|l| l.timing).unwrap_or_default();
+    let (h, core2, out2, asset_path, meta2, form2) = (host.clone(), core.clone(), out.clone(), a.path.clone(), meta.clone(), form.clone());
+    let fin = tokio::spawn(async move {
+        let (pid, path, via_folder) = match h.add(out2.clone(), PLAYLIST.to_string(), video).await {
+            Ok(r) => {
+                // 「音乐」没说文件在哪：可能就是直接用我们这份，留着（不确定的时候不删）
+                let same = r.location.as_deref().is_none_or(|l| same_file(l, &out2));
+                if same {
+                    part.keep();
+                } else {
+                    // 「音乐」复制了一份进自己的媒体文件夹：我们这份不要了（Partial 丢掉时删）
+                    drop(part);
+                }
+                (Some(r.persistent_id), r.location.or(Some(out2.clone())), false)
+            }
+            Err(e) if e.downcast_ref::<NotAllowed>().is_some() => {
+                let dir = h.auto_add_dir().filter(|d| d.is_dir()).ok_or_else(|| anyhow!(tr!("Captae 没被允许控制「音乐」，也找不到「自动添加到音乐」文件夹。到「系统设置 › 隐私与安全性 › 自动化」里允许 Captae 控制「音乐」再试")))?;
+                let to = crate::util::unique_path(dir.join(out2.file_name().unwrap()));
+                if std::fs::rename(&out2, &to).is_err() {
+                    std::fs::copy(&out2, &to).with_context(|| tr!("放不进「自动添加到音乐」文件夹"))?;
+                }
+                drop(part);
+                (None, Some(to), true)
+            }
+            // （M2）原因要写进这一句：任务的报错只取最外面一层（tasks.rs 的 `e.to_string()`），用 context 包的话「『音乐』那边有窗口在等」这类说明用户看不到
+            Err(e) => return Err(anyhow!(tr!("没加进「音乐」：{err}", err = format!("{e:#}")))),
+        };
+        // 歌已经加进去了：歌词文件写不成不算这次失败（「音乐」里那首带着纯文本歌词），只是没有带时间的那一份
+        let ttml = ttml_text.and_then(|x| {
+            let to = ttml_path(&asset_path, path.as_deref().unwrap_or(&out2));
+            match std::fs::write(&to, x) {
+                Ok(()) => Some(to),
+                Err(e) => {
+                    tracing::warn!("{}", tr!("歌词文件写不进去：{path}", path = format!("{}（{e}）", to.display())));
+                    None
+                }
+            }
+        });
+        let rec = MusicAdded { persistent_id: pid.clone(), at: crate::util::now_ms(), form: form2, title: meta2.title.clone(), artist: meta2.artist.clone(), album: meta2.album.clone(), timing, ttml: ttml.clone(), via_folder };
+        core2.lib.cache_set(asset_id, "music", &serde_json::to_string(&rec)?)?;
+        Ok((pid, path, via_folder, ttml))
+    });
+    let fin = fin.await;
     if asking {
         rep.wait(None);
     }
-    let added = added.map_err(|e| anyhow!("{e}"))?;
-    let (pid, path, via_folder) = match added {
-        Ok(r) => {
-            // 「音乐」没说文件在哪：可能就是直接用我们这份，留着（不确定的时候不删）
-            let same = r.location.as_deref().is_none_or(|l| same_file(l, &out));
-            if same {
-                part.keep();
-            } else {
-                // 「音乐」复制了一份进自己的媒体文件夹：我们这份不要了（Partial 丢掉时删）
-                drop(part);
-            }
-            (Some(r.persistent_id), r.location.or(Some(out.clone())), false)
-        }
-        Err(e) if e.downcast_ref::<NotAllowed>().is_some() => {
-            let dir = host.auto_add_dir().filter(|d| d.is_dir()).ok_or_else(|| anyhow!(tr!("Captae 没被允许控制「音乐」，也找不到「自动添加到音乐」文件夹。到「系统设置 › 隐私与安全性 › 自动化」里允许 Captae 控制「音乐」再试")))?;
-            let to = crate::util::unique_path(dir.join(out.file_name().unwrap()));
-            if std::fs::rename(&out, &to).is_err() {
-                std::fs::copy(&out, &to).with_context(|| tr!("放不进「自动添加到音乐」文件夹"))?;
-            }
-            drop(part);
-            (None, Some(to), true)
-        }
-        // （M2）原因要写进这一句：任务的报错只取最外面一层（tasks.rs 的 `e.to_string()`），用 context 包的话「『音乐』那边有窗口在等」这类说明用户看不到
-        Err(e) => return Err(anyhow!(tr!("没加进「音乐」：{err}", err = format!("{e:#}")))),
-    };
-    let timing = ly.as_ref().map(|l| l.timing).unwrap_or_default();
-    let rec = MusicAdded { persistent_id: pid.clone(), at: crate::util::now_ms(), form: form.clone(), title: meta.title.clone(), artist: meta.artist.clone(), album: meta.album.clone(), timing, ttml: ttml.clone(), via_folder };
-    core.lib.cache_set(asset_id, "music", &serde_json::to_string(&rec)?)?;
+    let (pid, path, via_folder, ttml) = fin.map_err(|e| anyhow!("{e}"))??;
     rep.pct(1.0);
     Ok(MusicDone {
         persistent_id: pid,

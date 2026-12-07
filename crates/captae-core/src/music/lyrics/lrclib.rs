@@ -63,8 +63,8 @@ async fn get(http: &reqwest::Client, url: &str, query: &[(&str, String)]) -> Res
                 tokio::time::sleep(Duration::from_millis(wait * 1000 + jitter)).await;
                 continue;
             }
-            tracing::info!("LRCLIB 一时不让查（{st}），这次不找了");
-            return Ok(None);
+            // 不是「查了没有」：回错误，调用方把这次的结果记成「不全」（只存十分钟，不存一天）
+            anyhow::bail!("LRCLIB 一时不让查（{st}）");
         }
         if !st.is_success() {
             anyhow::bail!("LRCLIB 回了 {st}");

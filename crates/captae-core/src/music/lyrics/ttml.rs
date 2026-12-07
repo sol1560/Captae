@@ -249,6 +249,13 @@ pub fn parse(xml: &str, source: Source) -> Result<Lyrics> {
                     continue;
                 }
                 match stack.last() {
+                    // 和声那一层里、两个词之间的空格：挂在前一个词后面（和主唱一样）。
+                    // 原来它进了 buf，下一个词的 span 一开始就被清掉，写回去两个词连成一串（「(oh yeah)」成了「(ohyeah)」）
+                    Some((Role::Bg, ..)) if buf.is_empty() && t.trim().is_empty() && !l.bg.is_empty() => {
+                        if let Some(s) = l.bg.last_mut() {
+                            s.text.push_str(&t);
+                        }
+                    }
                     Some(_) => buf.push_str(&t),
                     // p 里直接的文字：词和词之间的空格，或者整行就是一段文字（只有逐行时间）
                     None => {
@@ -486,6 +493,10 @@ mod tests {
                 assert_eq!(p.trans, q.trans);
                 assert_eq!(p.roman, q.roman);
                 assert_eq!(p.bg.len(), q.bg.len());
+                // 和声里词和词之间的空格读得到、写回去还在
+                let words = |v: &[Syl]| v.iter().map(|s| s.text.clone()).collect::<String>();
+                assert_eq!(words(&p.bg).split_whitespace().count(), p.bg.len(), "{:?}", p.bg);
+                assert_eq!(words(&p.bg).trim(), words(&q.bg).trim());
             }
             assert_eq!(b.titles, vec!["晴天 & <x>"]);
             assert_eq!(b.timing, a.timing);

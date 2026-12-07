@@ -174,7 +174,12 @@ pub async fn lookup(core: &Core, q: &Query) -> Result<Option<Lyrics>> {
             None
         }
     };
-    lookup_with(core, idx.as_deref(), q).await
+    let found = lookup_with(core, idx.as_deref(), q).await?;
+    if found.is_none() && idx.is_none() {
+        // 没有索引时只按编号找过，ISRC、歌名那两条路没走：不是「查了没有」，回错误（调用方记成这次的结果不全，过十分钟再认）
+        bail!("AMLL 的索引这次没取到，只按编号找过");
+    }
+    Ok(found)
 }
 
 async fn lookup_with(core: &Core, idx: Option<&[Entry]>, q: &Query) -> Result<Option<Lyrics>> {

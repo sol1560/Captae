@@ -124,6 +124,8 @@ pub mod fake {
         pub no_location: bool,
         /// （M2）在后台打开「音乐」几次
         pub launched: Mutex<usize>,
+        /// 加进去那一下要多久（测「最后一步进行中被取消」）
+        pub slow_add: Option<std::time::Duration>,
     }
 
     impl MusicHost for Fake {
@@ -148,9 +150,13 @@ pub mod fake {
             if perm != Perm::No {
                 self.added.lock().unwrap().push((file.clone(), playlist, video));
             }
+            let slow = self.slow_add;
             Box::pin(async move {
                 if perm == Perm::No {
                     return Err(anyhow::Error::new(NotAllowed));
+                }
+                if let Some(d) = slow {
+                    tokio::time::sleep(d).await;
                 }
                 let location = match media {
                     Some(d) => {

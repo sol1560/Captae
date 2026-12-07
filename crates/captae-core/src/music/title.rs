@@ -136,7 +136,9 @@ fn cut_tail(s: &str) -> String {
 }
 
 fn cut_at_tail(s: &str) -> String {
-    let l = s.to_lowercase();
+    // 只把 ASCII 字母变小写：字节位置和原串一一对应。整串 to_lowercase 的话，小写以后字节数会变的字符
+    //（土耳其语的 İ、ẞ、开尔文符号 K）后面的位置全错开，截出来的歌名尾巴上多半个词
+    let l = s.to_ascii_lowercase();
     let mut cut = s.len();
     for t in TAIL {
         for (i, _) in l.match_indices(t) {
@@ -232,6 +234,14 @@ mod tests {
         /// 分不出哪截是歌手（「咕叽咕叽-孙燕姿」）：两截对上就行，顺序不管
         #[serde(default, rename = "anyOrder")]
         any_order: bool,
+    }
+
+    /// 小写以后字节数会变的字符（土耳其语的 İ）后面照样截在对的地方
+    #[test]
+    fn tail_is_cut_at_the_right_byte_after_letters_that_change_length() {
+        assert_eq!(cut_at_tail("İyi Şarkı Official Video"), "İyi Şarkı");
+        assert_eq!(cut_at_tail("İİİİ Şarkı (Official Audio)").trim_end_matches(['(', ' ']), "İİİİ Şarkı");
+        assert_eq!(cut_at_tail("晴天 官方 MV"), "晴天");
     }
 
     #[test]

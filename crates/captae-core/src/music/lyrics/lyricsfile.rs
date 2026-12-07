@@ -10,7 +10,28 @@ fn ms(y: &Yaml) -> Option<f64> {
     y.as_i64().map(|v| v as f64 / 1000.0).or_else(|| y.as_f64().map(|v| v / 1000.0))
 }
 
+/// 像不像带着一堆锚点和别名的 YAML。yaml-rust2 读到别名是整段拷一份、没有上限，层层套起来不到 1 KB 就能展开成几亿个节点；
+/// 歌词文件用不着这个，这样的直接不读（歌词文字里偶尔有 `&`、`*` 开头的词，所以两样都多才算）
+fn alias_heavy(text: &str) -> bool {
+    let count = |mark: char| {
+        let mut n = 0;
+        let mut prev = ' ';
+        let mut it = text.chars().peekable();
+        while let Some(c) = it.next() {
+            if c == mark && matches!(prev, ' ' | '\n' | '\t' | '[' | ',' | '{' | ':' | '-') && it.peek().is_some_and(|x| x.is_ascii_alphanumeric() || *x == '_') {
+                n += 1;
+            }
+            prev = c;
+        }
+        n
+    };
+    count('&') >= 2 && count('*') >= 8
+}
+
 pub fn parse(text: &str) -> Result<Lyrics> {
+    if text.len() > 4 << 20 || alias_heavy(text) {
+        return Err(anyhow!("lyricsfile 不像歌词文件，不读"));
+    }
     let docs = YamlLoader::load_from_str(text).map_err(|e| anyhow!("lyricsfile 读不了：{e}"))?;
     let doc = docs.into_iter().next().ok_or_else(|| anyhow!("lyricsfile 是空的"))?;
     let mut ly = Lyrics { source: Source::Lrclib, ..Default::default() };
@@ -58,6 +79,21 @@ pub fn parse(text: &str) -> Result<Lyrics> {
 mod tests {
     use super::*;
     use crate::music::lyrics::Timing;
+
+    /// 层层套着别名的 YAML（不到 1 KB 能展开成几亿个节点）不读；歌词文字里零星的 & 和 * 不受影响
+    #[test]
+    fn alias_bombs_are_refused_ordinary_text_is_not() {
+        let mut bomb = String::from("a: &a [x, x, x, x, x, x, x, x, x]\n");
+        for (prev, cur) in ["a", "b", "c", "d", "e", "f", "g"].iter().zip(["b", "c", "d", "e", "f", "g", "h"]) {
+            bomb.push_str(&format!("{cur}: &{cur} [*{prev}, *{prev}, *{prev}, *{prev}, *{prev}, *{prev}, *{prev}, *{prev}, *{prev}]\n"));
+        }
+        bomb.push_str("lines: *h\n");
+        assert!(alias_heavy(&bomb));
+        assert!(parse(&bomb).is_err());
+        let y = "metadata:\n  title: R&B *live*\nlines:\n- text: \"Rock & roll *all* night &amp; day\"\n  start_ms: 1000\n  end_ms: 2000\n- text: '*NSYNC & friends'\n  start_ms: 3000\n  end_ms: 4000\n";
+        assert!(!alias_heavy(y));
+        assert_eq!(parse(y).unwrap().lines.len(), 2);
+    }
 
     #[test]
     fn whole_line_words_are_line_timing() {
