@@ -212,7 +212,7 @@ export type TaskStatus = {
   step?: [number, number];
   /** M4 加入 Apple Music 的组件（kind = music_pack，M3）：装的是哪一个 */
   pack?: MusicPackKey;
-  /** M4 在等用户：perm = 加入 Apple Music 时系统在问能不能控制「音乐」（第一次加入，系统窗口等着用户点「好」；M2 在核心库加这个字段） */
+  /** M4 在等用户：perm = 加入 Apple Music 时系统在问能不能控制「音乐」（第一次加入，系统窗口等着用户点允许；M2 在核心库加这个字段） */
   wait?: "perm";
 };
 

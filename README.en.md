@@ -114,7 +114,7 @@ Right-click a song or a music video in the Library and choose “Add to Apple Mu
 Good to know:
 
 - Only the macOS desktop app has this; there's no such entry on Windows, Linux, the web version or phones.
-- The first time, macOS asks whether Captae may control Music; choose “OK”. If it isn't allowed, the file goes into the “Automatically Add to Music” folder instead, and Music picks it up while it's open.
+- The first time, macOS asks whether Captae may control Music; allow it. If it isn't allowed, the file goes into the “Automatically Add to Music” folder instead, and Music picks it up while it's open.
 - What goes online: to identify a song, fingerprints of a few short clips (not the audio itself) are sent to Apple's Shazam (you can turn this off in Settings › Apple Music); album info and artwork come from Apple's iTunes Search API and composers from MusicBrainz (an ID, or the title and artist, is sent);
   lyrics come from the AMLL lyrics database on GitHub and from LRCLIB (an ID, or the title, artist, album and duration, is sent); the components for speech recognition and “More accurate timing” are downloaded from PyPI and Hugging Face, only after you click Download. All of these go through Captae's proxy settings.
 - Not yet possible: changing a song that's already in Music (you can only “Edit and add again”), or adding from the browser extension, AI assistants or the command line.

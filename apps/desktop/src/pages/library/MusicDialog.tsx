@@ -4,7 +4,8 @@
 // 「左边一张图、右边一行一个字段」照 affectUI Settings / Profile（付费，只看了版式，代码没拿）。
 // 四步：认歌中 → 确认 → 加入中 → 加好了。已经加过的，第一步换成「这首已经加进「音乐」了」+「改了再加」（S2 实测：「音乐」认得出内容一样的文件，
 // 原样再加只会回原来那首，所以不给「再加一份」；改了歌名、歌词，文件就不一样了，会作为新的一首加进去）。出错时停在弹窗里说原因，「再试一次」。
-// 加入中：第一次加入时系统会弹窗问能不能控制「音乐」，等用户点的时候「加进「音乐」」那一步右边写「等你在系统窗口里点「好」」（任务的 wait = "perm"，M2 在核心库加）。
+// 加入中：第一次加入时系统会弹窗问能不能控制「音乐」，等用户点的时候「加进「音乐」」那一步右边写「等你在系统窗口里允许」（任务的 wait = "perm"，M2 在核心库加）。
+// 不点名按钮：系统窗口上的按钮现在是「不允许 / 允许」（macOS 27 实测），旧系统上是「好」。
 // 后端：music_prepare（认歌、找歌词，核心库存一天）、task_music_add、music_reveal（按素材编号）、music_permission、music_open_privacy、pick_image_file，
 // 组件的安装 music_pack_install（M3）。字段在 lib/types.ts 的 M4 那一段，和核心库 music/mod.rs 的 serde 一样。
 // 动效（docs/MOTION.md 配方 r）：弹窗进出用 affectUI 自带的（g）；步骤之间 Swap（弹簧 0.3s、不回弹）+ 内容高度 270ms --ease-height
@@ -920,7 +921,7 @@ function Perm({ perm }: { perm: MusicPerm }) {
       <div className="cp-note am-perm">
         <Icon icon={InformationCircleIcon} size={16} />
         {/* ask 也可能是「音乐」没开着、查不出来（M2：系统接口查不了，一律回 ask），所以说「可能会问」；真加的时候核心库会查准，没允许就改放进文件夹 */}
-        <div className="grow">{t("加入时系统可能会问是否允许 Captae 控制「音乐」，选「好」")}</div>
+        <div className="grow">{t("加入时系统可能会问是否允许 Captae 控制「音乐」，允许就行")}</div>
       </div>
     );
   return (
@@ -952,6 +953,9 @@ function Head({ cover, meta }: { cover: string; meta: MusicMeta }) {
   );
 }
 
+/** 步骤线上会出现的几个名字（核心库报步骤时说的也是这几句，译文两边一字不差：词表里 music 分册和核心库的 core 分册） */
+const stepNames = () => [t("准备音频"), t("准备视频"), t("对歌词时间"), t("写入歌曲信息"), t("加进「音乐」")];
+
 /** perm：系统的询问窗口在等用户点（只会在最后一步「加进「音乐」」）。
  *  描线画勾只给看着它完成的那几步（配方 e：打开时已经完成的直接显示终态），所以记下哪几步在这里「正在做」过 */
 function Adding({ names, pct, at, eta, note, perm }: { names: string[]; pct: number; at: number; eta?: number; note?: string; perm?: boolean }) {
@@ -964,10 +968,11 @@ function Adding({ names, pct, at, eta, note, perm }: { names: string[]; pct: num
         label,
         s: (i < k ? "done" : i === k ? "now" : "todo") as "done" | "now" | "todo",
         fresh: seen.current.has(i),
-        // 核心库换步时把步骤名也放进 note（Reporter::step），和这一行的名字一样时不再写一遍
-        sub: i === k && note && note !== label ? note : undefined,
+        // 核心库换步时把步骤名也放进 note（Reporter::step）：是步骤名就不再写一遍。
+        // 不只和这一行的名字比：做音乐视频时核心库第一步说的也是「准备音频」，这一行叫「准备视频」，照样不写
+        sub: i === k && note && note !== label && !stepNames().includes(note) ? note : undefined,
         // 百分比是整个任务的；刚换步、后端还没报新进度时是 0，不写（进行中的那一步有呼吸点）
-        trail: i === k ? <span className="num am-trail">{perm ? t("等你在系统窗口里点「好」") : etaText(eta) || (pct > 0 ? `${Math.round(pct)}%` : "")}</span> : undefined,
+        trail: i === k ? <span className="num am-trail">{perm ? t("等你在系统窗口里允许") : etaText(eta) || (pct > 0 ? `${Math.round(pct)}%` : "")}</span> : undefined,
       })),
     [names, k, note, perm, eta, pct],
   );
