@@ -765,7 +765,13 @@ async fn password_exists_only_when_switched_on() {
     assert_eq!(c.cmd("server_status", json!({})).await.ok()["auth"], "password");
     // 改密码：要给对原来的
     assert_eq!(c.cmd("password_change", json!({"old": "not the old one", "password": "a brand new password"})).await.status, 400);
+    // 另一个浏览器也用密码登录着：改完密码它被退出，改密码的这个还在
+    let other = t.client();
+    assert_eq!(other.post("/auth/password/login", json!({"password": PASSWORD})).await.status, 200);
+    assert_eq!(other.cmd("server_status", json!({})).await.status, 200);
     assert_eq!(c.cmd("password_change", json!({"old": PASSWORD, "password": "a brand new password"})).await.status, 200);
+    assert_eq!(other.cmd("server_status", json!({})).await.status, 401, "拿旧密码登录着的会话退出了");
+    assert_eq!(c.cmd("server_status", json!({})).await.status, 200, "改密码的这个会话还在");
     assert_eq!(t.client().post("/auth/password/login", json!({"password": PASSWORD})).await.status, 401);
     assert_eq!(t.client().post("/auth/password/login", json!({"password": "a brand new password"})).await.status, 200);
     // 只设过密码、没有通行密钥：没有可删的；通行密钥的列表是空的
@@ -849,12 +855,13 @@ async fn device_tokens_are_scoped_and_revocable() {
     assert_eq!(t.client().cmd("ext_approve", json!({"challenge": challenge, "browser": "Chrome", "os": "Mac", "version": "1.0.0"})).await.status, 401);
     assert_eq!(owner.cmd("ext_approve", json!({"challenge": "太短", "browser": "Chrome"})).await.status, 400);
     assert_eq!(owner.cmd("ext_approve", json!({"challenge": challenge, "browser": "Chrome", "os": "Mac", "version": "1.0.0"})).await.status, 200);
-    // 验证值不对取不到；对了取到，只取得到一次
+    // 验证值不对取不到；对了取到。许可只用得了一次：一分钟里拿同一个验证值再来问（回话在路上丢了）回的是同一个令牌，不是新的
     assert_eq!(ext.post("/ext/v1/token", json!({"verifier": "w".repeat(43)})).await.status, 401);
     let got = ext.post("/ext/v1/token", json!({"verifier": verifier})).await.ok();
     let token = got["token"].as_str().unwrap().to_string();
     assert!(token.starts_with("cpd_") && got["scope"] == "extension");
-    assert_eq!(ext.post("/ext/v1/token", json!({"verifier": verifier})).await.status, 401);
+    assert_eq!(ext.post("/ext/v1/token", json!({"verifier": verifier})).await.ok(), got);
+    assert_eq!(owner.cmd("ext_devices", json!({})).await.ok().as_array().unwrap().len(), 1, "没有多出一个设备");
     assert!(!t.db_text().contains(&token), "库里只有令牌的哈希");
     let bearer = format!("Bearer {token}");
     let auth_h: &[(&str, &str)] = &[("authorization", &bearer)];
@@ -1041,6 +1048,10 @@ async fn cookies_are_stored_listed_and_never_shown() {
     let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(verifier.as_bytes()));
     c.cmd("ext_approve", json!({"challenge": challenge, "browser": "Edge", "os": "Windows", "version": "1.0.0"})).await.ok();
     let token = t.client().post("/ext/v1/token", json!({"verifier": verifier})).await.ok()["token"].as_str().unwrap().to_string();
+    // 回话在路上丢了、插件拿同一个验证值再来问：回同一个令牌，不多出一个设备；别的验证值照旧取不到
+    assert_eq!(t.client().post("/ext/v1/token", json!({"verifier": verifier})).await.ok()["token"], token.as_str());
+    assert_eq!(c.cmd("ext_devices", json!({})).await.ok().as_array().unwrap().len(), 1);
+    assert_ne!(t.client().post("/ext/v1/token", json!({"verifier": "y".repeat(43)})).await.status, 200);
     let bearer = format!("Bearer {token}");
     let ext = t.client();
     let r = ext
@@ -1405,6 +1416,11 @@ async fn server_commands_status_update_proxy_settings() {
     assert_eq!(t.srv.core.settings().proxy_url, "socks5://other:***@127.0.0.1:10", "换了用户名：不把原来的密码配给它");
     assert!(!c.seen.lock().unwrap().contains("hunter2secret"));
     assert_eq!(c.cmd("set_settings", json!({"patch": {"saveDir": "/etc"}})).await.status, 400);
+    // 外部工具用哪个程序也不能从网页上改
+    for k in ["ytdlpPath", "ffmpegPath", "aria2Path", "pythonPath", "jsRuntimePath"] {
+        assert_eq!(c.cmd("set_settings", json!({"patch": {k: "/bin/sh"}})).await.status, 400, "{k}");
+    }
+    assert!(t.srv.core.settings().ffmpeg_path.is_empty() && t.srv.core.settings().python_path.is_empty());
     assert!(t.srv.core.block_internal(), "默认拦内网地址");
     c.cmd("set_settings", json!({"patch": {"blockInternal": false}})).await.ok();
     assert!(!t.srv.core.block_internal());

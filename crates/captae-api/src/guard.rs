@@ -46,6 +46,13 @@ pub(crate) fn check(api: &Api, cmd: &str, mut args: Value, caller: Option<&Calle
             if args.get("patch").and_then(|p| p.get("saveDir")).is_some() {
                 return Err(Fail::BadRequest(tr!("这里不能改保存位置")));
             }
+            // 外部工具（yt-dlp、ffmpeg、aria2、Python、JS 运行时）用哪个程序也不能从网页上改：服务器上它们是镜像里带的，页面上没有这几栏；
+            // 收下的话，拿到会话的人就能让服务器把容器里任意一个可执行文件当成 ffmpeg 来启动
+            const TOOL_PATHS: [&str; 5] = ["ytdlpPath", "ffmpegPath", "aria2Path", "pythonPath", "jsRuntimePath"];
+            if args.get("patch").and_then(Value::as_object).is_some_and(|p| TOOL_PATHS.iter().any(|k| p.contains_key(*k))) {
+                tracing::debug!("网页版改设置带了外部工具的路径");
+                return Err(bad());
+            }
             // 页面拿到的代理地址里密码是抹掉的（见 `shape`）：原样发回来（只改了别的部分）时把存着的密码放回去
             if let Some(u) = args.get("patch").and_then(|p| p.get("proxyUrl")).and_then(Value::as_str) {
                 let kept = keep_proxy_password(u, &api.core().settings().proxy_url);

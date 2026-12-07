@@ -163,6 +163,9 @@ struct Inner {
     webauthn: HashMap<String, Option<Arc<Webauthn>>>,
     /// 等插件来取令牌的许可：挑战值（验证值的 SHA-256）→ 是哪个浏览器
     grants: HashMap<String, Grant>,
+    /// 刚发出去的设备令牌：挑战值 →（回给插件的那一份，什么时候发的）。只留一分钟：插件没收到回话（网断了一下）再拿同一个验证值来问时回同一份。
+    /// 不留的话许可一取就没了，令牌发了插件却没拿到，它只能一直问到过期，服务器上还多一个没人用的设备
+    issued: HashMap<String, (Value, Instant)>,
     /// 主人点了「不允许」的挑战值 → 什么时候点的。插件来取令牌时告诉它一声，它就不用等到超时
     denied: HashMap<String, Instant>,
 }
@@ -265,6 +268,7 @@ impl Auth {
                 login: HashMap::new(),
                 webauthn: HashMap::new(),
                 grants: HashMap::new(),
+                issued: HashMap::new(),
                 denied: HashMap::new(),
             }),
             verify_gate: Mutex::new(()),
@@ -767,7 +771,9 @@ impl Auth {
     }
 
     /// 登录着的主人改访问密码（还没设过的就是设一个）。设过的要先给对原来的
-    pub fn password_change(&self, old: Option<&str>, new: &str, ip: IpAddr) -> Res<()> {
+    /// 改完以后别处用密码登录着的会话一起退出（现在这个除外）：密码漏了才会来改，拿旧密码登录着的不该还能再用 30 天。
+    /// 和删通行密钥时一样（[`Auth::passkey_remove`]）；用通行密钥、恢复码登录的不受影响
+    pub fn password_change(&self, old: Option<&str>, new: &str, ip: IpAddr, current_session: Option<&str>) -> Res<()> {
         self.check_new_password(new)?;
         let _one = self.verify_gate.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(stored) = self.kv("password") {
@@ -778,7 +784,19 @@ impl Auth {
             }
         }
         self.store_password(new)?;
-        tracing::info!("访问密码改了");
+        let mut g = self.inner.lock().unwrap();
+        let drop: Vec<String> = g.sessions.iter().filter(|(h, s)| s.via == "password" && Some(h.as_str()) != current_session).map(|(h, _)| h.clone()).collect();
+        for h in &drop {
+            g.sessions.remove(h);
+        }
+        std::mem::drop(g);
+        let _ = self.db(|db| {
+            for h in &drop {
+                db.execute("DELETE FROM server_sessions WHERE hash = ?1", [h])?;
+            }
+            Ok(())
+        });
+        tracing::info!("访问密码改了，连带退出了 {} 个用密码登录的会话", drop.len());
         Ok(())
     }
 
@@ -906,6 +924,10 @@ impl Auth {
         let ttl = self.grant_ttl();
         let grant = {
             let mut g = self.inner.lock().unwrap();
+            g.issued.retain(|_, (_, at)| at.elapsed() < std::time::Duration::from_secs(60));
+            if let Some((out, _)) = g.issued.get(&challenge) {
+                return Ok(out.clone());
+            }
             if g.denied.remove(&challenge).is_some_and(|at| at.elapsed() < ttl) {
                 return Err("DENIED");
             }
@@ -924,7 +946,9 @@ impl Auth {
         })?;
         tracing::info!("给浏览器插件发了一个设备令牌（{} / {}）", d.browser, d.os);
         let out = json!({"token": token, "id": d.id, "scope": d.scope});
-        self.inner.lock().unwrap().devices.insert(h, d);
+        let mut g = self.inner.lock().unwrap();
+        g.devices.insert(h, d);
+        g.issued.insert(challenge, (out.clone(), Instant::now()));
         Ok(out)
     }
 
@@ -974,6 +998,8 @@ impl Auth {
         let n = g.devices.len();
         g.devices.retain(|_, d| d.id != id);
         let gone = g.devices.len() != n;
+        // 刚发出去、还留着准备重发的那一份也不留了
+        g.issued.retain(|_, (out, _)| out["id"] != id);
         drop(g);
         // 范围 phone 的是手机，归 `phone.rs` 管（`phone_revoke`）：这里不碰，不然库里那一行没了、它内存里那份还认着这台手机
         let _ = self.db(|db| {

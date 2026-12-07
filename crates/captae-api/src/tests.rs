@@ -257,7 +257,11 @@ async fn every_command_is_called() {
     let venv_py = t.core.paths.data.join("venv/bin/python3");
     std::fs::create_dir_all(venv_py.parent().unwrap()).unwrap();
     write_script(&venv_py, "#!/bin/sh\necho 'no module' >&2\nexit 1\n");
-    let s = t.call("set_settings", json!({"patch": {"concurrency": 2, "ytdlpPath": ytdlp}})).await.ok();
+    // 外部工具用哪个程序不能从网页入口改（guard.rs）：假的 yt-dlp 直接设给核心库
+    assert_eq!(t.call("set_settings", json!({"patch": {"concurrency": 2, "ytdlpPath": ytdlp}})).await.status, 400);
+    assert_eq!(t.core.settings().concurrency, captae_core::Settings::default().concurrency, "被拒的那一次什么都没改");
+    t.core.patch_settings(&json!({"ytdlpPath": ytdlp})).unwrap();
+    let s = t.call("set_settings", json!({"patch": {"concurrency": 2}})).await.ok();
     assert_eq!((s["concurrency"].as_u64(), s["ytdlpPath"].as_str()), (Some(2), ytdlp.to_str()));
     assert_eq!(t.core.settings().concurrency, 2);
     ws.next_where("设置变了", |v| v["type"] == "settings" && v["settings"]["concurrency"] == 2).await;

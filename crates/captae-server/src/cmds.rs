@@ -123,8 +123,8 @@ pub async fn run(s: &Srv, cmd: &str, args: Value, ctx: &Ctx) -> Result<Reply, Fa
             .await?
         }
         "password_change" => {
-            let (s2, ip) = (s.clone(), ctx.ip);
-            blocking(move || s2.auth.password_change(args.get("old").and_then(Value::as_str), &s_arg(&args, "password"), ip).map_err(fail)).await?;
+            let (s2, ip, cur) = (s.clone(), ctx.ip, ctx.session.as_ref().map(|x| x.0.clone()));
+            blocking(move || s2.auth.password_change(args.get("old").and_then(Value::as_str), &s_arg(&args, "password"), ip, cur.as_deref()).map_err(fail)).await?;
             Value::Null
         }
         "session_logout" => {
