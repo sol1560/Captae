@@ -141,7 +141,7 @@ struct DemoRoute: Equatable {
         m.librarySelection = AssetRef(asset: Demo.bbb, source: .phone)
       } else {
         m.librarySelection = AssetRef(asset: Demo.tearsFull, source: .computer)
-        if state == "saving" { m.saving[Demo.tearsFull.id] = SavingState(fraction: 0.62, speed: 12.5) }
+        if state == "saving" { m.saving[m.saveKey(AssetRef(asset: Demo.tearsFull, source: .computer))] = SavingState(fraction: 0.62, speed: 12.5) }
       }
     case ("05", _):
       if state == "none" {

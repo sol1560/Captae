@@ -78,7 +78,9 @@ extension AppModel {
   func resignedActive() {
     active = false
     setRemoteActive(false)
-    background.enteredBackground(hasRunning: phoneJobs.values.contains { $0.state == .run || $0.state == .queue })
+    // 刚下完、还在存相册的也算：没拿到继续运行的任务时，靠系统给的那点后台时间把它存完
+    background.enteredBackground(
+      hasRunning: phoneJobs.values.contains { $0.state == .run || $0.state == .queue } || !saveHolds.isEmpty)
   }
 
   // MARK: 事件
@@ -86,16 +88,31 @@ extension AppModel {
   func apply(_ e: CoreEvent) {
     switch e {
     case let .job(m):
-      let isNew = phoneJobs[m.id] == nil
-      phoneJobs[m.id] = Job(m)
-      rebuildItems(animated: isNew)
+      let before = phoneJobs[m.id]?.state
+      let job = Job(m)
+      phoneJobs[m.id] = job
+      // 刚下完：「下完」的事件紧跟在后面，存相册 /「文件」做完之前后台任务先不结束（见 `holdForSave`）
+      if job.state == .done, let before, before != .done { holdForSave(m.id, seconds: 10) }
+      rebuildItems(animated: before == nil)
       updateBackground()
     case let .removed(id):
       phoneJobs[id] = nil
       rebuildItems(animated: true)
       updateBackground()
     case let .finished(id, _, _, assetId):
-      if let assetId { Task { await saveFinished(jobID: id, assetID: assetId) } }
+      guard let assetId else {
+        saveHolds[id] = nil
+        updateBackground()
+        return
+      }
+      // 开始存：接着占着（换成存这一步的上限）
+      holdForSave(id, seconds: 60)
+      Task {
+        await saveFinished(jobID: id, assetID: assetId)
+        // 存好了：没有别的在下、在存的话，这时才结束后台任务
+        saveHolds[id] = nil
+        updateBackground()
+      }
     case .library:
       reloadLibrary()
     case let .notice(_, title, text):
@@ -208,21 +225,27 @@ extension AppModel {
     }
   }
 
-  /// 待发列表里要交给电脑的，配对过电脑就交给 RemoteHub（它负责在线就发、离线排队）
+  /// 待发列表里要交给电脑的，配对过电脑就交给 RemoteHub（它负责在线就发、离线排队）。
+  /// 这里会被连着叫到两回（打开 App 时 `startLocal` 叫一回 `becameActive`，紧接着场景变成活跃又叫一回；配对成功也叫）：
+  /// 发出去要等电脑回话，等的时候那一条还在待发列表里，所以正在发的记在 `outboxSending` 里，后一回跳过它们
   func sendOutboxToComputer() {
     guard hub != nil, computer != nil else { return }
-    let toSend = outbox.filter { $0.target == .computer || $0.computerOnly }
+    let toSend = outbox.filter { ($0.target == .computer || $0.computerOnly) && !outboxSending.contains($0.id) }
     guard !toSend.isEmpty else { return }
+    outboxSending.formUnion(toSend.map(\.id))
     Task {
       for p in toSend {
         do {
-          try await sendToComputer(url: p.pageURL ?? p.url, title: p.title, quality: p.quality, audioOnly: p.audioOnly)
+          // 发的途中那台电脑被撤销了（没有可发的了）：留着，不当成发出去了
+          guard try await sendToComputer(url: p.pageURL ?? p.url, title: p.title, quality: p.quality, audioOnly: p.audioOnly) else { break }
           outbox = Outbox.update { $0.removeAll { $0.id == p.id } }
         } catch {
           notice = AppNotice(title: String(localized: "没能发到电脑"), text: error.userMessage)
           break
         }
       }
+      // 发完的、出错以后没轮到的都放开：没发成的还在待发列表里，下一回再试
+      outboxSending.subtract(toSend.map(\.id))
       rebuildItems(animated: true)
     }
   }
@@ -393,7 +416,27 @@ extension AppModel {
   // MARK: 后台
 
   func updateBackground() {
-    background.update(running: phoneJobs.values.filter { $0.state == .run }.sorted { $0.id < $1.id }, active: active)
+    background.update(
+      running: phoneJobs.values.filter { $0.state == .run }.sorted { $0.id < $1.id }, active: active,
+      holding: !saveHolds.isEmpty)
+  }
+
+  /// 一个手机任务刚下完、还没存好：占着后台任务，最多占 `seconds` 秒。
+  /// 核心先发「任务变成下完了」、紧接着才发「下完」（带素材编号），存相册 /「文件」是收到后一个才开始的：
+  /// 最后一个任务下完时，要是照「没有在下的了」马上结束后台任务，系统随时会把 App 挂起，相册就要等下次打开才存得进去。
+  /// 所以分两段占：等「下完」到（10 秒），到了以后存的这一步（60 秒，`apply` 里），存好就放。
+  /// 上限是给卡住的情况留的（「下完」没来；在后台时相册的授权提示弹不出来、存的那一步一直等着）：
+  /// 到点自己放掉，后台任务照常结束，没存完的等回到前台接着存，不会一直挂到被系统当成卡住的停掉
+  private func holdForSave(_ id: JobID, seconds: Int) {
+    let token = UUID()
+    saveHolds[id] = token
+    Task {
+      try? await Task.sleep(for: .seconds(seconds))
+      // 这期间存好了（已经放了）、或者换成了下一段：不归这一次管
+      guard saveHolds[id] == token else { return }
+      saveHolds[id] = nil
+      updateBackground()
+    }
   }
 
   /// 系统停掉了后台继续：暂停在下的（下到一半的文件、分片都留着），记下来下次接着下
@@ -451,7 +494,17 @@ extension AppModel {
     guard let page = try? core.library(q: q) else { return }
     phoneAssets = page.items.map(Asset.init)
     phoneAssetTotal = Int(page.total)
+    // 整个素材库一共几条：只看某一类时另外数一次（只要总数，不取内容）。
+    // 「素材库还是空的」看的是它，不是这一类有没有：不然筛到空，筛选条跟着整页一起换掉，回不去
+    if libraryKind == .all {
+      phoneLibraryTotal = Int(page.total)
+    } else if let all = try? core.library(q: LibraryQuery(kind: nil, search: nil, limit: 1, offset: 0)) {
+      phoneLibraryTotal = Int(all.total)
+    }
   }
+
+  /// 这台手机的素材库整个是空的（不管现在筛的是哪一类）。演示数据没有核心，照摆出来的那几条算
+  var phoneLibraryEmpty: Bool { isDemo ? phoneAssets.isEmpty : phoneLibraryTotal == 0 }
 
   /// 翻到底了：再读一页
   func loadMoreLibrary() {
@@ -468,7 +521,8 @@ extension AppModel {
     libraryKind = kind
     phoneAssets = []
     reloadLibrary()
-    reloadComputerLibrary()
+    // 换了类型是另一批内容：电脑那边也从第一页起，不照原来翻到的条数要
+    reloadComputerLibrary(keep: false)
   }
 
   /// 搜索标签：在核心里搜手机上的素材（标题、简介、标签、来源）
@@ -490,6 +544,8 @@ extension AppModel {
     do {
       try core.deleteAsset(id: asset.id, deleteFile: true)
       saver.forget(asset.id)
+      // 它是从电脑存过来的那一份：电脑那条的详情不再写「已存到手机」，可以再存一次
+      forgetSavedCopy(of: asset)
       // 正看着、正剪着的就是这一条：收起来
       libraryPath.removeAll { if case let .edit(ref) = $0 { ref.asset.id == asset.id } else { false } }
       if librarySelection?.asset.id == asset.id, librarySelection?.source == .phone { librarySelection = nil }

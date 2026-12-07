@@ -97,7 +97,12 @@ extension AppModel {
       }
     #endif
     if ref.source == .phone {
-      guard FileManager.default.fileExists(atPath: ref.asset.path) else { return }
+      guard FileManager.default.fileExists(atPath: ref.asset.path) else {
+        // 素材库里有这一条、文件却不在了（在别处删掉了，或者换机、恢复备份以后路径对不上）：说一声，不是点了没反应。
+        // `paused` 是剪辑页进来时顺手把片子装上（不是人点的播放，那一页每次回到屏幕上还会再装一次）：不弹
+        if !paused { notice = AppNotice(title: String(localized: "没能播放"), text: String(localized: "文件已经不在了")) }
+        return
+      }
       playTask?.cancel()
       stage.prep = nil
       stage.prepFor = nil
@@ -319,8 +324,11 @@ extension AppModel {
     if let i = list.firstIndex(where: { $0.id == e.id }) { list[i] = e } else { list.insert(e, at: 0) }
     exports[e.device] = Array(list.prefix(20))
     rebuildItems(animated: false)
-    if edit.export?.task == e.id {
-      var p = edit.export ?? ExportProgress()
+    // 这次导出是从哪条素材的剪辑页发起的：正开着的那一条，或者导到一半去剪了别的、放在一边的那一条。
+    // 任务编号是各台电脑自己编的，连设备一起对（素材的键是「设备/素材编号」）
+    let onDevice = { (k: String) in k.hasPrefix(e.device + "/") }
+    let k = edit.key.flatMap { onDevice($0) && edit.export?.task == e.id ? $0 : nil } ?? parkedExports.first { onDevice($0.key) && $0.value.task == e.id }?.key
+    if let k, var p = exportState(k) {
       p.fraction = e.percent / 100
       p.step = e.step.map(Int.init)
       p.steps = e.steps.map(Int.init)
@@ -331,7 +339,7 @@ extension AppModel {
       case .cancelled: p.phase = .cancelled
       case .failed: p.phase = .failed(e.error ?? String(localized: "这次导出没有成功"))
       }
-      edit.export = p
+      setExport(k, p)
     }
     if e.state == .done, !e.assetIds.isEmpty { reloadComputerLibrary() }
   }

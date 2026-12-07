@@ -10,10 +10,21 @@ import SwiftUI
 import VisionKit
 
 struct PairingFlow: View {
+  /// 是根视图弹出来的那一张（开没开着看 `model.pairing`）；「管理设备」里那一张是那张 sheet 自己弹的
+  var fromRoot = false
   /// 点了「输入 6 位数配对」：由弹出它的地方关掉扫码、推进输入配对码
   var useCode: () -> Void
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
+  /// 这一页打开时已经配对过的那几台
+  @State private var known: Set<String>?
+
+  /// 提醒弹不弹在这一页上：它是全屏的，开着的时候最上面就是它。两种时候不算：根视图已经让它收起了；
+  /// 刚配上一台新的、这一页马上要关（下面的 onChange）。这时出的那句「连上了…」交给下面那一层，等这一页收完再弹
+  private var showsNotice: Bool {
+    if fromRoot && model.pairing == nil { return false }
+    return known.map { $0 == Set(model.computers.map(\.id)) } ?? true
+  }
 
   var body: some View {
     NavigationStack {
@@ -45,6 +56,10 @@ struct PairingFlow: View {
     .onChange(of: model.computers.map(\.id)) { old, new in
       if new.count > old.count || Set(new) != Set(old) { dismiss() }
     }
+    // 只记一次：从相册选完回来这类「又出现了一回」不重记
+    .onAppear { if known == nil { known = Set(model.computers.map(\.id)) } }
+    // 这一页开着时出的提醒（这不是配对二维码、图里没认出二维码、没能配对）弹在它上面：根视图被它盖着，弹不出来
+    .noticeAlert(top: showsNotice)
   }
 }
 
@@ -62,7 +77,8 @@ private struct ScanStep: View {
   var body: some View {
     ZStack {
       if canScan && !model.isDemo {
-        QRScanner { model.scanned($0) }
+        // 在问「连接…？」、正在配对、在弹提醒的时候不认新的；这些都过去了，同一张码才可以再认
+        QRScanner(held: model.pairLink != nil || model.pairingBusy || model.notice != nil) { model.scanned($0) }
           .ignoresSafeArea()
       } else {
         Palette.camera.ignoresSafeArea()
@@ -128,8 +144,11 @@ nonisolated enum QRReader {
   }
 }
 
-/// 相机扫码（VisionKit）：认到一个二维码就交出来，同一个内容只交一次
+/// 相机扫码（VisionKit）：认到一个二维码就交出来。同一个内容不重复交；提醒框关掉以后（取消了、配对没成）
+/// 同一张码重新进到取景框里、或者点一下它，可以再认。什么时候交、什么时候不交的规矩在 Pairing/ScanGate.swift
 private struct QRScanner: UIViewControllerRepresentable {
+  /// 提醒框开着、正在配对：这时候认到的不交出去
+  var held: Bool
   var onFound: (String) -> Void
 
   func makeCoordinator() -> Coordinator { Coordinator(onFound: onFound) }
@@ -138,11 +157,14 @@ private struct QRScanner: UIViewControllerRepresentable {
     let vc = DataScannerViewController(
       recognizedDataTypes: [.barcode(symbologies: [.qr])], qualityLevel: .balanced, isHighlightingEnabled: true)
     vc.delegate = context.coordinator
+    context.coordinator.setHeld(held)
     try? vc.startScanning()
     return vc
   }
 
-  func updateUIViewController(_ vc: DataScannerViewController, context: Context) {}
+  func updateUIViewController(_ vc: DataScannerViewController, context: Context) {
+    context.coordinator.setHeld(held)
+  }
 
   static func dismantleUIViewController(_ vc: DataScannerViewController, coordinator: Coordinator) {
     vc.stopScanning()
@@ -150,15 +172,42 @@ private struct QRScanner: UIViewControllerRepresentable {
 
   final class Coordinator: NSObject, DataScannerViewControllerDelegate {
     let onFound: (String) -> Void
-    private var last: String?
+    private var gate = ScanGate()
+    /// 现在取景框里认着的几张码（系统给每张一个编号）和它们的内容
+    private var visible: [RecognizedItem.ID: String] = [:]
 
     init(onFound: @escaping (String) -> Void) { self.onFound = onFound }
 
+    func setHeld(_ on: Bool) { gate.setHeld(on, now: .now) }
+
     func dataScanner(_ dataScanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {
-      for case let .barcode(code) in addedItems {
-        guard let text = code.payloadStringValue, text != last else { continue }
-        last = text
+      for item in addedItems {
+        guard case let .barcode(code) = item, let text = code.payloadStringValue else { continue }
+        visible[item.id] = text
+        offer(text)
+      }
+    }
+
+    func dataScanner(_ dataScanner: DataScannerViewController, didRemove removedItems: [RecognizedItem], allItems: [RecognizedItem]) {
+      for item in removedItems { visible[item.id] = nil }
+    }
+
+    /// 点了画面上认出来的那张码：马上再认一次（码一直在取景框里时系统不会重新报它，点它是最直接的办法）
+    func dataScanner(_ dataScanner: DataScannerViewController, didTapOn item: RecognizedItem) {
+      guard case let .barcode(code) = item, let text = code.payloadStringValue else { return }
+      offer(text, tapped: true)
+    }
+
+    private func offer(_ text: String, tapped: Bool = false) {
+      if gate.offer(text, tapped: tapped, now: .now) {
         onFound(text)
+      } else if let at = gate.retryAt(text) {
+        // 提醒框刚关掉的那几秒里又认到同一张码：先不交，到点了它还在取景框里再交
+        Task { [weak self] in
+          try? await Task.sleep(for: .seconds(max(0, at.timeIntervalSinceNow) + 0.05))
+          guard let self, self.visible.values.contains(text), self.gate.offer(text, now: .now) else { return }
+          self.onFound(text)
+        }
       }
     }
   }

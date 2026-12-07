@@ -25,8 +25,11 @@ struct RootTabs: View {
   }
   /// 有竖栏时输入卡是内容区底部的玻璃卡片；没有竖栏时是系统 sheet（BRIEF 2.4）
   private var composerInDock: Bool { edge != nil && !model.demoComposerSheet }
-  /// 下载页左右并排时，任务详情在右格里，不弹 sheet
-  private var detailInPane: Bool { model.tab == .downloads && model.downloadsMode == .sideBySide && model.downloadsPath.isEmpty }
+  /// 有 sheet 或者全屏页盖在根视图上面（照「哪几样开着」算）：这时提醒框由盖在上面的那一层弹，见 `noticeAlert`
+  private var covered: Bool {
+    model.pairing != nil || model.manageComputers || model.share != nil || (model.detail != nil && !model.detailInPane)
+      || (model.composer != nil && !composerInDock)
+  }
 
   var body: some View {
     @Bindable var model = model
@@ -69,8 +72,8 @@ struct RootTabs: View {
     } isTargeted: { model.dropTargeted = $0 }
     .sheet(
       item: Binding(
-        get: { detailInPane ? nil : model.detail },
-        set: { if !detailInPane { model.detail = $0 } })
+        get: { model.detailInPane ? nil : model.detail },
+        set: { if !model.detailInPane { model.detail = $0 } })
     ) { item in
       JobDetailSheet(item: item).sheetOnBarSide()
     }
@@ -88,17 +91,10 @@ struct RootTabs: View {
       ManageComputersSheet().sheetOnBarSide()
     }
     .fullScreenCover(item: $model.pairing) { _ in
-      PairingFlow { model.enterPairingCode() }
+      PairingFlow(fromRoot: true) { model.enterPairingCode() }
     }
-    // 只提示一次的事（核心的 notice、没能存进相册……）：系统提醒框
-    .alert(
-      model.notice?.title ?? "", isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } }),
-      presenting: model.notice
-    ) { _ in
-      Button("好") {}
-    } message: { n in
-      Text(verbatim: n.text)
-    }
+    // 只提示一次的事（核心的 notice、没能存进相册……）：系统提醒框。有 sheet、全屏页盖着时由盖在上面的那一层弹
+    .noticeAlert(top: !covered)
     #if DEBUG
       .overlay(alignment: .bottomLeading) { CreationCounter() }
       .overlay(alignment: .topLeading) { DragProbe() }
@@ -118,7 +114,21 @@ struct RootTabs: View {
   }
 }
 
+extension AppModel {
+  /// 下载页左右并排时，任务详情在右格里，不弹 sheet
+  var detailInPane: Bool { tab == .downloads && downloadsMode == .sideBySide && downloadsPath.isEmpty }
+}
+
 extension View {
+  /// 只提示一次的事（`model.notice`：核心的 notice、没能存进相册、配对没成……）：系统提醒框。
+  /// 根视图和每一层 sheet、全屏页各挂一份，`top` 说「现在最上面的是不是这一层」，只有最上面的那一层弹。
+  /// 原来只在根视图上挂了一份：有 sheet 或全屏页盖着时，系统不让被盖住的那一层再弹东西
+  /// （日志里是「Attempt to present … which is already presenting …」），扫码页、管理设备、任务详情、输入卡开着时出的提醒
+  /// 一句都看不到；模拟器上实测，扫码页还会跟着被关掉（1.0 发版前 work/1.0/rc/fix/ios/RESULT.md 的 a）。
+  /// `top` 都照「哪几样开着」算，不照谁真的在屏幕上：一层正在收起的时候（配上了、关掉了）它已经不算最上面，
+  /// 提醒交给它下面那一层，等它收完再弹，不跟着它一起没了
+  func noticeAlert(top: Bool) -> some View { modifier(NoticeAlert(top: top)) }
+
   /// sheet 放在竖栏那一侧（iOS 27）：展开横放时系统默认把 sheet 居中、正好骑在折痕上；
   /// 改成 trailing 以后放平时靠右、半折时自动在右半边，和右侧那一列在同一边（S4b 3.4）。别的设备上没有变化
   @ViewBuilder
@@ -127,6 +137,22 @@ extension View {
       presentationPlacement(.trailing)
     } else {
       self
+    }
+  }
+}
+
+private struct NoticeAlert: ViewModifier {
+  var top: Bool
+  @Environment(AppModel.self) private var model
+
+  func body(content: Content) -> some View {
+    content.alert(
+      model.notice?.title ?? "", isPresented: Binding(get: { top && model.notice != nil }, set: { if !$0 { model.notice = nil } }),
+      presenting: model.notice
+    ) { _ in
+      Button("好") {}
+    } message: { n in
+      Text(verbatim: n.text)
     }
   }
 }

@@ -81,7 +81,7 @@ private struct StageContent: View {
     let t = model.stage.position
     return cues.last { $0.start <= t }?.id
   }
-  private var saving: SavingState? { model.saving[asset.id] }
+  private var saving: SavingState? { model.saving[model.saveKey(ref)] }
   private var hasFile: Bool { source == .phone && FileManager.default.fileExists(atPath: asset.path) }
 
   var body: some View {
@@ -204,8 +204,8 @@ private struct StageContent: View {
     }
   }
 
+  /// 这台设备上的文件不在了也交给 `model.play`：它会说一声「文件已经不在了」，不是点了没反应
   private func play() {
-    guard model.isDemo || hasFile || source == .computer else { return }
     model.play(ref)
   }
 
@@ -311,7 +311,12 @@ private struct StageContent: View {
     } else {
       ActionTile(title: "分享", icon: "square.and.arrow.up") {}
     }
-    ActionTile(title: "发到电脑", icon: "laptopcomputer.and.arrow.down") { model.openPairing() }
+    // 有来源链接的才有这一颗：配对过就把链接发给电脑（或服务器）让它下一份，没配对去配对。本机导入的没有链接，不出
+    if model.canSendToComputer(asset) {
+      ActionTile(title: model.computer?.kind == .server ? "发到服务器" : "发到电脑", icon: "laptopcomputer.and.arrow.down") {
+        model.sendAssetToComputer(asset)
+      }
+    }
     ActionTile(title: "在「文件」中查看", icon: "folder") {
       if let url = model.saver.filesURL(asset.id) { openURL(url) }
     }
@@ -323,9 +328,10 @@ private struct StageContent: View {
   private var remoteActions: some View {
     VStack(spacing: 10) {
       if let p = saving {
-        SavingProgress(progress: p, total: Double(asset.bytes) / 1_000_000) { model.cancelSave(asset.id) }
-      } else if model.isSavedToPhone(asset.id) {
-        // 7 天内存到过（RemoteHub 的记录）：再存一次的按钮留着，但先说清楚已经存过
+        SavingProgress(progress: p, total: Double(asset.bytes) / 1_000_000) { model.cancelSave(ref) }
+      } else if model.isSavedToPhone(ref) {
+        // 7 天内从这台电脑存到过（RemoteHub 的记录），而且这台设备上那一份还在：写「已存到」，不再给存的按钮。
+        // 那一份删掉了（在素材库里删的、文件没了）就不算，下面照旧是「存到」
         Label(ThisDevice.line { String(localized: "已存到\($0)") }, systemImage: "checkmark.circle.fill")
           .font(.cpSecondaryMedium)
           .foregroundStyle(Palette.ok)
@@ -335,7 +341,7 @@ private struct StageContent: View {
       } else {
         Button {
           if model.isDemo {
-            model.saving[asset.id] = SavingState(fraction: 0, speed: 0)
+            model.saving[model.saveKey(ref)] = SavingState(fraction: 0, speed: 0)
           } else {
             model.saveToPhone(asset, from: model.deviceID(of: ref))
           }

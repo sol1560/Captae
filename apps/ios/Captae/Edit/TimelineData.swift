@@ -104,10 +104,18 @@ actor LocalWave {
     var out: [UInt8] = []
     var peak: Int32 = 0
     var n = 0
-    while let buf = output.copyNextSampleBuffer(), let block = CMSampleBufferGetDataBuffer(buf) {
-      let len = CMBlockBufferGetDataLength(block)
-      var data = [Int16](repeating: 0, count: len / 2)
-      let ok = data.withUnsafeMutableBytes { CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: len, destination: $0.baseAddress!) }
+    while let buf = output.copyNextSampleBuffer() {
+      if Task.isCancelled { break }
+      // 没带数据的块（只是个标记）、不满一个采样（2 字节）的块：跳过，接着读下一块。
+      // 原来是遇到它就当读完了（后半条没有波形），不满 2 字节的还会在下面取地址时崩
+      guard let block = CMSampleBufferGetDataBuffer(buf) else { continue }
+      let count = CMBlockBufferGetDataLength(block) / 2
+      guard count > 0 else { continue }
+      var data = [Int16](repeating: 0, count: count)
+      // 照整数个采样拷：块长是单数时最后那半个不要（照原长拷会写出数组一个字节）
+      let ok = data.withUnsafeMutableBytes { raw in
+        raw.baseAddress.map { CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: count * 2, destination: $0) } ?? kCMBlockBufferBadPointerParameterErr
+      }
       guard ok == kCMBlockBufferNoErr else { break }
       for s in data {
         peak = max(peak, abs(Int32(s)))

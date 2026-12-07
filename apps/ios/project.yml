@@ -181,6 +181,12 @@ targets:
         LSSupportsOpeningDocumentsInPlace: true
         # 后台：M3U8 和直链任务开始时申请继续运行（iOS 26 的 BGContinuedProcessingTask，系统在灵动岛 / 锁屏显示进度）
         BGTaskSchedulerPermittedIdentifiers: [app.captae.mobile.download.*]
+        # 不声明 UIBackgroundModes（1.0 发版前核对过，2026-12-08）：连续任务只按上面这条通配标识认。
+        # 依据：本机 SDK 的 BGTask.h 写明 BGProcessingTask 要 processing、BGAppRefreshTask 要 fetch，BGContinuedProcessingTask 那一段没有这句；
+        # BGTaskRequest.h 对它只要求标识是「<包名>.<名字>.*」的写法；Apple 的文章「Performing long-running tasks on iOS and iPadOS」
+        # 和 BGContinuedProcessingTaskRequest 的参考页也只提了用 GPU 时要的那一项授权。
+        # 真机上还没验过（模拟器没有这个调度器）：要是申请时报 BGTaskSchedulerErrorDomain 3（not permitted），
+        # 在这里加一行 UIBackgroundModes: [processing] 再试
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.captae.mobile

@@ -44,6 +44,8 @@ struct ManageComputersSheet: View {
         model.managePath = [.code()]
       }
     }
+    // 这张 sheet 开着时出的提醒（连上了、没能完成……）弹在它上面；上面又开着扫码页时归扫码页
+    .noticeAlert(top: model.manageComputers && !scanning)
   }
 }
 

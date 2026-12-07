@@ -150,22 +150,29 @@ struct ComposerDock: View {
     let target = session.target ?? fallback
     let format = session.format
     let section = session.section
+    // 这张卡是哪一次打开的。这块视图一直在，卡片关了再开用的是同一份：上一次发送回来得晚（发到电脑的那一步停不下来）时，
+    // 只许它动自己那一次的卡。已经换成新开的一张了，就不关它、不改它的状态，也不把上一条的封面颜色染上去
+    let mine = model.composer?.id
+    let current = { mine != nil && model.composer?.id == mine }
     Task {
       do {
         _ = try await model.submit(url: url, target: target, format: format, section: section, token: token) { probe in
           guard let thumb = probe.thumbnail else { return }
           Task {
-            if let c = await ImageStore.shared.averageColor(thumb) { cover = c }
+            if let c = await ImageStore.shared.averageColor(thumb), current() { cover = c }
           }
         }
-        model.composer = nil
+        if current() { model.composer = nil }
       } catch MobileError.Failed(let f) where f.code == "cancelled" {
+        guard current() else { return }
         model.composer?.reading = false
         focused = true
       } catch MobileError.Failed(let f) {
+        guard current() else { return }
         model.composer?.reading = false
         model.composer?.failure = Failure(f)
       } catch {
+        guard current() else { return }
         model.composer?.reading = false
         model.composer?.failure = Failure(code: .unknown, message: error.userMessage)
       }

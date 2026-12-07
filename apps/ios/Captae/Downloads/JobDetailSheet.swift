@@ -10,6 +10,7 @@ import SwiftUI
 
 struct JobDetailSheet: View {
   var item: DownloadItem
+  @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
@@ -26,6 +27,8 @@ struct JobDetailSheet: View {
     }
     .presentationDetents([.medium, .large])
     .presentationDragIndicator(.visible)
+    // 这张 sheet 开着时出的提醒（没能完成、没能发到电脑、存到了「文件」……）弹在它上面：根视图被它盖着，弹不出来
+    .noticeAlert(top: model.detail != nil && !model.detailInPane)
   }
 }
 

@@ -77,7 +77,8 @@ private struct LibraryGrid: View {
   private var showPhone: Bool { scope != .computer }
   /// 这台电脑现在查不了：离线，或者查的时候出错（显示上次看到的、变灰）
   private func offline(_ c: Computer) -> Bool { !c.online || model.shelves[c.id]?.error != nil }
-  private var empty: Bool { scope == .phone && model.phoneAssets.isEmpty }
+  /// 整个素材库是空的才换成「素材库还是空的」那一页。只是现在筛的这一类没有时，筛选条要留着（不然点了「音频」就回不去了）
+  private var empty: Bool { scope == .phone && model.phoneLibraryEmpty }
 
   /// 一行放几张卡：每张至少 150 宽，取偶数（折痕落在两列之间，不压在某一列正中），至少 2 列。
   /// 辅助功能的大字号下一张卡要更宽字才放得下（两列时标题只剩「slow-b…」）：最小宽度跟着字号放大，放不下两张就退到 1 列
@@ -121,8 +122,8 @@ private struct LibraryGrid: View {
     .scrollEdgeEffectStyle(.soft, for: .all)
     // 手机上的素材按类型在核心里查（分页）；演示数据在这里筛
     .onChange(of: kind) { _, k in model.setLibraryKind(k) }
-    // 换了分类、换了排序：重新查（分类交给电脑筛；按名字、按大小排要把剩下的几页读完）
-    .onChange(of: model.libraryCategory) { _, _ in if !model.isDemo { model.reloadComputerLibrary() } }
+    // 换了分类、换了排序：重新查（分类交给电脑筛；按名字、按大小排要把剩下的几页读完）。换分类是另一批内容，从第一页起
+    .onChange(of: model.libraryCategory) { _, _ in if !model.isDemo { model.reloadComputerLibrary(keep: false) } }
     .onChange(of: model.librarySort) { _, _ in
       guard !model.isDemo else { return }
       model.reloadLibrary()
@@ -221,8 +222,9 @@ private struct LibraryGrid: View {
         ProgressView()
           .frame(maxWidth: .infinity)
           .padding(.vertical, 12)
-          // 按已读条数触发：转圈一直在屏幕上时 onAppear 只来一次，读完一页要再读下一页
-          .task(id: shelf.assets.count) { model.loadMoreComputerLibrary() }
+          // 按已读条数触发：转圈一直在屏幕上时 onAppear 只来一次，读完一页要再读下一页。
+          // 整批重新查过（条数可能没变）也算一次：重新查的途中不读下一页，查完要有人接着读
+          .task(id: [shelf.assets.count, shelf.epoch]) { model.loadMoreComputerLibrary() }
       }
       if scope == .all && shelf.total > 0 {
         Button {
@@ -252,13 +254,15 @@ private struct LibraryGrid: View {
         SectionLabel(verbatim: model.phoneLabel, detail: String(localized: "\(model.phoneAssets.count) 项"))
           .padding(.top, 10)
       }
-      if model.phoneAssets.isEmpty {
-        Text(verbatim: ThisDevice.line { String(localized: "这台\($0)上还没有下载完成的") })
+      let list = sorted(model.phoneAssets.filter(kind.matches))
+      if list.isEmpty {
+        // 一条都没有，和「有别的、只是这一类没有」是两句话
+        Text(verbatim: kind == .all ? ThisDevice.line { String(localized: "这台\($0)上还没有下载完成的") } : String(localized: "这一类还没有"))
           .font(.cpMeta)
           .foregroundStyle(Palette.ink3)
           .padding(.horizontal, 4)
       } else {
-        grid(sorted(model.phoneAssets.filter(kind.matches)), source: .phone)
+        grid(list, source: .phone)
         // 翻到底：再读一页
         if model.phoneAssets.count < model.phoneAssetTotal {
           ProgressView()
@@ -345,7 +349,10 @@ private struct AssetMenuItems: View {
     if source == .computer {
       Button(ThisDevice.line { String(localized: "存到\($0)") }, systemImage: "arrow.down.to.line") { model.saveToPhone(asset, from: device) }
     } else {
-      Button("发到电脑", systemImage: "laptopcomputer.and.arrow.down") { model.openPairing() }
+      // 有来源链接的才有：配对过就把链接发给电脑让它下一份，没配对去配对（本机导入的没有链接，不出这一项）
+      if model.canSendToComputer(asset) {
+        Button(model.computer?.kind == .server ? "发到服务器" : "发到电脑", systemImage: "laptopcomputer.and.arrow.down") { model.sendAssetToComputer(asset) }
+      }
       if let url = model.saver.filesURL(asset.id) {
         Button("在「文件」中查看", systemImage: "folder") { openURL(url) }
       }

@@ -83,6 +83,9 @@ struct EditView: View {
       }
       await model.openEdit(ref)
     }
+    // 离开这一页：这条要不是素材库、搜索里正选着的那一条（从长按菜单直接进来的），就把它停下来。
+    // 不然返回以后声音还在响，却没有哪里显示它、能让它停（`settleStage` 就是管这件事的；选着的那一条它不动，回到详情接着放）
+    .onDisappear { model.settleStage() }
     // 播着的时候播放头跟着走（播放器半秒报一次位置）。这里只改数，不带动画：「中间匀速带过去」只挂在播放头那根线自己身上
     // （EditTimeline 里的 Playhead）。原来是在这里 withAnimation，读这个数的别处（现在第几秒那几个字、正在说的一句的高亮、
     // 放大以后这一屏跟过去）也跟着做半秒的匀速过渡：数字在糊着换、高亮慢慢淡过去，都不该动（MOTION 1.4：跟着播放变的数据不动）
@@ -518,6 +521,13 @@ struct EditTimeline: View {
   @State private var hoverImage: UIImage?
   /// 抓住把手的那一下，端点离手指差多少（点）：拖的时候一直带着
   @State private var grabOffset: CGFloat = 0
+  /// 手指正拖着时间轴、正捏着、正拖着刻度。和上面那几个自己记的状态不一样：手势被系统中途收走时（来了电话、
+  /// 系统手势、被别的手势抢走）它们会自己回到 false，而 `onEnded` 那时候不来。拖到一半的状态靠它们收掉
+  @GestureState private var tracking = false
+  @GestureState private var pinching = false
+  @GestureState private var panning = false
+  /// 第几次拖（收尾时认还是不是那一次）
+  @State private var dragSerial = 0
   @Environment(\.accessibilityReduceMotion) private var reduce
 
   private enum Dragging: Equatable {
@@ -605,6 +615,13 @@ struct EditTimeline: View {
       .contentShape(.rect)
       .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
       .gesture(trackDrag)
+      // 拖动结束了。正常松手的在 onEnded 里已经收好；被中途收走的 onEnded 不来，在这里收（晚一拍，等 onEnded 先跑完）
+      .onChange(of: tracking) { _, on in
+        guard !on else { return }
+        let serial = dragSerial
+        Task { abandonDrag(serial) }
+      }
+      .onChange(of: pinching) { _, on in if !on { pinchSpan = nil } }
       .simultaneousGesture(
         SpatialTapGesture().onEnded { g in
           let t = time(g.location.x, width)
@@ -656,8 +673,10 @@ struct EditTimeline: View {
   /// 横着拖：落在某一段的把手上是改它的起止，别的地方是拖出新的一段
   private var trackDrag: some Gesture {
     DragGesture(minimumDistance: 6)
+      .updating($tracking) { _, on, _ in on = true }
       .onChanged { g in
         if dragging == nil {
+          dragSerial += 1
           dragging = grab(g.startLocation.x)
           before = model.edit.snapshot
           // 把手两边各 22 点都算抓到，按下的地方多半不正在端点上；系统认出「这是在拖」之前手指又已经挪了几点。
@@ -700,6 +719,18 @@ struct EditTimeline: View {
       }
   }
 
+  /// 拖动没有正常收尾（手势被中途收走，`onEnded` 没来）：拖到一半的不作数。改到一半的那一段回到拖之前的起止，
+  /// 拖出来还没松手的新段不要了。不收的话「正在拖」会一直留着：下一次拖接着改的是上一次那一段，
+  /// 放大以后这一屏也不再跟着播放头走
+  private func abandonDrag(_ serial: Int) {
+    // 正常松手的已经收好了（dragging 是空的）；这期间又开始了新的一次拖动的，不动它
+    guard serial == dragSerial, dragging != nil else { return }
+    if dragging != .new, let before { model.edit.spans = before.spans }
+    draft = nil
+    dragging = nil
+    before = nil
+  }
+
   /// 起手的地方离哪个把手近（16 点以内，选中的那一段优先）
   private func grab(_ sx: CGFloat) -> Dragging {
     let active = model.edit.activeSpan
@@ -717,6 +748,7 @@ struct EditTimeline: View {
   /// 两指捏：放大、缩小（以播放头为中心）
   private var pinch: some Gesture {
     MagnifyGesture()
+      .updating($pinching) { _, on, _ in on = true }
       .onChanged { g in
         let base = pinchSpan ?? span
         pinchSpan = base
@@ -753,8 +785,11 @@ struct EditTimeline: View {
       .accessibilityHidden(true)
     }
     .contentShape(.rect)
+    // 拖刻度被中途收走时 onEnded 不来：起点照样要清，不然下一次挪是照旧的起点算的
+    .onChange(of: panning) { _, on in if !on { panFrom = nil } }
     .gesture(
       DragGesture(minimumDistance: 4)
+        .updating($panning) { _, on, _ in on = true }
         .onChanged { g in
           guard model.edit.viewTo > 0 else { return }
           let base = panFrom ?? from

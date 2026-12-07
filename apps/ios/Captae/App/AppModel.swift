@@ -103,6 +103,15 @@ struct SavingState: Hashable {
   var paused = false
 }
 
+/// 从电脑存到手机的那一份：RemoteHub 里是哪条记录、文件在哪、进了这台手机的素材库以后是哪一条
+struct SavedCopy: Hashable {
+  /// RemoteHub 里这条记录的 id
+  var save: UInt64
+  var path: String
+  /// 这台手机素材库里的编号（导入没成时没有）
+  var local: Int64?
+}
+
 /// 设置里的选项（手机端）
 struct PhoneSettings: Hashable {
   enum SaveTo: String, CaseIterable, Identifiable {
@@ -138,6 +147,8 @@ struct ComputerShelf: Hashable {
   var total = 0
   /// 查不了的原因（电脑离线、被撤销……）；为空时是好的
   var error: String?
+  /// 是第几回重新查到的（`AppModel.shelfEpoch`）。条数没变、内容换过一批时，素材库靠它知道要不要接着读下一页
+  var epoch = 0
 }
 
 @Observable
@@ -185,8 +196,8 @@ final class AppModel {
     get { computer.flatMap { shelves[$0.id]?.total } ?? 0 }
     set { if let id = computer?.id { shelves[id, default: ComputerShelf()].total = newValue } }
   }
-  /// 正在存到手机的电脑素材（按电脑上的素材 id）
-  var saving: [Int64: SavingState] = [:]
+  /// 正在存到手机的电脑素材（按「设备 id/素材 id」，`saveKey`：几台电脑的素材编号各自从 1 起，会撞号）
+  var saving: [String: SavingState] = [:]
 
   var settings = PhoneSettings()
   /// 上架版：YouTube 这类网站只能交给电脑下（计划 2）。完整版（编译条件 CAPTAE_FULL）为 false
@@ -209,6 +220,13 @@ final class AppModel {
   /// 素材库：这台手机上一共几条（分页用）、现在看的类型
   var phoneAssetTotal = 0
   var libraryKind: KindFilter = .all
+  /// 这台手机的素材库不分类型一共几条（`phoneAssetTotal` 是现在这个类型的）。整库为空才摆「素材库还是空的」
+  var phoneLibraryTotal = 0
+  /// 待发列表里正在发给电脑的那几条（同一条不发两次：回到前台会连着触发两回）
+  @ObservationIgnored var outboxSending: Set<UUID> = []
+  /// 刚下完、还没存进相册 /「文件」的手机任务（值是这一次占位的记号）：没清空之前后台任务不结束。
+  /// 每一条都有上限，到点自己放掉（AppModel+Local.swift 的 `holdForSave`）
+  @ObservationIgnored var saveHolds: [JobID: UUID] = [:]
   /// 搜索标签里手机素材的结果（在核心里搜，不受分页影响）
   var searchHits: [Asset] = []
   /// 下完以后存到了哪（相册 /「文件」）
@@ -229,8 +247,11 @@ final class AppModel {
   var pendingTasks: [String: [PendingTask]] = [:]
   /// 存到手机时那条素材（下完存相册 /「文件」要用）
   var savingAssets: [UInt64: Asset] = [:]
-  /// 7 天内存到过手机的电脑素材（「设备 id/素材 id」，RemoteHub 的 saves() 里下完的记录），素材详情写「已存到手机」
-  var savedToPhone: Set<String> = []
+  /// 7 天内存到过手机的电脑素材（按「设备 id/素材 id」，RemoteHub 的 saves() 里下完的记录）和手机上那一份在哪。
+  /// 素材详情写「已存到手机」之前还要看那一份在不在（`isSavedToPhone`）
+  var savedToPhone: [String: SavedCopy] = [:]
+  /// 本机素材「发到电脑」：正在发的那几条（连点不发两份）
+  @ObservationIgnored var sendingAssets: Set<Int64> = []
   /// 扫到的配对二维码：先问一句「要连这台电脑吗」
   var pairLink: PairLinkInfo?
   var pairLinkText: String?
@@ -238,6 +259,10 @@ final class AppModel {
   var pairingBusy = false
   /// 电脑素材库正在读下一页
   var loadingMoreShelf = false
+  /// 电脑素材库查到第几回了：每重新查一次加一，回来的结果不是最新这一回的就丢掉（旧请求晚到时不盖掉新的）
+  @ObservationIgnored var shelfEpoch = 0
+  /// 最新那一回重新查还没回来
+  @ObservationIgnored var shelfReloading = false
 
   // 弹出来的东西
   var detail: DownloadItem?
@@ -280,7 +305,11 @@ final class AppModel {
   @ObservationIgnored var playTask: Task<Void, Never>?
   @ObservationIgnored var searchTask: Task<Void, Never>?
   @ObservationIgnored var editSaveTask: Task<Void, Never>?
-  @ObservationIgnored var exportTask: Task<Void, Never>?
+  /// 正在做的导出（按素材的 `key(_:)`）。一条素材导出到一半去剪另一条，两边各做各的
+  @ObservationIgnored var exportTasks: [String: Task<Void, Never>] = [:]
+  /// 不是正开着的那条素材的导出状态（按 `key(_:)`）：正开着的那一条的在 `edit.export`。
+  /// 导出中换去剪别的素材时先放在这，回到那条素材的剪辑页再拿出来（AppModel+Edit.swift）
+  @ObservationIgnored var parkedExports: [String: ExportProgress] = [:]
   /// 剪辑方案改了几次（存的时候认是不是最新的那一次）
   @ObservationIgnored var editVersion = 0
   /// 下载进度的 Live Activity（Live/LiveActivityController.swift）
@@ -383,13 +412,21 @@ final class AppModel {
 
   // MARK: 下载条（BRIEF 2.3）
 
-  /// 正在下的：在跑、不在等人选清晰度、不是等电脑上线
+  /// 正在下的：在跑、不在等人选清晰度、不是等电脑上线，所在的那台设备现在连得上
   func running(_ list: [DownloadItem]) -> [DownloadItem] {
-    list.filter { $0.hold == nil && $0.job.state == .run && $0.job.phase != .pick }
+    list.filter { $0.hold == nil && $0.job.state == .run && $0.job.phase != .pick && reachable($0) }
+  }
+
+  /// 这一条所在的设备现在连得上：这台手机上的一直算；电脑、服务器上的要它在线。
+  /// 离线以后手上只有它最后报的样子（「在跑」「暂停着」），不能再拿来说「正在下 2 个」、让实时活动一直挂着
+  func reachable(_ item: DownloadItem) -> Bool {
+    // 没有设备 id 的只有演示数据（设计稿照旧）和待发列表里的（那些本来就不算在下）
+    guard item.placement == .computer, let id = item.device else { return true }
+    return computers.first { $0.id == id }?.online == true
   }
 
   var runningItems: [DownloadItem] { running(items) }
-  var pausedItems: [DownloadItem] { items.filter { $0.hold == nil && $0.job.state == .pause } }
+  var pausedItems: [DownloadItem] { items.filter { $0.hold == nil && $0.job.state == .pause && reachable($0) } }
   var totalSpeed: Double { runningItems.reduce(0) { $0 + $1.job.speed } }
   /// 下载条上显示的那一条：第一个真的在下（有进度）的
   var leadItem: DownloadItem? { runningItems.first { $0.job.phase == .dl } ?? runningItems.first }

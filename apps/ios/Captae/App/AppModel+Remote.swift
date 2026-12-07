@@ -147,6 +147,8 @@ extension AppModel {
     if computers.isEmpty { scope = .phone }
     // 分享扩展要知道发到哪台（它不开 RemoteHub，见 CaptaeShare/ShareRoot.swift）
     SharedStore.defaults.set(computer?.name, forKey: SharedStore.computerNameKey)
+    // 哪台在线变了，「正在下几个」跟着变（离线那台的任务不算在下）：实时活动跟着更新或者结束
+    updateLive()
   }
 
   /// 电脑上的任务和等它上线的，整份重新拿（不联网，RemoteHub 存着最近一次收到的）
@@ -280,6 +282,39 @@ extension AppModel {
     return true
   }
 
+  /// 这台手机上的一条素材是从哪个链接下的（来源页优先，没有就用文件自己的地址）。本机导入的、没有来源的是 nil
+  static func sourceLink(of asset: Asset) -> String? {
+    [asset.page, asset.url].first { $0.hasPrefix("http://") || $0.hasPrefix("https://") }
+  }
+
+  /// 本机素材的「发到电脑」出不出：有来源链接才出（演示数据照旧都出）
+  func canSendToComputer(_ asset: Asset) -> Bool { isDemo || Self.sourceLink(of: asset) != nil }
+
+  /// 本机素材的「发到电脑」：配对过就把来源链接发给现在选的那台，让它自己下一份（和输入卡发到电脑是同一条路，
+  /// 离线时进「等电脑上线」）；没配对才打开配对页。发出去以后说一声发给了谁
+  func sendAssetToComputer(_ asset: Asset) {
+    guard let c = computer, hub != nil, let link = Self.sourceLink(of: asset) else {
+      openPairing()
+      return
+    }
+    // 上一次点的还没回来：不再发一份
+    guard sendingAssets.insert(asset.id).inserted else { return }
+    Task {
+      defer { sendingAssets.remove(asset.id) }
+      do {
+        guard try await sendToComputer(url: link, title: asset.title, quality: nil, audioOnly: asset.kind == .audio) else { return }
+        // 它现在连不上：这一条进了「等它上线」的队列，照实说是在等，不说成已经发到了
+        if (pendingTasks[c.id] ?? []).contains(where: { $0.url == link }) {
+          notice = AppNotice(title: c.kind == .server ? String(localized: "等服务器上线") : String(localized: "等电脑上线"), text: c.queueHint)
+        } else {
+          notice = AppNotice(title: named(c.name) { String(localized: "已发到\($0)") }, text: asset.title)
+        }
+      } catch {
+        notice = AppNotice(title: String(localized: "没能发到电脑"), text: error.userMessage)
+      }
+    }
+  }
+
   // MARK: 电脑上的任务操作
 
   func performRemote(_ action: JobCardAction, on item: DownloadItem) {
@@ -352,32 +387,51 @@ extension AppModel {
 
   // MARK: 电脑的素材库
 
-  /// 选「全部设备」时每台电脑查一页（mergedLibrary，几台同时查）；选了某台时查那一台
-  func reloadComputerLibrary() {
+  /// 选「全部设备」时每台电脑查一页（mergedLibrary，几台同时查）；选了某台时查那一台。
+  /// `keep`：已经往下翻到的条数照旧留着（素材库的事件、回到这一页、换设备、换排序引起的刷新都是同一批内容，
+  /// 和本机那边的 `reloadLibrary` 一样）。换了类型、换了分类是另一批内容，从第一页起（`keep: false`）。
+  /// 每查一回记一个编号（`shelfEpoch`）：结果回来时已经不是最新的那一回就丢掉，旧请求晚到也盖不掉新的
+  func reloadComputerLibrary(keep: Bool = true) {
     guard let hub, !computers.isEmpty else { return }
     reloadCategories()
     let only = effectiveScope == .computer ? computer?.id : nil
     // 分类是某一台电脑上的：只看一台时才带（「全部设备」而又只配了一台也算）。电脑不会分类时绑定那头不会把它发出去
     let category = only != nil || computers.count == 1 ? libraryCategoryID : nil
-    let query = LibraryQuery(kind: libraryKind.coreKind, search: nil, limit: Self.libraryPage, offset: 0, category: category)
+    // 只看一台时才往下翻：照已经读到的条数要（核心一次最多给 1000 条，再多的由「翻到底再读一页」接着读）
+    let have = keep ? (only.flatMap { shelves[$0]?.assets.count } ?? 0) : 0
+    let limit = min(max(Self.libraryPage, UInt32(have)), 1000)
+    let query = LibraryQuery(kind: libraryKind.coreKind, search: nil, limit: limit, offset: 0, category: category)
+    shelfEpoch += 1
+    let epoch = shelfEpoch
+    // 这一回回来之前不「再读一页」（它的起点是照旧的那一批算的）；上一回没读完的那一页不作数了，标记放开
+    shelfReloading = true
+    loadingMoreShelf = false
     Task {
       let sections = await hub.mergedLibrary(query: query, device: only)
+      // 这期间又查了一回（换了类型、换了设备、素材库又变了）：这一回的结果是旧的，丢掉
+      guard epoch == shelfEpoch else { return }
+      shelfReloading = false
       for s in sections where !s.device.local {
-        shelves[s.device.id] = ComputerShelf(
-          assets: s.items.map { asset($0.asset, on: s.device.id) }, total: Int(s.total), error: s.error?.message)
+        // 读到过的封面接着用：整批换新以后不用一张张重新要、重新闪一遍
+        let thumbs = Dictionary((shelves[s.device.id]?.assets ?? []).compactMap { a in a.thumb.map { (a.id, $0) } }, uniquingKeysWith: { first, _ in first })
+        var assets = s.items.map { asset($0.asset, on: s.device.id) }
+        for i in assets.indices where assets[i].thumb == nil { assets[i].thumb = thumbs[assets[i].id] }
+        shelves[s.device.id] = ComputerShelf(assets: assets, total: Int(s.total), error: s.error?.message, epoch: epoch)
       }
       // 按名字、按大小排要整个素材库都在手上才排得对：只看一台电脑时把剩下的几页读完（最多 2000 条）
-      if let only, librarySort != .recent { await loadWholeShelf(only, category: category) }
+      if let only, librarySort != .recent { await loadWholeShelf(only, category: category, epoch: epoch) }
       for s in sections where !s.device.local { await loadThumbs(device: s.device.id) }
     }
   }
 
-  /// 把这台电脑的素材库剩下的几页读完（按名字、按大小排时用）
-  private func loadWholeShelf(_ device: String, category: Int64?) async {
+  /// 把这台电脑的素材库剩下的几页读完（按名字、按大小排时用）。中途又重新查过了就停（`epoch` 对不上）
+  private func loadWholeShelf(_ device: String, category: Int64?, epoch: Int) async {
     guard let hub else { return }
     while var shelf = shelves[device], shelf.error == nil, shelf.assets.count < min(shelf.total, 2000) {
       let query = LibraryQuery(kind: libraryKind.coreKind, search: nil, limit: 200, offset: UInt32(shelf.assets.count), category: category)
       guard let page = try? await hub.remoteLibrary(device: device, query: query), !page.items.isEmpty else { return }
+      guard epoch == shelfEpoch, let now = shelves[device] else { return }
+      shelf = now
       let known = Set(shelf.assets.map(\.id))
       shelf.assets += page.items.map { asset($0, on: device) }.filter { !known.contains($0.id) }
       shelf.total = Int(page.total)
@@ -387,12 +441,16 @@ extension AppModel {
 
   /// 选了某台电脑、翻到底：再向它要一页（RemoteHub.remoteLibrary 支持 offset）
   func loadMoreComputerLibrary() {
-    guard let hub, let c = computer, var shelf = shelves[c.id], shelf.assets.count < shelf.total, !loadingMoreShelf else { return }
+    guard let hub, let c = computer, let shelf = shelves[c.id], shelf.assets.count < shelf.total, !loadingMoreShelf, !shelfReloading else { return }
     loadingMoreShelf = true
+    let epoch = shelfEpoch
     let query = LibraryQuery(kind: libraryKind.coreKind, search: nil, limit: Self.libraryPage, offset: UInt32(shelf.assets.count), category: libraryCategoryID)
     Task {
       do {
         let page = try await hub.remoteLibrary(device: c.id, query: query)
+        // 这期间整个重新查过了（换了类型、分类，或者素材库变了）：这一页接不上新的那一批，丢掉。
+        // 标记不在这里放：重新查的那一处已经放过了，这时候亮着的是新一批自己的
+        guard epoch == shelfEpoch, var shelf = shelves[c.id] else { return }
         let known = Set(shelf.assets.map(\.id))
         shelf.assets += page.items.map { asset($0, on: c.id) }.filter { !known.contains($0.id) }
         shelf.total = Int(page.total)
@@ -401,6 +459,7 @@ extension AppModel {
         shelves[c.id] = shelf
         await loadThumbs(device: c.id)
       } catch {
+        guard epoch == shelfEpoch else { return }
         loadingMoreShelf = false
         shelves[c.id]?.error = error.userMessage
       }
@@ -440,15 +499,44 @@ extension AppModel {
 
   static var fromComputerDir: URL { LocalEngine.root.appending(path: "FromComputer", directoryHint: .isDirectory) }
 
+  /// 「设备 id/素材 id」：存到手机的进度、存没存过都按它记（几台电脑的素材编号各自从 1 起，光按编号会认错台）
+  func saveKey(_ device: String, _ assetID: Int64) -> String { "\(device)/\(assetID)" }
+
+  /// 电脑上的这一条在「存到手机」里用的键（没写在哪台时就是现在看的那台；演示数据里没有电脑时是空的设备名）
+  func saveKey(_ ref: AssetRef) -> String { saveKey(deviceID(of: ref) ?? "", ref.asset.id) }
+
   /// 把电脑上的一条素材下到手机（断点续传），下完存相册 /「文件」
   func saveToPhone(_ asset: Asset, from device: String? = nil) {
     guard let hub, let device = device ?? computer?.id else { return }
+    let records = hub.saves()
+    // 同一台电脑的同一条已经在存了（正在下、暂停着、上次没下成的）：接着那一份，不另起一份
+    if let old = records.last(where: { $0.device == device && $0.assetId == asset.id && $0.state != .done && $0.state != .cancelled }) {
+      do {
+        if savingAssets[old.id] == nil {
+          var a = asset
+          a.path = old.path
+          savingAssets[old.id] = a
+        }
+        applySave(old.state == .running ? old : try hub.resumeSave(id: old.id))
+      } catch {
+        notice = AppNotice(title: ThisDevice.line { String(localized: "没能开始存到\($0)") }, text: error.userMessage)
+      }
+      return
+    }
     try? FileManager.default.createDirectory(at: Self.fromComputerDir, withIntermediateDirectories: true)
-    let ext = asset.fmt.isEmpty ? "mp4" : asset.fmt.lowercased()
-    // 标题本身带着扩展名（直链的标题常是文件名）时不再加一层
-    var safe = String(asset.title.replacingOccurrences(of: "/", with: "-").prefix(80))
-    if safe.lowercased().hasSuffix("." + ext) { safe = String(safe.dropLast(ext.count + 1)) }
-    let path = Self.fromComputerDir.appending(path: "\(safe).\(ext)").path(percentEncoded: false)
+    // 文件名只照标题起，所以要避开别的素材已经占着的名字：电脑上两条标题、格式一样的素材先后存，
+    // 后一条不能把前一条的文件换掉（手机素材库里那条记录是按路径认的，换掉以后还是前一条的标题，内容却是后一条的）。
+    // 同一条素材存过、那一份还在时照旧存回原来的名字（再存一次是换新，不多出一份）
+    let mine = records.last { $0.device == device && $0.assetId == asset.id && $0.state == .done }?.path
+    let busy = Set(records.filter { $0.state != .cancelled }.map(\.path))
+    let name = SaveName.pick(title: asset.title, format: asset.fmt) { name in
+      let path = Self.fromComputerDir.appending(path: name).path(percentEncoded: false)
+      if path == mine { return false }
+      if busy.contains(path) { return true }
+      // 文件在、旁边又留着 .etag 的是哪一次没下完丢下的半截（已经没有记录管它了）：这个名字可以用，核心会接着下或者从头来
+      return FileManager.default.fileExists(atPath: path) && !FileManager.default.fileExists(atPath: path + ".etag")
+    }
+    let path = Self.fromComputerDir.appending(path: name).path(percentEncoded: false)
     do {
       let p = try hub.saveToPhone(device: device, assetId: asset.id, path: path)
       var a = asset
@@ -460,31 +548,48 @@ extension AppModel {
     }
   }
 
-  /// 7 天内存到过手机的（打开时读一次，之后每下完一条加一条）
+  /// 7 天内存到过手机的（打开时读一次，之后每下完一条加一条）。同一条存过几次的以最后一次为准
   func reloadSavedToPhone() {
-    savedToPhone = Set((hub?.saves() ?? []).filter { $0.state == .done }.map { "\($0.device)/\($0.assetId)" })
+    var saved: [String: SavedCopy] = [:]
+    for p in hub?.saves() ?? [] where p.state == .done {
+      saved[saveKey(p.device, p.assetId)] = SavedCopy(save: p.id, path: p.path, local: p.localAssetId)
+    }
+    savedToPhone = saved
   }
 
-  func isSavedToPhone(_ assetID: Int64) -> Bool {
-    guard let id = computer?.id else { return false }
-    return savedToPhone.contains("\(id)/\(assetID)")
+  /// 电脑上的这一条存到过手机、而且手机上那一份还在。那一份被删了（在素材库里删的、文件没了）就不算，详情里照旧给「存到手机」
+  func isSavedToPhone(_ ref: AssetRef) -> Bool {
+    guard let copy = savedToPhone[saveKey(ref)] else { return false }
+    return isDemo || FileManager.default.fileExists(atPath: copy.path)
   }
 
-  func cancelSave(_ assetID: Int64) {
-    guard let id = saving[assetID]?.id else { return }
+  /// 这台手机上的一条素材删掉了：它要是从电脑存过来的那一份，把「存到过」的记录一起去掉（RemoteHub 里的也去掉，重开以后不会再冒出来）
+  func forgetSavedCopy(of asset: Asset) {
+    for (key, copy) in savedToPhone where copy.local == asset.id || copy.path == asset.path {
+      savedToPhone[key] = nil
+    }
+    for p in hub?.saves() ?? [] where p.state == .done && (p.localAssetId == asset.id || p.path == asset.path) {
+      hub?.forgetSave(id: p.id)
+    }
+  }
+
+  func cancelSave(_ ref: AssetRef) {
+    let key = saveKey(ref)
+    guard let id = saving[key]?.id else { return }
     _ = try? hub?.cancelSave(id: id)
-    saving[assetID] = nil
+    saving[key] = nil
   }
 
   private func applySave(_ p: CaptaeKit.SaveProgress) {
     let fraction = p.totalBytes > 0 ? Double(p.gotBytes) / Double(p.totalBytes) : 0
+    let key = saveKey(p.device, p.assetId)
     switch p.state {
     case .running, .paused:
-      saving[p.assetId] = SavingState(fraction: fraction, speed: Double(p.speed) / 1_000_000, id: p.id, paused: p.state == .paused)
+      saving[key] = SavingState(fraction: fraction, speed: Double(p.speed) / 1_000_000, id: p.id, paused: p.state == .paused)
     case .done:
       // 下完的记录 RemoteHub 留 7 天（素材详情写「已存到手机」），这里不删
-      saving[p.assetId] = nil
-      savedToPhone.insert("\(p.device)/\(p.assetId)")
+      saving[key] = nil
+      savedToPhone[key] = SavedCopy(save: p.id, path: p.path, local: p.localAssetId)
       let known = savingAssets.removeValue(forKey: p.id)
       let photos = settings.saveTo == .photosAndFiles
       Task {
@@ -513,10 +618,10 @@ extension AppModel {
         notice = AppNotice(title: title, text: a.title)
       }
     case .failed:
-      saving[p.assetId] = nil
+      saving[key] = nil
       notice = AppNotice(title: ThisDevice.line { String(localized: "没能存到\($0)") }, text: p.error?.message ?? "")
     case .cancelled:
-      saving[p.assetId] = nil
+      saving[key] = nil
       savingAssets[p.id] = nil
     }
   }

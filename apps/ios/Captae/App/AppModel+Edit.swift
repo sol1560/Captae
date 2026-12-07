@@ -26,7 +26,12 @@ extension AppModel {
     let k = key(ref)
     if edit.key != k {
       editSaveTask?.cancel()
+      // 上一条素材还在做的导出先放到一边：它做它的，进度和结果不写到这一条的底栏上。
+      // 已经做完、没成的不留（和原来一样，换了素材那一条底栏就收了）
+      if let old = edit.key, let e = edit.export, e.phase == .running { parkedExports[old] = e }
       edit = EditState(playhead: ref.same(stage.current) ? stage.position : 0, key: k)
+      // 这一条自己之前的导出（做到一半去剪了别的）：拿回来接着显示
+      edit.export = parkedExports.removeValue(forKey: k)
     }
     await loadCues(ref)
     guard !edit.loaded else { return }
@@ -236,60 +241,95 @@ extension AppModel {
 
   // MARK: 导出
 
+  /// 这条素材的导出状态。导出是跟着素材走的（按 `key(_:)`）：正开着剪的那一条记在 `edit.export`，别的在 `parkedExports`
+  func exportState(_ k: String) -> ExportProgress? {
+    edit.key == k ? edit.export : parkedExports[k]
+  }
+
+  /// 写这条素材的导出状态。它导到一半、人已经去剪别的素材时，进度和结果写到放在一边的那一份上，
+  /// 不写到正开着的那一条的底栏上（原来是不管开着的是谁都写 `edit.export`：A 导完，B 的底栏变成「导出好了」）
+  func setExport(_ k: String, _ p: ExportProgress?) {
+    if edit.key == k {
+      edit.export = p
+    } else if let p, p.phase != .cancelled {
+      parkedExports[k] = p
+    } else {
+      parkedExports[k] = nil
+    }
+  }
+
   /// 导出。先把方案存好（电脑按存着的那一份导出），再开始
   func startExport(_ ref: AssetRef) {
     guard edit.export?.phase != .running, !edit.spans.isEmpty else { return }
     #if DEBUG
       if isDemo { return }
     #endif
+    // 这次导出是哪条素材的：之后的进度、结果都按它写
+    let k = key(ref)
+    guard edit.key == k else { return }
     edit.export = ExportProgress()
     editSaveTask?.cancel()
     let (lossless, join) = (edit.lossless, edit.join)
     let spans = edit.spans
-    exportTask = Task {
+    exportTasks[k] = Task {
+      defer { exportTasks[k] = nil }
       guard await saveEdit(ref) else {
-        edit.export = ExportProgress(phase: .failed(edit.problem ?? String(localized: "剪辑方案没存上")))
+        let why = edit.key == k ? edit.problem : nil
+        setExport(k, ExportProgress(phase: .failed(why ?? String(localized: "剪辑方案没存上"))))
         return
       }
       if ref.source == .phone {
-        await exportLocally(ref, spans: spans, join: join)
+        await exportLocally(ref, key: k, spans: spans, join: join)
         return
       }
-      guard let hub, let device = deviceID(of: ref) else { return }
+      guard let hub, let device = deviceID(of: ref) else {
+        setExport(k, ExportProgress(phase: .failed(String(localized: "这次导出没有成功"))))
+        return
+      }
       do {
         let e = try await hub.remoteExport(device: device, id: ref.asset.id, lossless: lossless, join: join, only: nil)
         // 进度的事件可能先到了（已经记在 exports 里）：以新的为准
-        edit.export?.task = e.id
+        var p = exportState(k) ?? ExportProgress()
+        p.task = e.id
+        setExport(k, p)
         applyExport((exports[device] ?? []).first { $0.id == e.id } ?? e)
+      } catch is CancellationError {
+        // 还没等到电脑回话就点了取消
+        setExport(k, ExportProgress(phase: .cancelled))
       } catch {
-        edit.export = ExportProgress(phase: .failed(error.userMessage))
+        setExport(k, ExportProgress(phase: .failed(error.userMessage)))
       }
     }
   }
 
   /// 取消正在做的导出：电脑上的告诉电脑（写到一半的文件它会删）；这台设备上的停掉、删掉写了一半的
   func cancelEditExport(_ ref: AssetRef) {
-    guard let p = edit.export, p.phase == .running else { return }
+    let k = key(ref)
+    guard let p = exportState(k), p.phase == .running else { return }
     if let task = p.task, let device = deviceID(of: ref) {
       cancelExport(task, on: device)
     } else {
-      exportTask?.cancel()
+      exportTasks[k]?.cancel()
     }
   }
 
   /// 这台设备上的素材：AVFoundation 直通导出，结果放进这台设备的素材库、挂在原素材下面
-  private func exportLocally(_ ref: AssetRef, spans: [EditSpan], join: Bool) async {
-    guard let core else { return }
+  private func exportLocally(_ ref: AssetRef, key k: String, spans: [EditSpan], join: Bool) async {
+    guard let core else {
+      setExport(k, ExportProgress(phase: .failed(String(localized: "这次导出没有成功"))))
+      return
+    }
     let a = ref.asset
     do {
       let files = try await LocalExport.run(
         source: URL(filePath: a.path), spans: spans, join: join, into: LocalEngine.downloadsDir, title: a.title
       ) { [weak self] fraction, step in
         Task { @MainActor in
-          guard let self, self.edit.export?.phase == .running else { return }
-          self.edit.export?.fraction = fraction
-          self.edit.export?.step = step
-          self.edit.export?.steps = join ? nil : spans.count
+          guard let self, var p = self.exportState(k), p.phase == .running else { return }
+          p.fraction = fraction
+          p.step = step
+          p.steps = join ? nil : spans.count
+          self.setExport(k, p)
         }
       }
       var ids: [Int64] = []
@@ -300,12 +340,18 @@ extension AppModel {
           width: nil, height: nil, duration: nil, tags: a.tags, thumbPath: nil, live: false, parentId: a.id, clip: true)
         ids.append(try core.importFile(path: f.path(percentEncoded: false), info: info).id)
       }
-      edit.export = ExportProgress(phase: .done, fraction: 1, assets: ids)
+      setExport(k, ExportProgress(phase: .done, fraction: 1, assets: ids))
       reloadLibrary()
     } catch is CancellationError {
-      edit.export = ExportProgress(phase: .cancelled)
+      setExport(k, ExportProgress(phase: .cancelled))
     } catch {
-      edit.export = ExportProgress(phase: .failed(error.userMessage))
+      if edit.key == k {
+        edit.export = ExportProgress(phase: .failed(error.userMessage))
+      } else {
+        // 没成的时候人已经不在这条素材的剪辑页了：没有底栏可写，弹一句（电脑上的导出没成在下载页里看得到，不用弹）
+        parkedExports[k] = nil
+        notice = AppNotice(title: String(localized: "没能导出"), text: error.userMessage)
+      }
     }
   }
 

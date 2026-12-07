@@ -5,6 +5,7 @@
 // - 申请不到（模拟器上没有 BGTaskScheduler、系统现在不给）：这一次打开不再重试；切到后台时退回 UIApplication 的
 //   beginBackgroundTask，系统给的那点时间（通常几十秒）里接着下。
 // - 被系统停了（过期、用户在锁屏上取消、后台时间用完）：AppModel 把在下的手机任务暂停、记下来，下次回到前台接着下。
+// - 最后一个任务下完以后还要存相册 /「文件」：存好了才结束（`update` 的 `holding`），不是一没有在下的就结束。
 // SDK 核对（Xcode 27.2 / iOS 27.2 SDK 的 BackgroundTasks 头文件）：
 //   BGContinuedProcessingTaskRequest(identifier:title:subtitle:)、.strategy（.fail / .queue）、
 //   BGContinuedProcessingTask.updateTitle(_:subtitle:)、.progress；标识要用 Info.plist 里登记的通配前缀
@@ -27,9 +28,15 @@ final class BackgroundDownloads {
   /// 系统停掉时：AppModel 暂停在下的任务、记下来
   var onExpire: () -> Void = {}
 
-  /// 每次手机任务变化后调用。`running`：手机上正在下的；`active`：App 在前台
-  func update(running: [Job], active: Bool) {
+  /// 每次手机任务变化后调用。`running`：手机上正在下的；`active`：App 在前台；
+  /// `holding`：有刚下完的还在存相册 /「文件」。这时就算没有在下的了也先不结束后台任务：
+  /// 一结束系统随时会把 App 挂起，存到一半的要等下次打开才接着存（进度已经报满，等的只是存这一下）
+  func update(running: [Job], active: Bool, holding: Bool = false) {
     guard !running.isEmpty else {
+      if holding {
+        if let task { task.progress.completedUnitCount = task.progress.totalUnitCount }
+        return
+      }
       finish(success: true)
       endFallback()
       return

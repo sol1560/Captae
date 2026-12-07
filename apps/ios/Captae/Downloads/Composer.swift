@@ -393,6 +393,7 @@ struct ComposerSheet: View {
 
   @Environment(AppModel.self) private var model
   @Environment(\.accessibilityReduceMotion) private var reduce
+  @Environment(\.sideBarEdge) private var edge
   @State private var text: String
   @State private var target: Placement
   @State private var format: FormatChoice
@@ -461,6 +462,9 @@ struct ComposerSheet: View {
     }
     // 往下拖掉 sheet：正在读的一起停
     .onDisappear { token?.cancel() }
+    // 这张 sheet 开着时出的提醒（别的任务下完存到了哪……）弹在它上面：根视图被它盖着，弹不出来。
+    // 有竖栏时输入卡不是 sheet（RootTabs 的 `composerInDock`），那时候归根视图
+    .noticeAlert(top: model.composer != nil && (edge == nil || model.demoComposerSheet))
   }
 
   private func send() {
@@ -471,6 +475,9 @@ struct ComposerSheet: View {
     let token = CancelToken()
     self.token = token
     phase = .reading
+    // 这张卡是哪一次打开的：发完以后只关它自己。发到电脑的那一步停不下来（`token` 只管得了读取信息），
+    // 人可以先把这张拖下去、又开了一张新的；那时候这一次才回来，不能把新开的那张连同刚打的字一起关掉
+    let mine = session.id
     Task {
       do {
         _ = try await model.submit(url: url, target: target, format: format, section: model.composer?.section, token: token) { probe in
@@ -482,7 +489,7 @@ struct ComposerSheet: View {
             }
           }
         }
-        model.composer = nil
+        if model.composer?.id == mine { model.composer = nil }
       } catch MobileError.Failed(let f) where f.code == "cancelled" {
         // 停止：回到能改链接的输入卡
         phase = .editing
