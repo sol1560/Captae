@@ -512,6 +512,58 @@ mod tests {
         assert!(export_edl(&core, id, ExportOpts::default()).await.is_err());
     }
 
+    /// 无损导出的每一段从标的那个关键帧起，不退到再前面一个，也不跳到后一个。
+    /// 关键帧不在整毫秒上（30 帧：3.333333 秒）、各种封装各试一遍：ffmpeg 按 `-ss` 找关键帧的规矩每种都不一样（edl_export.rs 的 `cut`）。
+    /// 原来 30 帧的 MP4 上一半的关键帧会退到前一个（这里是开头多出 3.3 秒），MKV 每次都退
+    #[tokio::test]
+    async fn lossless_export_starts_on_the_marked_keyframe() {
+        if !have_ffmpeg() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let core = open(dir.path()).await;
+        let ff = |args: &[&str], to: &Path| {
+            let st = std::process::Command::new("ffmpeg").args(["-hide_banner", "-loglevel", "error", "-y"]).args(args).arg(to).status().unwrap();
+            assert!(st.success(), "ffmpeg 没生成 {}", to.display());
+        };
+        // 12 秒、30 帧、100 帧一个关键帧（0、3.333、6.667、10 秒）
+        let gen = |bf: &str, to: &Path| {
+            ff(&["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=12", "-f", "lavfi", "-i", "sine=frequency=440:duration=12", "-c:v", "libx264", "-bf", bf, "-g", "100", "-keyint_min", "100", "-sc_threshold", "0", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"], to)
+        };
+        let m = &core.paths.movies;
+        std::fs::create_dir_all(m).unwrap();
+        gen("0", &m.join("nob.mp4"));
+        gen("2", &m.join("b.mp4"));
+        gen("2", &m.join("b.mkv"));
+        gen("0", &m.join("nob.mkv"));
+        let remux = |from: &str, to: &str| ff(&["-i", &m.join(from).display().to_string(), "-c", "copy"], &m.join(to));
+        remux("b.mkv", "b.ts");
+        remux("b.mkv", "b.flv");
+        remux("b.mkv", "b2.mov");
+        for name in ["nob.mp4", "b.mp4", "b.mkv", "nob.mkv", "b.ts", "b.flv", "b2.mov"] {
+            let src = m.join(name);
+            let id = core.import_file(&src, None, None).await.unwrap();
+            let keys = keyframes(&core, id, None, None).await.unwrap().keys;
+            // 时间轴上的时间是从文件开头算的（MKV 的声音比画面早开始 0.023 秒，关键帧就是 0.023、3.356……）
+            assert!(keys.len() == 4 && (keys[1] - keys[0] - 3.3333).abs() < 0.002 && (keys[2] - keys[0] - 6.6667).abs() < 0.002 && keys[0] < 0.2, "{name} 的关键帧：{keys:?}");
+            // 两段：4.0–6.0（前面最近的关键帧是 3.333 那个）、7.0–9.5（6.667 那个）
+            edl_set(&core, id, Edl { segments: vec![Segment { id: 1, start: 4.0, end: 6.0 }, Segment { id: 2, start: 7.0, end: 9.5 }], ..Default::default() }).unwrap();
+            let r = export_edl(&core, id, ExportOpts { lossless: true, join: false, only: None }).await.unwrap();
+            let ranges: Vec<(f64, f64)> = serde_json::from_value(r["ranges"].clone()).unwrap();
+            assert!((ranges[0].0 - keys[1]).abs() < 0.001 && (ranges[1].0 - keys[2]).abs() < 0.001, "{name}：报的起点 {ranges:?}");
+            let files: Vec<PathBuf> = serde_json::from_value(r["paths"].clone()).unwrap();
+            for (p, want) in files.iter().zip([6.0 - keys[1], 9.5 - keys[2]]) {
+                let got = dur(&core, p).await;
+                // 照搬包：结尾会多带两三帧（见 export_four_ways）；退到前一个关键帧会多 3.3 秒，跳到后一个会少 3.3 秒
+                assert!(got > want - 0.15 && got < want + 0.5, "{name}：成品 {got} 秒，从标的关键帧起应该是 {want} 秒多一点");
+            }
+            // 同一个文件夹里不留试剪的那几份
+            let (stem, ext) = (src.file_stem().unwrap().to_string_lossy().to_string(), src.extension().unwrap().to_string_lossy().to_string());
+            let left: Vec<String> = std::fs::read_dir(m).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.starts_with(&format!("{stem} ")) && n.ends_with(&format!(".{ext}"))).collect();
+            assert_eq!(left.len(), 2, "{name}：{left:?}");
+        }
+    }
+
     /// 只有声音的文件：无损、精确都是直接复制，能拼成一条
     #[tokio::test]
     async fn export_audio() {

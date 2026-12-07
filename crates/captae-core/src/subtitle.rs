@@ -750,7 +750,7 @@ pub async fn cut_lines(core: &Core, lines: &[LineCut], mut on: impl FnMut(f64)) 
         }
         srcs.push((a, l.clone()));
     }
-    let opts = |l: &LineCut| crate::ffmpeg::TrimOpts { start: (l.start - 1.0).max(0.0), end: l.end + 1.0, mute: false, precise: true, scale_height: None, bitrate_kbps: None, replace_audio: None };
+    let opts = |l: &LineCut| crate::ffmpeg::TrimOpts { start: (l.start - 1.0).max(0.0), end: l.end + 1.0, mute: false, precise: true, scale_height: None, bitrate_kbps: None, replace_audio: None, seek_ahead: 0.0 };
     if srcs.len() == 1 {
         let (a, l) = &srcs[0];
         return crate::ffmpeg::trim(&tools, &a.path, &opts(l), None, vec![], on).await;

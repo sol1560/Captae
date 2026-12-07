@@ -613,6 +613,10 @@ pub struct TrimOpts {
     pub scale_height: Option<u32>,
     pub bitrate_kbps: Option<u32>,
     pub replace_audio: Option<PathBuf>,
+    /// 只对「直接复制画面」的剪法有用：`-ss` 另外往后挪多少秒（文件名、时长照 `start` 算）。
+    /// 按剪辑方案无损导出时用它把起点对到要的那个关键帧上（edl_export.rs 的 `cut_on_key`）；界面、AI 助手不给这一项
+    #[serde(skip)]
+    pub seek_ahead: f64,
 }
 
 /// 片段文件名里的时间：83.4 秒 → 「1.23,4」（文件名里不能有冒号）
@@ -644,7 +648,10 @@ pub async fn trim(tools: &Toolbox, src: &Path, o: &TrimOpts, out_dir: Option<&Pa
     // 重新编码成 H.264 + AAC、或换上 AAC 声音时，WebM 之类的封装装不下，改存 MP4
     let ext = if has_video && (reencode_v || replace.is_some()) && !matches!(src_ext.as_str(), "mp4" | "mov" | "m4v" | "mkv") { "mp4".to_string() } else { src_ext.clone() };
     let out = out_path(src, out_dir, &format!(" {}-{}", trim_label(o.start), trim_label(o.end)), &ext);
-    let mut pre = vec!["-ss".to_string(), format!("{:.3}", o.start), "-to".into(), format!("{:.3}", o.end), "-i".into(), src.display().to_string()];
+    // 直接复制画面时 ffmpeg 从「-ss 前面最近的关键帧」起。关键帧在 3.333333 秒、写成 3.333 就比它早了，会退到再前面一个关键帧
+    //（开头多出一整个关键帧间隔）：往上取到毫秒。重新编码的照原样（那是从前一个关键帧解码、精确到帧的）
+    let ss = if has_video && !reencode_v { ((o.start * 1000.0 - 1e-6).ceil() / 1000.0).max(0.0) + 0.0 + o.seek_ahead.max(0.0) } else { o.start };
+    let mut pre = vec!["-ss".to_string(), format!("{ss:.3}"), "-to".into(), format!("{:.3}", o.end), "-i".into(), src.display().to_string()];
     if let Some(a) = replace {
         pre.extend(["-i".into(), a.display().to_string()]);
     }
