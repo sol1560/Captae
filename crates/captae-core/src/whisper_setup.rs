@@ -118,8 +118,8 @@ pub(crate) async fn system_python() -> Option<(PathBuf, Vec<String>)> {
     None
 }
 
-/// 语音识别组件一定有现成 wheel 的 Python 版本，按先后挑
-const PREFERRED: &[&str] = &["3.12", "3.13", "3.11", "3.10"];
+/// 语音识别组件一定有现成 wheel 的 Python 版本，按先后挑（「更准的对时间」也只认这几个，music/align.rs）
+pub(crate) const PREFERRED: &[&str] = &["3.12", "3.13", "3.11", "3.10"];
 
 /// 跑得起来、是 3.x、带 venv
 async fn python_ok(p: &std::path::Path, args: &[String]) -> bool {
@@ -183,8 +183,19 @@ fn pip_has_raw(version_line: &str) -> bool {
 
 /// 这个 python 的版本（「3.14」），读不到是 None
 pub(crate) async fn python_version(py: &std::path::Path) -> Option<String> {
+    python_version_with(py, &[]).await
+}
+
+/// `make_venv` 会拿来建环境的那个系统 Python 是哪个版本；没有 Python 3、读不到是 None
+pub(crate) async fn system_python_version() -> Option<String> {
+    let (p, args) = system_python().await?;
+    python_version_with(&p, &args).await
+}
+
+/// 同 `python_version`，带启动参数（Windows 的 py 启动器要 `-3.12` 这样的参数选版本）
+async fn python_version_with(py: &std::path::Path, args: &[String]) -> Option<String> {
     let mut c = tokio::process::Command::new(py);
-    c.args(["-c", "import sys; print('%d.%d' % sys.version_info[:2])"]).kill_on_drop(true);
+    c.args(args).args(["-c", "import sys; print('%d.%d' % sys.version_info[:2])"]).kill_on_drop(true);
     crate::tools::no_window(&mut c);
     let r = crate::tools::run_full(c, std::time::Duration::from_secs(30)).await.ok()?;
     r.ok.then(|| String::from_utf8_lossy(&r.stdout).trim().to_string())

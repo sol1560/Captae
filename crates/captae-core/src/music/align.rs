@@ -792,6 +792,11 @@ pub async fn install(core: &Core, on: impl Fn(f64, String, Option<u64>)) -> Resu
     let mut eta = Eta::new();
     // 上次没装完（没有记号）的环境：接着用，pip 会跳过已经装好的
     if !py.exists() {
+        // 这些组件只有 Python 3.10–3.13 有现成的包（demucs 4.1.0 要 3.10 以上，torch 还没有更新版本的）。系统里挑出来的不是这几个版本时一上来就说清楚，
+        // 不先下一百多 MB、装完第一批才报（12-07 虚拟机里实测：没装别的 Python 时用的是 macOS 自带的 /usr/bin/python3，3.9）
+        if let Some(ver) = ws::system_python_version().await.filter(|v| !ws::PREFERRED.contains(&v.as_str())) {
+            bail!(tr!("没有装好「更准的对时间」：这台电脑上的 Python {version} 还没有现成的组件。请装 Python 3.12（python.org），装好后再试", version = ver));
+        }
         on(0.0, tr!("准备 Python 环境（1/3）"), None);
         ws::make_venv(&v, "更准的对时间").await?;
     }
