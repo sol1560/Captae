@@ -9,10 +9,13 @@
   不然会被交给正在用的 Captae、读写正式的数据、改浏览器里插件宿主的登记。原因和调试开关见 `docs/DESIGN.md` 第 11 节。
 - 测试数据目录的 `data/settings.json` 写 `"autoUpdate": false`；测「发给 AI」时设 `CAPTAE_TEST_NO_CLIPBOARD=1`，不要动系统剪贴板。
 - 改了界面跑 `npx tsc --noEmit -p .` 和演示构建；改了插件工具栏面板要 `npm run build:popup`（产物 `extension/popup/` 提交进仓库）。
-- 改了网页版的事件连接（`apps/desktop/src/web/events.ts`、`link.ts`）跑 `node --test apps/desktop/src/web/events.test.mjs`。
+- 改了网页版的事件连接（`apps/desktop/src/web/events.ts`、`link.ts`）跑 `node --test apps/desktop/src/web/events.test.mjs`；
+  改了长命令被代理掐断以后等结果的那一段（`apps/desktop/src/web/longcall.ts`、`web/bridge.ts`）跑 `node --test apps/desktop/src/web/longcall.test.mjs`；
+  改了重连以后对后台任务的那一段（`apps/desktop/src/lib/reconcile.ts`）跑 `node --test apps/desktop/src/lib/reconcile.test.mjs`（`docs/DESIGN.md` 9.3）。
 - 改了按字幕剪的规则（核心库 `edl.rs` 或界面的 `pages/library/player/edl.ts`，两边要一样，`docs/DESIGN.md` 6.2）：两边一起改，例子 `crates/captae-core/src/edl_cases.json` 一起改，
   跑 `cargo test -p captae-core edl` 和 `node --test apps/desktop/src/pages/library/player/edl.test.mjs`。
-- 改了插件的站点模块（`extension/lib/sites/`）或字幕语言代码（`extension/lib/subs.js`）跑 `node --test scripts/test-extension.mjs`；插件的 js 都过一遍 `node --check`。
+- 改了插件的站点模块（`extension/lib/sites/`）、字幕语言代码（`extension/lib/subs.js`），或者设置消息、去向、连服务器的状态（`extension/lib/settings.js`、`server.js`、`vault.js`）
+  跑 `node --test scripts/test-extension.mjs`；插件的 js 都过一遍 `node --check`。
 - 改了给人看的文字跑 `python3 scripts/i18n.py check`（英文词表必须齐）；发版前跑 `python3 scripts/i18n.py check --strict`（8 种语言都要齐）。
 - README 有中文 `README.md` 和英文 `README.en.md` 两份，改一份就同步改另一份（界面上的名字照 `docs/I18N.md` 第 8 节的术语表）。
   部署文档 `docs/DEPLOY.md`、`docs/DEPLOY.en.md` 也是两份一起改，行数保持一样；界面里的链接指着文档里的锚点（`<a id="…">`），锚点的名字不要动。
@@ -35,6 +38,7 @@
   再重编两边：`scripts/mobile/build-rust-ios.sh`、`scripts/mobile/build-rust-android.sh`，Android 在 `apps/android` 里 `./gradlew :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest`，
   iOS 在 `apps/ios` 里 `xcodegen generate` 以后用 `xcodebuild` 编 Debug 和 Release（只动了核心库、没动手机端代码时也要重编一遍，绑定是一起生成的）。
   改了 iOS 上给人看的文字跑 `python3 apps/ios/scripts/check-strings.py`（先 `apps/ios/scripts/sync-strings.sh`）；改了笔画识别跑 `apps/ios/scripts/test-ink.sh`；
+  改了 iOS 存到手机的起名、扫码页的再认规矩（`Model/SaveName.swift`、`Pairing/ScanGate.swift`）跑 `apps/ios/scripts/test-logic.sh`；
   iOS 归档以后跑 `python3 apps/ios/scripts/check-privacy.py <归档里的 Captae.app>`（隐私清单和实际用到的接口对不对得上）。Android 的 release 开着 R8：加了 JNI 入口、反射用法要补 `app/proguard-rules.pro`，装 release 包把主路走一遍。
 - 版本号：手机 App、服务器镜像都只读仓库根 `Cargo.toml` 的 `[workspace.package] version`（`scripts/mobile/version.sh`、`deploy/docker/build.sh`），不要在别处另写；
   桌面端另有三处要跟着改（`apps/desktop/src-tauri/tauri.conf.json`、`apps/desktop/package.json`、`extension/manifest.json`），发版以外的时候都不要动。

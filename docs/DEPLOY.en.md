@@ -97,13 +97,15 @@ docker compose logs captae | grep CAPTAE_CLAIM_CODE
 
 Open `https://captae.example.com`. Caddy requests and renews the certificate from Let's Encrypt; the first time takes ten seconds or so.
 
-If you already run Nginx, Traefik or your NAS's built-in reverse proxy, forward requests to `http://127.0.0.1:8787`. Four things to get right:
+If you already run Nginx, Traefik or your NAS's built-in reverse proxy, forward requests to `http://127.0.0.1:8787`. Five things to get right:
 
 - Forward WebSocket (the `/events` path; in Nginx, add `proxy_http_version 1.1` and the `Upgrade` and `Connection` headers).
 - Don't cache and don't buffer whole responses (Nginx: `proxy_buffering off; proxy_request_buffering off;`), or playback and uploads of large files stall.
 - Lift the upload size limit (Nginx defaults to 1 MB: `client_max_body_size 0;`). Captae enforces its own limit.
 - Pass the source address in `X-Forwarded-For` and **overwrite** whatever the client sent in that header (Nginx: `proxy_set_header X-Forwarded-For $remote_addr;`).
   Captae takes the rightmost entry; `CAPTAE_TRUST_PROXY` is the number of proxies of your own in front of it.
+- Raise the read timeout (Nginx defaults to 60 seconds; `proxy_read_timeout 3600s;` is a good value). Converting, exporting and generating subtitles are each one request that only answers when the work is done, and a proxy that gives up first drops the connection.
+  When that happens the page follows the background task and still gets the result, so it doesn't count as a failure; but testing the proxy, checking subscriptions and updating the download engine are not background tasks and show an error on timeout.
 
 <a id="cloudflare-tunnel"></a>
 
@@ -127,6 +129,8 @@ Open `https://captae.example.com`.
 
 Good to know: on the free plan a single request body is limited to 100 MB, so files **uploaded from the browser** can't be larger than that (having the server download something, and playing it in the browser, are not affected).
 Cloudflare's terms discourage pushing large amounts of video through its network; one person watching is generally fine, but for heavy use switch to the reverse proxy above or Tailscale below.
+Cloudflare's proxy and Tunnel wait at most 100 seconds for a response, and the free plan can't change that: when converting, exporting or generating subtitles takes longer, the request is dropped, the page follows the background task and still gets the result, and it doesn't count as a failure;
+testing the proxy, checking subscriptions and updating the download engine are not background tasks and show an error past 100 seconds.
 For this option the authors have only checked that the configuration is well-formed; no real tunnel was opened.
 
 <a id="tailscale"></a>
@@ -545,7 +549,7 @@ The situation assumed: the server is on the public internet and has one owner. A
 3. **Whoever has the data volume has everything.** Site sign-ins are stored in plain form (downloads need them), along with the proxy password and your AI model key.
 4. **Over http the access password travels in plain text.** It is only suitable for your own home network.
 5. **It does not defend against being flooded.** If someone hammers the sign-in endpoints, the recovery-code and access-password endpoints get locked as a whole for a while (passkey sign-in is unaffected, so you can still get in).
-6. **There is no sign-in history**, no "signed in elsewhere" notice, and nowhere that lists all signed-in devices (you can sign out the current one, or clear everything with [Recovering sign-in](#reset-login)).
+6. **There is no sign-in history**, no "signed in elsewhere" notice, and nowhere that lists all signed-in devices (you can sign out the current one; changing the access password also signs out every other session that signed in with the password; or clear everything with [Recovering sign-in](#reset-login)).
 7. **Vulnerabilities in the download tools themselves** (parsing a deliberately malformed media file) are outside what Captae can control. Inside the container they run as the same user as Captae. Keep the image current.
 8. **Without `CAPTAE_ORIGIN` the public address is derived per request.** Someone pointing their own domain at your server can't get your session, but on the public internet set it to a fixed value.
 
