@@ -908,6 +908,38 @@ AI 助手 `download` 的 `start` / `end` / `precise`（秒或「1:23」，错的
 - **测试**：`music::*` 的单元测试不联网（准备好的结果直接放进缓存，假的 `MusicHost` 在 `host::fake`）；`live_*` 设 `CAPTAE_TEST_NET=1` 才跑，用维护者本机的测试歌曲和 S1 的认歌小程序走真的 Shazam、iTunes、AMLL、LRCLIB、MusicBrainz，
   做出来的文件在 macOS 27 虚拟机的「音乐」里核对过（歌名、歌手、专辑、年份、曲序、作曲、封面、纯文本歌词都读得出）。
 
+#### 系统接口（`apps/desktop/src-tauri/src/music_mac.rs`、`music_mac.m`、`music_cmds.rs`，M2，2026-12-07）
+
+桌面端启动时 `music::host::set_host(music_mac::Host)`（只在 macOS 编）。一小块 Objective-C（`music_mac.m`，照播放器 `player/native.m` 的写法由 `build.rs` 用 `cc` 编、链接 ShazamKit、AVFoundation、AppKit、CoreServices）
+做认歌、查权限、在后台打开「音乐」；加入、查有没有、显示走 `osascript` 子进程。这几件都会等（联网、等用户点、等「音乐」起来），一律在 tokio 的阻塞线程或子进程里，不占 Tauri 的主线程。
+- **认歌**：`AVAudioFile` 读核心库切好的 WAV，每次 8192 帧 `appendBuffer` 进 `SHSignatureGenerator`，`SHSession` 的 delegate 等结果（最多 30 秒）。没认出回 `Ok(None)`；有错误（偶尔的 202）回 `Err`，核心库重试一次。
+  没用 `objc2-shazam-kit`：要自己定义 delegate 类，Objective-C 写二十几行就够，也不多一个依赖。
+- **权限**：`AEDeterminePermissionToAutomateTarget`（目标「音乐」，事件类和编号都是通配）。0 → 已允许，-1743 → 没允许，-1744（没问过）、-600（「音乐」没开，查不了）→ 「没问过」。
+  平时不弹窗地查（弹窗、设置用）。**加入时**先 `launch`（`NSWorkspace` 后台打开、`activates = NO`，等查权限不再是 -600），还没问过就在阻塞线程里用同一个函数带 `askUserIfNeeded` 弹系统窗口、等用户点（最多 10 分钟），
+  等的这段不算在 Apple 事件的超时里。核心库在这之前把任务标成 `wait: "perm"`（`TaskStatus` 新字段，`Reporter::wait`），回来清掉；`MusicHost::launch` 是为了这个加的（「音乐」没开时查不出权限，会错标）。
+- **Apple 事件**：`osascript -e <脚本> <参数…>`，文件路径、播放列表名、persistent ID 用 `on run argv` 当参数传，不拼进脚本（中文、引号、反斜杠都不用转义，也不会被当成脚本）。
+  S2 定的：子进程的权限算在 Captae 头上；NSAppleScript 只能在主线程用、「音乐」没开时一次 1.7 秒，会卡窗口。加入的脚本：没有「Captae」播放列表就建，先 `add` 进资料库，
+  不在播放列表里才 `duplicate` 进去（内容一样的文件「音乐」返回原来那首，直接 `add … to user playlist` 会在播放列表里重复一项，虚拟机里实测过）；
+  读回 persistent ID、`location`（读不到留空，核心库就不删我们那份）、`media kind`；音乐视频不是 `music video` 就改过来。输出三项用 ASCII 31 隔开。
+  `location` 换成路径（`POSIX path of`）要在 `tell` 外面做：写在里面会被当成发给「音乐」的命令，报 -1728，结果是我们那份白留一份。
+  「音乐」认「同一首」不只看文件字节：只换了封面再加，它照样返回原来那首、封面不换（虚拟机里实测）；改了歌名才是新的一首。
+  **每个 Apple 事件都带超时**（`with timeout of … seconds`：加入 120 秒，查有没有、显示 20 秒；子进程再多等 15 秒还不结束就结束它）：「音乐」第一次打开时的欢迎窗口会让有的事件一直等下去（M1 在虚拟机里碰到的），
+  超时（-1712）报「『音乐』没有回应：那边可能有窗口在等你处理」。-1743 回 `NotAllowed`（核心库改放进自动添加文件夹），-1728 / -1719（按 persistent ID 找不到）报「『音乐』里已经没有这一首了」。
+  核心库「没加进『音乐』」那句把原因带上（任务的报错只取最外面一层，用 `context` 包的话这些说明用户看不到）。
+  虚拟机里实测（macOS 27.2）：「音乐」弹着模态窗口（删歌时的「保留文件 / 移到废纸篓」）时，在「音乐」中显示 20 秒、加入 121 秒报出上面那句，不会一直等；
+  这时候「音乐」每收到一个事件就再叠一个同样的窗口，客户端超时了的事件「音乐」关掉窗口后可能还会执行（所以加入脚本不让播放列表重复）。
+  权限还没问过时，别的程序（不是先问过权限的）发的事件也会一直等到 -1712：系统窗口还挂着（M1 记的「欢迎窗口让事件卡住」，M2 在虚拟机里没再看到欢迎窗口，看到的是这个）。
+- **查有没有**（`exists`，打开弹窗时核心库用来判断「加过了」还算不算）只是看看：「音乐」没开不去打开它、没被允许也不去问（不然一打开弹窗就弹系统窗口），查不了回 `Err`，核心库当作还在。
+  **在「音乐」中显示**先后台打开「音乐」，再 `reveal` + `activate`。**打开系统设置**：`open x-apple.systempreferences:com.apple.preference.security?Privacy_Automation`。
+- **自动添加文件夹**：`CFPreferencesCopyAppValue("media-folder-url", "com.apple.Music")`（`file://` 网址，%XX 换回来）后面接 `Automatically Add to Music.localized`；读不到用 `~/Music/Music/Media.localized/…`（`music_mac::auto_add_from`）。
+- **权限说明和签名**：`Info.plist` 的 `NSAppleEventsUsageDescription`（原文「让 Captae 把下载的歌加进「音乐」」，`build.rs` 的 `KEYS` 生成 8 种语言的 InfoPlist.strings，原文和 `music_mac::APPLE_EVENTS_USAGE` 一样，测试核对）。
+  `entitlements/app.plist` 写 `com.apple.security.automation.apple-events`，`scripts/sign-macos.sh` 签主程序时自动带上；`scripts/check-bundle.sh` 第 3 项核对签名里有这个授权、Info.plist 有这句说明
+  （S2：漏了授权时发事件直接 -1743，不报错也不弹窗，用户永远等不到权限窗口）。ShazamKit 不用授权，靠 App ID 在开发者后台开通（`app.captae.desktop`、开发版的 `app.captae.dev`）。
+- **命令**（`music_cmds.rs`，只在 macOS 编、`generate_handler!` 里带 `#[cfg]` 只在 macOS 注册，登记在 `captae-api` 的 `ELSEWHERE`）：`music_prepare {id, force?}`（本机的封面放行给页面读）、`task_music_add {id, opts}`、
+  `music_reveal {id}`（素材编号，不是 persistent ID）、`music_permission`、`music_open_privacy`、`pick_image_file`（系统的选文件窗口，只列 ffmpeg 读得了的图片格式，选的放行给页面读；回路径或 null）。
+- **实测**（要真的 ShazamKit 和「音乐」，单元测试做不了）：开发版要用团队的 Developer ID 证书签名、开 hardened runtime、带 `app.plist`（本地签名认歌一律 202、Apple 事件也不弹窗），在 macOS 27 虚拟机里走一遍；
+  从外面驱动用调试版的 `<数据目录>/eval.js` 在主窗口里 `invoke` 这几条命令。做法和脚本在维护者本机 `work/apple-music/m2/`。
+
 ## 7. AI 助手（MCP）
 
 预设的 AI 权限（预设上的「AI 助手也能用」）查在 `Core::add` 里：`download` 带 `preset`、`preset_run` 带 `url`，以后别的工具，只要是 AI 助手交来的任务都过这一道；
@@ -1929,8 +1961,8 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
   `task_export_edl`、`library_frames_at` 回的是电脑上的路径，这个入口不给手机；手机导出、取时间轴的小图走 `captae-remote` 里不带路径的写法（`/v1/exports`、`/v1/library/{id}/frame`，第 18 节）。
   改设置、删素材、整理分类、订阅、转换这些手机都不能。
   手机也不能连 `/events`、不能取 `/files`：事件里有完整的设置和电脑上的路径，`captae-remote` 给手机的是筛过的事件、按素材编号取的文件。
-- 桌面端另外 49 条命令不在表里：它们要的是用户面前那台电脑的窗口、访达、剪贴板、浏览器、登录窗口、应用内更新、本机 MCP 配置、主窗口里的原生播放器，在服务器上没有意义。
-  `table.rs` 的 `ELSEWHERE` 逐条记着它们在网页版（第 3 阶段）换成什么。68 + 49 = 117，就是桌面端全部的 Tauri 命令（S3 归类时是 59 + 43 = 102，1.0 加了 `engine_parts`、只在桌面端有的 `open_licenses`，简单剪辑的 5 条（`edl_get`、`edl_set`、`task_export_edl`、`library_keyframes`、`library_frames_at`），和搜画面的 3 条（`library_frames_search`、`frame_index_status`、`frame_index_set`），和只在桌面端有的播放器 5 条 `player_*`：网页版用浏览器的 `<video>`），测试里核对这个数。
+- 桌面端另外 55 条命令不在表里：它们要的是用户面前那台电脑的窗口、访达、剪贴板、浏览器、登录窗口、应用内更新、本机 MCP 配置、主窗口里的原生播放器、Mac 上的「音乐」，在服务器上没有意义。
+  `table.rs` 的 `ELSEWHERE` 逐条记着它们在网页版（第 3 阶段）换成什么。68 + 55 = 123，就是桌面端全部的 Tauri 命令（S3 归类时是 59 + 43 = 102，1.0 加了 `engine_parts`、只在桌面端有的 `open_licenses`，简单剪辑的 5 条（`edl_get`、`edl_set`、`task_export_edl`、`library_keyframes`、`library_frames_at`），和搜画面的 3 条（`library_frames_search`、`frame_index_status`、`frame_index_set`），和只在桌面端有的播放器 5 条 `player_*`：网页版用浏览器的 `<video>`；加入 Apple Music 的 6 条 `music_prepare`、`task_music_add`、`music_reveal`、`music_permission`、`music_open_privacy`、`pick_image_file` 只在 macOS 注册，网页版没有 Apple Music，6.4），测试里核对这个数。
 
 除了「能不能调」，有几条命令按入口多管一层参数（`guard.rs`）：
 
@@ -2162,7 +2194,7 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
 - **直链**：服务器模式和 socks 代理下不交给 aria2c，用自带下载器（`engine/direct.rs`）。文件 8 MB 起、服务器认 Range 时分几路（设置里的「下载加速」，最多 8 路），每一路都过内网检查；不认 Range、不让同时连几路时退回一路。
   对方连上了却不发数据（不回响应头，或者发到一半停住）时等 60 秒（和 aria2c 的 `--timeout` 默认值一样）就断开，算一次网络错误，隔 2 秒从停住的地方接着要；有进展就重新数次数，连着 5 次没进展才报「网络不稳定，连接超时了」。
   （1.0 合并对象存储时加的：之前只有 15 秒的连接超时，碰上这样的服务器任务会一直停在「下载中」。录电台流的那一路没有加，它本来就是一个连接一直开着。）
-- **界面不调桌面端才有的命令**（1.0 第 3 阶段 D）：`captae-api` 的 `ELSEWHERE` 那 49 条在服务器上是 403，网页版的界面一条都不该发出来（`remote_*` 四条是「设置 › 手机」的，归手机配这台服务器那一块）。各处换成了什么：
+- **界面不调桌面端才有的命令**（1.0 第 3 阶段 D）：`captae-api` 的 `ELSEWHERE` 那 55 条在服务器上是 403，网页版的界面一条都不该发出来（`remote_*` 四条是「设置 › 手机」的，归手机配这台服务器那一块）。各处换成了什么：
   粘贴（`read_clipboard`）走浏览器的剪贴板接口，读不了就是空的；「在访达中显示」（`reveal`）是「下载到这台设备」，先 HEAD 一次，文件夹和已经不在的说明下载不了；
   失败时的「换保存位置」（`choose_save_dir`）去「设置 › 保存位置」；预设的「移动到指定文件夹」不给选文件夹（`pick_folder`），新步骤里不出这一项；
   要登录、要验证的任务（`login_open`）去「设置 › 已登录的网站」；换一段声音（`pick_audio_file`）是上传；不问 `agent_info`、`mcp_*`、`app_update_*`、`clip_check`、`site_project_dir`。

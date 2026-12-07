@@ -82,6 +82,11 @@ pub trait MusicHost: Send + Sync + 'static {
     fn reveal(&self, persistent_id: String) -> BoxFuture<'static, Result<()>>;
     /// 打开「系统设置 › 隐私与安全性 › 自动化」
     fn open_privacy(&self) -> Result<()>;
+    /// （M2 加的）在后台打开「音乐」（不抢到前面），等它能接 Apple 事件；打不开只记日志（接下来的 `add` 会报清楚）。
+    /// 加入之前先做：「音乐」没开时查不出权限（一律当「没问过」），任务会错标成「等你在系统窗口里点『好』」
+    fn launch(&self) -> BoxFuture<'static, ()> {
+        Box::pin(async {})
+    }
 }
 
 static HOST: RwLock<Option<Arc<dyn MusicHost>>> = RwLock::new(None);
@@ -117,6 +122,8 @@ pub mod fake {
         pub fail_add: Option<String>,
         /// 加进去以后不说文件在哪
         pub no_location: bool,
+        /// （M2）在后台打开「音乐」几次
+        pub launched: Mutex<usize>,
     }
 
     impl MusicHost for Fake {
@@ -169,6 +176,10 @@ pub mod fake {
         }
         fn open_privacy(&self) -> Result<()> {
             Ok(())
+        }
+        fn launch(&self) -> BoxFuture<'static, ()> {
+            *self.launched.lock().unwrap() += 1;
+            Box::pin(async {})
         }
     }
 }

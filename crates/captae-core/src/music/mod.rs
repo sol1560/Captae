@@ -599,9 +599,19 @@ pub async fn add(core: &Core, host: &Arc<dyn MusicHost>, asset_id: i64, opts: Mu
     k += 1;
     rep.step(k, n, tr!("加进「音乐」"));
     rep.pct(span * (k - 1) as f64);
+    // （M2）先在后台打开「音乐」再查权限（没开时查不出来）。还没问过：系统会弹窗问，任务标上在等用户点，回来清掉
+    host.launch().await;
+    let asking = host.permission().await == Perm::Ask;
+    if asking {
+        rep.wait(Some("perm"));
+    }
     let h = host.clone();
     let out2 = out.clone();
-    let added = tokio::spawn(async move { h.add(out2.clone(), PLAYLIST.to_string(), video).await }).await.map_err(|e| anyhow!("{e}"))?;
+    let added = tokio::spawn(async move { h.add(out2.clone(), PLAYLIST.to_string(), video).await }).await;
+    if asking {
+        rep.wait(None);
+    }
+    let added = added.map_err(|e| anyhow!("{e}"))?;
     let (pid, path, via_folder) = match added {
         Ok(r) => {
             // 「音乐」没说文件在哪：可能就是直接用我们这份，留着（不确定的时候不删）
@@ -623,7 +633,8 @@ pub async fn add(core: &Core, host: &Arc<dyn MusicHost>, asset_id: i64, opts: Mu
             drop(part);
             (None, Some(to), true)
         }
-        Err(e) => return Err(e.context(tr!("没加进「音乐」"))),
+        // （M2）原因要写进这一句：任务的报错只取最外面一层（tasks.rs 的 `e.to_string()`），用 context 包的话「『音乐』那边有窗口在等」这类说明用户看不到
+        Err(e) => return Err(anyhow!(tr!("没加进「音乐」：{err}", err = format!("{e:#}")))),
     };
     let timing = ly.as_ref().map(|l| l.timing).unwrap_or_default();
     let rec = MusicAdded { persistent_id: pid.clone(), at: crate::util::now_ms(), form: form.clone(), title: meta.title.clone(), artist: meta.artist.clone(), album: meta.album.clone(), timing, ttml: ttml.clone(), via_folder };
