@@ -102,6 +102,8 @@ export function keepLines(dur: number, edl: Edl, lines: number[], all: Line[]): 
     if (!lines.includes(c.start)) continue;
     const s = Math.max(0, c.start - edl.pad);
     const e = Math.min(dur, c.end + edl.pad);
+    // 整句都在片子结束以后（字幕比片子长）：留不出东西，不算一段（和核心库 edl.rs 的 keep_lines 一样）
+    if (e <= s + EPS) continue;
     const last = out[out.length - 1];
     if (last && s <= last.end + EPS) last.end = Math.max(last.end, e);
     else out.push({ id: 0, start: s, end: e });
@@ -112,7 +114,10 @@ export function keepLines(dur: number, edl: Edl, lines: number[], all: Line[]): 
 /** 恢复一句：把这一句自己的时间加回去，和挨着的段并起来。都恢复了、又回到整条，算作没标过 */
 export function restoreLine(dur: number, edl: Edl, line: Line): Edl {
   const out: Segment[] = [];
-  for (const s of sorted([...edl.segments, { id: 0, start: Math.max(0, line.start), end: Math.min(dur, line.end) }])) {
+  // 整句都在片子结束以后的加不回东西（同 keepLines）
+  const [ls, le] = [Math.max(0, line.start), Math.min(dur, line.end)];
+  const add: Segment[] = le > ls + EPS ? [{ id: 0, start: ls, end: le }] : [];
+  for (const s of sorted([...edl.segments, ...add])) {
     const last = out[out.length - 1];
     if (last && s.start <= last.end + EPS) last.end = Math.max(last.end, s.end);
     else out.push({ ...s });

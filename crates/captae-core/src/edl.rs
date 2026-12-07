@@ -242,6 +242,11 @@ pub fn keep_lines(dur: f64, edl: &Edl, lines: &[f64], all: &[Line]) -> Edl {
     for c in all.iter().filter(|c| has(lines, c.start)) {
         let s = (c.start - edl.pad).max(0.0);
         let e = (c.end + edl.pad).min(dur);
+        // 整句都在片子结束以后（字幕比片子长：只下了一段的片子配着整条视频的字幕）：留不出东西，不算一段。
+        // 不跳过的话算出来的段起点在终点后面，整个方案存不上（Edl::checked）
+        if e <= s + EPS {
+            continue;
+        }
         match segs.last_mut() {
             Some(last) if s <= last.end + EPS => last.end = last.end.max(e),
             _ => segs.push(Segment { id: 0, start: s, end: e }),
@@ -254,7 +259,11 @@ pub fn keep_lines(dur: f64, edl: &Edl, lines: &[f64], all: &[Line]) -> Edl {
 /// 恢复一句：把这一句自己的时间加回去，和挨着的段并起来。都恢复了、又回到整条，算作没标过
 pub fn restore_line(dur: f64, edl: &Edl, line: Line) -> Edl {
     let mut all = edl.segments.clone();
-    all.push(Segment { id: 0, start: line.start.max(0.0), end: line.end.min(dur) });
+    // 整句都在片子结束以后的加不回东西（同 keep_lines）
+    let (s, e) = (line.start.max(0.0), line.end.min(dur));
+    if e > s + EPS {
+        all.push(Segment { id: 0, start: s, end: e });
+    }
     let mut segs: Vec<Segment> = vec![];
     for s in sorted(&all) {
         match segs.last_mut() {

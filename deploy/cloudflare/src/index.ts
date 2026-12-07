@@ -528,11 +528,27 @@ export class CaptaeContainer extends DurableObject<Env> {
 		if (b.boot !== undefined) await this.ctx.storage.put("boot", b.boot);
 	}
 
+	/** 连着几次没问通「忙不忙」（见 alarm） */
+	private askFails = 0;
+
 	/** 保活：容器里有活在干时每 20 秒问一次，忙就把休眠时间重新设一遍；闲下来就不再定闹钟，让它自己睡 */
 	async alarm(): Promise<void> {
 		const container = this.ctx.container;
 		if (!container?.running) return;
 		const b = await this.ask("/internal/busy");
+		if (b.error) {
+			// 这一次没问通（容器正忙着写库时那个接口会慢，超过 3 秒就算没问通）：不是「闲下来了」。闹钟是有活在干时才定的，
+			// 所以照忙着算、接着保活、下一轮再问；原来这里直接不再定闹钟，页面又没开着的话就没有东西再来问，
+			// 过了休眠时间容器被停掉，下到一半的任务要等主人下次打开页面。连着 5 次都问不通才放手（真卡死了不该一直保着）
+			if (++this.askFails <= 5) {
+				await container.setInactivityTimeout(this.sleepAfterMs());
+				await this.ctx.storage.setAlarm(Date.now() + POLL_MS);
+			} else {
+				console.error("连着几次没问通容器忙不忙，不再保活", b.error);
+			}
+			return;
+		}
+		this.askFails = 0;
 		await this.remember(b);
 		if (b.busy) {
 			await container.setInactivityTimeout(this.sleepAfterMs());
