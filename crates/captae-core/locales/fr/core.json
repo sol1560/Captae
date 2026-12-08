@@ -29,7 +29,6 @@
   "缺少链接": "Lien manquant",
   "只在年龄限制、会员视频、要确认不是机器人时才带上": "Sert uniquement pour les vidéos avec limite d’âge ou réservées aux membres, ou pour confirmer que vous n’êtes pas un robot",
   "哔哩哔哩": "Bilibili",
-  "可以下 1080P 以上和大会员视频": "Permet de télécharger en 1080P et plus, ainsi que les vidéos Premium",
   "受限的帖子要登录才能下": "Connectez-vous pour télécharger les publications restreintes",
   "大部分帖子要登录才能下": "Connectez-vous pour télécharger la plupart des publications",
   "抖音": "Douyin",
@@ -375,5 +374,7 @@
   "用来下微信视频号。元宝账号有被封的先例，建议用不常用的号": "Sert à télécharger depuis WeChat Channels. Des comptes Yuanbao ont déjà été bloqués : utilisez-en un dont vous n’avez pas besoin",
   "这是一个视频，不是频道、播放列表或播客，订阅不了": "C’est une seule vidéo, pas une chaîne, une playlist ni un podcast : impossible de s’y abonner",
   "已经订阅过了": "Vous êtes déjà abonné",
-  "这是一条帖子，不是频道、播放列表或播客，订阅不了": "C’est une seule publication, pas une chaîne, une playlist ni un podcast : impossible de s’y abonner"
+  "这是一条帖子，不是频道、播放列表或播客，订阅不了": "C’est une seule publication, pas une chaîne, une playlist ni un podcast : impossible de s’y abonner",
+  "可以下 1080P 以上和大会员视频，也能稳定订阅频道": "Permet de télécharger en 1080P et plus, les vidéos Premium et de suivre les chaînes abonnées de façon fiable",
+  "{reason}。请在「设置」的「已登录的网站」里登录对应网站，或开启「也读取浏览器里的登录状态」后再试": "{reason}. Connectez-vous à ce site sous « Sites connectés » dans « Réglages », ou activez « Utiliser aussi les connexions du navigateur » et réessayez"
 }

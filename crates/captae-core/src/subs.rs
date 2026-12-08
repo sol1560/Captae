@@ -120,6 +120,18 @@ struct Listing {
     entries: Vec<crate::model::Entry>,
 }
 
+/// 订阅抓取失败的提示：普通 `NeedLogin` 补上一句去「设置」登录或读浏览器（`bilibili_risk` 自己已经写明，不重复加）。
+fn format_fetch_error(f: &crate::errors::Failure) -> String {
+    if f.code == crate::errors::ErrorCode::NeedLogin && f.reason.as_deref() != Some("bilibili_risk") {
+        tr!(
+            "{reason}。请在「设置」的「已登录的网站」里登录对应网站，或开启「也读取浏览器里的登录状态」后再试",
+            reason = f.message
+        )
+    } else {
+        f.message.clone()
+    }
+}
+
 /// 读一个频道、播放列表、播客现在的条目。是单个视频、图集时报错。
 /// 带上登录状态（和下载页粘链接一样）：B 站的空间不带容易被风控，私密的、会员才能看的播放列表也要登录
 async fn fetch(core: &Core, url: &str) -> Result<Listing> {
@@ -129,7 +141,22 @@ async fn fetch(core: &Core, url: &str) -> Result<Listing> {
     let headers = BTreeMap::new();
     let auth = core.auth_for_url(url, &crate::model::AddRequest::default(), true, false).await;
     let pr = ytdlp::ProbeReq { url, headers: &headers, item: None, record_live: false, note: &note, auth: Some(&auth).filter(|a| !a.is_empty()), extra: vec![] };
-    match ytdlp::probe_url(&tools, &core.http(), &pr).await.map_err(|f| anyhow!(f.message.clone()))? {
+    let mut res = ytdlp::probe_url(&tools, &core.http(), &pr).await;
+    // 读浏览器登录状态失败时提示原因；B 站不降级成未登录残缺抓取，其它公开频道可尝试不带浏览器登录再读一次
+    if let (Err(f), Some(b)) = (&res, auth.browser.as_deref()) {
+        if let Some(hint) = crate::login::browser_failure_hint(&format!("{}\n{}", f.raw, f.message), b) {
+            tracing::warn!("订阅 {url} 读浏览器登录状态失败：{hint}");
+            if crate::login::site_key(url).as_deref() == Some("bilibili") {
+                bail!("{hint}");
+            }
+            let fallback = ytdlp::ProbeReq { url, headers: &headers, item: None, record_live: false, note: &note, auth: None, extra: vec![] };
+            res = ytdlp::probe_url(&tools, &core.http(), &fallback).await;
+            if res.is_err() {
+                bail!("{hint}");
+            }
+        }
+    }
+    match res.map_err(|f| anyhow!(format_fetch_error(&f)))? {
         ytdlp::Probed::List { title, entries, id } => {
             tracing::info!("订阅 {url}：读到 {} 条（{:.1} 秒）", entries.len(), started.elapsed().as_secs_f64());
             Ok(Listing { title, id, entries })
@@ -719,5 +746,19 @@ mod tests {
         assert_eq!(fmt_req("1080p").0.as_deref(), Some("1080p"));
         assert!(FMTS.iter().all(|f| check_fmt(f).is_ok()));
         assert!(check_fmt("wav").is_err());
+    }
+
+    #[test]
+    fn fetch_error_formatting() {
+        use crate::errors::{ErrorCode, Failure};
+        let login = Failure::new(ErrorCode::NeedLogin, "这个视频要登录 YouTube 才能看", "");
+        let msg = format_fetch_error(&login);
+        assert!(msg.starts_with("这个视频要登录 YouTube 才能看") && msg.contains("设置") && msg.contains("也读取浏览器里的登录状态"), "{msg}");
+
+        let risk = Failure::new(ErrorCode::NeedLogin, "哔哩哔哩限制了未登录访问", "").with_reason("bilibili_risk");
+        assert_eq!(format_fetch_error(&risk), "哔哩哔哩限制了未登录访问");
+
+        let net = Failure::new(ErrorCode::Network, "连接超时", "");
+        assert_eq!(format_fetch_error(&net), "连接超时");
     }
 }

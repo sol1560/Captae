@@ -19,8 +19,9 @@ import { errText, invoke, openUrl } from "@/lib/bridge";
 import { siteLabel } from "@/lib/detect";
 import { bare, whenLabel } from "@/lib/format";
 import { notify } from "@/lib/notify";
-import { onEvent } from "@/lib/store";
+import { onEvent, useApp } from "@/lib/store";
 import { go } from "@/lib/route";
+import type { LoginSite } from "@/lib/types";
 import { Collapse, Icon, SiteIcon, Thumb } from "@/parts";
 import { copyWithToast } from "@/shell/actions";
 import { Topbar } from "@/shell/Topbar";
@@ -67,6 +68,17 @@ function dayOf(ms: number) {
   return ms >= d0.getTime() ? t("今天") : ms >= d0.getTime() - 864e5 ? t("昨天") : t("更早");
 }
 
+function isBilibiliUrl(raw: string): boolean {
+  const s = raw.trim();
+  if (!s) return false;
+  try {
+    const h = new URL(s.includes("://") ? s : `https://${s}`).hostname.replace(/^www\./, "").toLowerCase();
+    return h === "bilibili.com" || h.endsWith(".bilibili.com") || h === "b23.tv";
+  } catch {
+    return false;
+  }
+}
+
 export function Subscriptions() {
   const [v, setV] = useState<View | null>(null);
   const [tab, setTab] = useState<"new" | "all">("new");
@@ -74,7 +86,16 @@ export function Subscriptions() {
   const [open, setOpen] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
   const [checking, setChecking] = useState(false);
+  const [biliIn, setBiliIn] = useState(false);
+  const browserCookies = useApp((st) => st.settings?.cookiesFromBrowser ?? "");
+  const needBiliLogin = !biliIn && !browserCookies;
   const addRef = useRef<HTMLButtonElement>(null);
+
+  const loadBili = () => {
+    invoke<LoginSite[]>("login_sites")
+      .then((rows) => setBiliIn(rows.some((r) => r.site === "bilibili" && r.state === "in")))
+      .catch(() => undefined);
+  };
 
   const apply = (x: View) => {
     setV(x);
@@ -87,9 +108,20 @@ export function Subscriptions() {
       .catch((e) => (notify(fail, errText(e)), null));
   useEffect(() => {
     void call("subs_list");
+    loadBili();
     // 后台查出新的、订阅来的任务下完了 / 没下成 / 被取消了：重新拿一次
-    return onEvent("subs", () => void call("subs_list"));
+    const offSubs = onEvent("subs", () => void call("subs_list"));
+    const offLogin = onEvent("login", (ev) => {
+      if (ev.state !== "open") loadBili();
+    });
+    return () => {
+      offSubs();
+      offLogin();
+    };
   }, []);
+  useEffect(() => {
+    if (adding) loadBili();
+  }, [adding]);
   /** 「现在查一遍」：查全部可能要几分钟，按钮一直转着；查完说一句（有新的另有提示条） */
   const checkAll = () => {
     if (checking) return;
@@ -208,6 +240,7 @@ export function Subscriptions() {
               <SubRow
                 key={s.id}
                 s={s}
+                needBiliLogin={needBiliLogin}
                 open={open === s.id}
                 only={only === s.id}
                 onToggle={() => setOpen((o) => (o === s.id ? null : s.id))}
@@ -225,6 +258,7 @@ export function Subscriptions() {
       )}
       <AddPopover
         open={adding}
+        needBiliLogin={needBiliLogin}
         anchor={addRef}
         onClose={() => setAdding(false)}
         onAdd={(url, mode) =>
@@ -318,7 +352,7 @@ function Item({ it, s, act }: { it: SubItem; s: Sub; act: (a: "download" | "skip
 }
 
 /** 右边的一个订阅：点开是它的设置 */
-function SubRow({ s, open, only, onToggle, onOnly, onUpdate, onRemove }: { s: Sub; open: boolean; only: boolean; onToggle: () => void; onOnly: () => void; onUpdate: (p: Partial<Pick<Sub, "mode" | "fmt">>) => void; onRemove: () => void }) {
+function SubRow({ s, needBiliLogin, open, only, onToggle, onOnly, onUpdate, onRemove }: { s: Sub; needBiliLogin: boolean; open: boolean; only: boolean; onToggle: () => void; onOnly: () => void; onUpdate: (p: Partial<Pick<Sub, "mode" | "fmt">>) => void; onRemove: () => void }) {
   return (
     <li className="sb-sub" data-open={open || undefined} data-only={only || undefined}>
       <button className="sb-sub-h" aria-expanded={open} onClick={onToggle}>
@@ -343,6 +377,11 @@ function SubRow({ s, open, only, onToggle, onOnly, onUpdate, onRemove }: { s: Su
       <Collapse open={open}>
         <div className="sb-sub-set">
           {s.error && <p className="sb-err">{s.error}</p>}
+          {!s.error && s.plat === "bilibili" && needBiliLogin && (
+            <p className="sb-hint">
+              {t("哔哩哔哩频道未登录时可能只读到部分视频或触发风控。请在「设置」的「已登录的网站」里登录哔哩哔哩，或开启「也读取浏览器里的登录状态」")}
+            </p>
+          )}
           <SegmentedControl
             aria-label={t("有新的时")}
             size="sm"
@@ -380,7 +419,7 @@ function SubRow({ s, open, only, onToggle, onOnly, onUpdate, onRemove }: { s: Su
 }
 
 /** 「订阅一个频道…」：填链接，选有新的时只提醒还是自动下载。频道、播放列表、播客 RSS 都认；第一次查到的那些算看过，之后出的才算新的 */
-function AddPopover({ open, anchor, onClose, onAdd }: { open: boolean; anchor: React.RefObject<HTMLElement | null>; onClose: () => void; onAdd: (url: string, mode: "notify" | "auto") => Promise<boolean> }) {
+function AddPopover({ open, needBiliLogin, anchor, onClose, onAdd }: { open: boolean; needBiliLogin: boolean; anchor: React.RefObject<HTMLElement | null>; onClose: () => void; onAdd: (url: string, mode: "notify" | "auto") => Promise<boolean> }) {
   const [url, setUrl] = useState("");
   const [mode, setMode] = useState<"notify" | "auto">("notify");
   // 读频道要好几秒：这期间按钮转着、不能再点（双击不会订两次）；订上了清空，没订上留着改
@@ -398,6 +437,11 @@ function AddPopover({ open, anchor, onClose, onAdd }: { open: boolean; anchor: R
         }}
       >
         <TextField size="sm" label={t("链接")} placeholder={t("频道、播放列表或播客 RSS 的链接")} value={url} onChange={(e) => setUrl(e.target.value)} spellCheck={false} autoComplete="off" />
+        {needBiliLogin && isBilibiliUrl(url) && (
+          <p className="sb-hint">
+            {t("订阅哔哩哔哩频道需要先登录。请在「设置」的「已登录的网站」里登录哔哩哔哩，或开启「也读取浏览器里的登录状态」")}
+          </p>
+        )}
         <SegmentedControl
           aria-label={t("有新的时")}
           size="sm"

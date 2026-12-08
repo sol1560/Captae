@@ -45,5 +45,7 @@
     "one": "{n} Abo konnte nicht geprüft werden",
     "other": "{n} Abos konnten nicht geprüft werden"
   },
-  "订阅§订阅页「订阅一个频道…」弹层里的提交按钮，动词": "Abonnieren"
+  "订阅§订阅页「订阅一个频道…」弹层里的提交按钮，动词": "Abonnieren",
+  "订阅哔哩哔哩频道需要先登录。请在「设置」的「已登录的网站」里登录哔哩哔哩，或开启「也读取浏览器里的登录状态」": "Zum Abonnieren von Bilibili-Kanälen musst du dich zuerst anmelden. Melde dich unter „Angemeldete Websites“ in „Einstellungen“ bei Bilibili an oder aktiviere „Auch Anmeldungen aus dem Browser verwenden“",
+  "哔哩哔哩频道未登录时可能只读到部分视频或触发风控。请在「设置」的「已登录的网站」里登录哔哩哔哩，或开启「也读取浏览器里的登录状态」": "Ohne Anmeldung laden Bilibili-Kanäle möglicherweise nur einen Teil der Videos oder lösen Sperren aus. Melde dich unter „Angemeldete Websites“ in „Einstellungen“ bei Bilibili an oder aktiviere „Auch Anmeldungen aus dem Browser verwenden“"
 }
