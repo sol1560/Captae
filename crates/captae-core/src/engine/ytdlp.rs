@@ -224,6 +224,8 @@ pub struct ProbeReq<'a> {
     pub headers: &'a BTreeMap<String, String>,
     /// 多视频帖子里的第几个（`--playlist-items`）
     pub item: Option<u32>,
+    /// 播放列表最多列多少条（None 用默认 `MAX_ENTRIES`；频道/播客订阅只查最新一页，避免翻几十页触发风控）
+    pub max_entries: Option<u32>,
     /// 正在直播也照样读（从现在开始录）
     pub record_live: bool,
     /// 自动重试时写一句给人看的说明（任务日志）
@@ -356,7 +358,7 @@ pub(crate) fn youtube_flaky(f: &Failure) -> bool {
     ["this video is not available", "requested format is not available", "no video formats found", "page needs to be reloaded", "video unavailable"].iter().any(|k| r.contains(k))
 }
 
-async fn run_probe(tools: &Toolbox, url: &str, headers: &BTreeMap<String, String>, item: Option<u32>, extra: &[String], auth: Option<&Auth>) -> std::result::Result<Value, Failure> {
+async fn run_probe(tools: &Toolbox, url: &str, headers: &BTreeMap<String, String>, item: Option<u32>, max_entries: Option<u32>, extra: &[String], auth: Option<&Auth>) -> std::result::Result<Value, Failure> {
     // 登录状态：临时 cookies 文件只给这一次的 yt-dlp 用，这个函数返回（或者被取消）时 `_cookies` 被丢掉，文件就删了
     let (auth_args, _cookies) = match auth {
         Some(a) => a.ytdlp().map_err(|e| errors::from_anyhow(&e, url))?,
@@ -372,9 +374,12 @@ async fn run_probe(tools: &Toolbox, url: &str, headers: &BTreeMap<String, String
         Some(n) => {
             c.arg("--playlist-items").arg(n.to_string());
         }
-        // 播放列表只列条目（标题、时长、缩略图），不逐个解析，快很多
+        // 播放列表只列条目（标题、时长、缩略图），不逐个解析，快很多；
+        // 加 --abort-on-error：run_probe 只要 yt-dlp 退出码非 0 就会整体报错，不加时 yt-dlp 默认 ignoreerrors=only_download，
+        // B 站分页撞 412 后 PagedList 会对整页 30 条逐一重复请求，拖满 120 秒超时
         None => {
-            c.args(["--flat-playlist", "--playlist-end"]).arg(MAX_ENTRIES.to_string());
+            let limit = max_entries.unwrap_or(MAX_ENTRIES);
+            c.args(["--flat-playlist", "--abort-on-error", "--playlist-end"]).arg(limit.to_string());
         }
     }
     for (k, v) in headers {
@@ -470,7 +475,7 @@ fn probe_cache_key(tools: &Toolbox, r: &ProbeReq<'_>) -> Option<String> {
         return None;
     }
     let headers = serde_json::to_string(r.headers).unwrap_or_default();
-    Some(format!("{}\n{:?}\n{}\n{headers}", crate::detect::canonical(r.url), r.item, r.record_live))
+    Some(format!("{}\n{:?}\n{:?}\n{}\n{headers}", crate::detect::canonical(r.url), r.item, r.max_entries, r.record_live))
 }
 
 fn probe_cached(key: &str) -> Option<Probed> {
@@ -539,7 +544,7 @@ async fn probe_url_uncached(tools: &Toolbox, http: &reqwest::Client, r: &ProbeRe
     let mut channel: Option<String> = None;
     let mut public = None;
     loop {
-        let res = run_probe(tools, &url, r.headers, r.item, &extra, r.auth).await;
+        let res = run_probe(tools, &url, r.headers, r.item, r.max_entries, &extra, r.auth).await;
         // 用的是自动更新的新版：出错时可能当场体检并退回上一个版本，退回了就用旧版再试一次。
         // 「下载引擎跟不上网站」以前算 unknown，体检照旧把它算作引擎出错（新版把某个提取器改坏了也是这样报）
         let outcome = res.as_ref().map(|_| ()).map_err(|f| if errors::is_engine_lag(f) { ErrorCode::Unknown } else { f.code });
@@ -1617,7 +1622,7 @@ mod tests {
         let auth = Auth { cookies: vec![ck], user_agent: Some(crate::login::safari_ua_for("27.2")), impersonate: Some("safari:macos".into()), browser: None, from: "测试".into(), dir: auth_dir.clone() };
         let headers = BTreeMap::new();
         let note = |_: String| {};
-        let pr = ProbeReq { url: "https://www.bilibili.com/video/BV121yjzQEWf", headers: &headers, item: None, record_live: false, note: &note, auth: Some(&auth), extra: vec![] };
+        let pr = ProbeReq { url: "https://www.bilibili.com/video/BV121yjzQEWf", headers: &headers, item: None, max_entries: None, record_live: false, note: &note, auth: Some(&auth), extra: vec![] };
         let f = probe_url(&tools, &reqwest::Client::new(), &pr).await.unwrap_err();
         assert!(!f.raw.contains("sess-secret-1") && !f.message.contains("sess-secret-1"), "{f:?}");
         assert!(f.raw.contains("SESSDATA=***"), "{}", f.raw);
@@ -1880,5 +1885,45 @@ mod tests {
         let a = download_args(&r, Path::new("/o"), Path::new("/o/.captae-tmp/x"), None, None, false, Shape::default(), true);
         assert!(a.windows(2).any(|w| w[0] == "--audio-format" && w[1] == "mp3"));
         assert!(a.contains(&"-x".to_string()));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn probe_flat_playlist_limit_and_abort() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("args.txt");
+        let fake = dir.path().join("yt-dlp");
+        let list_json = r#"{"_type":"playlist","id":"946974","title":"Ch","entries":[{"_type":"url","id":"BV1a","title":"A","url":"https://www.bilibili.com/video/BV1a"},{"_type":"url","id":"BV1b","title":"B","url":"https://www.bilibili.com/video/BV1b"}]}"#;
+        let item_json = r#"{"id":"v2","title":"single","duration":10.0,"extractor_key":"Test","formats":[{"format_id":"18","url":"https://example.com/v.mp4","ext":"mp4"}]}"#;
+        let script = format!(
+            "#!/bin/sh\necho \"$*\" > '{l}'\nfor a in \"$@\"; do if [ \"$a\" = \"--playlist-items\" ]; then echo '{item}'; exit 0; fi; done\necho '{list}'\n",
+            l = log.display(),
+            item = item_json,
+            list = list_json
+        );
+        crate::tools::testkit::write_script(&fake, &script);
+        let s = crate::config::Settings { ytdlp_path: fake.display().to_string(), proxy_mode: "none".into(), ..Default::default() };
+        let tools = Toolbox::from_settings(&s, None, None);
+        let headers = BTreeMap::new();
+        let note = |_: String| {};
+        let http = reqwest::Client::new();
+
+        // 默认上限 MAX_ENTRIES (500) + --flat-playlist + --abort-on-error
+        let pr = ProbeReq { url: "https://space.bilibili.com/946974", headers: &headers, item: None, max_entries: None, record_live: false, note: &note, auth: None, extra: vec![] };
+        assert!(matches!(probe_url(&tools, &http, &pr).await.unwrap(), Probed::List { .. }));
+        let got = std::fs::read_to_string(&log).unwrap();
+        assert!(got.contains("--flat-playlist") && got.contains("--abort-on-error") && got.contains("--playlist-end 500"), "{got}");
+
+        // 指定 max_entries: Some(30)
+        let pr = ProbeReq { url: "https://space.bilibili.com/946974", headers: &headers, item: None, max_entries: Some(30), record_live: false, note: &note, auth: None, extra: vec![] };
+        assert!(matches!(probe_url(&tools, &http, &pr).await.unwrap(), Probed::List { .. }));
+        let got = std::fs::read_to_string(&log).unwrap();
+        assert!(got.contains("--flat-playlist") && got.contains("--abort-on-error") && got.contains("--playlist-end 30"), "{got}");
+
+        // 指定 item: Some(2) 不走 --playlist-end / --flat-playlist
+        let pr = ProbeReq { url: "https://example.com/p", headers: &headers, item: Some(2), max_entries: None, record_live: false, note: &note, auth: None, extra: vec![] };
+        assert!(matches!(probe_url(&tools, &http, &pr).await.unwrap(), Probed::Video { .. }));
+        let got = std::fs::read_to_string(&log).unwrap();
+        assert!(got.contains("--playlist-items 2") && !got.contains("--playlist-end"), "{got}");
     }
 }

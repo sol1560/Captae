@@ -1067,7 +1067,7 @@ impl Core {
                     let note = move |s: String| {
                         nh.update(|j| j.warn(s));
                     };
-                    let pr = ytdlp::ProbeReq { url: &job.url, headers: &req.headers, item: req.playlist_item, record_live: req.record_live, note: &note, auth: Some(&ctx.auth).filter(|a| !a.is_empty()), extra: vec![] };
+                    let pr = ytdlp::ProbeReq { url: &job.url, headers: &req.headers, item: req.playlist_item, max_entries: None, record_live: req.record_live, note: &note, auth: Some(&ctx.auth).filter(|a| !a.is_empty()), extra: vec![] };
                     let mut res = ytdlp::probe_url(&ctx.tools, &ctx.http, &pr).await;
                     // YouTube 要登录 / 要验证（年龄限制、会员、确认不是机器人）：有现成的登录状态就当场带上再读一次，不用用户再点
                     if let Err(f) = &res {
@@ -1079,7 +1079,7 @@ impl Core {
                                 h.update(|j| j.warn(tr!("{reason}，带上登录状态再读一次", reason = msg)));
                                 self.note_auth(&h, &a, &job);
                                 ctx.auth = a;
-                                let pr = ytdlp::ProbeReq { url: &job.url, headers: &req.headers, item: req.playlist_item, record_live: req.record_live, note: &note, auth: Some(&ctx.auth), extra: vec![] };
+                                let pr = ytdlp::ProbeReq { url: &job.url, headers: &req.headers, item: req.playlist_item, max_entries: None, record_live: req.record_live, note: &note, auth: Some(&ctx.auth), extra: vec![] };
                                 res = ytdlp::probe_url(&ctx.tools, &ctx.http, &pr).await;
                             }
                         }
@@ -1090,7 +1090,7 @@ impl Core {
                         if let Some(hint) = login::browser_failure_hint(&format!("{}\n{}", f.raw, f.message), &b) {
                             h.update(|j| j.warn(tr!("{reason}。这次先不带它的登录状态再读一次", reason = hint)));
                             ctx.auth = login::Auth::default();
-                            let pr = ytdlp::ProbeReq { url: &job.url, headers: &req.headers, item: req.playlist_item, record_live: req.record_live, note: &note, auth: None, extra: vec![] };
+                            let pr = ytdlp::ProbeReq { url: &job.url, headers: &req.headers, item: req.playlist_item, max_entries: None, record_live: req.record_live, note: &note, auth: None, extra: vec![] };
                             res = ytdlp::probe_url(&ctx.tools, &ctx.http, &pr).await;
                         }
                     }
@@ -1376,7 +1376,7 @@ impl Core {
                     let note = move |s: String| {
                         nh.update(|j| j.warn(s));
                     };
-                    let pr = ytdlp::ProbeReq { url: &job.url, headers: &req.headers, item: req.playlist_item, record_live: false, note: &note, auth: None, extra: vec![] };
+                    let pr = ytdlp::ProbeReq { url: &job.url, headers: &req.headers, item: req.playlist_item, max_entries: None, record_live: false, note: &note, auth: None, extra: vec![] };
                     if let ytdlp::Probed::Video { info, mut raw, .. } = ytdlp::probe_url(&ctx.tools, &ctx.http, &pr).await? {
                         ytdlp::prepare_info(&mut raw);
                         tokio::fs::write(&info_json, serde_json::to_vec(&raw).unwrap_or_default()).await?;
@@ -1394,7 +1394,7 @@ impl Core {
                         let note = move |s: String| {
                             nh.update(|j| j.warn(s));
                         };
-                        let pr = ytdlp::ProbeReq { url: &job.url, headers: &req.headers, item: req.playlist_item, record_live: req.record_live, note: &note, auth: Some(&ctx.auth).filter(|a| !a.is_empty()), extra: ytdlp::alt_clients() };
+                        let pr = ytdlp::ProbeReq { url: &job.url, headers: &req.headers, item: req.playlist_item, max_entries: None, record_live: req.record_live, note: &note, auth: Some(&ctx.auth).filter(|a| !a.is_empty()), extra: ytdlp::alt_clients() };
                         let ytdlp::Probed::Video { info, mut raw, extra, .. } = ytdlp::probe_url(&ctx.tools, &ctx.http, &pr).await? else {
                             return Err(e);
                         };
@@ -1491,7 +1491,7 @@ impl Core {
                 let note = move |s: String| {
                     nh.update(|j| j.warn(s));
                 };
-                let pr = ytdlp::ProbeReq { url: &snap.url, headers: &snap.req.headers, item: None, record_live: false, note: &note, auth: Some(&ctx.auth).filter(|a| !a.is_empty()), extra: vec![] };
+                let pr = ytdlp::ProbeReq { url: &snap.url, headers: &snap.req.headers, item: None, max_entries: None, record_live: false, note: &note, auth: Some(&ctx.auth).filter(|a| !a.is_empty()), extra: vec![] };
                 match ytdlp::probe_url(&ctx.tools, &ctx.http, &pr).await? {
                     ytdlp::Probed::Gallery(g) => g,
                     _ => bail!(tr!("这条帖子现在读出来不是图集了，重新粘一次链接试试")),
@@ -1589,7 +1589,7 @@ impl Core {
                 let note = move |s: String| {
                     nh.update(|j| j.warn(s));
                 };
-                let pr = ytdlp::ProbeReq { url: &snap.url, headers: &snap.req.headers, item: None, record_live: false, note: &note, auth: Some(&ctx.auth).filter(|a| !a.is_empty()), extra: vec![] };
+                let pr = ytdlp::ProbeReq { url: &snap.url, headers: &snap.req.headers, item: None, max_entries: None, record_live: false, note: &note, auth: Some(&ctx.auth).filter(|a| !a.is_empty()), extra: vec![] };
                 let v = match ytdlp::probe_url(&ctx.tools, &ctx.http, &pr).await? {
                     ytdlp::Probed::Channels(v) => v,
                     _ => bail!(tr!("元宝的解析方式变了，暂时下不了微信视频号")),
