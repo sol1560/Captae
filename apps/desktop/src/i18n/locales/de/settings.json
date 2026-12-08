@@ -26,7 +26,6 @@
   "更改": "Ändern",
   "先在「系统设置 › 隐私与安全性 › 完全磁盘访问权限」里打开 Captae": "Aktiviere Captae zuerst unter „Systemeinstellungen › Datenschutz & Sicherheit › Festplattenvollzugriff“",
   "直接读，不用授权": "Direkter Zugriff, keine Berechtigung nötig",
-  "第一次读会弹出钥匙串授权，点「始终允许」": "Beim ersten Zugriff fragt der Schlüsselbund nach. Klicke auf „Immer erlauben“",
   "Windows 上读不了：它给登录信息加了只有它自己能解开的加密。建议改读 Firefox": "Unter Windows nicht lesbar: Der Browser verschlüsselt Anmeldungen so, dass nur er selbst sie entschlüsseln kann. Nimm stattdessen Firefox",
   "读的时候要先关掉这个浏览器，它开着时不让别的程序读": "Schließe diesen Browser zuerst: Solange er geöffnet ist, lässt er andere Programme seine Anmeldungen nicht lesen",
   "要用系统的密钥环（GNOME Keyring / KWallet）解密，密钥环锁着时会请你解锁": "Wird mit dem Schlüsselbund des Systems (GNOME Keyring / KWallet) entschlüsselt. Ist er gesperrt, wirst du gebeten, ihn zu entsperren",
@@ -49,7 +48,6 @@
   "网址，比如 https://www.example.com": "Adresse, z. B. https://www.example.com",
   "这不像一个网址": "Das sieht nicht nach einer Webadresse aus",
   "也读取浏览器里的登录状态": "Auch Anmeldungen aus dem Browser verwenden",
-  "在 Captae 里没登录的网站，用浏览器里的登录状态下载。读 Chrome 会弹出钥匙串授权，读 Safari 要在系统设置里给「完全磁盘访问权限」。YouTube 也只在需要时才带": "Für Websites, bei denen du nicht in Captae angemeldet bist, wird die Anmeldung aus deinem Browser verwendet. Bei Chrome fragt der Schlüsselbund nach, Safari braucht „Festplattenvollzugriff“ in den Systemeinstellungen. Bei YouTube wird sie trotzdem nur bei Bedarf verwendet",
   "在 Captae 里没登录的网站，用浏览器里的登录状态下载。Windows 上的 Chrome、Edge 读不了（加了只有它们自己能解开的加密），建议读 Firefox。YouTube 也只在需要时才带": "Für Websites, bei denen du nicht in Captae angemeldet bist, wird die Anmeldung aus deinem Browser verwendet. Unter Windows lassen sich Chrome und Edge nicht lesen (sie verschlüsseln Anmeldungen so, dass nur sie selbst sie entschlüsseln können), daher wird Firefox empfohlen. Bei YouTube wird sie trotzdem nur bei Bedarf verwendet",
   "在 Captae 里没登录的网站，用浏览器里的登录状态下载。读 Chrome 这类浏览器要用系统的密钥环（GNOME Keyring / KWallet）。YouTube 也只在需要时才带": "Für Websites, bei denen du nicht in Captae angemeldet bist, wird die Anmeldung aus deinem Browser verwendet. Chrome und ähnliche Browser werden mit dem Schlüsselbund des Systems (GNOME Keyring / KWallet) entschlüsselt. Bei YouTube wird sie trotzdem nur bei Bedarf verwendet",
   "从哪个浏览器读": "Browser für Anmeldungen",
@@ -165,5 +163,7 @@
   "收起说明": "Hinweise ausblenden",
   "{version} 有什么新内容": "Neu in {version}",
   "用显卡加速转换": "Grafikkarte zum Umwandeln verwenden",
-  "转换格式、把字幕嵌进画面时用显卡编码，快很多，文件稍大；显卡编不了时自动换回普通编码": "Beim Umwandeln und Einbrennen von Untertiteln wird die Grafikkarte verwendet: viel schneller, etwas größere Dateien. Klappt das nicht, wechselt Captae zur normalen Kodierung"
+  "转换格式、把字幕嵌进画面时用显卡编码，快很多，文件稍大；显卡编不了时自动换回普通编码": "Beim Umwandeln und Einbrennen von Untertiteln wird die Grafikkarte verwendet: viel schneller, etwas größere Dateien. Klappt das nicht, wechselt Captae zur normalen Kodierung",
+  "先在「系统设置 › 隐私与安全性 › 完全磁盘访问权限」里打开 Captae 后重启；第一次读若弹出钥匙串授权，点「始终允许」": "Aktiviere zuerst Captae unter „Systemeinstellungen › Datenschutz & Sicherheit › Festplattenvollzugriff“ und starte neu; erscheint beim ersten Zugriff eine Schlüsselbund-Abfrage, klicke auf „Immer erlauben“",
+  "在 Captae 里没登录的网站，用浏览器里的登录状态下载。需在系统设置里给 Captae「完全磁盘访问权限」，第一次读可能弹一次钥匙串授权。YouTube 也只在需要时才带": "Für Websites, bei denen du in Captae nicht angemeldet bist, wird die Anmeldung aus deinem Browser verwendet. Aktiviere „Festplattenvollzugriff“ für Captae in den Systemeinstellungen; beim ersten Zugriff kann eine Schlüsselbund-Abfrage erscheinen. Bei YouTube wird sie weiterhin nur bei Bedarf verwendet"
 }

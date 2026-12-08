@@ -74,16 +74,16 @@ async fn phone_reads_once_desktop_unchanged() {
     let note = |_: String| {};
     let headers = BTreeMap::new();
     for _ in 0..2 {
-        let r = ProbeReq { url: "https://www.youtube.com/watch?v=probeOnce001", headers: &headers, item: None, record_live: false, note: &note, auth: Some(&auth), extra: vec![] };
+        let r = ProbeReq { url: "https://www.youtube.com/watch?v=probeOnce001", headers: &headers, item: None, max_entries: None, record_live: false, note: &note, auth: Some(&auth), extra: vec![] };
         probe_url(&core.toolbox(), &core.http(), &r).await.unwrap();
     }
     assert_eq!(count(&calls).0, 3, "带登录状态的每次都去读");
     // 额外参数（YouTube 换客户端重读）也不用缓存
-    let r = ProbeReq { url: "https://www.youtube.com/watch?v=probeOnce001", headers: &headers, item: None, record_live: false, note: &note, auth: None, extra: vec!["--extractor-args".into(), "youtube:player_client=tv".into()] };
+    let r = ProbeReq { url: "https://www.youtube.com/watch?v=probeOnce001", headers: &headers, item: None, max_entries: None, record_live: false, note: &note, auth: None, extra: vec!["--extractor-args".into(), "youtube:player_client=tv".into()] };
     probe_url(&core.toolbox(), &core.http(), &r).await.unwrap();
     assert_eq!(count(&calls).0, 4);
     // 同一条链接选了别的条目（多视频帖子）是另一份
-    let r = ProbeReq { url: "https://www.youtube.com/watch?v=probeOnce001", headers: &headers, item: Some(2), record_live: false, note: &note, auth: None, extra: vec![] };
+    let r = ProbeReq { url: "https://www.youtube.com/watch?v=probeOnce001", headers: &headers, item: Some(2), max_entries: None, record_live: false, note: &note, auth: None, extra: vec![] };
     probe_url(&core.toolbox(), &core.http(), &r).await.unwrap();
     assert_eq!(count(&calls).0, 5);
 

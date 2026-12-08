@@ -151,7 +151,7 @@ async fn page(tools: &Toolbox, http: &reqwest::Client, url: &str, headers: &BTre
 async fn ytdlp(tools: &Toolbox, http: &reqwest::Client, url: &str, headers: &BTreeMap<String, String>, auth: &Auth) -> Result<ProbeInfo> {
     use crate::engine::ytdlp::{probe_url, ProbeReq, Probed};
     let note = |s: String| tracing::info!("读取 {url}：{s}");
-    let r = ProbeReq { url, headers, item: None, record_live: false, note: &note, auth: (!auth.is_empty()).then_some(auth), extra: vec![] };
+    let r = ProbeReq { url, headers, item: None, max_entries: None, record_live: false, note: &note, auth: (!auth.is_empty()).then_some(auth), extra: vec![] };
     Ok(match probe_url(tools, http, &r).await? {
         Probed::Video { raw, playlist, .. } => ProbeInfo { playlist, ..from_ytdlp(&raw) },
         Probed::List { title, entries, id } => ProbeInfo { kind: "page".into(), id, title, thumbnail: entries.iter().find_map(|e| e.thumb.clone()), choose: true, entries, ..Default::default() },

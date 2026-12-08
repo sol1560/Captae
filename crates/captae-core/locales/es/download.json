@@ -428,5 +428,7 @@
   "{title} · 实况": "{title} · Live Photo",
   "用你登录的腾讯元宝解析到了视频（{spec}）": "Se obtuvo el vídeo ({spec}) con tu sesión de Tencent Yuanbao",
   "用你登录的腾讯元宝解析到了视频": "Se obtuvo el vídeo con tu sesión de Tencent Yuanbao",
-  "保存位置里已经有这个文件（之前下过），没有重新下载，直接用它": "Este archivo ya está en la carpeta de destino (se descargó antes), así que no se volvió a descargar"
+  "保存位置里已经有这个文件（之前下过），没有重新下载，直接用它": "Este archivo ya está en la carpeta de destino (se descargó antes), así que no se volvió a descargar",
+  "读不了 {browser} 里的登录状态：macOS 阻止了 Captae 访问它的数据。请在「系统设置 › 隐私与安全性 › 完全磁盘访问权限」里打开 Captae 后重启，或在「设置」里登录这个网站": "No se pudo leer la sesión de {browser}: macOS bloqueó el acceso de Captae a sus datos. Activa Captae en “Ajustes del Sistema › Privacidad y seguridad › Acceso total al disco” y reinicia Captae, o inicia sesión en este sitio en “Ajustes”",
+  "哔哩哔哩限制了未登录访问，请在「设置」的「已登录的网站」里登录哔哩哔哩，或开启「也读取浏览器里的登录状态」后再试": "Bilibili restringe el acceso sin iniciar sesión. Inicia sesión en Bilibili en “Sitios con sesión iniciada” en “Ajustes”, o activa “Usar también las sesiones del navegador” e inténtalo de nuevo"
 }

@@ -26,7 +26,6 @@
   "更改": "Modifier",
   "先在「系统设置 › 隐私与安全性 › 完全磁盘访问权限」里打开 Captae": "Activez d’abord Captae dans « Réglages Système › Confidentialité et sécurité › Accès complet au disque »",
   "直接读，不用授权": "Lecture directe, sans autorisation",
-  "第一次读会弹出钥匙串授权，点「始终允许」": "La première lecture affiche une demande du trousseau : cliquez sur « Toujours autoriser »",
   "Windows 上读不了：它给登录信息加了只有它自己能解开的加密。建议改读 Firefox": "Illisible sous Windows : ce navigateur chiffre les connexions pour être le seul à pouvoir les déchiffrer. Utilisez plutôt Firefox",
   "读的时候要先关掉这个浏览器，它开着时不让别的程序读": "Fermez d’abord ce navigateur : il empêche les autres applications de lire ses connexions tant qu’il est ouvert",
   "要用系统的密钥环（GNOME Keyring / KWallet）解密，密钥环锁着时会请你解锁": "Déchiffrement avec le trousseau de clés du système (GNOME Keyring / KWallet). S’il est verrouillé, il vous sera demandé de le déverrouiller",
@@ -49,7 +48,6 @@
   "网址，比如 https://www.example.com": "Adresse, par ex. https://www.example.com",
   "这不像一个网址": "Ceci ne ressemble pas à une adresse web",
   "也读取浏览器里的登录状态": "Utiliser aussi les connexions du navigateur",
-  "在 Captae 里没登录的网站，用浏览器里的登录状态下载。读 Chrome 会弹出钥匙串授权，读 Safari 要在系统设置里给「完全磁盘访问权限」。YouTube 也只在需要时才带": "Pour les sites auxquels vous n’êtes pas connecté dans Captae, la connexion du navigateur est utilisée. Avec Chrome, une demande du trousseau s’affiche ; Safari nécessite « Accès complet au disque » dans Réglages Système. Pour YouTube, elle n’est utilisée qu’en cas de besoin",
   "在 Captae 里没登录的网站，用浏览器里的登录状态下载。Windows 上的 Chrome、Edge 读不了（加了只有它们自己能解开的加密），建议读 Firefox。YouTube 也只在需要时才带": "Pour les sites auxquels vous n’êtes pas connecté dans Captae, la connexion du navigateur est utilisée. Sous Windows, Chrome et Edge sont illisibles (ils chiffrent les connexions pour être les seuls à pouvoir les déchiffrer) ; Firefox est donc recommandé. Pour YouTube, elle n’est utilisée qu’en cas de besoin",
   "在 Captae 里没登录的网站，用浏览器里的登录状态下载。读 Chrome 这类浏览器要用系统的密钥环（GNOME Keyring / KWallet）。YouTube 也只在需要时才带": "Pour les sites auxquels vous n’êtes pas connecté dans Captae, la connexion du navigateur est utilisée. Pour Chrome et les navigateurs similaires, le déchiffrement passe par le trousseau de clés du système (GNOME Keyring / KWallet). Pour YouTube, elle n’est utilisée qu’en cas de besoin",
   "从哪个浏览器读": "Navigateur à utiliser",
@@ -165,5 +163,7 @@
   "收起说明": "Masquer les notes",
   "{version} 有什么新内容": "Nouveautés de {version}",
   "用显卡加速转换": "Utiliser la carte graphique pour convertir",
-  "转换格式、把字幕嵌进画面时用显卡编码，快很多，文件稍大；显卡编不了时自动换回普通编码": "La conversion et l’incrustation des sous-titres utilisent la carte graphique : bien plus rapide, fichiers un peu plus lourds. Si elle n’y arrive pas, Captae revient à l’encodage normal"
+  "转换格式、把字幕嵌进画面时用显卡编码，快很多，文件稍大；显卡编不了时自动换回普通编码": "La conversion et l’incrustation des sous-titres utilisent la carte graphique : bien plus rapide, fichiers un peu plus lourds. Si elle n’y arrive pas, Captae revient à l’encodage normal",
+  "先在「系统设置 › 隐私与安全性 › 完全磁盘访问权限」里打开 Captae 后重启；第一次读若弹出钥匙串授权，点「始终允许」": "Activez d'abord Captae dans « Réglages Système › Confidentialité et sécurité › Accès complet au disque » et redémarrez ; si une demande du trousseau apparaît à la première lecture, cliquez sur « Toujours autoriser »",
+  "在 Captae 里没登录的网站，用浏览器里的登录状态下载。需在系统设置里给 Captae「完全磁盘访问权限」，第一次读可能弹一次钥匙串授权。YouTube 也只在需要时才带": "Pour les sites auxquels vous n’êtes pas connecté dans Captae, la connexion du navigateur est utilisée. Activez « Accès complet au disque » pour Captae dans Réglages Système ; une demande du trousseau peut apparaître à la première lecture. Pour YouTube, elle n’est utilisée qu’en cas de besoin"
 }

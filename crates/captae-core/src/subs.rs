@@ -1,7 +1,7 @@
 //! 订阅（2026-11-30，第 8 批，参考 sdown）：关注 YouTube、哔哩哔哩的频道和播放列表、播客的 RSS，Captae 开着时每 6 小时查一次有没有新的。
 //!
 //! - 两张表在素材库同一个 SQLite 里（library.rs 的 SCHEMA）：`subs`（订阅）、`sub_items`（订阅里出过的条目，`UNIQUE(sub_id, item_key)`）。
-//! - 读列表用现成的 `ytdlp::probe_url`（`--flat-playlist`，最多 MAX_ENTRIES 条；YouTube 频道主页会自己转去「视频」标签）。
+//! - 读列表用现成的 `ytdlp::probe_url`（`--flat-playlist`，频道和播客只查最新 30 条、播放列表最多 MAX_ENTRIES 条；YouTube 频道主页会自己转去「视频」标签）。
 //!   播客的 RSS 也交给 yt-dlp（它的通用提取器把每一集的 enclosure 当成列表里的一条），不另加 XML 的依赖。
 //! - 条目的时间：`--flat-playlist` 不给发布时间，用 Captae 第一次看到它的时间。
 //! - 第一次订阅时已经有的都记成 `old`（看过了，不出现在列表里），以后查到的才是 `new`。
@@ -120,6 +120,26 @@ struct Listing {
     entries: Vec<crate::model::Entry>,
 }
 
+/// 频道、播客订阅每次只拉最新的这么多条（最新内容排在最前；B 站空间每页 30 条，只拉 1 页就能避免高频翻页触发 412 风控）
+const SUB_RECENT_ENTRIES: u32 = 30;
+
+/// 订阅抓取的条目上限：频道和播客最新在前，只拉最近一页；播放列表/合集可能正序追加在末尾，保持默认上限（MAX_ENTRIES）
+fn fetch_limit(url: &str) -> Option<u32> {
+    matches!(list_kind(url), "channel" | "podcast").then_some(SUB_RECENT_ENTRIES)
+}
+
+/// 订阅抓取失败的提示：普通 `NeedLogin` 补上一句去「设置」登录或读浏览器（`bilibili_risk` 自己已经写明，不重复加）。
+fn format_fetch_error(f: &crate::errors::Failure) -> String {
+    if f.code == crate::errors::ErrorCode::NeedLogin && f.reason.as_deref() != Some("bilibili_risk") {
+        tr!(
+            "{reason}。请在「设置」的「已登录的网站」里登录对应网站，或开启「也读取浏览器里的登录状态」后再试",
+            reason = f.message
+        )
+    } else {
+        f.message.clone()
+    }
+}
+
 /// 读一个频道、播放列表、播客现在的条目。是单个视频、图集时报错。
 /// 带上登录状态（和下载页粘链接一样）：B 站的空间不带容易被风控，私密的、会员才能看的播放列表也要登录
 async fn fetch(core: &Core, url: &str) -> Result<Listing> {
@@ -127,9 +147,25 @@ async fn fetch(core: &Core, url: &str) -> Result<Listing> {
     let started = std::time::Instant::now();
     let note = |s: String| tracing::info!("订阅 {url}：{s}");
     let headers = BTreeMap::new();
+    let max_entries = fetch_limit(url);
     let auth = core.auth_for_url(url, &crate::model::AddRequest::default(), true, false).await;
-    let pr = ytdlp::ProbeReq { url, headers: &headers, item: None, record_live: false, note: &note, auth: Some(&auth).filter(|a| !a.is_empty()), extra: vec![] };
-    match ytdlp::probe_url(&tools, &core.http(), &pr).await.map_err(|f| anyhow!(f.message.clone()))? {
+    let pr = ytdlp::ProbeReq { url, headers: &headers, item: None, max_entries, record_live: false, note: &note, auth: Some(&auth).filter(|a| !a.is_empty()), extra: vec![] };
+    let mut res = ytdlp::probe_url(&tools, &core.http(), &pr).await;
+    // 读浏览器登录状态失败时提示原因；B 站不降级成未登录残缺抓取，其它公开频道可尝试不带浏览器登录再读一次
+    if let (Err(f), Some(b)) = (&res, auth.browser.as_deref()) {
+        if let Some(hint) = crate::login::browser_failure_hint(&format!("{}\n{}", f.raw, f.message), b) {
+            tracing::warn!("订阅 {url} 读浏览器登录状态失败：{hint}");
+            if crate::login::site_key(url).as_deref() == Some("bilibili") {
+                bail!("{hint}");
+            }
+            let fallback = ytdlp::ProbeReq { url, headers: &headers, item: None, max_entries, record_live: false, note: &note, auth: None, extra: vec![] };
+            res = ytdlp::probe_url(&tools, &core.http(), &fallback).await;
+            if res.is_err() {
+                bail!("{hint}");
+            }
+        }
+    }
+    match res.map_err(|f| anyhow!(format_fetch_error(&f)))? {
         ytdlp::Probed::List { title, entries, id } => {
             tracing::info!("订阅 {url}：读到 {} 条（{:.1} 秒）", entries.len(), started.elapsed().as_secs_f64());
             Ok(Listing { title, id, entries })
@@ -719,5 +755,50 @@ mod tests {
         assert_eq!(fmt_req("1080p").0.as_deref(), Some("1080p"));
         assert!(FMTS.iter().all(|f| check_fmt(f).is_ok()));
         assert!(check_fmt("wav").is_err());
+    }
+
+    #[test]
+    fn fetch_error_formatting() {
+        use crate::errors::{ErrorCode, Failure};
+        let login = Failure::new(ErrorCode::NeedLogin, "这个视频要登录 YouTube 才能看", "");
+        let msg = format_fetch_error(&login);
+        assert!(msg.starts_with("这个视频要登录 YouTube 才能看") && msg.contains("设置") && msg.contains("也读取浏览器里的登录状态"), "{msg}");
+
+        let risk = Failure::new(ErrorCode::NeedLogin, "哔哩哔哩限制了未登录访问", "").with_reason("bilibili_risk");
+        assert_eq!(format_fetch_error(&risk), "哔哩哔哩限制了未登录访问");
+
+        let net = Failure::new(ErrorCode::Network, "连接超时", "");
+        assert_eq!(format_fetch_error(&net), "连接超时");
+    }
+
+    #[test]
+    fn fetch_limit_matches_list_kind() {
+        assert_eq!(fetch_limit("https://space.bilibili.com/946974"), Some(SUB_RECENT_ENTRIES));
+        assert_eq!(fetch_limit("https://space.bilibili.com/946974/video"), Some(SUB_RECENT_ENTRIES));
+        assert_eq!(fetch_limit("https://www.youtube.com/@BlenderStudio"), Some(SUB_RECENT_ENTRIES));
+        assert_eq!(fetch_limit("https://feeds.example.com/podcast.xml"), Some(SUB_RECENT_ENTRIES));
+        assert_eq!(fetch_limit("https://space.bilibili.com/2142762/lists/3662502?type=season"), None);
+        assert_eq!(fetch_limit("https://space.bilibili.com/2142762/channel/collectiondetail?sid=57445"), None);
+        assert_eq!(fetch_limit("https://space.bilibili.com/84912/favlist?fid=1103407912"), None);
+        assert_eq!(fetch_limit("https://www.youtube.com/playlist?list=PL123"), None);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn add_bilibili_space_limits_entries_and_aborts_on_error() {
+        let (d, core) = core().await;
+        let fake = d.path().join("yt-dlp");
+        let log = d.path().join("args.txt");
+        let json = r#"{"_type":"playlist","id":"946974","title":"测试 UP 主","entries":[{"_type":"url","id":"BV1a","title":"视频1","url":"https://www.bilibili.com/video/BV1a"},{"_type":"url","id":"BV1b","title":"视频2","url":"https://www.bilibili.com/video/BV1b"}]}"#;
+        let script = format!("#!/bin/sh\necho \"$*\" > '{l}'\necho '{j}'\n", l = log.display(), j = json);
+        crate::tools::testkit::write_script(&fake, &script);
+        core.patch_settings(&json!({"ytdlpPath": fake.display().to_string(), "proxyMode": "none", "autoUpdate": false, "cookiesFromBrowser": ""})).unwrap();
+
+        let id = add(&core, "https://space.bilibili.com/946974", "notify", "best").await.unwrap();
+        let got = std::fs::read_to_string(&log).unwrap();
+        assert!(got.contains("--flat-playlist") && got.contains("--abort-on-error") && got.contains("--playlist-end 30"), "{got}");
+        let v = view(&core).unwrap();
+        assert_eq!(v["subs"][0]["id"], id);
+        assert_eq!(v["subs"][0]["title"], "测试 UP 主");
     }
 }

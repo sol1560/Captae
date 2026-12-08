@@ -26,7 +26,6 @@
   "更改": "Cambiar",
   "先在「系统设置 › 隐私与安全性 › 完全磁盘访问权限」里打开 Captae": "Primero activa Captae en “Ajustes del Sistema › Privacidad y seguridad › Acceso total al disco”",
   "直接读，不用授权": "Lectura directa, sin permisos",
-  "第一次读会弹出钥匙串授权，点「始终允许」": "La primera vez aparece un aviso del Llavero: haz clic en “Permitir siempre”",
   "Windows 上读不了：它给登录信息加了只有它自己能解开的加密。建议改读 Firefox": "No se puede leer en Windows: cifra las sesiones para que solo él pueda descifrarlas. Usa Firefox en su lugar",
   "读的时候要先关掉这个浏览器，它开着时不让别的程序读": "Cierra primero este navegador: mientras está abierto, no deja que otros programas lean sus sesiones",
   "要用系统的密钥环（GNOME Keyring / KWallet）解密，密钥环锁着时会请你解锁": "Se descifra con el llavero del sistema (GNOME Keyring / KWallet). Si el llavero está bloqueado, se te pedirá que lo desbloquees",
@@ -49,7 +48,6 @@
   "网址，比如 https://www.example.com": "Dirección, p. ej., https://www.example.com",
   "这不像一个网址": "Esto no parece una dirección web",
   "也读取浏览器里的登录状态": "Usar también las sesiones del navegador",
-  "在 Captae 里没登录的网站，用浏览器里的登录状态下载。读 Chrome 会弹出钥匙串授权，读 Safari 要在系统设置里给「完全磁盘访问权限」。YouTube 也只在需要时才带": "Para los sitios en los que no iniciaste sesión en Captae, descarga con la sesión del navegador. Chrome muestra un aviso del Llavero; Safari necesita “Acceso total al disco” en Ajustes del Sistema. En YouTube solo se usa cuando hace falta",
   "在 Captae 里没登录的网站，用浏览器里的登录状态下载。Windows 上的 Chrome、Edge 读不了（加了只有它们自己能解开的加密），建议读 Firefox。YouTube 也只在需要时才带": "Para los sitios en los que no iniciaste sesión en Captae, descarga con la sesión del navegador. En Windows, Chrome y Edge no se pueden leer (cifran las sesiones para que solo ellos puedan descifrarlas), así que se recomienda Firefox. En YouTube solo se usa cuando hace falta",
   "在 Captae 里没登录的网站，用浏览器里的登录状态下载。读 Chrome 这类浏览器要用系统的密钥环（GNOME Keyring / KWallet）。YouTube 也只在需要时才带": "Para los sitios en los que no iniciaste sesión en Captae, descarga con la sesión del navegador. Chrome y navegadores similares se descifran con el llavero del sistema (GNOME Keyring / KWallet). En YouTube solo se usa cuando hace falta",
   "从哪个浏览器读": "Navegador del que leer",
@@ -165,5 +163,7 @@
   "收起说明": "Ocultar notas",
   "{version} 有什么新内容": "Novedades de {version}",
   "用显卡加速转换": "Usar la tarjeta gráfica para convertir",
-  "转换格式、把字幕嵌进画面时用显卡编码，快很多，文件稍大；显卡编不了时自动换回普通编码": "Al convertir e incrustar subtítulos se usa la tarjeta gráfica: mucho más rápido, con archivos algo más grandes. Si no puede, Captae vuelve a la codificación normal"
+  "转换格式、把字幕嵌进画面时用显卡编码，快很多，文件稍大；显卡编不了时自动换回普通编码": "Al convertir e incrustar subtítulos se usa la tarjeta gráfica: mucho más rápido, con archivos algo más grandes. Si no puede, Captae vuelve a la codificación normal",
+  "先在「系统设置 › 隐私与安全性 › 完全磁盘访问权限」里打开 Captae 后重启；第一次读若弹出钥匙串授权，点「始终允许」": "Primero activa Captae en “Ajustes del Sistema › Privacidad y seguridad › Acceso total al disco” y reinicia; si la primera vez aparece un aviso del Llavero, haz clic en “Permitir siempre”",
+  "在 Captae 里没登录的网站，用浏览器里的登录状态下载。需在系统设置里给 Captae「完全磁盘访问权限」，第一次读可能弹一次钥匙串授权。YouTube 也只在需要时才带": "Para los sitios en los que no iniciaste sesión en Captae, descarga con la sesión del navegador. Activa “Acceso total al disco” para Captae en Ajustes del Sistema; la primera vez puede aparecer un aviso del Llavero. En YouTube solo se usa cuando hace falta"
 }

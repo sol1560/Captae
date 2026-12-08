@@ -45,5 +45,7 @@
     "one": "Impossible de vérifier {n} abonnement",
     "other": "Impossible de vérifier {n} abonnements"
   },
-  "订阅§订阅页「订阅一个频道…」弹层里的提交按钮，动词": "S’abonner"
+  "订阅§订阅页「订阅一个频道…」弹层里的提交按钮，动词": "S’abonner",
+  "订阅哔哩哔哩频道需要先登录。请在「设置」的「已登录的网站」里登录哔哩哔哩，或开启「也读取浏览器里的登录状态」": "L’abonnement aux chaînes Bilibili nécessite de vous connecter d’abord. Connectez-vous à Bilibili sous « Sites connectés » dans « Réglages », ou activez « Utiliser aussi les connexions du navigateur »",
+  "哔哩哔哩频道未登录时可能只读到部分视频或触发风控。请在「设置」的「已登录的网站」里登录哔哩哔哩，或开启「也读取浏览器里的登录状态」": "Sans connexion, les chaînes Bilibili peuvent ne charger qu’une partie des vidéos ou déclencher des blocages. Connectez-vous à Bilibili sous « Sites connectés » dans « Réglages », ou activez « Utiliser aussi les connexions du navigateur »"
 }

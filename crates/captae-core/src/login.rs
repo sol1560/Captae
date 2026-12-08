@@ -64,7 +64,7 @@ pub static SITES: &[Site] = &[
         domains: &["bilibili.com", "b23.tv"],
         login_cookies: &["SESSDATA"],
         login_url: "https://passport.bilibili.com/login",
-        gain: crate::tr_key!("可以下 1080P 以上和大会员视频"),
+        gain: crate::tr_key!("可以下 1080P 以上和大会员视频，也能稳定订阅频道"),
         featured: true,
         logout_also: &[],
     },
@@ -566,11 +566,30 @@ pub fn browser_name(id: &str) -> String {
     BROWSERS.iter().find(|(b, _)| *b == id).map(|(_, n)| n.to_string()).unwrap_or_else(|| crate::tr!("浏览器"))
 }
 
-/// yt-dlp 读浏览器的登录状态失败了：给人看的一句话（不认识的报错返回 None，照常分类）。
-/// 原文是 yt-dlp cookies.py 里的报错，读浏览器失败会让整个读取 / 下载失败，所以要说清楚是哪一步、怎么办
-pub fn browser_failure_hint(text: &str, browser: &str) -> Option<String> {
+/// 从 yt-dlp 报错 `could not find ... cookies database in "<dir>"` 里取出目录路径（保留原始大小写）。
+fn cookies_db_dir(text: &str) -> Option<&str> {
+    const MARK: &str = "cookies database in \"";
+    let lower = text.to_ascii_lowercase();
+    let start = lower.find(MARK)? + MARK.len();
+    let rest = text.get(start..)?;
+    let end = rest.find('"')?;
+    let dir = rest[..end].trim();
+    (!dir.is_empty()).then_some(dir)
+}
+
+fn dir_permission_denied(dir: &str) -> bool {
+    std::fs::read_dir(dir).is_err_and(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
+}
+
+fn browser_failure_hint_with(text: &str, browser: &str, macos: bool, dir_denied: impl FnOnce(&str) -> bool) -> Option<String> {
     let l = text.to_ascii_lowercase();
     let name = browser_name(browser);
+    let mac_denied = || {
+        crate::tr!(
+            "读不了 {browser} 里的登录状态：macOS 阻止了 Captae 访问它的数据。请在「系统设置 › 隐私与安全性 › 完全磁盘访问权限」里打开 Captae 后重启，或在「设置」里登录这个网站",
+            browser = name
+        )
+    };
     if l.contains("failed to decrypt with dpapi") || l.contains("cannot decrypt v20") || l.contains("app-bound") {
         // Windows：Chrome 127 起的 app-bound 加密
         Some(crate::tr!("读不了 {browser} 里的登录状态：{browser} 在 Windows 上给登录信息加了只有它自己能解开的加密。请在设置里改读 Firefox，或者在 Captae 里登录这个网站", browser = name))
@@ -580,11 +599,24 @@ pub fn browser_failure_hint(text: &str, browser: &str) -> Option<String> {
     } else if l.contains("failed to read from keyring") || l.contains("secretstorage not available") || l.contains("kwallet-query") || l.contains("failed to read networkwallet") {
         // Linux：GNOME Keyring / KWallet 里取不到解密用的密钥
         Some(crate::tr!("读不了 {browser} 里的登录状态：系统的密钥环（GNOME Keyring / KWallet）里取不到解密用的密钥。确认密钥环已经解锁，或者在 Captae 里登录这个网站", browser = name))
+    } else if macos && (l.contains("operation not permitted") || l.contains("permission denied")) && (l.contains("cookies") || browser == "safari") {
+        // macOS：Safari 的 Cookies.binarycookies 等无完全磁盘访问权限时直接报 Operation not permitted
+        Some(mac_denied())
     } else if l.contains("could not find") && l.contains("cookies database") {
-        Some(crate::tr!("没找到 {browser} 的登录信息：{browser} 没装，或者装在了 yt-dlp 找不到的地方（Flatpak、Snap 版）", browser = name))
+        if macos && (browser == "safari" || cookies_db_dir(text).is_some_and(dir_denied)) {
+            Some(mac_denied())
+        } else {
+            Some(crate::tr!("没找到 {browser} 的登录信息：{browser} 没装，或者装在了 yt-dlp 找不到的地方（Flatpak、Snap 版）", browser = name))
+        }
     } else {
         None
     }
+}
+
+/// yt-dlp 读浏览器的登录状态失败了：给人看的一句话（不认识的报错返回 None，照常分类）。
+/// 原文是 yt-dlp cookies.py 里的报错，读浏览器失败会让整个读取 / 下载失败，所以要说清楚是哪一步、怎么办
+pub fn browser_failure_hint(text: &str, browser: &str) -> Option<String> {
+    browser_failure_hint_with(text, browser, cfg!(target_os = "macos"), dir_permission_denied)
 }
 
 /// 这次下载用哪一份登录状态。
@@ -1278,6 +1310,21 @@ mod tests {
         assert!(browser_failure_hint("WARNING: failed to read from keyring", "chrome").is_some());
         assert!(browser_failure_hint("ERROR: could not find firefox cookies database in \"/home/a/.mozilla/firefox\"", "firefox").is_some());
         assert_eq!(browser_failure_hint("ERROR: [youtube] x: Sign in to confirm your age", "chrome"), None);
+
+        let edge_err = "ERROR: could not find edge cookies database in \"/Users/a/Library/Application Support/Microsoft Edge\"";
+        assert_eq!(cookies_db_dir(edge_err), Some("/Users/a/Library/Application Support/Microsoft Edge"));
+        let denied = browser_failure_hint_with(edge_err, "edge", true, |d| {
+            assert_eq!(d, "/Users/a/Library/Application Support/Microsoft Edge");
+            true
+        })
+        .unwrap();
+        assert!(denied.contains("Edge") && denied.contains("完全磁盘访问权限"), "{denied}");
+        let not_found = browser_failure_hint_with(edge_err, "edge", true, |_| false).unwrap();
+        assert!(not_found.contains("没找到") && not_found.contains("Edge"), "{not_found}");
+        let safari_missing = browser_failure_hint_with("ERROR: could not find safari cookies database", "safari", true, |_| false).unwrap();
+        assert!(safari_missing.contains("Safari") && safari_missing.contains("完全磁盘访问权限"), "{safari_missing}");
+        let safari_perm = browser_failure_hint_with("PermissionError: [Errno 1] Operation not permitted: '/Users/a/Library/Cookies/Cookies.binarycookies'", "safari", true, |_| false).unwrap();
+        assert!(safari_perm.contains("Safari") && safari_perm.contains("完全磁盘访问权限"), "{safari_perm}");
     }
 
     /// 日志、错误原文里没有 cookie 的值

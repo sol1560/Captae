@@ -26,7 +26,6 @@
   "更改": "Change",
   "先在「系统设置 › 隐私与安全性 › 完全磁盘访问权限」里打开 Captae": "First turn on Captae in “System Settings › Privacy & Security › Full Disk Access”",
   "直接读，不用授权": "Reads directly, no permission needed",
-  "第一次读会弹出钥匙串授权，点「始终允许」": "The first read shows a Keychain prompt: click “Always Allow”",
   "Windows 上读不了：它给登录信息加了只有它自己能解开的加密。建议改读 Firefox": "Can't be read on Windows: it encrypts sign-ins so only it can decrypt them. Read Firefox instead",
   "读的时候要先关掉这个浏览器，它开着时不让别的程序读": "Close this browser first: it doesn't let other apps read its sign-ins while it's open",
   "要用系统的密钥环（GNOME Keyring / KWallet）解密，密钥环锁着时会请你解锁": "Decrypted with your system keyring (GNOME Keyring / KWallet). If the keyring is locked, you'll be asked to unlock it",
@@ -49,7 +48,6 @@
   "网址，比如 https://www.example.com": "Address, e.g. https://www.example.com",
   "这不像一个网址": "This doesn't look like a web address",
   "也读取浏览器里的登录状态": "Also use sign-ins from your browser",
-  "在 Captae 里没登录的网站，用浏览器里的登录状态下载。读 Chrome 会弹出钥匙串授权，读 Safari 要在系统设置里给「完全磁盘访问权限」。YouTube 也只在需要时才带": "For sites you haven't signed in to in Captae, download with your browser's sign-in. Chrome shows a Keychain prompt; Safari needs “Full Disk Access” in System Settings. For YouTube, it's still only used when needed",
   "在 Captae 里没登录的网站，用浏览器里的登录状态下载。Windows 上的 Chrome、Edge 读不了（加了只有它们自己能解开的加密），建议读 Firefox。YouTube 也只在需要时才带": "For sites you haven't signed in to in Captae, download with your browser's sign-in. On Windows, Chrome and Edge can't be read (they encrypt sign-ins so only they can decrypt them), so Firefox is recommended. For YouTube, it's still only used when needed",
   "在 Captae 里没登录的网站，用浏览器里的登录状态下载。读 Chrome 这类浏览器要用系统的密钥环（GNOME Keyring / KWallet）。YouTube 也只在需要时才带": "For sites you haven't signed in to in Captae, download with your browser's sign-in. Chrome and similar browsers are decrypted with your system keyring (GNOME Keyring / KWallet). For YouTube, it's still only used when needed",
   "从哪个浏览器读": "Browser to read from",
@@ -165,5 +163,7 @@
   "收起说明": "Hide notes",
   "{version} 有什么新内容": "What's new in {version}",
   "用显卡加速转换": "Use the graphics card to convert",
-  "转换格式、把字幕嵌进画面时用显卡编码，快很多，文件稍大；显卡编不了时自动换回普通编码": "Converting and burning in subtitles use the graphics card: much faster, with slightly larger files. If it can't, Captae switches back to regular encoding"
+  "转换格式、把字幕嵌进画面时用显卡编码，快很多，文件稍大；显卡编不了时自动换回普通编码": "Converting and burning in subtitles use the graphics card: much faster, with slightly larger files. If it can't, Captae switches back to regular encoding",
+  "先在「系统设置 › 隐私与安全性 › 完全磁盘访问权限」里打开 Captae 后重启；第一次读若弹出钥匙串授权，点「始终允许」": "First turn on Captae in “System Settings › Privacy & Security › Full Disk Access” and restart; if a Keychain prompt appears on the first read, click “Always Allow”",
+  "在 Captae 里没登录的网站，用浏览器里的登录状态下载。需在系统设置里给 Captae「完全磁盘访问权限」，第一次读可能弹一次钥匙串授权。YouTube 也只在需要时才带": "For sites you haven't signed in to in Captae, download with your browser's sign-in. Turn on “Full Disk Access” for Captae in System Settings; the first read may show a Keychain prompt. For YouTube, it's still only used when needed"
 }

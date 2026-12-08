@@ -428,5 +428,7 @@
   "{title} · 实况": "{title} · Live Photo",
   "用你登录的腾讯元宝解析到了视频（{spec}）": "Read the video ({spec}) through your Tencent Yuanbao sign-in",
   "用你登录的腾讯元宝解析到了视频": "Read the video through your Tencent Yuanbao sign-in",
-  "保存位置里已经有这个文件（之前下过），没有重新下载，直接用它": "This file is already in the save folder from an earlier download, so it wasn't downloaded again"
+  "保存位置里已经有这个文件（之前下过），没有重新下载，直接用它": "This file is already in the save folder from an earlier download, so it wasn't downloaded again",
+  "读不了 {browser} 里的登录状态：macOS 阻止了 Captae 访问它的数据。请在「系统设置 › 隐私与安全性 › 完全磁盘访问权限」里打开 Captae 后重启，或在「设置」里登录这个网站": "Couldn't read sign-ins from {browser}: macOS blocked Captae from accessing its data. Turn on Captae in “System Settings › Privacy & Security › Full Disk Access” and restart Captae, or sign in to this site in “Settings”",
+  "哔哩哔哩限制了未登录访问，请在「设置」的「已登录的网站」里登录哔哩哔哩，或开启「也读取浏览器里的登录状态」后再试": "Bilibili limits access when you're not signed in. Sign in to Bilibili under “Signed-in sites” in “Settings”, or turn on “Also use sign-ins from your browser” and try again"
 }

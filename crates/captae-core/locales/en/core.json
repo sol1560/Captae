@@ -29,7 +29,6 @@
   "缺少链接": "The link is missing",
   "只在年龄限制、会员视频、要确认不是机器人时才带上": "Used only for age-restricted and members-only videos, or when asked to confirm you're not a bot",
   "哔哩哔哩": "Bilibili",
-  "可以下 1080P 以上和大会员视频": "Download 1080P and above, and Premium videos",
   "受限的帖子要登录才能下": "Sign in to download restricted posts",
   "大部分帖子要登录才能下": "Sign in to download most posts",
   "抖音": "Douyin",
@@ -375,5 +374,7 @@
   "用来下微信视频号。元宝账号有被封的先例，建议用不常用的号": "Used to download from WeChat Channels. Yuanbao accounts have been banned before, so use one you don't rely on",
   "这是一个视频，不是频道、播放列表或播客，订阅不了": "This is a single video, not a channel, playlist or podcast, so it can't be subscribed to",
   "已经订阅过了": "Already subscribed",
-  "这是一条帖子，不是频道、播放列表或播客，订阅不了": "This is a single post, not a channel, playlist or podcast, so it can't be subscribed to"
+  "这是一条帖子，不是频道、播放列表或播客，订阅不了": "This is a single post, not a channel, playlist or podcast, so it can't be subscribed to",
+  "可以下 1080P 以上和大会员视频，也能稳定订阅频道": "Download 1080P and above, Premium videos, and reliably check subscribed channels",
+  "{reason}。请在「设置」的「已登录的网站」里登录对应网站，或开启「也读取浏览器里的登录状态」后再试": "{reason}. Sign in to this site under “Signed-in sites” in “Settings”, or turn on “Also use sign-ins from your browser” and try again"
 }

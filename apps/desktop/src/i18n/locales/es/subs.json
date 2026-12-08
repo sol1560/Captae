@@ -45,5 +45,7 @@
     "one": "No se pudo comprobar {n} suscripción",
     "other": "No se pudieron comprobar {n} suscripciones"
   },
-  "订阅§订阅页「订阅一个频道…」弹层里的提交按钮，动词": "Suscribirse"
+  "订阅§订阅页「订阅一个频道…」弹层里的提交按钮，动词": "Suscribirse",
+  "订阅哔哩哔哩频道需要先登录。请在「设置」的「已登录的网站」里登录哔哩哔哩，或开启「也读取浏览器里的登录状态」": "Suscribirse a canales de Bilibili requiere iniciar sesión primero. Inicia sesión en Bilibili en “Sitios con sesión iniciada” en “Ajustes”, o activa “Usar también las sesiones del navegador”",
+  "哔哩哔哩频道未登录时可能只读到部分视频或触发风控。请在「设置」的「已登录的网站」里登录哔哩哔哩，或开启「也读取浏览器里的登录状态」": "Sin iniciar sesión, los canales de Bilibili pueden cargar solo parte de los vídeos o activar bloqueos. Inicia sesión en Bilibili en “Sitios con sesión iniciada” en “Ajustes”, o activa “Usar también las sesiones del navegador”"
 }

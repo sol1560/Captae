@@ -278,13 +278,13 @@ function browserHint(b: string): string {
   if (SEALED(b)) return t("Windows 上读不了：它给登录信息加了只有它自己能解开的加密。建议改读 Firefox");
   if (platform === "win") return t("读的时候要先关掉这个浏览器，它开着时不让别的程序读");
   if (platform === "linux") return t("要用系统的密钥环（GNOME Keyring / KWallet）解密，密钥环锁着时会请你解锁");
-  return t("第一次读会弹出钥匙串授权，点「始终允许」");
+  return t("先在「系统设置 › 隐私与安全性 › 完全磁盘访问权限」里打开 Captae 后重启；第一次读若弹出钥匙串授权，点「始终允许」");
 }
 
 /** 开关下面那句说明：各系统读浏览器登录状态时要注意的不一样 */
 const COOKIES_NOTE =
   platform === "mac"
-    ? N_("在 Captae 里没登录的网站，用浏览器里的登录状态下载。读 Chrome 会弹出钥匙串授权，读 Safari 要在系统设置里给「完全磁盘访问权限」。YouTube 也只在需要时才带")
+    ? N_("在 Captae 里没登录的网站，用浏览器里的登录状态下载。需在系统设置里给 Captae「完全磁盘访问权限」，第一次读可能弹一次钥匙串授权。YouTube 也只在需要时才带")
     : platform === "win"
       ? N_("在 Captae 里没登录的网站，用浏览器里的登录状态下载。Windows 上的 Chrome、Edge 读不了（加了只有它们自己能解开的加密），建议读 Firefox。YouTube 也只在需要时才带")
       : N_("在 Captae 里没登录的网站，用浏览器里的登录状态下载。读 Chrome 这类浏览器要用系统的密钥环（GNOME Keyring / KWallet）。YouTube 也只在需要时才带");

@@ -1028,6 +1028,14 @@ fn classify_detail(text: &str, url: &str) -> Detail {
         return plain(Geo);
     }
     // 6. 要登录：年龄、私密、会员、密码、401
+    // B 站个人空间 / 列表未登录时常触发风控（-352 / 412 / -401）：登录哔哩哔哩账号可解
+    if site_name(url) == Some("哔哩哔哩") && has(&e, &["rejected by server (352)", "blocked by server (412)", "blocked by server (401)"]) {
+        return Detail::says(
+            NeedLogin,
+            tr!("哔哩哔哩限制了未登录访问，请在「设置」的「已登录的网站」里登录哔哩哔哩，或开启「也读取浏览器里的登录状态」后再试"),
+        )
+        .reason("bilibili_risk");
+    }
     if has(
         &e,
         &[
@@ -1470,6 +1478,17 @@ mod tests {
         let bili = "ERROR: [BiliBili] BV1GJ411x7h7: This video is only available for registered users with the appropriate subscription. Use --cookies-from-browser or --cookies for the authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp  for how to manually pass cookies";
         let f = classify(bili, "https://www.bilibili.com/video/BV1GJ411x7h7");
         assert_eq!((f.code, f.message.as_str()), (ErrorCode::NeedLogin, "这个视频要登录哔哩哔哩才能看"));
+        for raw in [
+            "ERROR: Request is rejected by server (352)",
+            "ERROR: Request is blocked by server (412), please wait and try later.",
+            "ERROR: Request is blocked by server (401), please wait and try later.",
+        ] {
+            let f = classify(raw, "https://space.bilibili.com/324486985");
+            assert_eq!(f.code, ErrorCode::NeedLogin, "{raw}");
+            assert_eq!(f.reason.as_deref(), Some("bilibili_risk"), "{raw}");
+            assert!(f.message.contains("哔哩哔哩") && f.message.contains("设置") && f.message.contains("也读取浏览器里的登录状态"), "{}", f.message);
+        }
+        assert_ne!(classify("ERROR: Request is rejected by server (352)", "https://example.com/v/1").reason.as_deref(), Some("bilibili_risk"));
         assert_eq!(classify("ERROR: [Douyin] 1: Login required", "https://www.douyin.com/video/1").message, "这个视频要登录抖音才能看");
         let vimeo_pw = "ERROR: [vimeo] 123456: This video is protected by a password, use the --video-password option";
         assert_eq!(classify(vimeo_pw, "https://vimeo.com/123456").message, "这个视频设置了密码");

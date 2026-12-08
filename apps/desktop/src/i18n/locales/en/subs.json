@@ -45,5 +45,7 @@
     "one": "{n} subscription couldn't be checked",
     "other": "{n} subscriptions couldn't be checked"
   },
-  "订阅§订阅页「订阅一个频道…」弹层里的提交按钮，动词": "Subscribe"
+  "订阅§订阅页「订阅一个频道…」弹层里的提交按钮，动词": "Subscribe",
+  "订阅哔哩哔哩频道需要先登录。请在「设置」的「已登录的网站」里登录哔哩哔哩，或开启「也读取浏览器里的登录状态」": "Subscribing to Bilibili channels requires signing in first. Sign in to Bilibili under “Signed-in sites” in “Settings”, or turn on “Also use sign-ins from your browser”",
+  "哔哩哔哩频道未登录时可能只读到部分视频或触发风控。请在「设置」的「已登录的网站」里登录哔哩哔哩，或开启「也读取浏览器里的登录状态」": "Without signing in, Bilibili channels may only load some videos or trigger rate blocks. Sign in to Bilibili under “Signed-in sites” in “Settings”, or turn on “Also use sign-ins from your browser”"
 }
