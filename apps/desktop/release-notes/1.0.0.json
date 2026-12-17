@@ -8,13 +8,17 @@
       "**按字幕剪**：在逐句字幕里选中几句删掉，或者只留选中的，时间轴上对应的段跟着变",
       "**搜画面**：用一句话找画面，中文、英文都行；模型在你的电脑上运行，画面不会上传。第一次用要下载模型（macOS 约 412 MB，Windows、Linux 约 785 MB）",
       "**一个搜索框**：标题和标签、字幕里说到的、「画面相近的」分三组列出来；两个字的中文词也能搜到字幕了",
+      "**双语字幕放进视频**：生成字幕时，译文可以直接用视频自带的另一种语言的字幕或 YouTube 自动翻译，不一定要 AI 模型；做好的字幕可以作为字幕轨放进视频（不重新编码，几秒就好，播放器里能开关、换语言），也可以烧进画面，有「半透明底」「柔光」两种样子",
       "**加入 Apple Music**（macOS）：素材库里的歌和 MV 右键「加入 Apple Music…」，Captae 认出是哪首歌，补上歌名、专辑和封面，带上歌词，剪掉 MV 前后多出来的片头片尾，加进「音乐」App",
+      "**多选删除**：素材库里选中几条以后能一起删，一次撤销整批放回",
+      "**导入 cookies.txt**：设置 ›「已登录的网站」里能导入浏览器扩展、yt-dlp 导出的 cookies.txt",
       "**自己部署网页版**：Captae 可以运行在你自己的 NAS、VPS 或云平台上，用浏览器打开、用通行密钥登录，做法见部署文档",
       "**浏览器插件**：可以连到你自己的 Captae 服务器，在面板里选下载到这台电脑还是「我的服务器」，也能把某个网站的登录状态交给服务器",
       "**Captae Engine**：下载引擎有了名字，设置里能看到它由哪几样组成、各自的版本和许可证；命令行和 AI 助手不打开 Captae 也能读抖音，抖音图集读不到的问题也修了",
       "**代理**：填了 socks 代理时，直链下载也走代理了（以前会悄悄直连）；走不了代理的步骤会直接说明",
       "**更安全**：网页和浏览器插件交来的链接不能再让 Captae 去读这台电脑和内网里的地址；AI 助手只能用你允许它用的预设",
-      "**系统要求**：macOS 版现在需要 macOS 12.3 或更高版本"
+      "**修好的问题**：选 4K 下成 1080p；装不进 MP4 的视频要整个重新编码、很慢；开着插件时 B 站的页头不见了、插件按钮挡住卡片上的「稍后观看」；小红书验证过了还一直要验证；OpenAI 预设的模型停用了（换成 gpt-6.1-terra）；Python 太旧时装不上语音识别；Windows 上 N 卡缺 CUDA 运行库时识别失败（现在自动换 CPU）",
+      "**系统要求**：macOS 版现在需要 macOS 12.3 或更高版本，更老的 Mac 先别更新（更新以后会打不开）"
     ],
     "en": [
       "**Preview**: the Library has a new player. On macOS it now plays MKV, WebM and other files it couldn't before, with playback speed, frame stepping, subtitle and audio tracks, volume and full screen",
@@ -23,13 +27,17 @@
       "**Cut by subtitles**: select lines in the subtitles to delete them or keep only those, and the parts on the timeline follow",
       "**Visual search**: describe a picture in a sentence, in Chinese or English, to find it. The model runs on your computer and no frames are uploaded. It's downloaded the first time you use it (about 412 MB on macOS, about 785 MB on Windows and Linux)",
       "**One search box**: titles and tags, what's said in subtitles and “Similar-looking frames” are listed as three groups; two-character Chinese words now find subtitle lines too",
+      "**Bilingual subtitles in the video**: when making subtitles, the translation can come straight from the video's own subtitles in another language or from YouTube's auto-translation, no AI model needed. Put the result in the video as a subtitle track (no re-encoding, done in seconds, and players can turn it on or off and switch languages), or burn it in with a “Translucent box” or “Soft glow” look",
       "**Add to Apple Music** (macOS): right-click a song or music video in the Library and choose “Add to Apple Music…”. Captae identifies the song, fills in the title, album and artwork, includes the lyrics, cuts the extra intro and outro of a music video, and adds it to the Music app",
+      "**Delete several at once**: select items in the Library and delete them together; one undo brings the whole batch back",
+      "**Import cookies.txt**: in Settings › “Signed-in sites” you can import a cookies.txt exported by a browser extension or yt-dlp",
       "**Self-hosted web version**: Captae can run on your own NAS, VPS or a cloud platform, opened in a browser and signed in to with a passkey. The deployment guide explains how",
       "**Browser extension**: connect it to your own Captae server, choose in the panel whether downloads go to this computer or to “My server”, and hand a site's sign-in to the server",
       "**Captae Engine**: the download engine has a name, and Settings lists what it's made of with each part's version and license. The command line and AI assistants can read Douyin without Captae open, and Douyin photo posts that couldn't be read are fixed",
       "**Proxy**: with a SOCKS proxy set, direct-link downloads now go through it too (they used to connect directly without saying so); steps that can't use the proxy tell you",
       "**Safer**: links handed over by web pages and the browser extension can no longer make Captae read addresses on this computer or your local network, and AI assistants can only use the presets you allow",
-      "**System requirements**: the macOS version now needs macOS 12.3 or later"
+      "**Fixed**: picking 4K downloaded 1080p; videos that don't fit in MP4 were fully re-encoded, which was slow; with the extension on, Bilibili lost its header and the extension's buttons covered “Watch later” on cards; Xiaohongshu kept asking for verification after you verified; the OpenAI preset's model was retired (now gpt-6.1-terra); speech recognition wouldn't install with an old Python; recognition failed on Windows with an NVIDIA card but no CUDA runtime (it now falls back to the CPU)",
+      "**System requirements**: the macOS version now needs macOS 12.3 or later. On older Macs, don't update yet (Captae won't open after the update)"
     ],
     "zh-TW": [
       "**預覽**：素材庫裡的預覽換了播放器，macOS 上 MKV、WebM 這些以前不能播的現在都能播，還能調整播放速度、逐格看、切換字幕軌和音軌、調整音量、全螢幕",
