@@ -406,6 +406,10 @@ pub struct Job {
     /// 报过 need_login / need_verify：之后重试时 YouTube 也带登录状态（其他网站登录过就一直带）
     #[serde(skip)]
     pub needs_login: bool,
+    /// 这一次是在 Captae 里登录、验证完以后自动重试的（`Core::login_retry`）。又报「要验证」时不再让人去验证（issue #11：
+    /// 小红书验证过了还一直说要验证），改说网站还是不让读、换个网络或者用插件；失败一次就清掉
+    #[serde(skip)]
+    pub after_verify: bool,
     /// 读取时认出来是正在进行的直播，而且要从现在开始录（`record_live`）
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub live: bool,

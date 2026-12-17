@@ -602,6 +602,57 @@ pub async fn convert_with(tools: &Toolbox, src: &Path, format: &str, out_dir: Op
     Ok(out)
 }
 
+/// MP4 原样装得下、主流播放器认的画面编码（照搬不重编）
+fn mp4_copyable_video(v: &str) -> bool {
+    matches!(v, "h264" | "hevc" | "av1" | "vp9" | "mpeg4")
+}
+
+/// 下载完以后「装进 MP4」的参数（不含输入、输出）：画面 MP4 装得下就照搬，声音不是 AAC / MP3 / ALAC 的只把声音转成 AAC。
+/// 画面装不下（Theora、VP8、FLV……）回 None，由调用方整个重新编码
+fn into_mp4_args(info: &Probe) -> Option<Vec<String>> {
+    let v = info.vcodec.as_deref()?;
+    if !mp4_copyable_video(v) {
+        return None;
+    }
+    let mut a: Vec<String> = ["-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy"].map(String::from).to_vec();
+    if v == "hevc" {
+        // 苹果的播放器只认 hvc1 这个标签（ffmpeg 照搬时默认写 hev1，QuickTime 打不开）
+        a.extend(["-tag:v".into(), "hvc1".into()]);
+    }
+    match info.acodec.as_deref() {
+        None | Some("aac" | "mp3" | "alac") => a.extend(["-c:a".into(), "copy".into()]),
+        // Opus、Vorbis、FLAC 这些：MP4 里虽然也能放，QuickTime、不少电视和手机认不了。只转声音，几秒钟的事
+        Some(_) => a.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "192k".into()]),
+    }
+    a.extend(["-movflags".into(), "+faststart".into()]);
+    Some(a)
+}
+
+/// 下载完以后装进 MP4（下载引擎按原格式下完、或者直链下到的不是 MP4 时用，queue.rs 的「后处理：格式」）。
+/// issue #18：原来一律走 [`convert`]，画面不是 H.264 就用 libx264 整个重新编码，十几分钟的视频要跑好几分钟、CPU 占满；
+/// 现在画面编码 MP4 装得下的照搬、只转声音（见 [`into_mp4_args`]），照搬没成（个别文件的时间戳、参数集有毛病）或者画面装不下，才整个重新编码
+pub async fn into_mp4(tools: &Toolbox, src: &Path, mut on: impl FnMut(f64)) -> Result<PathBuf> {
+    let info = probe(tools, src).await?;
+    if let Some(args) = into_mp4_args(&info) {
+        let out = convert_out_path(src, "MP4", None)?;
+        let pre = vec!["-i".to_string(), src.display().to_string()];
+        match (Job { tools, duration: info.duration, extra: vec![] }).run(&pre, &args, &out, &mut on).await {
+            Ok(()) => {
+                tracing::info!("装进 MP4：画面 {} 照搬，声音 {}", info.vcodec.as_deref().unwrap_or("?"), info.acodec.as_deref().unwrap_or("无"));
+                return Ok(out);
+            }
+            Err(e) if crate::tools::quitting() => return Err(e),
+            Err(e) => {
+                tracing::warn!("照搬进 MP4 没成，整个重新编码：{e:#}");
+                on(0.0);
+            }
+        }
+    } else {
+        tracing::info!("装进 MP4：画面 {} MP4 装不下，重新编码", info.vcodec.as_deref().unwrap_or("?"));
+    }
+    convert(tools, src, "MP4", None, vec![], on).await
+}
+
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct TrimOpts {
@@ -1268,6 +1319,47 @@ mod tests {
 
     fn sv(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// issue #18：下载完装进 MP4，画面装得下就照搬，只在声音不是 AAC / MP3 / ALAC 时转声音；画面装不下才回 None（整个重新编码）
+    #[test]
+    fn into_mp4_copies_what_fits() {
+        let p = |v: Option<&str>, a: Option<&str>| Probe { vcodec: v.map(str::to_string), acodec: a.map(str::to_string), ..Default::default() };
+        let a = into_mp4_args(&p(Some("vp9"), Some("opus"))).unwrap();
+        assert!(a.windows(2).any(|w| w == ["-c:v", "copy"]) && a.windows(2).any(|w| w == ["-c:a", "aac"]), "{a:?}");
+        let a = into_mp4_args(&p(Some("av1"), Some("aac"))).unwrap();
+        assert!(a.windows(2).any(|w| w == ["-c:a", "copy"]) && !a.iter().any(|x| x == "libx264"), "{a:?}");
+        let a = into_mp4_args(&p(Some("hevc"), None)).unwrap();
+        assert!(a.windows(2).any(|w| w == ["-tag:v", "hvc1"]), "{a:?}");
+        assert!(into_mp4_args(&p(Some("theora"), Some("vorbis"))).is_none());
+        assert!(into_mp4_args(&p(Some("vp8"), Some("vorbis"))).is_none());
+        assert!(into_mp4_args(&p(None, Some("opus"))).is_none());
+    }
+
+    /// issue #18：真的 VP9 + Opus 的 WebM 装进 MP4：画面照搬（还是 VP9、没有重新编码），声音成了 AAC
+    #[tokio::test]
+    async fn into_mp4_real_webm() {
+        if crate::tools::which("ffmpeg").is_none() {
+            return eprintln!("skip: 没有 ffmpeg");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("v.webm");
+        let ok = std::process::Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=d=2:size=320x180:rate=25", "-f", "lavfi", "-i", "sine=d=2"])
+            .args(["-c:v", "libvpx-vp9", "-deadline", "realtime", "-c:a", "libopus", "-shortest"])
+            .arg(&src)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !ok {
+            return eprintln!("skip: ffmpeg 不带 libvpx / libopus");
+        }
+        let tools = Toolbox::default();
+        let out = into_mp4(&tools, &src, |_| {}).await.unwrap();
+        assert_eq!(out.extension().unwrap(), "mp4");
+        let p = probe(&tools, &out).await.unwrap();
+        assert_eq!((p.vcodec.as_deref(), p.acodec.as_deref()), (Some("vp9"), Some("aac")), "{p:?}");
+        assert!(p.duration.unwrap_or(0.0) > 1.5, "{p:?}");
     }
 
     /// 显卡编码的参数：换掉 libx264 那一段，别的照旧；画质按 crf 换算；另给了码率时不加恒定画质；VA-API 接在滤镜后面、碰上滤镜图不换

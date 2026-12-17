@@ -603,6 +603,7 @@ impl Core {
             auto_retries: 0,
             probe_args: vec![],
             needs_login: false,
+            after_verify: false,
             live: false,
             rec: None,
             when: None,
@@ -1668,10 +1669,15 @@ impl Core {
                     j.log(tr!("正在转成 {format}", format = f));
                 });
                 let h2 = h.clone();
-                let newp = crate::ffmpeg::convert(&ctx.tools, &path, &f, None, vec![], move |p| {
+                let on = move |p: f64| {
                     h2.update(|j| j.merge = p * 100.0);
-                })
-                .await?;
+                };
+                // 要 MP4：编码装得下的照搬、只转声音（issue #18，原来整个重新编码）；别的格式照旧转换
+                let newp = if f.eq_ignore_ascii_case("MP4") {
+                    crate::ffmpeg::into_mp4(&ctx.tools, &path, on).await?
+                } else {
+                    crate::ffmpeg::convert(&ctx.tools, &path, &f, None, vec![], on).await?
+                };
                 let _ = tokio::fs::remove_file(&path).await;
                 path = newp;
             }
@@ -2080,6 +2086,7 @@ impl Core {
         h.update(|j| {
             j.state = JobState::Done;
             j.phase = Phase::Done;
+            j.after_verify = false;
             j.boost = false;
             j.speed = 0.0;
             j.got = j.size.max(j.got);
@@ -2400,7 +2407,10 @@ impl Core {
         let mut n = 0;
         for &id in ids {
             if self.job(id).is_some_and(|j| j.state == JobState::Failed) {
-                self.handle(id).update(|j| j.needs_login = true);
+                self.handle(id).update(|j| {
+                    j.needs_login = true;
+                    j.after_verify = true;
+                });
                 if self.act(id, JobAction::Retry).is_ok() {
                     n += 1;
                 }
@@ -2770,12 +2780,29 @@ fn preview_after(job: &Job, p: &crate::ffmpeg::Probe) -> Option<crate::errors::F
     (got < want * 0.6 && want - got >= 30.0).then(|| ytdlp::preview_failure(&job.url, Some(got), p.kind == "audio", format!("downloaded file is {got:.1}s, the page says {want:.0}s")))
 }
 
+/// 在 Captae 里验证完、自动重试又报「要验证」：再去验证也没用（issue #11：小红书验证过了还一直说要验证，验证窗口和 Captae
+/// 自己发的请求在网站看来不是同一个浏览器，或者是现在的网络被限制）。改成「网站还是不让读」，不再出「去验证」，原文照留
+fn after_verify_failure(after_verify: bool, f: crate::errors::Failure) -> crate::errors::Failure {
+    if !after_verify || f.code != crate::errors::ErrorCode::NeedVerify {
+        return f;
+    }
+    let site = f.site.clone().unwrap_or_else(|| tr!("这个网站"));
+    let mut g = crate::errors::Failure::new(
+        crate::errors::ErrorCode::Blocked,
+        tr!("在 Captae 里验证过了，{site}还是不让读：可能是现在的网络被限制了，换个网络或者关掉代理再试；也可以在浏览器里打开这个网页，用插件的下载按钮下载", site = site),
+        f.raw.clone(),
+    );
+    g.site = f.site;
+    g
+}
+
 /// 任务失败：记下错误码、一句话和原文；网站要求放慢时安排自动重试（15 分钟、45 分钟后各一次）。
 pub(crate) fn fail_job(j: &mut Job, mut f: crate::errors::Failure) {
     // 说法里用的网站名字一起交给界面（「登录芒果TV」按钮和上面那句话对得上）；生成说法时没带上的按链接补
     if f.site.is_none() {
         f.site = crate::errors::site_name(&j.url).or_else(|| j.req.page_url.as_deref().and_then(crate::errors::site_name)).map(str::to_string);
     }
+    f = after_verify_failure(std::mem::take(&mut j.after_verify), f);
     let msg = f.message.clone();
     j.state = JobState::Failed;
     j.boost = false;
@@ -2831,6 +2858,21 @@ mod tests {
         assert_eq!(site_label("https://www.youtube.com/watch?v=1", None, None), "YouTube");
         assert_eq!(site_label("https://download.blender.org/a.mp4", None, None), "blender.org");
         assert_eq!(site_label("https://cdn.x.com/a.m3u8", Some("https://www.bilibili.com/video/1"), None), "哔哩哔哩");
+    }
+
+    /// issue #11：验证完自动重试又报「要验证」：改成网站还是不让读（不再出「去验证」），原文留着，标记用掉就清；别的情况照旧
+    #[test]
+    fn verify_loop_stops_after_one_verify() {
+        use crate::errors::{ErrorCode, Failure};
+        let mut f = Failure::new(ErrorCode::NeedVerify, "要验证", "xiaohongshu page: no __INITIAL_STATE__");
+        f.site = Some("小红书".into());
+        let g = after_verify_failure(true, f.clone());
+        assert_eq!(g.code, ErrorCode::Blocked);
+        assert!(g.raw.contains("__INITIAL_STATE__") && g.site.as_deref() == Some("小红书") && g.message.contains("小红书"), "{g:?}");
+        // 没验证过：照旧是「要验证」
+        assert_eq!(after_verify_failure(false, f).code, ErrorCode::NeedVerify);
+        // 验证过、但报的是别的错：不改
+        assert_eq!(after_verify_failure(true, Failure::new(ErrorCode::Network, "断网", "x")).code, ErrorCode::Network);
     }
 
     struct FakeStore(Vec<login::Cookie>);
@@ -3023,7 +3065,7 @@ mod tests {
         assert!(usable(&Probe { kind: "audio".into(), has_audio: true, duration: Some(30.0), ..Default::default() }));
         assert_eq!(not_media("x").code, crate::errors::ErrorCode::NoMedia);
         // mgtv-55e8de：网页说 80 分钟，下到的只有 5 分钟
-        let mut j = Job { id: 1, title: "我家那闺女2026".into(), src: String::new(), url: "https://www.mgtv.com/b/899395/24812225.html".into(), plat: None, eng: Engine::YtDlp, fmt: String::new(), dur: String::new(), thumb: None, audio: false, size: 0.0, got: 0.0, speed: 0.0, state: JobState::Run, phase: Phase::Dl, pri: 0, boost: false, err: None, fail: None, choose: false, entries: vec![], playlist: None, retry_at: None, auto_retries: 0, probe_args: vec![], needs_login: false, live: false, rec: None, when: None, untitled: false, probe_at: None, from: None, done_at: None, log: vec![], segs: vec![], tries: vec![], vars: vec![], v_idx: 0, pick_until: None, merge: 0.0, storing: false, path: None, asset_id: None, tmp: None, section: None, gallery: None, list_kind: None, req: AddRequest::default(), meta: Some(crate::engine::MediaInfo { duration: Some(4849.0), ..Default::default() }) };
+        let mut j = Job { id: 1, title: "我家那闺女2026".into(), src: String::new(), url: "https://www.mgtv.com/b/899395/24812225.html".into(), plat: None, eng: Engine::YtDlp, fmt: String::new(), dur: String::new(), thumb: None, audio: false, size: 0.0, got: 0.0, speed: 0.0, state: JobState::Run, phase: Phase::Dl, pri: 0, boost: false, err: None, fail: None, choose: false, entries: vec![], playlist: None, retry_at: None, auto_retries: 0, probe_args: vec![], needs_login: false, after_verify: false, live: false, rec: None, when: None, untitled: false, probe_at: None, from: None, done_at: None, log: vec![], segs: vec![], tries: vec![], vars: vec![], v_idx: 0, pick_until: None, merge: 0.0, storing: false, path: None, asset_id: None, tmp: None, section: None, gallery: None, list_kind: None, req: AddRequest::default(), meta: Some(crate::engine::MediaInfo { duration: Some(4849.0), ..Default::default() }) };
         let got = Probe { kind: "video".into(), width: Some(1280), height: Some(720), duration: Some(300.0), ..Default::default() };
         let f = preview_after(&j, &got).unwrap();
         assert_eq!((f.code, f.message.as_str()), (crate::errors::ErrorCode::NeedLogin, "这是会员内容，没登录只能下到 5 分钟的试看片段，完整版要登录开了会员的芒果TV 账号"));

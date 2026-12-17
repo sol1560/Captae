@@ -182,8 +182,10 @@ async fn fetch_page(http: &reqwest::Client, u: &str, test: Option<&str>, jar: Op
         None => u.to_string(),
     };
     let mut req = http.get(&fetch_url).header("Referer", "https://www.xiaohongshu.com/").header("Accept-Language", "zh-CN,zh;q=0.9");
-    if let (None, Some(c)) = (test, jar.and_then(|j| j.header_for(u))) {
-        req = req.header("Cookie", c);
+    // 登录状态连同登录 / 验证窗口的 User-Agent 一起带（issue #11：原来只带 cookie、User-Agent 是 Captae 默认的 Chrome，
+    // 和做验证的那个窗口对不上，验证过的结果用不上，又报「要验证」）
+    if let (None, Some(j)) = (test, jar) {
+        req = j.apply(req, u, &Default::default());
     }
     let net = |e: String| errors::by_code(ErrorCode::Network, u, format!("xiaohongshu page: {e}"));
     let resp = match tokio::time::timeout(Duration::from_secs(20), req.send()).await {
@@ -243,12 +245,27 @@ pub async fn probe(http: &reqwest::Client, url: &str, jar: Option<&crate::login:
         return Some(Err(Failure::new(ErrorCode::Unavailable, crate::tr!("小红书说这条笔记暂时看不了：可能已经删了，或者链接不完整，用 App 里「分享」复制的完整链接试试"), format!("xiaohongshu page: {landed}"))));
     }
     let Some(state) = initial_state(&html) else {
-        return Some(Err(errors::by_code(ErrorCode::NeedVerify, &start, format!("xiaohongshu page: no __INITIAL_STATE__ ({} bytes)", html.len()))));
+        return Some(Err(errors::by_code(ErrorCode::NeedVerify, &start, format!("xiaohongshu page: no __INITIAL_STATE__ ({} bytes) at {landed}", html.len()))));
     };
     let Some(note) = note_in_state(&state, &id) else {
-        return Some(Err(errors::by_code(ErrorCode::NeedVerify, &start, format!("xiaohongshu page: note {id} not in state"))));
+        return Some(Err(missing_note(&start, &landed, &id)));
     };
     to_gallery(&note, &start).map(Ok)
+}
+
+/// 网页正常打开、里面却没有这条笔记时怎么报（issue #11）：落到验证页的才是「要验证」；
+/// 链接里没有 `xsec_token`（不是从 App、网页「分享」复制的）多半是链接不完整，验证多少次都没用，照「暂时看不了」那样说清楚
+fn missing_note(start: &str, landed: &str, id: &str) -> Failure {
+    let raw = format!("xiaohongshu page: note {id} not in state at {landed}");
+    let low = landed.to_ascii_lowercase();
+    if low.contains("captcha") || low.contains("/website-login/verify") || low.contains("verifytype") {
+        return errors::by_code(ErrorCode::NeedVerify, start, raw);
+    }
+    let has_token = url::Url::parse(start).is_ok_and(|u| u.query_pairs().any(|(k, v)| k == "xsec_token" && !v.is_empty()));
+    if !has_token {
+        return Failure::new(ErrorCode::Unavailable, crate::tr!("小红书说这条笔记暂时看不了：可能已经删了，或者链接不完整，用 App 里「分享」复制的完整链接试试"), raw);
+    }
+    errors::by_code(ErrorCode::NeedVerify, start, raw)
 }
 
 /// 小红书的站点模块：图文笔记读成图集；视频笔记、没有登录状态时不归它读，交回 yt-dlp
@@ -292,6 +309,19 @@ impl crate::sites::Site for Xiaohongshu {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// issue #11：网页里没有这条笔记时，落到验证页才算「要验证」；链接没带 xsec_token 的说链接不完整（验证多少次都没用）
+    #[test]
+    fn missing_note_is_not_always_verify() {
+        let id = "6affb764000000002b01e2ae";
+        let bare = format!("https://www.xiaohongshu.com/discovery/item/{id}");
+        let full = format!("https://www.xiaohongshu.com/explore/{id}?xsec_token=ABC&xsec_source=pc_share");
+        assert_eq!(missing_note(&bare, &bare, id).code, ErrorCode::Unavailable);
+        assert_eq!(missing_note(&full, &full, id).code, ErrorCode::NeedVerify, "带着 token 还没有：照旧当成要验证");
+        let captcha = "https://www.xiaohongshu.com/website-login/captcha?redirectPath=x&verifyType=102";
+        assert_eq!(missing_note(&bare, captcha, id).code, ErrorCode::NeedVerify);
+        assert!(missing_note(&bare, &bare, id).raw.contains(&bare), "原文里记下落到的地址");
+    }
 
     /// 没有小红书的登录状态：不读、不联网，交回 yt-dlp（没有桌面端的隐藏网页也一样，命令行和服务器就是这种情况）；
     /// yt-dlp 说「图片帖」时翻成「要登录」；手机端不归这个模块读
