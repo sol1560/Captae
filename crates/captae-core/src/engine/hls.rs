@@ -372,6 +372,26 @@ fn drm_failure(url: &str, why: String) -> Failure {
     Failure::new(ErrorCode::Drm, tr!("这个视频受版权保护（DRM），Captae 不能下载"), format!("{why} ({url})"))
 }
 
+/// 网站私有加密、下下来是花的 HLS（GitHub issue #20）：列表里没有 EXT-X-KEY，看列表认不出，只能看地址。是哪一家，不是回 None。
+/// 认法和插件的 `extension/lib/sniff.js` 的 `scrambledHls` 一样（两边用同一组例子，改一边要改另一边）：
+/// 央视网的高清（主机名里有 cntv、cctv 这一段，路径以 `/asp/h5e/`、`/asp/enc/`、`/asp/enc2/` 开头；不加密的是 `/asp/hls/`，只有 270p）。
+/// 画面数据是打乱的，网页播放器自己解开再放；解开等于绕开网站的保护（DESIGN 第 5 节），不做
+pub fn scrambled(url: &str) -> Option<&'static str> {
+    let u = Url::parse(url).ok()?;
+    let host = u.host_str()?.to_ascii_lowercase();
+    let labels: Vec<&str> = host.split('.').collect();
+    // 「cntv.」「cctv.」这一段后面还要有东西（和 sniff.js 的 /(^|\.)(cntv|cctv)\./ 一样）
+    let cctv = labels[..labels.len().saturating_sub(1)].iter().any(|l| *l == "cntv" || *l == "cctv");
+    let enc = u.path().to_ascii_lowercase().strip_prefix("/asp/").and_then(|r| r.split_once('/')).is_some_and(|(seg, _)| seg == "h5e" || seg.strip_prefix("enc").is_some_and(|n| n.chars().all(|c| c.is_ascii_digit())));
+    (cctv && enc).then_some("cctv")
+}
+
+fn scrambled_failure(url: &str) -> Option<Failure> {
+    scrambled(url).map(|who| {
+        Failure::new(ErrorCode::Drm, tr!("央视网的高清画面是加密的，下下来会花屏，Captae 不能下载。把节目的网页链接粘进来，可以下画质低一些、能正常播放的版本"), format!("scrambled HLS ({who}): {url}"))
+    })
+}
+
 /// 读一个列表：是主列表就接着读第一路（码率最高的），返回分段列表。给直播判断、试看片段判断用
 pub(crate) async fn media_of(http: &reqwest::Client, url: &str, headers: &BTreeMap<String, String>) -> Result<Media> {
     let jar = Jar::default();
@@ -399,6 +419,10 @@ pub async fn probe(http: &reqwest::Client, url: &str, headers: &BTreeMap<String,
 
 /// 同 `probe`；`record_live` 为真时，正在直播的列表不报错，返回 `live: true`（从现在开始录）
 pub async fn probe_live(http: &reqwest::Client, url: &str, headers: &BTreeMap<String, String>, jar: &Jar, record_live: bool) -> Result<Probe> {
+    // 下下来是花的（央视网的高清，issue #20）：不去读，直接说清楚
+    if let Some(f) = scrambled_failure(url) {
+        return Err(f.into());
+    }
     let base = Url::parse(url)?;
     let text = fetch_text(http, url, headers, jar).await?;
     if !is_master(&text) {
@@ -672,6 +696,10 @@ async fn concat(paths: &[PathBuf], init: Option<&[u8]>, out: &Path) -> Result<()
 
 /// 下载选中的清晰度并生成 MP4。
 pub async fn download(ctx: &Ctx, media_url: &str, audio_url: Option<&str>, out: &Path) -> Result<Output> {
+    // 读取时已经拦过；这里再看一次：恢复回来的旧任务、子列表地址直接交进来的
+    if let Some(f) = scrambled_failure(media_url) {
+        return Err(f.into());
+    }
     let req = ctx.h.snapshot().req;
     let headers = req.headers.clone();
     let jar = ctx.auth.jar();
@@ -1238,6 +1266,35 @@ v-0576p-1400k-libx264-s3.mp4
         assert!(drm_in(Some(master), &Media::default()).is_some());
         assert!(drm_key("SAMPLE-AES", Some("identity")) && !drm_key("AES-128", Some("identity")) && !drm_key("NONE", None));
         assert_eq!(drm_failure("https://a/x.m3u8", "x".into()).code, ErrorCode::Drm);
+    }
+
+    /// issue #20：央视网私有加密的高清（/asp/h5e/、/asp/enc/、/asp/enc2/）认得出，不加密的 /asp/hls/ 和别的网站照旧。
+    /// 例子和插件的 scripts/test-extension.mjs 里 scrambledHls 那一组一样，改一边要改另一边
+    #[tokio::test]
+    async fn scrambled_cctv_hls() {
+        let p = "0303000a/3/default/d936e7f7b1de4d34af7666026dc2f5d4";
+        for u in [
+            format!("https://dh5.cntv.cdn20.com/asp/h5e/hls/main/{p}/main.m3u8?maxbr=2048&contentid=15120519184043"),
+            format!("https://dh5.cntv.cdn20.com/asp/h5e/hls/1200/{p}/1200.m3u8"),
+            format!("https://dhls.cntv.cdn20.com/asp/enc/hls/main/{p}/main.m3u8?maxbr=2048&contentid=18120319242338"),
+            format!("https://dhls2.cntv.cdn20.com/asp/enc2/hls/2000/{p}/2000.m3u8"),
+            format!("https://dh5.cntv.myalicdn.com/asp/h5e/hls/450/{p}/450.m3u8"),
+        ] {
+            assert_eq!(scrambled(&u), Some("cctv"), "{u}");
+        }
+        for u in [
+            format!("https://hls.cntv.cdn20.com/asp/hls/main/{p}/main.m3u8?maxbr=2048"),
+            format!("https://hls.cntv.cdn20.com/asp/hls/450/{p}/450.m3u8"),
+            format!("https://dhls.cntv.cdn20.com/asp/hlsaudio/hls/main/{p}/main.m3u8"),
+            "https://example.com/asp/h5e/hls/main/x/main.m3u8".into(),
+            "https://notcntv.com/asp/enc/hls/main.m3u8".into(),
+            "not a url".into(),
+        ] {
+            assert_eq!(scrambled(&u), None, "{u}");
+        }
+        // 读取时直接拦下（不联网：认出来就不去读列表）
+        let e = probe(&reqwest::Client::new(), &format!("https://dh5.cntv.cdn20.com/asp/h5e/hls/main/{p}/main.m3u8"), &BTreeMap::new(), &Jar::default()).await.err().unwrap();
+        assert_eq!(crate::errors::failure_in(&e).unwrap().code, ErrorCode::Drm);
     }
 
     /// 竖屏的清晰度按短边叫（插件发现：B 站竖屏列成「1920p、854p、640p」）
