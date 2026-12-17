@@ -16,7 +16,7 @@ AI assistants such as Claude and Cursor can also have it download, find items an
   See how big each quality is before you download; pick what you want from playlists, multi-video posts and Bilibili parts; download only part of a video (“+” › “Download only part…” in the input box); for a stream that's live, “Record from now”, then “Stop and save” when you have enough.
 - **Sites that need sign-in work too**: sign in once in Captae's own sign-in window, or let the browser extension bring along your browser's sign-in (see “Signing in” below).
 - **Says why a download failed**: needs sign-in, needs verification, region-locked, blocked by the network, video removed, DRM-protected… Each case has its own explanation and a button for the next step, not a generic “failed”.
-- **Library**: downloads are added automatically; search by title, tag, what's said in the subtitles and what's in the picture (see “Search” below). When a search matches a line in the subtitles, Captae shows which line and when: click it to play from there, cut out that line, or join several lines into one clip. Convert formats (MP4, WebM, MOV, ProRes, MP3, FLAC…), trim precisely, combine, swap audio tracks, generate and burn in subtitles (after translating, you can keep the original too for bilingual subtitles), Show in Finder. Re-encoding uses the graphics card, and falls back to regular encoding if it can't.
+- **Library**: downloads are added automatically; search by title, tag, what's said in the subtitles and what's in the picture (see “Search” below). When a search matches a line in the subtitles, Captae shows which line and when: click it to play from there, cut out that line, or join several lines into one clip. Convert formats (MP4, WebM, MOV, ProRes, MP3, FLAC…), trim precisely, combine, swap audio tracks, generate subtitles and put bilingual subtitles into the video (see “Bilingual subtitles” below), Show in Finder. Re-encoding uses the graphics card, and falls back to regular encoding if it can't.
   Drag videos, audio and images (or folders of them) from your computer into the window to add them to the Library; the files stay where they are. “Copy files” lets you paste them into Finder or a video editor.
   You can have your own AI model (DeepSeek, OpenAI, a local Ollama…, with your own key) sort items into categories by content and tag them. Rename or merge the categories as you like, and new downloads are filed automatically. Only titles, descriptions and sources are sent, plus the thumbnail and the first part of the subtitles (up to 300 characters) when the text says too little.
 - **Preview and trimming** (1.0): watch items right in the Library, or click “Expand” to fill the page. Mark the parts you want to keep on the timeline, or delete lines in the subtitles, then export lossless or exact. The original file isn't touched (see “Preview and trimming” below).
@@ -79,6 +79,19 @@ Limits:
 - When “Lossless” joins several parts into one file, there's a small hitch at each join (about 0.1 second extra, with the picture holding for two or three frames). Use “Exact” if it has to be frame-perfect.
 - Cutting by subtitles works on whole lines, not single words. There's no picture-in-picture.
 - On macOS, while you drag the window's edge to resize it, a gap of a few points can show briefly beside the picture; it lines up when you stop.
+
+## Bilingual subtitles
+
+Select an item in the Library, then on the right go to “Tools › Subtitles”:
+
+- **Original**: “Site subtitles” downloads the site's own subtitles (YouTube, Bilibili and the like); if there are none, “Speech to text” recognizes them on this computer.
+- **Translation**: turn on “Translate to English” (it follows the interface language), and under “Translation” choose the video's own subtitles in that language, YouTube auto-translate, or the AI model from Settings.
+  A track from the site is lined up with the original by time, line by line. YouTube auto-translations sometimes can't be downloaded again for a few minutes; if an AI model is set up, Captae then translates with it instead.
+- **Subtitles show** “Original + translation” makes them bilingual: two lines per subtitle, the translation on top and the original below in a smaller size.
+- **Put subtitles in the video** (saves a new video, the original file isn't touched):
+  - “Subtitle track”: no re-encoding, done in seconds. Turn them on or off and switch languages in the player's subtitle menu (QuickTime, iPhone, Apple TV, IINA and VLC all support it); there's a “translation + original” track and an original-only track. In MP4 the player decides how they look; MKV carries the look chosen below.
+  - “Burned in”: drawn into the picture so they show up anywhere, but it re-encodes and takes longer. Looks: “Translucent box” (a translucent dark box behind the text) and “Soft glow” (no box, a soft dark glow around the letters).
+- The AI assistant's `subtitle` tool can do it too: `translation_track` picks which of the site's tracks to use as the translation, `embed` is `track` or `burn`, and `burn_style` is `plate` or `glow`.
 
 ## Search
 
