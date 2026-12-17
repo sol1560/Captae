@@ -117,21 +117,40 @@ def main():
             emit({"type": "error", "message": str(e)})
             return 1
     av_compat()
-    try:
-        model = WhisperModel(a.model, device=a.device, compute_type=a.compute_type,
-                             download_root=a.models_dir)
-        segments, info = model.transcribe(a.audio, language=a.language, vad_filter=True,
-                                          beam_size=5)
-        total = info.duration or 0
-        for s in segments:
-            emit({"type": "segment", "start": s.start, "end": s.end, "text": s.text.strip()})
-            if total:
-                emit({"type": "progress", "value": min(1.0, s.end / total)})
-        emit({"type": "done", "language": info.language, "duration": total})
-        return 0
-    except Exception as e:  # noqa: BLE001
-        emit({"type": "error", "message": str(e)})
-        return 1
+    # device=auto 时 CTranslate2 看到 NVIDIA 显卡就用 CUDA，可是没装 CUDA 12 的运行库（cuBLAS、cuDNN）时，
+    # 要到识别第一段才报「Library cublas64_12.dll is not found」（issue #19，Windows + RTX 4060、只装了驱动）。
+    # 这种错、而且一句都还没出时，换 CPU 从头再识别一遍；别的错照常报
+    tries = [(a.device, a.compute_type)]
+    if a.device == "auto":
+        tries.append(("cpu", "int8"))
+    for k, (device, compute_type) in enumerate(tries):
+        emitted = 0
+        try:
+            model = WhisperModel(a.model, device=device, compute_type=compute_type,
+                                 download_root=a.models_dir)
+            segments, info = model.transcribe(a.audio, language=a.language, vad_filter=True,
+                                              beam_size=5)
+            total = info.duration or 0
+            for s in segments:
+                emit({"type": "segment", "start": s.start, "end": s.end, "text": s.text.strip()})
+                emitted += 1
+                if total:
+                    emit({"type": "progress", "value": min(1.0, s.end / total)})
+            emit({"type": "done", "language": info.language, "duration": total})
+            return 0
+        except Exception as e:  # noqa: BLE001
+            if k + 1 < len(tries) and emitted == 0 and gpu_failure(e):
+                emit({"type": "note", "message": f"显卡识别不了，换 CPU：{e}"})
+                continue
+            emit({"type": "error", "message": str(e)})
+            return 1
+    return 1
+
+
+def gpu_failure(e):
+    """显卡那一侧的错：CUDA 运行库缺了、版本对不上、显卡不可用"""
+    m = str(e).lower()
+    return any(k in m for k in ("cuda", "cublas", "cudnn", "cudart", "nvrtc", "nvcuda", "gpu"))
 
 
 if __name__ == "__main__":

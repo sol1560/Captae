@@ -7,7 +7,7 @@
 
 use crate::queue::Core;
 use crate::tr;
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{bail, Context, Result};
 use std::path::PathBuf;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
@@ -121,12 +121,49 @@ pub(crate) async fn system_python() -> Option<(PathBuf, Vec<String>)> {
 /// 语音识别组件一定有现成 wheel 的 Python 版本，按先后挑（「更准的对时间」也只认这几个，music/align.rs）
 pub(crate) const PREFERRED: &[&str] = &["3.12", "3.13", "3.11", "3.10"];
 
-/// 跑得起来、是 3.x、带 venv
-async fn python_ok(p: &std::path::Path, args: &[String]) -> bool {
+/// faster-whisper 最低要的 Python 版本。更老的不拿来建环境（issue #23：老 Python 带的 pip 连 `--progress-bar` 都不认，
+/// 就算装上 pip 也找不到组件），只在 [`old_python`] 里报出来
+const MIN_PYTHON: (u32, u32) = (3, 9);
+
+/// 这个 Python 跑得起来、带 venv 时回它的版本 (主, 次)
+async fn python_info(p: &std::path::Path, args: &[String]) -> Option<(u32, u32)> {
     let mut c = tokio::process::Command::new(p);
-    c.args(args).args(["-c", "import sys, venv; print(sys.version_info[0])"]).kill_on_drop(true);
+    c.args(args).args(["-c", "import sys, venv; print('%d.%d' % sys.version_info[:2])"]).kill_on_drop(true);
     crate::tools::no_window(&mut c);
-    matches!(crate::tools::run_full(c, std::time::Duration::from_secs(30)).await, Ok(r) if r.ok && String::from_utf8_lossy(&r.stdout).trim() == "3")
+    let r = crate::tools::run_full(c, std::time::Duration::from_secs(30)).await.ok().filter(|r| r.ok)?;
+    parse_major_minor(String::from_utf8_lossy(&r.stdout).trim())
+}
+
+/// 「3.12」→ (3, 12)
+fn parse_major_minor(s: &str) -> Option<(u32, u32)> {
+    let (a, b) = s.split_once('.')?;
+    Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
+}
+
+/// 跑得起来、带 venv、是 3.9 以上
+async fn python_ok(p: &std::path::Path, args: &[String]) -> bool {
+    python_info(p, args).await.is_some_and(|v| v.0 == 3 && v >= MIN_PYTHON)
+}
+
+/// 找不到能用的 Python 时，看看是不是只有太老的 Python 3：有就回它的版本（「3.6」），用来说清楚要装新的
+pub(crate) async fn old_python() -> Option<String> {
+    let names: &[(&str, &[&str])] = if cfg!(windows) { &[("py", &[]), ("python", &[]), ("python3", &[])] } else { &[("python3", &[]), ("python", &[])] };
+    for (n, args) in names {
+        let Some(p) = crate::tools::which(n) else { continue };
+        let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+        if let Some(v) = python_info(&p, &args).await.filter(|v| v.0 == 3 && *v < MIN_PYTHON) {
+            return Some(format!("{}.{}", v.0, v.1));
+        }
+    }
+    None
+}
+
+/// 没有能用的 Python 时怎么说：有太老的就说要装新的，什么都没有就说怎么装
+pub(crate) async fn missing_python_hint() -> String {
+    match old_python().await {
+        Some(v) => tr!("这台电脑上的 Python {version} 太旧了，语音识别要 Python 3.9 或更新的版本。请装 Python 3.12（python.org），装好后再试", version = v),
+        None => no_python_hint(),
+    }
 }
 
 /// 试一下语音识别的几个组件起不起得来：起得来（或者试不出结果）回 None，起不来回 (退出码, stderr)
@@ -153,8 +190,9 @@ pub(crate) async fn has_pip(py: &std::path::Path) -> bool {
     matches!(crate::tools::run_full(c, std::time::Duration::from_secs(60)).await, Ok(r) if r.ok)
 }
 
-/// 先把虚拟环境里的 pip 升到新版，返回 `--progress-bar` 用的值：pip 24.1 起有 raw（能按字节报进度），更老的用 off
-pub(crate) async fn pip_progress_arg(py: &std::path::Path) -> &'static str {
+/// 先把虚拟环境里的 pip 升到新版，返回 `--progress-bar` 用的值：pip 24.1 起有 raw（能按字节报进度），10 到 24.0 用 off；
+/// 更老的 pip 根本没有这个参数（issue #23：很老的 Python 带的 pip 9，升级 pip 又没成时报「no such option: --progress-bar」），回 None 不带
+pub(crate) async fn pip_progress_arg(py: &std::path::Path) -> Option<&'static str> {
     let mut c = tokio::process::Command::new(py);
     c.args(["-m", "pip", "install", "--disable-pip-version-check", "--quiet", "--upgrade", "pip"]).kill_on_drop(true).stdin(std::process::Stdio::null());
     crate::tools::no_window(&mut c);
@@ -170,15 +208,21 @@ pub(crate) async fn pip_progress_arg(py: &std::path::Path) -> &'static str {
     crate::tools::python_utf8(&mut c);
     let ver = crate::tools::run_full(c, std::time::Duration::from_secs(60)).await.ok().filter(|r| r.ok).map(|r| String::from_utf8_lossy(&r.stdout).to_string()).unwrap_or_default();
     tracing::info!("pip 版本：{}", ver.trim());
-    if pip_has_raw(&ver) { "raw" } else { "off" }
+    progress_for(&ver)
 }
 
-/// `pip 24.1.2 from …` → 24.1 及以上才有 raw 进度
-fn pip_has_raw(version_line: &str) -> bool {
+/// `pip 24.1.2 from …` → `--progress-bar` 的值：24.1 及以上 raw，10 及以上 off，更老的、读不出版本的不带
+fn progress_for(version_line: &str) -> Option<&'static str> {
     let v = version_line.split_whitespace().nth(1).unwrap_or("");
     let mut it = v.split('.').map(|x| x.parse::<u32>().unwrap_or(0));
     let (a, b) = (it.next().unwrap_or(0), it.next().unwrap_or(0));
-    (a, b) >= (24, 1)
+    if (a, b) >= (24, 1) {
+        Some("raw")
+    } else if a >= 10 {
+        Some("off")
+    } else {
+        None
+    }
 }
 
 /// 这个 python 的版本（「3.14」），读不到是 None
@@ -215,7 +259,7 @@ pub(crate) fn no_python_hint() -> String {
 /// 用系统里的 Python 3 在 `venv` 建一个虚拟环境（语音识别、「更准的对时间」各一个）。建失败时删掉建了一半的环境。`what` 只用来写日志
 pub(crate) async fn make_venv(venv: &std::path::Path, what: &str) -> Result<()> {
     // 找一个系统里的 python3 来建环境（设置里的 python_path 可能已经指向旧的虚拟环境）
-    let (base, base_args) = system_python().await.ok_or_else(|| anyhow!(no_python_hint()))?;
+    let Some((base, base_args)) = system_python().await else { bail!(missing_python_hint().await) };
     tracing::info!("用 {} {} 建{what}的 Python 环境", base.display(), base_args.join(" "));
     // tools::spawn：安装被取消时 Python 连同它起的进程一起结束
     let make = |exe: PathBuf| {
@@ -284,9 +328,13 @@ pub(crate) enum PipError {
 
 /// `python -m pip install <args>`，按字节报进度：`on(已下载的字节, 是不是已经下完、在安装)`。回下载了多少字节。
 /// pip 的 raw 进度是「Progress 已下 of 本文件大小」，一个文件一个文件报；`progress` 是 [`pip_progress_arg`] 给的
-pub(crate) async fn pip_install(py: &std::path::Path, progress: &str, args: &[&str], mut on: impl FnMut(f64, bool)) -> Result<f64, PipError> {
+pub(crate) async fn pip_install(py: &std::path::Path, progress: Option<&str>, args: &[&str], mut on: impl FnMut(f64, bool)) -> Result<f64, PipError> {
     let mut c = tokio::process::Command::new(py);
-    c.args(["-m", "pip", "install", "--disable-pip-version-check", "--progress-bar", progress]).args(args);
+    c.args(["-m", "pip", "install", "--disable-pip-version-check"]);
+    if let Some(p) = progress {
+        c.args(["--progress-bar", p]);
+    }
+    c.args(args);
     c.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
     crate::tools::no_window(&mut c);
     crate::tools::python_utf8(&mut c);
@@ -566,11 +614,16 @@ mod tests {
     use super::*;
     #[test]
     fn pip_raw_by_version() {
-        assert!(!pip_has_raw("pip 22.0.2 from /x/site-packages/pip (python 3.10)"));
-        assert!(!pip_has_raw("pip 24.0 from /x (python 3.12)"));
-        assert!(pip_has_raw("pip 24.1 from /x (python 3.12)"));
-        assert!(pip_has_raw("pip 25.3 from /x (python 3.14)"));
-        assert!(!pip_has_raw(""));
+        assert_eq!(progress_for("pip 22.0.2 from /x/site-packages/pip (python 3.10)"), Some("off"));
+        assert_eq!(progress_for("pip 24.0 from /x (python 3.12)"), Some("off"));
+        assert_eq!(progress_for("pip 24.1 from /x (python 3.12)"), Some("raw"));
+        assert_eq!(progress_for("pip 25.3 from /x (python 3.14)"), Some("raw"));
+        // issue #23：pip 9（Python 3.6 以前带的）没有 --progress-bar，不带
+        assert_eq!(progress_for("pip 9.0.1 from /x (python 3.6)"), None);
+        assert_eq!(progress_for(""), None);
+        assert_eq!(parse_major_minor("3.12"), Some((3, 12)));
+        assert!(parse_major_minor("3.8").unwrap() < MIN_PYTHON && parse_major_minor("3.9").unwrap() >= MIN_PYTHON);
+        assert_eq!(parse_major_minor("x"), None);
     }
 
     #[test]
