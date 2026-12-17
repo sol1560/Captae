@@ -67,6 +67,9 @@ impl Shape {
     }
 }
 
+/// 要 MP4 时给 yt-dlp 的排序（`-S`，从左到右依次比）：清晰度 → 容器 MP4 / M4A → 编码 H.264 → 声音 M4A，见 [`download_args`]
+pub const MP4_SORT: &str = "res,ext:mp4:m4a,vcodec:h264,acodec:m4a";
+
 /// 画质选项 → yt-dlp 格式选择器。清晰度按短边叫：竖屏视频的「1080p」是宽 1080，按宽度选
 pub fn format_selector(req: &AddRequest, no_watermark: bool, vertical: bool) -> String {
     let side = if vertical { "width" } else { "height" };
@@ -149,9 +152,11 @@ pub fn download_args(req: &AddRequest, out_dir: &Path, tmp: &Path, ffmpeg: Optio
         }
     } else {
         match fmt.as_str() {
-            // 编码未知时 vcodec:h264 分不出先后，再按容器排（Archive.org 只有 mp4 240p 和 ogv 304p，选了 ogv 转不进 MP4，FIXES 第 16 项）
-            "MP4" if remux => a.extend(["-S".into(), "vcodec:h264,ext:mp4:m4a,res,acodec:m4a".into(), "--merge-output-format".into(), "mp4".into(), "--remux-video".into(), "mp4".into()]),
-            "MP4" => a.extend(["-S".into(), "vcodec:h264,ext:mp4:m4a,res,acodec:m4a".into()]),
+            // 先比清晰度，同一档里再挑 MP4 容器、H.264（issue #26）：原来 vcodec:h264 排在 res 前面，YouTube 的 H.264 最高 1080p，
+            // 选了 4K 也下成 1080p。现在 4K 取的是 MP4 里的 AV1（YouTube 的 VP9 4K 只有 WebM），1080p 及以下照旧是 H.264。
+            // 代价：Archive.org 那种只有 mp4 240p 和 ogv 304p 的会选 ogv，转不进 MP4，走 download_as 里「按原格式下完再转」那条兜底（FIXES 第 16 项）
+            "MP4" if remux => a.extend(["-S".into(), MP4_SORT.into(), "--merge-output-format".into(), "mp4".into(), "--remux-video".into(), "mp4".into()]),
+            "MP4" => a.extend(["-S".into(), MP4_SORT.into()]),
             "WEBM" => a.extend(["-S".into(), "ext:webm".into(), "--merge-output-format".into(), "webm".into()]),
             "MKV" => a.extend(["--merge-output-format".into(), "mkv".into()]),
             _ => {}
@@ -1673,8 +1678,9 @@ mod tests {
         assert_eq!(tmp, temp_dir(Path::new("/o"), "https://archive.org/details/Popeye_forPresident", None), "暂停后继续还是同一个目录");
         let a = download_args(&r, Path::new("/o"), &tmp, None, None, false, Shape::default(), true);
         let at = |k: &str| a.iter().position(|x| x == k).map(|i| a[i + 1].clone());
-        // 编码未知时按容器排：mp4 先于 ogv
-        assert_eq!(at("-S").as_deref(), Some("vcodec:h264,ext:mp4:m4a,res,acodec:m4a"));
+        // 先比清晰度（issue #26：4K 不能因为没有 H.264 退成 1080p），同一档里再按容器、编码排
+        assert_eq!(at("-S").as_deref(), Some("res,ext:mp4:m4a,vcodec:h264,acodec:m4a"));
+        assert!(at("-S").unwrap().starts_with("res,"));
         assert_eq!(at("--remux-video").as_deref(), Some("mp4"));
         assert_eq!(at("-P").as_deref(), Some("/o"));
         assert!(a.contains(&format!("temp:{}", tmp.display())));
