@@ -1119,6 +1119,8 @@
     return best;
   }
   function eligible(v) {
+    // 站点模块说这个视频上不放（B 站卡片的悬停预览：按钮组会盖住封面右上角 B 站自己的「稍后观看」，issue #25）
+    if (site && site.noOverlay) { try { if (site.noOverlay(v)) return false; } catch { /* 站点模块出错时照旧 */ } }
     const r = v.getBoundingClientRect();
     return r.width >= 240 && r.height >= 135 && getComputedStyle(v).visibility !== 'hidden';
   }

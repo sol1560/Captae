@@ -51,6 +51,18 @@ export function owner(v, loc = location) {
   return null;
 }
 
+/* 卡片上的悬停预览不出浮动按钮组（GitHub issue #25）：首页、搜索页、UP 主空间、热门、视频页右边的推荐，鼠标停在卡片上时 B 站放一个预览播放器，
+ * 贴满封面（首页 1440 宽时 250×141，2026-12-17 实测），够浮动按钮组的大小，按钮组贴在视频右上角、层级最高，正好盖住 B 站自己的「稍后观看」。
+ * 预览播放器在卡片里：.bili-video-card（首页、搜索页、UP 主空间）、.bili-feed-card（首页）、.video-card（热门）、.card-box（视频页右边的推荐），
+ * 播放器本身是 .v-inline-player（首页、搜索页）、.v-recommend-inline-player（右边的推荐）；卡片换了外层的写法时，包着它的视频链接也认。
+ * 视频页、番剧页的播放器（#bilibili-player）不算：视频页有操作栏里的按钮，番剧页找不到操作栏，浮动按钮组照旧。
+ * 卡片上的视频要下：点进视频页用操作栏里的按钮，或者在卡片上右键「用 Captae 下载」。 */
+const CARD = '.bili-video-card, .bili-feed-card, .video-card, .video-page-card-small, .card-box, .v-inline-player, .v-recommend-inline-player';
+export function noOverlay(v) {
+  if (v.closest('#bilibili-player, #playerWrap')) return false;
+  return !!(v.closest(CARD) || v.closest('a[href*="/video/"]'));
+}
+
 /* ---------------- 工具栏里的下载按钮（设计稿 work/native-buttons/design/bilibili.jpg） ----------------
  * 视频页「点赞 投币 收藏 转发」后面，实心图标 + 「下载」。间距是「转发」自己的右外边距给的（1440 宽 8px、1920 宽 18px），按钮本身不加。
  *

@@ -58,6 +58,19 @@ test('B 站操作栏的下载按钮：主程序接管服务端渲染的网页之
   assert.deepEqual(bili.slots({ querySelector: sel => (sel === '.video-toolbar-left-main' ? main : null) }), []);
 });
 
+test('B 站卡片上的悬停预览不出浮动按钮组（issue #25：盖住「稍后观看」）；视频页、番剧页的播放器照旧', () => {
+  // 假的 <video>：closest 按选择器里有没有哪一个类名、id 来回答
+  const vid = (...has) => ({ closest: sel => (sel.split(/\s*,\s*/).some(s => has.includes(s)) ? {} : null) });
+  assert.equal(bili.noOverlay(vid('.bili-video-card')), true, '首页、搜索页的卡片');
+  assert.equal(bili.noOverlay(vid('.bili-feed-card')), true, '首页信息流的卡片');
+  assert.equal(bili.noOverlay(vid('.card-box')), true, '视频页右边的推荐');
+  assert.equal(bili.noOverlay(vid('.v-inline-player')), true, '卡片换了外层写法，预览播放器本身还认得出');
+  assert.equal(bili.noOverlay(vid('a[href*="/video/"]')), true, '在视频链接里');
+  assert.equal(bili.noOverlay(vid('#bilibili-player')), false, '视频页、番剧页的播放器');
+  assert.equal(bili.noOverlay(vid('#bilibili-player', 'a[href*="/video/"]')), false, '播放器里的链接（片尾推荐）也不算卡片');
+  assert.equal(bili.noOverlay(vid()), false, '直播间这类别的播放器');
+});
+
 test('Instagram：原声页 /reels/audio/<编号>/ 不是帖子（原来认成编号「audio」），编号后面不能再跟一段路径', () => {
   assert.equal(ig.codeOf('/reels/audio/1234567890123456/'), null);
   assert.equal(ig.codeOf('/reels/audio/'), null);
