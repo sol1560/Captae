@@ -154,5 +154,24 @@
   "{version} 有什么新内容": "Neu in {version}",
   "用显卡加速转换": "Grafikkarte zum Umwandeln verwenden",
   "转换格式、把字幕嵌进画面时用显卡编码，快很多，文件稍大；显卡编不了时自动换回普通编码": "Beim Umwandeln und Einbrennen von Untertiteln wird die Grafikkarte verwendet: viel schneller, etwas größere Dateien. Klappt das nicht, wechselt Captae zur normalen Kodierung",
-  "socks 代理下，直链用 Captae 自己的下载器（不走 aria2 加速）；「只下一段」和录一部分直播不支持 socks，要用的话换成 http 代理": "Mit einem SOCKS-Proxy lädt Captae direkte Links mit dem eigenen Downloader (ohne aria2-Beschleunigung). „Nur einen Abschnitt herunterladen“ und das Aufnehmen mancher Livestreams gehen nicht über SOCKS, wechsle dafür zu einem HTTP-Proxy"
+  "socks 代理下，直链用 Captae 自己的下载器（不走 aria2 加速）；「只下一段」和录一部分直播不支持 socks，要用的话换成 http 代理": "Mit einem SOCKS-Proxy lädt Captae direkte Links mit dem eigenen Downloader (ohne aria2-Beschleunigung). „Nur einen Abschnitt herunterladen“ und das Aufnehmen mancher Livestreams gehen nicht über SOCKS, wechsle dafür zu einem HTTP-Proxy",
+  "{site} {n} 个§导入 cookies.txt 以后：这个网站导入了几个 cookie": {
+    "one": "{site} ({n} Cookie)",
+    "other": "{site} ({n} Cookies)"
+  },
+  "另外{n}个网站 Captae 不认得，没有导入": {
+    "one": "{n} weitere Website kennt Captae nicht, sie wurde nicht importiert",
+    "other": "{n} weitere Websites kennt Captae nicht, sie wurden nicht importiert"
+  },
+  "导入了{n}个网站的登录状态": {
+    "one": "Anmeldung für {n} Website importiert",
+    "other": "Anmeldungen für {n} Websites importiert"
+  },
+  "没有导入": "Nicht importiert",
+  "选一个 Netscape 格式的 cookies.txt（浏览器扩展、yt-dlp 导出的都行）。只导入 Captae 认得的网站，登录状态只存在这台电脑上": "Wähle eine cookies.txt im Netscape-Format (aus einer Browsererweiterung oder yt-dlp exportiert). Nur Websites, die Captae kennt, werden importiert, und die Anmeldung bleibt auf diesem Computer",
+  "导入 cookies.txt…": "cookies.txt importieren…",
+  "{n}个过期的 cookie 没有导入": {
+    "one": "{n} abgelaufenes Cookie wurde nicht importiert",
+    "other": "{n} abgelaufene Cookies wurden nicht importiert"
+  }
 }

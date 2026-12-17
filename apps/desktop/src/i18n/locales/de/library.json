@@ -514,5 +514,44 @@
   "上传一个…": "Datei hochladen…",
   "用素材库里的音乐，或者从这台设备上传一个": "Nimm Musik aus der Mediathek oder lade eine Datei von diesem Gerät hoch",
   "网页版还不能回放复刻的网站": "Die Webversion kann geklonte Websites noch nicht abspielen",
-  "有定格版的话，可以在右边的详情里打开": "Gibt es eine Momentaufnahme, kannst du sie rechts in den Details öffnen"
+  "有定格版的话，可以在右边的详情里打开": "Gibt es eine Momentaufnahme, kannst du sie rechts in den Details öffnen",
+  "YouTube 自动翻译": "Automatische YouTube-Übersetzung",
+  "{name}（网站字幕）": "{name} (Untertitel der Website)",
+  "AI 模型翻译": "Mit KI-Modell übersetzen",
+  "用网站上现成的译文，按时间对到原文上": "Nutzt die vorhandene Übersetzung der Website, zeitlich am Original ausgerichtet",
+  "译文从哪来": "Quelle der Übersetzung",
+  "把字幕放进视频": "Untertitel ins Video einfügen",
+  "怎么放": "Art",
+  "字幕轨": "Untertitelspur",
+  "烧进画面": "Eingebrannt",
+  "样子": "Stil",
+  "半透明底": "Halbtransparent",
+  "柔光": "Weiches Leuchten",
+  "不重新编码，几秒钟就好；在播放器的字幕菜单里开关、换语言": "Ohne Neukodierung, in Sekunden fertig. Im Untertitelmenü des Players kannst du sie ein- und ausschalten und die Sprache wechseln",
+  "不重新编码，几秒钟就好；在播放器的字幕菜单里开关、换语言。烧进画面要完整版的 ffmpeg": "Ohne Neukodierung, in Sekunden fertig. Im Untertitelmenü des Players kannst du sie ein- und ausschalten und die Sprache wechseln. Zum Einbrennen braucht es eine vollständige ffmpeg-Version",
+  "画进画面里，放到哪里都看得到；要重新编码，比较慢": "Wird ins Bild gezeichnet und ist so überall zu sehen. Mit Neukodierung, daher langsamer",
+  "下载对照的译文": "Übersetzung herunterladen",
+  "把字幕轨放进视频": "Untertitelspuren ins Video einfügen",
+  "删除选中的{n}项？": {
+    "one": "{n} ausgewähltes Objekt löschen?",
+    "other": "{n} ausgewählte Objekte löschen?"
+  },
+  "把选中的{n}项移到{trash}？": {
+    "one": "{n} ausgewähltes Objekt in den {trash} legen?",
+    "other": "{n} ausgewählte Objekte in den {trash} legen?"
+  },
+  "这些文件会从服务器上删掉，素材库里也不再显示。几秒内可以撤销；服务器上没有废纸篓，之后就找不回来了。": "Die Dateien werden vom Server gelöscht und erscheinen nicht mehr in der Mediathek. Ein paar Sekunden lang kannst du das widerrufen. Der Server hat keinen Papierkorb, danach sind sie endgültig weg.",
+  "这些文件会移到{trash}，素材库里也不再显示。几秒内可以撤销，之后想找回的话，可以去{trash}里拿。": "Die Dateien werden in den {trash} gelegt und nicht mehr in der Mediathek angezeigt. Einige Sekunden lang kannst du das widerrufen. Danach kannst du sie noch aus dem {trash} zurückholen.",
+  "其中{n}项的文件已经不在了，只从素材库里去掉。": {
+    "one": "Bei {n} davon ist die Datei schon weg, es wird nur aus der Mediathek entfernt.",
+    "other": "Bei {n} davon sind die Dateien schon weg, sie werden nur aus der Mediathek entfernt."
+  },
+  "有{n}项没有删除": {
+    "one": "{n} Objekt nicht gelöscht",
+    "other": "{n} Objekte nicht gelöscht"
+  },
+  "有{n}项没移到{trash}": {
+    "one": "{n} Objekt konnte nicht in den {trash} gelegt werden",
+    "other": "{n} Objekte konnten nicht in den {trash} gelegt werden"
+  }
 }

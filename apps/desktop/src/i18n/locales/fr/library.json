@@ -520,5 +520,44 @@
   "上传一个…": "Envoyer un fichier…",
   "用素材库里的音乐，或者从这台设备上传一个": "Utilisez une musique de la Bibliothèque, ou envoyez un fichier depuis cet appareil",
   "网页版还不能回放复刻的网站": "La version web ne peut pas encore rejouer les sites clonés",
-  "有定格版的话，可以在右边的详情里打开": "S’il existe un instantané, vous pouvez l’ouvrir dans les détails à droite"
+  "有定格版的话，可以在右边的详情里打开": "S’il existe un instantané, vous pouvez l’ouvrir dans les détails à droite",
+  "YouTube 自动翻译": "Traduction automatique de YouTube",
+  "{name}（网站字幕）": "{name} (sous-titres du site)",
+  "AI 模型翻译": "Traduire avec un modèle d’IA",
+  "用网站上现成的译文，按时间对到原文上": "Utilise la traduction déjà proposée par le site, alignée sur l’original selon le minutage",
+  "译文从哪来": "Source de la traduction",
+  "把字幕放进视频": "Intégrer les sous-titres à la vidéo",
+  "怎么放": "Mode",
+  "字幕轨": "Piste de sous-titres",
+  "烧进画面": "Incrustés",
+  "样子": "Style",
+  "半透明底": "Fond translucide",
+  "柔光": "Halo doux",
+  "不重新编码，几秒钟就好；在播放器的字幕菜单里开关、换语言": "Sans réencodage, prêt en quelques secondes. Activez-les, désactivez-les ou changez de langue dans le menu des sous-titres du lecteur",
+  "不重新编码，几秒钟就好；在播放器的字幕菜单里开关、换语言。烧进画面要完整版的 ffmpeg": "Sans réencodage, prêt en quelques secondes. Activez-les, désactivez-les ou changez de langue dans le menu des sous-titres du lecteur. L’incrustation nécessite une version complète de ffmpeg",
+  "画进画面里，放到哪里都看得到；要重新编码，比较慢": "Dessinés dans l’image, ils s’affichent partout. Avec réencodage, donc plus lent",
+  "下载对照的译文": "Télécharger la traduction",
+  "把字幕轨放进视频": "Intégrer les pistes de sous-titres à la vidéo",
+  "删除选中的{n}项？": {
+    "one": "Supprimer {n} élément sélectionné ?",
+    "other": "Supprimer les {n} éléments sélectionnés ?"
+  },
+  "把选中的{n}项移到{trash}？": {
+    "one": "Placer {n} élément sélectionné dans la {trash} ?",
+    "other": "Placer les {n} éléments sélectionnés dans la {trash} ?"
+  },
+  "这些文件会从服务器上删掉，素材库里也不再显示。几秒内可以撤销；服务器上没有废纸篓，之后就找不回来了。": "Les fichiers sont supprimés du serveur et n’apparaissent plus dans la Bibliothèque. Vous pouvez annuler pendant quelques secondes ; le serveur n’a pas de corbeille, ensuite ils sont perdus pour de bon.",
+  "这些文件会移到{trash}，素材库里也不再显示。几秒内可以撤销，之后想找回的话，可以去{trash}里拿。": "Les fichiers seront placés dans la {trash} et n’apparaîtront plus dans la Bibliothèque. Vous pouvez annuler pendant quelques secondes. Ensuite, vous pourrez toujours les récupérer dans la {trash}.",
+  "其中{n}项的文件已经不在了，只从素材库里去掉。": {
+    "one": "Le fichier de {n} d’entre eux n’existe plus, il est seulement retiré de la Bibliothèque.",
+    "other": "Les fichiers de {n} d’entre eux n’existent plus, ils sont seulement retirés de la Bibliothèque."
+  },
+  "有{n}项没有删除": {
+    "one": "{n} élément non supprimé",
+    "other": "{n} éléments non supprimés"
+  },
+  "有{n}项没移到{trash}": {
+    "one": "Impossible de placer {n} élément dans la {trash}",
+    "other": "Impossible de placer {n} éléments dans la {trash}"
+  }
 }

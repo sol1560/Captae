@@ -516,5 +516,11 @@
   "不认识的组件：{key}": "Unbekannte Komponente: {key}",
   "正在下载，等它装好": "Wird bereits heruntergeladen. Warte, bis die Installation fertig ist",
   "更准的对时间": "Genaueres Ausrichten",
-  "正在下载，先取消再删": "Wird noch heruntergeladen. Brich zuerst ab und lösche dann"
+  "正在下载，先取消再删": "Wird noch heruntergeladen. Brich zuerst ab und lösche dann",
+  "没有字幕内容，没法放进视频": "Es gibt keine Untertitel, die ins Video eingefügt werden können",
+  "(字幕轨)§放进了字幕轨的视频的文件名后缀：「Sintel (字幕轨).mp4」": "(mit Untertiteln)",
+  "网站上的这条字幕和原文的时间对不上": "Diese Untertitel der Website passen zeitlich nicht zum Original",
+  "网站上的译文没下成，改用 AI 模型翻译": "Die Übersetzung der Website konnte nicht heruntergeladen werden, stattdessen wird mit dem KI-Modell übersetzt",
+  "没能下载网站上的译文（YouTube 自动翻译常常要过几分钟才能再下），可以过一会儿再试，或者在设置里填 AI 模型来翻译": "Die Übersetzung der Website konnte nicht heruntergeladen werden (automatische YouTube-Übersetzungen lassen sich oft erst nach ein paar Minuten erneut herunterladen). Versuche es später noch einmal oder richte in den Einstellungen ein KI-Modell zum Übersetzen ein",
+  "这台电脑上的 Python {version} 太旧了，语音识别要 Python 3.9 或更新的版本。请装 Python 3.12（python.org），装好后再试": "Python {version} auf diesem Computer ist zu alt. Die Spracherkennung braucht Python 3.9 oder neuer. Installiere Python 3.12 (python.org) und versuche es dann erneut"
 }

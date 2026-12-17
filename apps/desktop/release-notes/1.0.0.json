@@ -46,13 +46,17 @@
       "**依字幕剪輯**：在逐句字幕裡選取幾句刪掉，或只保留選取的，時間軸上對應的段落跟著變",
       "**搜尋畫面**：用一句話找畫面，中文、英文都可以；模型在你的電腦上執行，畫面不會上傳。第一次使用要下載模型（macOS 約 412 MB，Windows、Linux 約 785 MB）",
       "**一個搜尋框**：標題和標籤、字幕裡說到的、「畫面相近的」分三組列出；兩個字的中文詞也能搜到字幕了",
+      "**雙語字幕放進影片**：產生字幕時，譯文可以直接用影片內建的另一種語言的字幕或 YouTube 自動翻譯，不一定要 AI 模型；做好的字幕可以作為字幕軌放進影片（不重新編碼，幾秒就好，播放器裡能開關、切換語言），也可以燒進畫面，有「半透明底」「柔光」兩種樣式",
       "**加入 Apple Music**（macOS）：在素材庫裡的歌曲或 MV 上按右鍵選「加入 Apple Music…」，Captae 會辨識是哪首歌，補上歌名、專輯和封面，帶上歌詞，剪掉 MV 前後多出來的片頭片尾，加進「音樂」App",
+      "**多選刪除**：在素材庫裡選取幾項以後能一起刪除，一次還原就能整批放回",
+      "**匯入 cookies.txt**：設定 ›「已登入的網站」裡能匯入瀏覽器擴充功能、yt-dlp 匯出的 cookies.txt",
       "**自己部署網頁版**：Captae 可以執行在你自己的 NAS、VPS 或雲端平台上，用瀏覽器開啟、用通行密鑰登入，做法請看部署文件",
       "**瀏覽器擴充功能**：可以連到你自己的 Captae 伺服器，在面板裡選擇下載到這台電腦還是「我的伺服器」，也能把某個網站的登入狀態交給伺服器",
       "**Captae Engine**：下載引擎有了名字，設定裡能看到它由哪幾樣組成、各自的版本和授權；命令列和 AI 助理不開啟 Captae 也能讀取抖音，抖音圖集讀不到的問題也修正了",
       "**代理伺服器**：填了 socks 代理伺服器時，直接連結的下載也會經過它（以前會悄悄直接連線）；不能經過代理伺服器的步驟會直接說明",
       "**更安全**：網頁和瀏覽器擴充功能交來的連結不能再讓 Captae 去讀這台電腦和內部網路裡的位址；AI 助理只能用你允許它用的預設",
-      "**系統需求**：macOS 版現在需要 macOS 12.3 或以上版本"
+      "**修正的問題**：選 4K 卻下載成 1080p；放不進 MP4 的影片要整個重新編碼、很慢；開著擴充功能時 B 站的頁首不見了、擴充功能的按鈕擋住卡片上的「稍後觀看」；小紅書驗證過了還一直要驗證；OpenAI 預設的模型停用了（換成 gpt-6.1-terra）；Python 太舊時裝不上語音辨識；Windows 上 NVIDIA 顯示卡缺 CUDA 執行環境時辨識失敗（現在會自動改用 CPU）",
+      "**系統需求**：macOS 版現在需要 macOS 12.3 或以上版本，更舊的 Mac 先別更新（更新以後會打不開）"
     ],
     "ja": [
       "**プレビュー**：ライブラリのプレーヤーが新しくなり、macOS ではこれまで再生できなかった MKV や WebM も再生できます。再生速度、コマ送り、字幕と音声のトラック切り替え、音量、フルスクリーンにも対応しました",
@@ -61,13 +65,17 @@
       "**字幕でカット**：字幕の行を選んで削除するか、選んだ行だけを残すと、タイムラインの区間もそれに合わせて変わります",
       "**映像検索**：文章で映像を探せます。中国語と英語に対応しています。モデルはこのコンピュータで動き、映像は送信されません。初回にモデルをダウンロードします（macOS は約 412 MB、Windows と Linux は約 785 MB）",
       "**検索ボックスは 1 つ**：タイトルとタグ、字幕で話している箇所、「映像が似ているもの」の 3 つに分けて表示します。2 文字の中国語でも字幕を検索できるようになりました",
+      "**バイリンガル字幕を動画に**：字幕を作るとき、訳文に動画にある別の言語の字幕や YouTube の自動翻訳をそのまま使えるようになり、AI モデルがなくても翻訳できます。できた字幕は字幕トラックとして動画に入れられ（再エンコードしないので数秒で終わり、プレーヤーでオン・オフや言語の切り替えができます）、映像に焼き込むこともできます。スタイルは「半透明の背景」と「ソフトグロー」の 2 種類です",
       "**Apple Music に追加**（macOS）：ライブラリの曲やミュージックビデオを右クリックして「Apple Music に追加…」を選ぶと、Captae が曲を認識し、曲名、アルバム、アートワークを補い、歌詞を付け、ミュージックビデオの前後の余分な部分をカットして、「ミュージック」App に追加します",
+      "**まとめて削除**：ライブラリで複数の項目を選んで一度に削除でき、1 回の取り消しでまとめて元に戻せます",
+      "**cookies.txt のインポート**：設定 ›「サインイン済みのサイト」で、ブラウザ拡張機能や yt-dlp で書き出した cookies.txt をインポートできます",
       "**自分でデプロイする Web 版**：Captae を自分の NAS や VPS、クラウドで動かし、ブラウザで開いてパスキーでサインインできます。手順はデプロイガイドにあります",
       "**ブラウザ拡張機能**：自分の Captae サーバに接続でき、パネルでダウンロード先をこのコンピュータか「自分のサーバ」から選べます。サイトのサインイン情報をサーバに送ることもできます",
       "**Captae Engine**：ダウンロードエンジンに名前が付き、設定で構成要素とそれぞれのバージョン、ライセンスを確認できます。コマンドラインと AI アシスタントは Captae を開かなくても Douyin を読み込めるようになり、Douyin の画像投稿が読み込めない問題も修正しました",
       "**プロキシ**：SOCKS プロキシを設定している場合、直接リンクのダウンロードもプロキシを通るようになりました（以前は知らせずに直接接続していました）。プロキシを使えない手順はその旨を表示します",
       "**より安全に**：Web ページやブラウザ拡張機能から渡されたリンクで、Captae がこのコンピュータやローカルネットワークのアドレスを読むことはなくなりました。AI アシスタントは許可したプリセットだけを使えます",
-      "**システム要件**：macOS 版は macOS 12.3 以降が必要になりました"
+      "**修正した問題**：4K を選んでも 1080p でダウンロードされていました。MP4 に収まらない動画を丸ごと再エンコードしていて時間がかかっていました。拡張機能をオンにすると Bilibili のページ上部が消え、拡張機能のボタンがカードの「あとで見る」を隠していました。RedNote で認証したあとも認証を求められ続けていました。OpenAI のプリセットのモデルが提供終了になりました（gpt-6.1-terra に変更）。Python が古いと音声認識をインストールできませんでした。Windows で NVIDIA のグラフィックカードに CUDA ランタイムがないと認識に失敗していました（現在は自動で CPU に切り替えます）",
+      "**システム要件**：macOS 版は macOS 12.3 以降が必要になりました。それより古い Mac ではまだアップデートしないでください（アップデートすると開けなくなります）"
     ],
     "ko": [
       "**미리보기**: 라이브러리의 플레이어가 새로워져 macOS에서 이전에는 재생할 수 없던 MKV, WebM도 재생합니다. 재생 속도, 프레임 단위 이동, 자막·오디오 트랙 전환, 음량, 전체 화면도 지원합니다",
@@ -76,13 +84,17 @@
       "**자막으로 자르기**: 자막에서 줄을 선택해 삭제하거나 선택한 줄만 남기면 타임라인의 구간도 함께 바뀝니다",
       "**장면 검색**: 문장으로 장면을 찾습니다. 중국어와 영어를 지원합니다. 모델은 이 컴퓨터에서 실행되며 화면은 업로드되지 않습니다. 처음 사용할 때 모델을 다운로드합니다(macOS 약 412 MB, Windows·Linux 약 785 MB)",
       "**검색창 하나로**: 제목과 태그, 자막에서 말한 부분, ‘화면이 비슷한 장면’을 세 묶음으로 보여 줍니다. 두 글자 중국어 단어로도 자막을 찾을 수 있습니다",
+      "**이중 언어 자막을 동영상에**: 자막을 만들 때 동영상에 있는 다른 언어 자막이나 YouTube 자동 번역을 번역으로 바로 쓸 수 있어 AI 모델이 꼭 필요하지 않습니다. 완성된 자막은 자막 트랙으로 동영상에 넣거나(다시 인코딩하지 않아 몇 초면 끝나고, 플레이어에서 켜고 끄거나 언어를 바꿀 수 있습니다) 화면에 입힐 수 있으며, ‘반투명 배경’과 ‘소프트 글로우’ 두 가지 스타일이 있습니다",
       "**Apple Music에 추가**(macOS): 라이브러리의 노래나 뮤직비디오를 오른쪽 클릭해 ‘Apple Music에 추가…’를 고르면 Captae가 노래를 인식해 제목, 앨범, 커버를 채우고 가사를 넣은 뒤, 뮤직비디오 앞뒤의 남는 부분을 잘라내 ‘음악’ 앱에 추가합니다",
+      "**여러 항목 한 번에 삭제**: 라이브러리에서 여러 항목을 선택해 함께 삭제할 수 있고, 실행 취소 한 번으로 모두 되돌릴 수 있습니다",
+      "**cookies.txt 가져오기**: 설정 › ‘로그인한 사이트’에서 브라우저 확장 프로그램이나 yt-dlp로 내보낸 cookies.txt를 가져올 수 있습니다",
       "**직접 배포하는 웹 버전**: Captae를 내 NAS, VPS, 클라우드에서 실행하고 브라우저로 열어 패스키로 로그인할 수 있습니다. 방법은 배포 문서에 있습니다",
       "**브라우저 확장 프로그램**: 내 Captae 서버에 연결해 패널에서 이 컴퓨터와 ‘내 서버’ 중 받을 곳을 고르고, 사이트의 로그인 정보를 서버에 넘길 수 있습니다",
       "**Captae Engine**: 다운로드 엔진에 이름이 생겼고, 설정에서 구성 요소와 각 버전, 라이선스를 볼 수 있습니다. 명령줄과 AI 어시스턴트는 Captae를 열지 않아도 Douyin을 읽을 수 있고, Douyin 이미지 게시물을 읽지 못하던 문제도 고쳤습니다",
       "**프록시**: SOCKS 프록시를 설정하면 직접 링크 다운로드도 프록시를 거칩니다(이전에는 알리지 않고 직접 연결했습니다). 프록시를 쓸 수 없는 단계는 바로 알려 줍니다",
       "**더 안전하게**: 웹 페이지와 브라우저 확장 프로그램이 넘긴 링크로는 Captae가 이 컴퓨터나 내부 네트워크의 주소를 읽지 않습니다. AI 어시스턴트는 허용한 프리셋만 쓸 수 있습니다",
-      "**시스템 요구 사항**: macOS 버전은 이제 macOS 12.3 이상이 필요합니다"
+      "**고친 문제**: 4K를 골라도 1080p로 다운로드되던 문제; MP4에 넣을 수 없는 동영상을 통째로 다시 인코딩해서 느리던 문제; 확장 프로그램을 켜면 Bilibili의 페이지 상단이 사라지고 확장 프로그램 버튼이 카드의 ‘나중에 보기’를 가리던 문제; RedNote에서 인증한 뒤에도 계속 인증을 요구하던 문제; OpenAI 프리셋의 모델이 지원 종료된 문제(gpt-6.1-terra로 변경); Python이 오래되면 음성 인식을 설치하지 못하던 문제; Windows에서 NVIDIA 그래픽 카드에 CUDA 런타임이 없으면 인식에 실패하던 문제(이제 자동으로 CPU로 전환)",
+      "**시스템 요구 사항**: macOS 버전은 이제 macOS 12.3 이상이 필요합니다. 그보다 오래된 Mac에서는 아직 업데이트하지 마세요(업데이트하면 열리지 않습니다)"
     ],
     "de": [
       "**Vorschau**: Die Mediathek hat einen neuen Player. Unter macOS spielt er jetzt auch MKV, WebM und andere Dateien ab, die vorher nicht liefen, mit Wiedergabetempo, Einzelbildschritten, Untertitel- und Tonspuren, Lautstärke und Vollbild",
@@ -91,13 +103,17 @@
       "**Nach Untertiteln schneiden**: Wähle Zeilen in den Untertiteln aus, um sie zu löschen oder nur sie zu behalten; die Ausschnitte auf der Zeitleiste ändern sich mit",
       "**Visuelle Suche**: Beschreibe ein Bild in einem Satz, auf Chinesisch oder Englisch, um es zu finden. Das Modell läuft auf deinem Computer, es werden keine Bilder hochgeladen. Beim ersten Mal wird es heruntergeladen (rund 412 MB unter macOS, rund 785 MB unter Windows und Linux)",
       "**Ein Suchfeld**: Titel und Tags, in Untertiteln Gesagtes und „Ähnliche Bilder“ erscheinen als drei Gruppen; chinesische Wörter aus zwei Zeichen finden jetzt auch Untertitelzeilen",
+      "**Zweisprachige Untertitel im Video**: Beim Erstellen von Untertiteln kann die Übersetzung direkt aus den Untertiteln des Videos in einer anderen Sprache oder aus der automatischen YouTube-Übersetzung kommen, ein KI-Modell ist nicht nötig. Das Ergebnis kommt als Untertitelspur ins Video (ohne Neukodierung, in Sekunden fertig, im Player ein- und ausschaltbar und mit Sprachwahl) oder wird ins Bild eingebrannt, im Stil „Halbtransparent“ oder „Weiches Leuchten“",
       "**Zu Apple Music hinzufügen** (macOS): Klick mit der rechten Maustaste auf einen Song oder ein Musikvideo in der Mediathek und wähle „Zu Apple Music hinzufügen…“. Captae erkennt den Song, ergänzt Titel, Album und Cover, nimmt den Liedtext mit, schneidet überzähliges Intro und Outro eines Musikvideos weg und fügt alles zur App „Musik“ hinzu",
+      "**Mehrere auf einmal löschen**: Wähle in der Mediathek mehrere Objekte aus und lösche sie gemeinsam; einmal Widerrufen holt alle zurück",
+      "**cookies.txt importieren**: Unter Einstellungen › „Angemeldete Websites“ kannst du eine cookies.txt importieren, die eine Browsererweiterung oder yt-dlp exportiert hat",
       "**Selbst gehostete Webversion**: Captae läuft auf deinem eigenen NAS, VPS oder in der Cloud, wird im Browser geöffnet und per Passkey angemeldet. Die Anleitung zur Bereitstellung erklärt, wie",
       "**Browsererweiterung**: Verbinde sie mit deinem eigenen Captae-Server, wähle im Panel, ob Downloads auf diesen Computer oder auf „Mein Server“ gehen, und gib die Anmeldung einer Website an den Server weiter",
       "**Captae Engine**: Die Download-Engine hat einen Namen, und die Einstellungen zeigen, woraus sie besteht, samt Version und Lizenz jedes Teils. Kommandozeile und KI-Assistenten lesen Douyin, ohne dass Captae offen ist, und Douyin-Bildbeiträge, die sich nicht lesen ließen, funktionieren wieder",
       "**Proxy**: Mit einem SOCKS-Proxy laufen jetzt auch Downloads von Direktlinks über ihn (früher wurde stillschweigend direkt verbunden); Schritte, die den Proxy nicht nutzen können, sagen das",
       "**Sicherer**: Links von Webseiten und aus der Browsererweiterung können Captae nicht mehr dazu bringen, Adressen auf diesem Computer oder im lokalen Netz zu lesen, und KI-Assistenten nutzen nur die Voreinstellungen, die du erlaubst",
-      "**Systemanforderungen**: Die macOS-Version braucht jetzt macOS 12.3 oder neuer"
+      "**Behoben**: Bei Auswahl von 4K wurde 1080p heruntergeladen; Videos, die nicht in MP4 passen, wurden komplett neu kodiert, was langsam war; mit aktiver Erweiterung fehlte bei Bilibili die Kopfzeile, und die Schaltflächen der Erweiterung verdeckten „Später ansehen“ auf den Karten; RedNote verlangte nach der Bestätigung immer wieder eine neue; das Modell der OpenAI-Voreinstellung wurde eingestellt (jetzt gpt-6.1-terra); die Spracherkennung ließ sich mit einem alten Python nicht installieren; unter Windows schlug die Erkennung mit einer NVIDIA-Grafikkarte ohne CUDA-Laufzeit fehl (jetzt wird automatisch die CPU verwendet)",
+      "**Systemanforderungen**: Die macOS-Version braucht jetzt macOS 12.3 oder neuer. Auf älteren Macs noch nicht updaten (nach dem Update lässt sich Captae nicht mehr öffnen)"
     ],
     "es": [
       "**Vista previa**: la biblioteca tiene un reproductor nuevo. En macOS ahora reproduce MKV, WebM y otros archivos que antes no podía, con velocidad de reproducción, avance fotograma a fotograma, pistas de subtítulos y de audio, volumen y pantalla completa",
@@ -106,13 +122,17 @@
       "**Cortar por subtítulos**: selecciona líneas de los subtítulos para eliminarlas o conservar solo esas, y los fragmentos de la línea de tiempo cambian con ellas",
       "**Búsqueda visual**: describe una imagen con una frase, en chino o en inglés, para encontrarla. El modelo funciona en tu equipo y no se sube ninguna imagen. Se descarga la primera vez que lo usas (unos 412 MB en macOS, unos 785 MB en Windows y Linux)",
       "**Un solo cuadro de búsqueda**: títulos y etiquetas, lo dicho en los subtítulos e “Fotogramas parecidos” aparecen en tres grupos; las palabras chinas de dos caracteres ahora también encuentran líneas de subtítulos",
+      "**Subtítulos bilingües en el vídeo**: al crear subtítulos, la traducción puede venir directamente de los subtítulos del vídeo en otro idioma o de la traducción automática de YouTube, sin necesidad de un modelo de IA. El resultado se puede añadir al vídeo como pista de subtítulos (sin recodificar, listo en segundos, y los reproductores pueden activarla, desactivarla o cambiar de idioma) o incrustar en la imagen con el estilo “Fondo translúcido” o “Brillo suave”",
       "**Añadir a Apple Music** (macOS): haz clic derecho en una canción o un videoclip de la biblioteca y elige “Añadir a Apple Music…”. Captae identifica la canción, completa el título, el álbum y la portada, incluye la letra, quita la introducción y el final que sobran en un videoclip y la añade a la app Música",
+      "**Eliminar varios a la vez**: selecciona elementos en la biblioteca y elimínalos juntos; deshacer una vez los recupera todos",
+      "**Importar cookies.txt**: en Ajustes › “Sitios con sesión iniciada” puedes importar un cookies.txt exportado con una extensión del navegador o con yt-dlp",
       "**Versión web en tu propio servidor**: Captae puede funcionar en tu propio NAS, VPS o plataforma en la nube; se abre en el navegador y se inicia sesión con una llave de acceso. La guía de despliegue explica cómo",
       "**Extensión del navegador**: conéctala a tu propio servidor de Captae, elige en el panel si las descargas van a este equipo o a “Mi servidor” y entrega al servidor la sesión de un sitio",
       "**Captae Engine**: el motor de descarga tiene nombre, y Ajustes muestra de qué se compone, con la versión y la licencia de cada parte. La línea de comandos y los asistentes de IA leen Douyin sin abrir Captae, y se corrigió que algunas publicaciones de imágenes de Douyin no se pudieran leer",
       "**Proxy**: con un proxy SOCKS configurado, las descargas de enlaces directos ahora también pasan por él (antes se conectaban directamente sin avisar); los pasos que no pueden usar el proxy lo indican",
       "**Más seguro**: los enlaces que entregan las páginas web y la extensión del navegador ya no pueden hacer que Captae lea direcciones de este equipo o de tu red local, y los asistentes de IA solo usan los preajustes que permites",
-      "**Requisitos del sistema**: la versión para macOS ahora necesita macOS 12.3 o posterior"
+      "**Corregido**: al elegir 4K se descargaba 1080p; los vídeos que no caben en MP4 se recodificaban por completo, lo que era lento; con la extensión activada, Bilibili perdía la cabecera y los botones de la extensión tapaban “Ver más tarde” en las tarjetas; RedNote seguía pidiendo verificación después de verificar; el modelo del preajuste de OpenAI se retiró (ahora gpt-6.1-terra); el reconocimiento de voz no se instalaba con un Python antiguo; en Windows, el reconocimiento fallaba con una tarjeta NVIDIA sin el runtime de CUDA (ahora usa la CPU automáticamente)",
+      "**Requisitos del sistema**: la versión para macOS ahora necesita macOS 12.3 o posterior. En Mac más antiguos, no actualices todavía (Captae no se abrirá después de actualizar)"
     ],
     "fr": [
       "**Aperçu** : la bibliothèque a un nouveau lecteur. Sous macOS, il lit maintenant les MKV, WebM et autres fichiers qu’il ne pouvait pas lire, avec la vitesse de lecture, l’avance image par image, les pistes de sous-titres et audio, le volume et le plein écran",
@@ -121,13 +141,17 @@
       "**Couper d’après les sous-titres** : sélectionnez des lignes dans les sous-titres pour les supprimer ou ne garder qu’elles, et les extraits de la timeline suivent",
       "**Recherche visuelle** : décrivez une image en une phrase, en chinois ou en anglais, pour la retrouver. Le modèle fonctionne sur votre ordinateur et aucune image n’est envoyée. Il est téléchargé à la première utilisation (environ 412 Mo sous macOS, environ 785 Mo sous Windows et Linux)",
       "**Un seul champ de recherche** : les titres et tags, ce qui est dit dans les sous-titres et « Images similaires » apparaissent en trois groupes ; les mots chinois de deux caractères trouvent désormais aussi des lignes de sous-titres",
+      "**Sous-titres bilingues dans la vidéo** : à la création des sous-titres, la traduction peut venir directement des sous-titres de la vidéo dans une autre langue ou de la traduction automatique de YouTube, sans modèle d’IA. Le résultat peut être intégré à la vidéo comme piste de sous-titres (sans réencodage, prêt en quelques secondes, et les lecteurs permettent de l’activer, de la désactiver ou de changer de langue) ou incrusté dans l’image, avec le style « Fond translucide » ou « Halo doux »",
       "**Ajouter à Apple Music** (macOS) : faites un clic droit sur un morceau ou un clip vidéo de la bibliothèque et choisissez « Ajouter à Apple Music… ». Captae reconnaît le morceau, complète le titre, l’album et la pochette, ajoute les paroles, coupe l’intro et la fin en trop d’un clip, puis l’ajoute à l’app Musique",
+      "**Supprimer plusieurs éléments à la fois** : sélectionnez des éléments dans la bibliothèque et supprimez-les ensemble ; une seule annulation les remet tous en place",
+      "**Importer cookies.txt** : dans Réglages › « Sites connectés », vous pouvez importer un fichier cookies.txt exporté par une extension de navigateur ou par yt-dlp",
       "**Version web auto-hébergée** : Captae peut fonctionner sur votre propre NAS, VPS ou plateforme cloud, s’ouvrir dans un navigateur et se connecter avec une clé d’accès. Le guide de déploiement explique comment",
       "**Extension de navigateur** : connectez-la à votre propre serveur Captae, choisissez dans le panneau si les téléchargements vont sur cet ordinateur ou sur « Mon serveur », et transmettez au serveur la connexion à un site",
       "**Captae Engine** : le moteur de téléchargement a un nom, et les Réglages indiquent de quoi il se compose, avec la version et la licence de chaque partie. La ligne de commande et les assistants IA lisent Douyin sans ouvrir Captae, et les publications d’images Douyin qui ne pouvaient pas être lues sont corrigées",
       "**Proxy** : avec un proxy SOCKS, les téléchargements par lien direct passent désormais aussi par lui (ils se connectaient directement sans le dire) ; les étapes qui ne peuvent pas utiliser le proxy le signalent",
       "**Plus sûr** : les liens transmis par des pages web et par l’extension de navigateur ne peuvent plus amener Captae à lire des adresses de cet ordinateur ou de votre réseau local, et les assistants IA n’utilisent que les préréglages que vous autorisez",
-      "**Configuration requise** : la version macOS nécessite désormais macOS 12.3 ou une version ultérieure"
+      "**Corrigé** : choisir 4K téléchargeait du 1080p ; les vidéos qui ne tiennent pas dans un MP4 étaient entièrement réencodées, ce qui était lent ; avec l’extension activée, Bilibili perdait son en-tête et les boutons de l’extension masquaient « Regarder plus tard » sur les cartes ; RedNote redemandait sans cesse une vérification alors qu’elle avait déjà été faite ; le modèle du préréglage OpenAI a été retiré (désormais gpt-6.1-terra) ; la reconnaissance vocale ne s’installait pas avec un Python trop ancien ; sous Windows, la reconnaissance échouait avec une carte NVIDIA sans le runtime CUDA (elle passe maintenant automatiquement sur le CPU)",
+      "**Configuration requise** : la version macOS nécessite désormais macOS 12.3 ou une version ultérieure. Sur les Mac plus anciens, ne faites pas encore la mise à jour (Captae ne s’ouvrirait plus après la mise à jour)"
     ]
   }
 }

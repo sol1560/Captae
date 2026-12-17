@@ -319,5 +319,15 @@
   "系统窗口问是否允许 Captae 控制「音乐」，等了 10 分钟没有回答": "Das Systemfenster mit der Frage, ob Captae „Musik“ steuern darf, wurde 10 Minuten lang nicht beantwortet",
   "打不开「系统设置」": "„Systemeinstellungen“ konnten nicht geöffnet werden",
   "选择一张图片": "Bild wählen",
-  "图片§选图片文件的窗口里的文件类型": "Bilder"
+  "图片§选图片文件的窗口里的文件类型": "Bilder",
+  "导入 cookies.txt": "cookies.txt importieren",
+  "cookies.txt§选文件的窗口里的文件类型": "cookies.txt",
+  "这个文件里没有 Captae 认得的网站（{n} 个网站都没有导入）。别的网站请用「登录其他网站」在 Captae 里登录": {
+    "one": "Diese Datei enthält keine Website, die Captae kennt ({n} Website wurde nicht importiert). Für andere Websites melde dich mit „Bei anderer Website anmelden“ in Captae an",
+    "other": "Diese Datei enthält keine Website, die Captae kennt ({n} Websites wurden nicht importiert). Für andere Websites melde dich mit „Bei anderer Website anmelden“ in Captae an"
+  },
+  "这个文件里的 cookie 都过期了。在浏览器里打开那个网站、重新导出一份再导入": "Alle Cookies in dieser Datei sind abgelaufen. Öffne die Website im Browser, exportiere die Datei neu und importiere sie dann",
+  "没能写进 Captae 的登录存储，原来的登录状态没有动": "Konnte nicht in den Anmeldespeicher von Captae schreiben. Die bisherigen Anmeldungen sind unverändert",
+  "读不了这个文件：{err}": "Diese Datei kann nicht gelesen werden: {err}",
+  "这个文件不是文本（要 Netscape 格式的 cookies.txt）": "Diese Datei ist kein Text (es muss eine cookies.txt im Netscape-Format sein)"
 }

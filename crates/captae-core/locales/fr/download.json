@@ -433,5 +433,8 @@
   "直接请求没读到视频信息，换无界面浏览器再试一次": "La requête directe n’a pas renvoyé les informations de la vidéo. Nouvel essai avec le navigateur sans interface",
   "网页里没读到视频信息，换直接请求再试一次": "Les informations de la vidéo sont introuvables dans la page web. Nouvel essai avec une requête directe",
   "抖音这次没给出视频信息，过一会儿再试；一直不行的话用 Captae 桌面端下": "Douyin n’a pas fourni les informations de la vidéo cette fois. Réessayez dans un instant ; si le problème persiste, téléchargez-la avec l’application de bureau Captae",
-  "抖音没给出视频信息。这台机器上读抖音要 Captae 桌面端，或者带浏览器的服务器镜像": "Douyin n’a pas fourni les informations de la vidéo. Sur cette machine, lire Douyin nécessite l’application de bureau Captae, ou l’image serveur qui inclut un navigateur"
+  "抖音没给出视频信息。这台机器上读抖音要 Captae 桌面端，或者带浏览器的服务器镜像": "Douyin n’a pas fourni les informations de la vidéo. Sur cette machine, lire Douyin nécessite l’application de bureau Captae, ou l’image serveur qui inclut un navigateur",
+  "这个网站": "ce site",
+  "在 Captae 里验证过了，{site}还是不让读：可能是现在的网络被限制了，换个网络或者关掉代理再试；也可以在浏览器里打开这个网页，用插件的下载按钮下载": "Vérification faite dans Captae, mais {site} refuse toujours la lecture. Votre réseau actuel est peut-être restreint : essayez un autre réseau ou désactivez le proxy. Vous pouvez aussi ouvrir la page dans votre navigateur et télécharger avec le bouton de téléchargement de l’extension",
+  "央视网的高清画面是加密的，下下来会花屏，Captae 不能下载。把节目的网页链接粘进来，可以下画质低一些、能正常播放的版本": "La vidéo haute définition de CCTV est chiffrée et serait brouillée une fois téléchargée, Captae ne peut donc pas la télécharger. Collez plutôt le lien de la page web de l’émission pour obtenir une version de qualité inférieure qui se lit normalement"
 }

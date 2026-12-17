@@ -517,5 +517,44 @@
   "上传一个…": "Subir un archivo…",
   "用素材库里的音乐，或者从这台设备上传一个": "Usa música de la Biblioteca o sube un archivo desde este dispositivo",
   "网页版还不能回放复刻的网站": "La versión web todavía no puede reproducir sitios clonados",
-  "有定格版的话，可以在右边的详情里打开": "Si hay una instantánea, puedes abrirla en los detalles de la derecha"
+  "有定格版的话，可以在右边的详情里打开": "Si hay una instantánea, puedes abrirla en los detalles de la derecha",
+  "YouTube 自动翻译": "Traducción automática de YouTube",
+  "{name}（网站字幕）": "{name} (subtítulos del sitio)",
+  "AI 模型翻译": "Traducir con modelo de IA",
+  "用网站上现成的译文，按时间对到原文上": "Usa la traducción que ya tiene el sitio, alineada con el original por tiempo",
+  "译文从哪来": "Origen de la traducción",
+  "把字幕放进视频": "Añadir los subtítulos al vídeo",
+  "怎么放": "Modo",
+  "字幕轨": "Pista de subtítulos",
+  "烧进画面": "Incrustados",
+  "样子": "Estilo",
+  "半透明底": "Fondo translúcido",
+  "柔光": "Brillo suave",
+  "不重新编码，几秒钟就好；在播放器的字幕菜单里开关、换语言": "Sin recodificar, listo en segundos. Actívalos, desactívalos o cambia de idioma en el menú de subtítulos del reproductor",
+  "不重新编码，几秒钟就好；在播放器的字幕菜单里开关、换语言。烧进画面要完整版的 ffmpeg": "Sin recodificar, listo en segundos. Actívalos, desactívalos o cambia de idioma en el menú de subtítulos del reproductor. Para incrustarlos hace falta una versión completa de ffmpeg",
+  "画进画面里，放到哪里都看得到；要重新编码，比较慢": "Se dibujan sobre la imagen, así que se ven en cualquier sitio. Hay que recodificar, así que es más lento",
+  "下载对照的译文": "Descargar la traducción",
+  "把字幕轨放进视频": "Añadir pistas de subtítulos al vídeo",
+  "删除选中的{n}项？": {
+    "one": "¿Eliminar {n} elemento seleccionado?",
+    "other": "¿Eliminar los {n} elementos seleccionados?"
+  },
+  "把选中的{n}项移到{trash}？": {
+    "one": "¿Trasladar {n} elemento seleccionado a la {trash}?",
+    "other": "¿Trasladar los {n} elementos seleccionados a la {trash}?"
+  },
+  "这些文件会从服务器上删掉，素材库里也不再显示。几秒内可以撤销；服务器上没有废纸篓，之后就找不回来了。": "Los archivos se eliminan del servidor y dejan de aparecer en la Biblioteca. Puedes deshacerlo durante unos segundos; el servidor no tiene papelera, así que después ya no se pueden recuperar.",
+  "这些文件会移到{trash}，素材库里也不再显示。几秒内可以撤销，之后想找回的话，可以去{trash}里拿。": "Los archivos se trasladarán a la {trash} y ya no aparecerán en la Biblioteca. Puedes deshacerlo durante unos segundos. Después, aún puedes recuperarlos de la {trash}.",
+  "其中{n}项的文件已经不在了，只从素材库里去掉。": {
+    "one": "El archivo de {n} de ellos ya no existe, así que solo se quita de la Biblioteca.",
+    "other": "Los archivos de {n} de ellos ya no existen, así que solo se quitan de la Biblioteca."
+  },
+  "有{n}项没有删除": {
+    "one": "No se eliminó {n} elemento",
+    "other": "No se eliminaron {n} elementos"
+  },
+  "有{n}项没移到{trash}": {
+    "one": "No se pudo trasladar {n} elemento a la {trash}",
+    "other": "No se pudieron trasladar {n} elementos a la {trash}"
+  }
 }
