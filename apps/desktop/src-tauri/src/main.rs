@@ -812,7 +812,7 @@ fn invoke_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'stat
             agent_cmds::pick_folder, agent_cmds::export_skill, agent_cmds::preset_trial,
             ext_cmds::extension_status, ext_cmds::extension_register, ext_cmds::extension_test,
             engine_status, engine_parts, open_licenses, engine_update, proxy_status, choose_entries,
-            login::login_open, login::login_close, login::login_sites, login::login_logout,
+            login::login_open, login::login_close, login::login_sites, login::login_logout, login::login_import_cookies,
             login::login_bar_state, login::login_done, login::login_cancel, login::login_browser, login::login_show_extension,
             task_cmds::task_cancel,
             edit_cmds::edl_get, edit_cmds::edl_set, edit_cmds::task_export_edl, edit_cmds::library_keyframes, edit_cmds::library_frames_at,

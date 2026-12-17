@@ -555,6 +555,22 @@ AI 助手 `download` 的 `start` / `end` / `precise`（秒或「1:23」，错的
 实测（2026-11-29，`work/login-browser/t_handoff.py`、`t_cmdline.py`）：开发版 + Chrome for Testing，插件没来打招呼、哔哩哔哩（没登录不动存储 → 种上 SESSDATA 写进存储并结束、本来就登录着马上好）、
 本机测试网站（点「完成」写进存储）、令牌不对、回到这里登录、10 秒没报到、命令行和 `open -a` 交来的过渡页地址，日志里搜不到 cookie 的值。
 
+### 5.3 导入 cookies.txt（GitHub issue #17，2026-12-17，`login.rs` 的 `login_import_cookies`、核心库 `login::plan_import`）
+
+设置 ›「已登录的网站」里「导入 cookies.txt…」：选一个 Netscape 格式的 cookies.txt（浏览器扩展、yt-dlp、curl 导出的），写进登录窗口的存储，和在登录窗口里登录的一样用。
+网页版早就能上传（17.3、`login_server.rs`），桌面端以前只有登录窗口、在浏览器里登录、读浏览器的登录状态三条路。
+
+- 解析用网页版那一个（`login_server::parse_netscape`）：`#` 开头的是注释，`#HttpOnly_` 开头的是 HttpOnly 的 cookie，过期时间 0 是会话 cookie；
+  格式不对时整份不收、说是第几行（不跳过坏行：两边认的文件一样，也不会悄悄只导进去一半）。文件最大 2 MB、最多 5000 个，去掉开头的 BOM（Windows 记事本存的）。
+- **只收 Captae 认得的网站**（`login::SITES`，google.com 的跟着 YouTube），别的网站只在提示里说有几个没导入，过期的不要。
+  理由：桌面端的存储就是登录窗口那个浏览器，下载也只按「登录过的网站」去读；浏览器导出的整份常有几百个网站（广告、统计、邮箱、网银），全写进去用不上，
+  又把不相干的登录放进了 Captae，「已登录的网站」也会多出几百行。认得的网站有登录规则，导进来能照实记成「已登录」或「验证过」。别的网站照旧用「登录其他网站」。
+  网页版是全收的：服务器的存储只给下载用，列表按交上来的网站列，两边的存储本来就不一样。
+- 写法照「在浏览器里登录」（5.2）：这几个网站（连 `logout_also` 的域名）原来存着的先删掉，免得两个账号混在一起；一个都没写进去时放回原来的、报错。
+  写完回读，按存储里实际有的算个数、看有没有登录 cookie，记进 `logins.json`（`How::Login` / `How::Verify`），再重试等着登录这些网站的下载（`login_waiting` → `login_retry`）。
+  「退出」照旧是 `login_logout`，导入的和登录的一起清掉。
+- cookie 的值只在内存里过一遍：日志里只有网站和个数，回给界面的只有网站、个数、状态。
+
 ## 6. 素材库、字幕、发给 AI
 
 - 素材库表：`assets`（路径、标题、来源、时长、分辨率、封面、简介、文字稿、`live` 是不是录直播录的……）、`tags`、`assets_fts`（FTS5 trigram）、`agent_calls`（AI 助手调用记录）。同一个文件重复入库保留原来的 id。
@@ -2147,8 +2163,8 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
   `task_export_edl`、`library_frames_at` 回的是电脑上的路径，这个入口不给手机；手机导出、取时间轴的小图走 `captae-remote` 里不带路径的写法（`/v1/exports`、`/v1/library/{id}/frame`，第 18 节）。
   改设置、删素材、整理分类、订阅、转换这些手机都不能。
   手机也不能连 `/events`、不能取 `/files`：事件里有完整的设置和电脑上的路径，`captae-remote` 给手机的是筛过的事件、按素材编号取的文件。
-- 桌面端另外 58 条命令不在表里：它们要的是用户面前那台电脑的窗口、访达、剪贴板、浏览器、登录窗口、应用内更新、本机 MCP 配置、主窗口里的原生播放器、Mac 上的「音乐」，在服务器上没有意义。
-  `table.rs` 的 `ELSEWHERE` 逐条记着它们在网页版（第 3 阶段）换成什么。68 + 58 = 126，就是桌面端全部的 Tauri 命令（S3 归类时是 59 + 43 = 102，1.0 加了 `engine_parts`、只在桌面端有的 `open_licenses`，简单剪辑的 5 条（`edl_get`、`edl_set`、`task_export_edl`、`library_keyframes`、`library_frames_at`），和搜画面的 3 条（`library_frames_search`、`frame_index_status`、`frame_index_set`），和只在桌面端有的播放器 5 条 `player_*`：网页版用浏览器的 `<video>`；加入 Apple Music 的 6 条 `music_prepare`、`task_music_add`、`music_reveal`、`music_permission`、`music_open_privacy`、`pick_image_file`，和对歌词时间的组件 2 条 `music_pack_install`、`music_pack_remove`，都只在 macOS 注册，网页版没有 Apple Music，6.4；素材库多选以后一起移到废纸篓的 `library_trash_many`，issue #21，网页版的界面一条条调 `library_trash`），测试里核对这个数。
+- 桌面端另外 59 条命令不在表里：它们要的是用户面前那台电脑的窗口、访达、剪贴板、浏览器、登录窗口、应用内更新、本机 MCP 配置、主窗口里的原生播放器、Mac 上的「音乐」，在服务器上没有意义。
+  `table.rs` 的 `ELSEWHERE` 逐条记着它们在网页版（第 3 阶段）换成什么。68 + 59 = 127，就是桌面端全部的 Tauri 命令（S3 归类时是 59 + 43 = 102，1.0 加了 `engine_parts`、只在桌面端有的 `open_licenses`，简单剪辑的 5 条（`edl_get`、`edl_set`、`task_export_edl`、`library_keyframes`、`library_frames_at`），和搜画面的 3 条（`library_frames_search`、`frame_index_status`、`frame_index_set`），和只在桌面端有的播放器 5 条 `player_*`：网页版用浏览器的 `<video>`；加入 Apple Music 的 6 条 `music_prepare`、`task_music_add`、`music_reveal`、`music_permission`、`music_open_privacy`、`pick_image_file`，和对歌词时间的组件 2 条 `music_pack_install`、`music_pack_remove`，都只在 macOS 注册，网页版没有 Apple Music，6.4；素材库多选以后一起移到废纸篓的 `library_trash_many`，issue #21，网页版的界面一条条调 `library_trash`；桌面端导入 cookies.txt 的 `login_import_cookies`，issue #17，网页版是上传），测试里核对这个数。
 
 除了「能不能调」，有几条命令按入口多管一层参数（`guard.rs`）：
 

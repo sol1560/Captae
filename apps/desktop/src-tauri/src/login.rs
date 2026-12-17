@@ -1225,6 +1225,99 @@ pub async fn login_logout(app: AppHandle, st: State<'_, App>, site: String) -> R
     captae_core::ops::login::logout(&st.core, Some(&DesktopJar(app)), &site).await.map_err(e)
 }
 
+/// 设置 ›「已登录的网站」›「导入 cookies.txt…」（issue #17）：选一个 Netscape 格式的 cookies.txt（浏览器扩展、yt-dlp、curl 导出的都是它），
+/// 按网站分好写进登录存储，记成「已登录」（有这个网站登录规则里的 cookie）或「验证过」（有 cookie、看不出登没登录），
+/// 再重试等着登录这些网站的下载（和在登录窗口里登录好一样）。
+/// - 只收 Captae 认得的网站（理由见核心库 `login::Import`），别的网站只说有几个没导入。
+/// - 同一个网站原来存着的先删掉，免得两个账号的 cookies 混在一起（和「在浏览器里登录」一样）；一个都没写进去时放回原来的。
+/// - 解析复用网页版上传 cookies.txt 的那一个（`login_server::parse_netscape`）：格式不对时整份不收、说是第几行，两边认的文件一样。
+/// - cookie 的值只在内存里过一遍：不进日志（只记网站和个数），不回给界面。
+///
+/// 回 `null`（没选文件）或 `{sites: [{site, name, count, state: in | verified}], others, expired, retried}`
+#[tauri::command]
+pub async fn login_import_cookies(app: AppHandle, st: State<'_, App>) -> R<Option<Value>> {
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title(tr!("导入 cookies.txt"))
+        .add_filter(tr!("cookies.txt§选文件的窗口里的文件类型"), &["txt"])
+        .pick_file(move |f| {
+            let _ = tx.send(f);
+        });
+    let Some(f) = rx.await.map_err(e)? else { return Ok(None) };
+    let path = f.into_path().map_err(e)?;
+    let text = tokio::task::spawn_blocking(move || read_cookies_file(&path)).await.map_err(e)??;
+    let now = now_secs();
+    let plan = login::plan_import(captae_core::login_server::parse_netscape(&text).map_err(e)?, now);
+    drop(text);
+    if plan.sites.is_empty() {
+        return Err(if plan.others > 0 {
+            tr!("这个文件里没有 Captae 认得的网站（{n} 个网站都没有导入）。别的网站请用「登录其他网站」在 Captae 里登录", n = plan.others)
+        } else {
+            tr!("这个文件里的 cookie 都过期了。在浏览器里打开那个网站、重新导出一份再导入")
+        });
+    }
+    let domains: Vec<String> = plan.sites.iter().flat_map(|(k, _)| login::handoff_domains(k)).collect();
+    let new: Vec<BrowserCookie> = plan.sites.iter().flat_map(|(_, v)| v.iter().cloned()).map(|cookie| BrowserCookie { cookie, same_site: None }).collect();
+    let total = new.len();
+    // 原来的先记下：新的一个都写不进去时（某个系统的存储不收、超时）放回去，不把原有的登录弄丢
+    let old: Vec<BrowserCookie> =
+        all_cookies(&app).await.map_err(e)?.into_iter().filter(|c| c.writable() && domains.iter().any(|d| c.related_to(d))).map(|cookie| BrowserCookie { cookie, same_site: None }).collect();
+    let removed = delete_cookies(&app, domains.clone()).await.map_err(e)?;
+    let n = match set_cookies(&app, new).await {
+        Ok(n) => n,
+        Err(err) => {
+            tracing::warn!("导入 cookies.txt：写登录存储出错：{err:#}");
+            0
+        }
+    };
+    if n == 0 {
+        let _ = delete_cookies(&app, domains).await;
+        let back = set_cookies(&app, old).await.unwrap_or(0);
+        tracing::warn!("导入 cookies.txt：{total} 个一个都没写进登录存储，放回了原来的 {back} 个（删掉的是 {removed} 个）");
+        return Err(tr!("没能写进 Captae 的登录存储，原来的登录状态没有动"));
+    }
+    // 写完回读：照存储里实际有的算每个网站几个、登没登录
+    let stored = all_cookies(&app).await.unwrap_or_default();
+    let at = captae_core::util::now_ms();
+    let mut rows = vec![];
+    let mut retried = 0;
+    for (key, _) in &plan.sites {
+        let ds = login::handoff_domains(key);
+        let mine: Vec<Cookie> = stored.iter().filter(|c| !c.expired(now) && ds.iter().any(|d| c.related_to(d))).cloned().collect();
+        if mine.is_empty() {
+            continue;
+        }
+        let logged = login::logged_in(key, &mine, now);
+        st.core.login_mark(key, if logged { How::Login } else { How::Verify }, Some(at));
+        // 等着登录这个网站的下载：和在登录窗口里登录好一样，接着下
+        retried += st.core.login_retry(&st.core.login_waiting(key));
+        rows.push(json!({"site": key, "name": login::key_name(key), "count": mine.len(), "state": if logged { "in" } else { "verified" }}));
+    }
+    // 日志里只有网站和个数
+    tracing::info!(
+        "导入 cookies.txt：写进 {n} / {total} 个（删掉原来的 {removed} 个）：{}；没导入的网站 {} 个、过期的 {} 个；重试了 {retried} 个任务",
+        rows.iter().map(|r| format!("{} {}", r["site"].as_str().unwrap_or(""), r["count"])).collect::<Vec<_>>().join("、"),
+        plan.others,
+        plan.expired
+    );
+    // 不发 login 事件：那个事件是登录窗口一次会话的（带 jobs、kind），设置里这一组在命令回来以后自己重读
+    Ok(Some(json!({"sites": rows, "others": plan.others, "expired": plan.expired, "retried": retried})))
+}
+
+/// 读选中的 cookies.txt：先看大小（浏览器导出的整份一般几百 KB，上限和网页版上传一样），去掉开头的 BOM（Windows 的记事本存的 UTF-8 带它）
+fn read_cookies_file(p: &std::path::Path) -> R<String> {
+    let max = captae_core::login_server::MAX_BYTES;
+    let len = std::fs::metadata(p).map_err(|x| tr!("读不了这个文件：{err}", err = x))?.len();
+    if len > max as u64 {
+        return Err(tr!("这个文件太大了（最多 {n} MB）", n = max / 1024 / 1024));
+    }
+    let bytes = std::fs::read(p).map_err(|x| tr!("读不了这个文件：{err}", err = x))?;
+    let text = String::from_utf8(bytes).map_err(|_| tr!("这个文件不是文本（要 Netscape 格式的 cookies.txt）"))?;
+    Ok(text.strip_prefix('\u{feff}').map(str::to_string).unwrap_or(text))
+}
+
 /// 登录窗口的 cookie 存储给「已登录的网站」用的那两件事（列出来要读全部 cookies、退出要按域名删），逻辑在核心库的 `ops::login`
 struct DesktopJar(AppHandle);
 

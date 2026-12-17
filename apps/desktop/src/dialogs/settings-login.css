@@ -3,7 +3,9 @@
    其余沿用 theme.css 的 .cp-group / .cp-set-row / .cp-site。展开收起用 parts 的 Collapse（配方 e：270ms / 200ms）。 */
 .cp-site-more {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
+  gap: 4px;
   padding: 6px 0;
 }
 .cp-site-more .ui-button {

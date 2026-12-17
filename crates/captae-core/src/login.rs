@@ -691,6 +691,52 @@ pub fn keep_related(cookies: Vec<BrowserCookie>, domains: &[String]) -> Vec<Brow
     cookies.into_iter().filter(|c| c.cookie.writable() && domains.iter().any(|d| c.cookie.related_to(d))).collect()
 }
 
+// ------------------------------------------------------------------ 导入 cookies.txt（桌面端）
+
+/// 桌面端「导入 cookies.txt」（设置 ›「已登录的网站」，issue #17）要写进登录存储的：按网站分好的 cookies，和没导入的有几样。
+///
+/// **只收 Captae 认得的网站**（[`SITES`] 表；google.com 的跟着 YouTube，见 [`crate::login_server::site_of_cookie`]），理由：
+/// - 桌面端的登录存储就是登录窗口那个浏览器的存储，下载时也只按「登录过的网站」去读（[`Logins::find_for_url`]）。
+///   浏览器导出的整份常常有几百个网站（广告、统计、邮箱、网银），全写进去用不上，又把和下载不相干的登录放进了 Captae；
+///   设置里「已登录的网站」也会多出几百行，一行行「退出」才清得掉。
+/// - 认得的网站有登录规则：导进来以后能照实说是「已登录」还是只是「验证过」（有 cookie、但没有登录用的那几个）。
+/// - 别的网站照旧在「登录其他网站」里登录（登录窗口知道是哪个网站，用户自己点「完成」）。
+///
+/// 网页版（`login_server::ServerJar::put`）是全收的：服务器的存储只给下载用，列表也是按交上来的网站列，两边的存储本来就不一样。
+#[derive(Debug, Default)]
+pub struct Import {
+    /// 网站代号 → 这个网站的 cookies，按 [`SITES`] 的顺序
+    pub sites: Vec<(String, Vec<Cookie>)>,
+    /// 文件里还有几个 Captae 不认得的网站，没有导入
+    pub others: usize,
+    /// 过期了、没导入的 cookie 有几个
+    pub expired: usize,
+}
+
+/// 读好的一份 cookies（[`crate::login_server::parse_netscape`] 的结果）→ 要导入的。过期的、写不进存储的（[`Cookie::writable`]）不要
+pub fn plan_import(cookies: Vec<Cookie>, now: i64) -> Import {
+    let mut by: BTreeMap<String, Vec<Cookie>> = BTreeMap::new();
+    let mut others = std::collections::BTreeSet::new();
+    let mut expired = 0;
+    for c in cookies {
+        if c.expired(now) {
+            expired += 1;
+            continue;
+        }
+        if !c.writable() {
+            continue;
+        }
+        let key = crate::login_server::site_of_cookie(&c);
+        if key.starts_with("host:") {
+            others.insert(key);
+            continue;
+        }
+        by.entry(key).or_default().push(c);
+    }
+    let sites = SITES.iter().filter_map(|s| by.remove(s.id).map(|v| (s.id.to_string(), v))).collect();
+    Import { sites, others: others.len(), expired }
+}
+
 /// 桌面端从 WebView2 读到的、网站那块实际用的 User-Agent（Windows 上不改它，见 [`login_user_agent`]）
 static LOGIN_UA: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
 
@@ -1002,6 +1048,44 @@ pub fn take_cookie_header(headers: &mut BTreeMap<String, String>, url: &str) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 导入 cookies.txt：注释行、#HttpOnly_ 前缀、过期时间 0（会话 cookie）、过期的、不认得的网站、google.com 跟着 YouTube
+    #[test]
+    fn import_keeps_known_sites_only() {
+        let now = 1_800_000_000;
+        let text = concat!(
+            "# Netscape HTTP Cookie File\n",
+            "# 这一行是注释\n",
+            "\n",
+            ".youtube.com\tTRUE\t/\tTRUE\t1900000000\tSAPISID\tyt-1\n",
+            "#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t0\tYSC\tyt-2\n",
+            ".google.com\tTRUE\t/\tTRUE\t1900000000\tSID\tg-1\n",
+            "#HttpOnly_.bilibili.com\tTRUE\t/\tFALSE\t1900000000\tSESSDATA\tbili-1\n",
+            ".bilibili.com\tTRUE\t/\tFALSE\t1700000000\tbili_jct\told\n",
+            ".doubleclick.net\tTRUE\t/\tTRUE\t1900000000\tIDE\tad-1\n",
+            "www.example.org\tFALSE\t/\tFALSE\t0\tsid\tex-1\n",
+            ".xiaohongshu.com\tTRUE\t/\tFALSE\t1700000000\tweb_session\tgone\n",
+        );
+        let all = crate::login_server::parse_netscape(text).unwrap();
+        assert_eq!(all.len(), 8, "注释和空行不算，#HttpOnly_ 开头的算");
+        let p = plan_import(all, now);
+        let keys: Vec<&str> = p.sites.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(keys, ["youtube", "bilibili"], "按网站表的顺序；小红书的都过期了，不算");
+        let yt = &p.sites[0].1;
+        assert_eq!(yt.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["SAPISID", "YSC", "SID"], "google.com 的跟着 YouTube");
+        let ysc = yt.iter().find(|c| c.name == "YSC").unwrap();
+        assert!(ysc.http_only && ysc.expires.is_none(), "#HttpOnly_ 前缀 → HttpOnly；过期时间 0 → 会话 cookie");
+        assert!(logged_in("youtube", yt, now));
+        assert_eq!(p.sites[1].1.len(), 1, "哔哩哔哩过期的那个不要");
+        assert!(logged_in("bilibili", &p.sites[1].1, now));
+        assert_eq!(p.others, 2, "doubleclick.net、example.org 不导入，只记个数");
+        assert_eq!(p.expired, 2);
+        // 什么都不认得：sites 是空的
+        let p = plan_import(crate::login_server::parse_netscape(".example.com\tTRUE\t/\tFALSE\t0\ta\tb\n").unwrap(), now);
+        assert!(p.sites.is_empty() && p.others == 1);
+        // 值不进 {:?}（日志里可能打出来）
+        assert!(!format!("{p:?}").contains("yt-1"));
+    }
 
     fn ck(name: &str, value: &str, domain: &str) -> Cookie {
         Cookie { name: name.into(), value: value.into(), domain: domain.into(), path: "/".into(), secure: true, http_only: true, host_only: false, expires: Some(4_102_444_800) }

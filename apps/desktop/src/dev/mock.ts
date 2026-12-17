@@ -11,6 +11,8 @@
 //   &wait          打开后 YouTube 那个要登录的任务（27）进入「正在等你在弹出的窗口里登录」
 //   &notice        打开后来一条「这次带上了你的 YouTube 登录状态」（只提示一次的那条）
 //   &browser=chrome 设置里「也读取浏览器里的登录状态」打开，读 Chrome（safari 等同理）
+//   &cookieimport=… 设置 ›「已登录的网站」›「导入 cookies.txt…」的结果（login_import_cookies）：不带是导入了 X 和 Instagram、另有 23 个网站没导入；
+//                  =none 文件里没有认得的网站，=bad 格式不对（第 3 行），=cancel 没选文件
 //   &rec          多一个正在录的直播（31，已录 12:34）和一个录完的（15）；点「停止并保存」1.5 秒后录完、放进素材库
 //   &rec=saving   录直播那个停在「正在保存录到的部分」；&rec=interrupted 录完的那个是「录制被中断」以后整理好的
 //   &fails        多几种第三阶段的失败说法（41–45）：下载引擎读不了、图片帖、要登录的试看片段、地区限制、正在直播
@@ -1048,6 +1050,23 @@ export function createMock() {
       const row = loginRows.find((r) => r.site === site);
       if (row) Object.assign(row, { state: "out", at: null, note: row.gain });
       return { site, removed: 7 };
+    },
+    // 导入 cookies.txt（src-tauri/src/login.rs 的 login_import_cookies）：演示里不弹选文件的窗口，等 0.6 秒当成选好了
+    login_import_cookies: async () => {
+      await sleep(STILL ? 0 : 600);
+      const how = q.get("cookieimport");
+      if (how === "cancel") return null;
+      if (how === "none") throw new Error("这个文件里没有 Captae 认得的网站（23 个网站都没有导入）。别的网站请用「登录其他网站」在 Captae 里登录");
+      if (how === "bad") throw new Error("第 3 行读不了：要用制表符隔开的 7 列，这一行有 1 列（要 Netscape 格式的 cookies.txt）");
+      const sites = [
+        { site: "x", count: 6, state: "in" as const },
+        { site: "instagram", count: 9, state: "in" as const },
+      ];
+      for (const x of sites) {
+        const row = loginRows.find((r) => r.site === x.site);
+        if (row) Object.assign(row, { state: x.state, at: Date.now(), note: row.gain });
+      }
+      return { sites: sites.map((x) => ({ ...x, name: SITE_NAME[x.site] })), others: 23, expired: 4, retried: 0 };
     },
     login_bar_state: () => ({ ...demoBar(), lang: q.get("lang") || "zh-CN" }),
     login_done: () => undefined,

@@ -144,7 +144,7 @@ pub fn full_access(entry: Entry) -> bool {
     matches!(entry, Desktop | Web)
 }
 
-/// 桌面端另外 58 条 Tauri 命令不在表里（等于拒绝）：它们要的是用户面前那台电脑的窗口、访达、剪贴板、浏览器，在服务器上没有意义。
+/// 桌面端另外 59 条 Tauri 命令不在表里（等于拒绝）：它们要的是用户面前那台电脑的窗口、访达、剪贴板、浏览器，在服务器上没有意义。
 /// 这里记着每一条在网页版（第 3 阶段）换成什么，`(命令, 换成什么)`
 pub const ELSEWHERE: &[(&str, &str)] = &[
     ("reveal", "没有访达。素材详情里换成「下载到这台设备」（GET /files?p=…&dl=1）"),
@@ -173,6 +173,7 @@ pub const ELSEWHERE: &[(&str, &str)] = &[
     ("login_cancel", "去掉，同上"),
     ("login_browser", "去掉，同上（插件交 cookies 那条路在网页版里是主要的做法）"),
     ("login_show_extension", "去掉，同上"),
+    ("login_import_cookies", "桌面端是选文件、写进登录窗口的存储；网页版在设置 › 已登录的网站里上传 cookies.txt（服务器自己的 cookies_upload）"),
     ("app_update_status", "换成设置 › 关于：显示镜像版本和有没有新版，怎么更新写在说明里"),
     ("app_update_check", "同上"),
     ("app_update_download", "去掉：更新是换镜像，不在界面里做"),
@@ -219,18 +220,18 @@ mod tests {
     #[test]
     fn table_is_sane() {
         assert_eq!(COMMANDS.len(), 68, "S3 归的类 26 + 33，加 1.0 新加的 engine_parts、简单剪辑的 5 条、搜画面的 3 条");
-        assert_eq!(ELSEWHERE.len(), 58, "S3 归的类：服务器上没有意义的 43 条，加 1.0 新加的 open_licenses 和播放器的 5 条，加入 Apple Music 的 6 条（M2）和 2 条（M3），多选移到废纸篓 1 条（issue #21）");
+        assert_eq!(ELSEWHERE.len(), 59, "S3 归的类：服务器上没有意义的 43 条，加 1.0 新加的 open_licenses 和播放器的 5 条，加入 Apple Music 的 6 条（M2）和 2 条（M3），多选移到废纸篓 1 条（issue #21），导入 cookies.txt 1 条（issue #17）");
         let mut names: Vec<&str> = COMMANDS.iter().map(|c| c.name).chain(ELSEWHERE.iter().map(|c| c.0)).collect();
         names.sort_unstable();
         let n = names.len();
         names.dedup();
-        assert_eq!((n, names.len()), (126, 126), "126 条 Tauri 命令每条只归一类（加入 Apple Music：M2 加了 6 条、M3 加了 2 条，只在 macOS 注册；issue #21 加了 library_trash_many）");
+        assert_eq!((n, names.len()), (127, 127), "127 条 Tauri 命令每条只归一类（加入 Apple Music：M2 加了 6 条、M3 加了 2 条，只在 macOS 注册；issue #21 加了 library_trash_many，issue #17 加了 login_import_cookies）");
         // 桌面端什么都能调；手机能调的网页版都能调
         for c in COMMANDS {
             assert!(c.entries.contains(&Desktop), "{}", c.name);
             assert!(!c.entries.contains(&Lan) || c.entries.contains(&Web), "{}", c.name);
         }
-        // 这 58 条谁都调不到
+        // 这 59 条谁都调不到
         for (name, how) in ELSEWHERE {
             assert!(!how.is_empty());
             for e in [Desktop, Lan, Web] {

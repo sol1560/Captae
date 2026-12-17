@@ -2,14 +2,15 @@
 // 分组用浅灰圆角块装设置行（macOS 系统设置的写法），不用彩色标签。
 // 弹窗用 affectUI 的 Dialog，进退场用它自带的（退场曲线在 theme.css 里换成了 ease-out）。
 // 「已登录的网站」「检查更新」「代理现状」的命令由第一、第二阶段提供：后端还没有这些命令时，对应的那一块不显示。
-import { Add01Icon, Logout01Icon } from "@hugeicons/core-free-icons";
+import { Add01Icon, FileImportIcon, Logout01Icon } from "@hugeicons/core-free-icons";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { TextField } from "@/components/ui/text-field";
-import { lang, LANGS, N_, t, tAny } from "@/i18n";
+import { Tooltip } from "@/components/ui/tooltip";
+import { joinList, lang, LANGS, N_, t, tAny } from "@/i18n";
 import { errText, invoke, platform } from "@/lib/bridge";
 import { normalizeUrl } from "@/lib/detect";
 import { bare, dayLabel, etaText, home, whenLabel } from "@/lib/format";
@@ -311,10 +312,26 @@ function siteNote(x: LoginSite): string {
 
 const siteState = (x: LoginSite) => (x.state === "in" ? t("已登录") : x.state === "verified" ? t("验证过") : t("没有登录"));
 
+/** 导入 cookies.txt 的结果（src-tauri/src/login.rs 的 login_import_cookies）：导进了哪几个网站各几个、几个网站不认得没导入、重试了几个下载 */
+type CookieImport = { sites: { site: string; name: string; count: number; state: "in" | "verified" }[]; others: number; expired: number; retried: number };
+
+/** 导入以后提示条上的说明：哪几个网站各几个；另外几个网站没导入；几个过期的没导入；几个下载接着下了。几句独立的话，按语言用「，」或「, 」隔开 */
+function importNote(r: CookieImport): string {
+  return [
+    joinList(r.sites.map((x) => t("{site} {n} 个§导入 cookies.txt 以后：这个网站导入了几个 cookie", { site: tAny(x.name), n: x.count }))),
+    r.others ? t("另外{n}个网站 Captae 不认得，没有导入", { n: r.others }) : "",
+    r.expired ? t("{n}个过期的 cookie 没有导入", { n: r.expired }) : "",
+    r.retried ? t("{n}个任务接着下载", { n: r.retried }) : "",
+  ]
+    .filter(Boolean)
+    .join(t("，§两句说明之间的分隔"));
+}
+
 function LoginSites({ s, open }: { s: Settings; open: boolean }) {
   const [sites, setSites] = useState<LoginSite[] | null>(null);
   const [other, setOther] = useState(false);
   const [url, setUrl] = useState("");
+  const [importing, setImporting] = useState(false);
   const load = () =>
     invoke<LoginSite[]>("login_sites")
       .then(setSites)
@@ -334,6 +351,18 @@ function LoginSites({ s, open }: { s: Settings; open: boolean }) {
         return load();
       })
       .catch((e) => notify(t("没有退出"), errText(e)));
+  // 导入 cookies.txt（issue #17）：选文件、解析、写进登录存储都在后端；没选文件回 null
+  const importFile = () => {
+    setImporting(true);
+    invoke<CookieImport | null>("login_import_cookies")
+      .then((r) => {
+        if (!r) return;
+        notify(t("导入了{n}个网站的登录状态", { n: r.sites.length }), importNote(r));
+        return load();
+      })
+      .catch((e) => notify(t("没有导入"), errText(e)))
+      .finally(() => setImporting(false));
+  };
   const typed = normalizeUrl(url);
   const openOther = () => {
     if (!typed) return;
@@ -380,6 +409,11 @@ function LoginSites({ s, open }: { s: Settings; open: boolean }) {
           <Button variant="ghost" size="sm" icon={<Icon icon={Add01Icon} size={14} />} aria-expanded={other} onClick={() => setOther(!other)}>
             {t("登录其他网站")}
           </Button>
+          <Tooltip content={t("选一个 Netscape 格式的 cookies.txt（浏览器扩展、yt-dlp 导出的都行）。只导入 Captae 认得的网站，登录状态只存在这台电脑上")}>
+            <Button variant="ghost" size="sm" loading={importing} icon={<Icon icon={FileImportIcon} size={14} />} onClick={importFile}>
+              {t("导入 cookies.txt…")}
+            </Button>
+          </Tooltip>
         </div>
         <Collapse open={other}>
           <div className="cp-site-other">
