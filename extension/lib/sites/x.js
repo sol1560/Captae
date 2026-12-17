@@ -36,14 +36,21 @@ function same(key, id, thumb) {
   return thumb.includes(`tweet_video_thumb/${key.thumb}`);
 }
 
+/** 帖子的作者和编号：先看帖子自己的链接（postOf）。帖子页的主帖、打开的媒体查看器（/用户名/status/编号/video/1）上可能没有帖子链接：这时用网址。
+ *  只认最外层的帖子（引用帖一定有自己的链接）。视频、图片帖（owner、note、imageMeta）都走这里：
+ *  原来只有 owner 用网址兜底，图片帖的 note、imageMeta 在这种帖子页上认不出（外部贡献 PR #10，作者 iF2007） */
+function postAt(a, loc) {
+  const p = a && postOf(a);
+  if (p) return p;
+  const lm = loc && loc.pathname && loc.pathname.match(/^\/(\w{1,15})\/status\/(\d+)/);
+  return lm && (!a || !a.parentElement?.closest('article')) ? { user: lm[1], id: lm[2] } : null;
+}
+
 /** 这个视频属于哪条帖子。认不出时是 null（content.js 不下载，说明原因） */
 export function owner(v, loc = location) {
   const a = v.closest('article');
-  let p = a && postOf(a);
-  // 帖子页的主帖、打开的媒体查看器（/用户名/status/编号/video/1）上可能没有帖子链接：这时用网址。
-  // 只认最外层的帖子（引用帖一定有自己的链接）；认错了交出去之前的比对也会拦下来
-  const lm = loc.pathname.match(/^\/(\w{1,15})\/status\/(\d+)/);
-  if (!p && lm && (!a || !a.parentElement?.closest('article'))) p = { user: lm[1], id: lm[2] };
+  // 用网址认出来的认错了，交出去之前的比对也会拦下来
+  const p = postAt(a, loc);
   if (!p) return null;
   const vids = a ? [...a.querySelectorAll('video')].filter(x => x.closest('article') === a) : [v];
   const key = keyOf(v);
@@ -136,8 +143,9 @@ function photos(a) {
   }
   const linked = [...seen.entries()].sort((x, y) => x[0] - y[0]).map(e => e[1]);
   // 帖子页（没登录时，2026-11-28 实测）上图片不在 /photo/<n> 的链接里：按网页上的顺序取这条帖子自己的图（引用帖里的不算），一个编号只取一次
+  // 一张也没从链接里取到时（帖子里没有 /photo/ 链接也算）一定往下走：原来是 linked.length >= links，没有链接时 0 >= 0 直接回空，下面这一段永远走不到（PR #10）
   const links = new Set([...a.querySelectorAll('a[href*="/photo/"]')].filter(l => l.closest('article') === a).map(l => l.getAttribute('href'))).size;
-  if (linked.length >= links) return linked;
+  if (linked.length && linked.length >= links) return linked;
   const ids = new Map();
   for (const img of a.querySelectorAll('img[src*="pbs.twimg.com/media/"]')) {
     if (img.closest('article') !== a) continue;
@@ -163,13 +171,13 @@ export function images(a) {
 }
 /** 图片帖是哪条帖子（和 owner 一样的地址和编号，比对用帖子编号） */
 export function note(a, loc = location) {
-  const p = postOf(a);
+  const p = postAt(a, loc);
   if (!p) return null;
   return { url: `https://x.com/${p.user}/status/${p.id}`, key: p.id, user: p.user, n: 1, of: 1, el: a, match: x => x == null ? null : String(x) === p.id };
 }
 /** 文件名用：帖子文字的开头 + @作者 */
-export function imageMeta(a) {
-  const p = postOf(a);
+export function imageMeta(a, loc = location) {
+  const p = postAt(a, loc);
   const text = [...a.querySelectorAll('[lang]')].find(e => e.closest('article') === a)?.textContent || '';
   return { title: text.replace(/\s+/g, ' ').trim().slice(0, 40) || (p ? `@${p.user} ${p.id}` : 'x'), author: p ? '@' + p.user : '' };
 }

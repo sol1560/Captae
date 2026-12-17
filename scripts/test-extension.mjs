@@ -13,6 +13,7 @@ const bili = await import('../extension/lib/sites/bili.js');
 const ig = await import('../extension/lib/sites/instagram.js');
 const fb = await import('../extension/lib/sites/facebook.js');
 const tt = await import('../extension/lib/sites/tiktok.js');
+const x = await import('../extension/lib/sites/x.js');
 const subs = await import('../extension/lib/subs.js');
 const sniff = await import('../extension/lib/sniff.js');
 
@@ -146,6 +147,47 @@ test('TikTok：编号从播放器外层的 xgwrapper 取', () => {
   const o = tt.owner(v, loc('https://www.tiktok.com/foryou'));
   assert.equal(o.url, 'https://www.tiktok.com/@/video/7312345678901234567');
   assert.equal(o.match('7312345678901234567'), true);
+});
+
+test('X 图片帖：没有 /photo/ 链接时仍从 pbs.twimg.com/media/ 图片兜底，且帖子页缺少帖子链接时从网址识别（外部贡献 PR #10，作者 iF2007）', () => {
+  const mkImg = (src, art) => ({ src, currentSrc: src, closest: sel => (sel === 'article' ? art : null) });
+  const art = {
+    parentElement: null,
+    querySelectorAll(sel) {
+      if (sel === 'a[href*="/photo/"]') return [];
+      if (sel === 'img[src*="pbs.twimg.com/media/"]') return imgs;
+      if (sel === 'a[href*="/status/"]') return [];
+      if (sel === '[lang]') return [];
+      return [];
+    },
+  };
+  const imgs = [
+    mkImg('https://pbs.twimg.com/media/AAA111?format=jpg&name=small', art),
+    mkImg('https://pbs.twimg.com/media/AAA111?format=jpg&name=900x900', art),
+    mkImg('https://pbs.twimg.com/media/BBB222?format=png&name=small', art),
+  ];
+  const got = x.images(art);
+  assert.equal(got.list.length, 2);
+  assert.equal(got.list[0].url, 'https://pbs.twimg.com/media/AAA111?format=jpg&name=orig');
+  assert.equal(got.list[1].url, 'https://pbs.twimg.com/media/BBB222?format=png&name=orig');
+
+  // 详情页主帖没有 /status/ 链接时按网址兜底，引用帖不借用主帖网址
+  const detailLoc = loc('https://x.com/alice/status/2128255390471102530');
+  const own = x.note(art, detailLoc);
+  assert.equal(own?.key, '2128255390471102530');
+  assert.equal(own?.url, 'https://x.com/alice/status/2128255390471102530');
+  assert.equal(x.imageMeta(art, detailLoc).author, '@alice');
+
+  const quoted = { ...art, parentElement: { closest: sel => (sel === 'article' ? art : null) } };
+  assert.equal(x.note(quoted, detailLoc), null);
+
+  // 视频帖（owner）和图片帖走同一个兜底：主帖没有链接时用网址，引用帖不用；信息流（网址不是帖子）认不出
+  const v = { poster: 'https://pbs.twimg.com/amplify_video_thumb/1999/img/a.jpg', closest: sel => (sel === 'article' ? art : null) };
+  const ov = x.owner(v, loc('https://x.com/alice/status/2128255390471102530/video/1'));
+  assert.equal(ov?.url, 'https://x.com/alice/status/2128255390471102530');
+  assert.equal(ov.key, '1999');
+  assert.equal(x.owner({ ...v, closest: sel => (sel === 'article' ? quoted : null) }, detailLoc), null);
+  assert.equal(x.owner(v, loc('https://x.com/home')), null);
 });
 
 test('字幕语言代码：B 站 AI 字幕 ai-zh 的语言是 zh（原来取成 ai，显示成「ai（ZH）」）', () => {

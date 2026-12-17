@@ -29,13 +29,22 @@
   root.append(style, dockEl);
   document.documentElement.appendChild(hostEl);
 
-  /* 插件被重新加载或停用后，这个旧脚本还留在网页里但已经和插件断开：收起自己，不留一堆点不动的按钮 */
+  /* 插件被重新加载或停用后，这个旧脚本还留在网页里但已经和插件断开：收起自己，不留一堆点不动的按钮。
+   * 放进网站操作栏里的按钮（<captae-nb> 下载、<captae-ximg> 做成图片）不在 hostEl 里，要一个个拿掉（外部贡献 PR #10，作者 iF2007）。
+   * natives、tools 在后面才声明：刚开始和后台打招呼就失败时（还没走到声明那一行）这里碰它们会报错，那时也还没放过按钮，跳过就行 */
   let dead = false;
   function teardown() {
     if (dead) return;
     dead = true;
     hostEl.remove();
     ff.remove();
+    try {
+      for (const nb of natives.values()) nb.host.remove();
+      natives.clear();
+      for (const t of tools.values()) t.host.remove();
+      tools.clear();
+      toolPosts.clear();
+    } catch { /* 还没走到 natives、tools 的声明 */ }
   }
   /** 和后台说话；失败时错误上带着 code（HOST_MISSING…）和 fail（桌面端分类过的失败：{code, message, raw, action}） */
   function send(m) {
@@ -2159,6 +2168,10 @@ svg { display: block; flex: none; }
   // 接管只是去掉这个属性，不一定马上有增删节点，不盯的话按钮要等到下一次网页变动才补上
   new MutationObserver(scanSoon).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-server-rendered'] });
   for (const ev of ['play', 'playing', 'loadedmetadata']) addEventListener(ev, e => { if (e.target instanceof HTMLVideoElement && !overlays.has(e.target)) scanSoon(); }, true);
+  /* 图片载完也扫一次（外部贡献 PR #10，作者 iF2007）：图片帖的按钮看帖子里的 <img> 地址（站点模块的 images），网站先放一个空的 <img>、后来才填地址的话，
+   * 观察器只看增删节点、看不到属性变化，按钮要等下一次网页变动才出来。2026-12-17 没登录的 X 帖子页上没见到这种情况（<img> 插进来时就带着地址），当个保险；
+   * load 不冒泡，只能在捕获阶段听。只在有图片帖菜单的网站（X、小红书）上听：YouTube 这类一页几百张缩略图的不用为它多扫 */
+  if (site?.images) addEventListener('load', e => { if (e.target instanceof HTMLImageElement) scanSoon(); }, true);
 
   /* 鼠标在视频上停一下（100ms，免得划过就闪）才显示按钮组；菜单开着、焦点在按钮上时一直显示（配方 l1） */
   let pt = { x: -1, y: -1 }, hoverT = 0;
