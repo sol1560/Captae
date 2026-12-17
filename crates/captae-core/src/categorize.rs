@@ -1074,7 +1074,7 @@ mod tests {
         core.patch_settings(&json!({"llmBaseUrl": "https://API.deepseek.com:443/v1/"})).unwrap();
         core.patch_settings(&json!({"llmModel": "deepseek-pro"})).unwrap();
         assert_eq!(key(&core), "sk-first", "同一家：协议、主机、端口都一样");
-        let s = core.patch_settings(&json!({"llmBaseUrl": "https://api.openai.com/v1", "llmModel": "gpt-5-mini"})).unwrap();
+        let s = core.patch_settings(&json!({"llmBaseUrl": "https://api.openai.com/v1", "llmModel": "gpt-6.1-terra"})).unwrap();
         assert_eq!((key(&core).as_str(), s.llm_key_hint.as_str()), ("", ""), "换了一家：密钥清掉，界面上那一栏变空");
         core.patch_settings(&json!({"llmBaseUrl": "http://localhost:11434/v1", "llmApiKey": "sk-new"})).unwrap();
         assert_eq!(key(&core), "sk-new", "换地址时一起填了新的：用新的");

@@ -156,6 +156,8 @@ fn content(parts: &[Part]) -> Result<Value> {
 pub struct HttpError {
     pub status: u16,
     pub message: String,
+    /// 服务回的原文（前 200 个字）：看是哪个参数不认
+    pub body: String,
 }
 
 impl std::fmt::Display for HttpError {
@@ -174,18 +176,36 @@ fn http_error(code: u16, body: &str) -> HttpError {
         429 => tr!("AI 模型返回了错误 {status}，请求太频繁或额度用完了：{body}", status = code, body = body),
         _ => tr!("AI 模型返回了错误 {status}：{body}", status = code, body = body),
     };
-    HttpError { status: code, message }
+    HttpError { status: code, message, body }
 }
 
-/// 问一次。要 JSON 而服务不认 `response_format` 时（回 400），去掉它再问一次
+/// 回 400 时下一次去掉哪个参数再问：说的是 temperature 就先去掉它（issue #24：OpenAI 的 gpt-6.1-terra 这类推理模型只认默认值，
+/// 发 0.2 回「Only the default (1) value is supported」）；还不行、又要 JSON，就去掉 `response_format`（有的服务不认）。都去过了回 None
+fn next_try(body: &str, temperature: bool, json_format: bool) -> Option<(bool, bool)> {
+    if temperature && body.to_ascii_lowercase().contains("temperature") {
+        return Some((false, json_format));
+    }
+    json_format.then_some((temperature, false))
+}
+
+/// 问一次。服务不认某个参数（回 400）时去掉它再问，见 [`next_try`]
 pub async fn chat(http: &reqwest::Client, llm: &Llm, c: &Chat) -> Result<Reply> {
-    match send(http, llm, c, c.json).await {
-        Err(e) if c.json && e.downcast_ref::<HttpError>().is_some_and(|h| h.status == 400) => send(http, llm, c, false).await,
-        r => r,
+    let (mut temperature, mut json_format) = (!c.think, c.json);
+    loop {
+        match send(http, llm, c, json_format, temperature).await {
+            Err(e) => {
+                let Some(h) = e.downcast_ref::<HttpError>().filter(|h| h.status == 400) else { return Err(e) };
+                match next_try(&h.body, temperature, json_format) {
+                    Some((t, j)) => (temperature, json_format) = (t, j),
+                    None => return Err(e),
+                }
+            }
+            r => return r,
+        }
     }
 }
 
-async fn send(http: &reqwest::Client, llm: &Llm, c: &Chat, json_format: bool) -> Result<Reply> {
+async fn send(http: &reqwest::Client, llm: &Llm, c: &Chat, json_format: bool, temperature: bool) -> Result<Reply> {
     let mut body = json!({
         "model": llm.model,
         "stream": false,
@@ -194,7 +214,7 @@ async fn send(http: &reqwest::Client, llm: &Llm, c: &Chat, json_format: bool) ->
             {"role": "user", "content": content(&c.user)?}
         ]
     });
-    if !c.think {
+    if temperature {
         body["temperature"] = json!(0.2);
     }
     if json_format {
@@ -401,6 +421,30 @@ mod tests {
         let img = &seen[3]["messages"][1]["content"];
         assert!(img[1]["image_url"]["url"].as_str().unwrap().starts_with("data:image/png;base64,"));
         assert_eq!(seen[0]["messages"][1]["content"], "Reply with {\"ok\": true}", "只有文字时发字符串");
+    }
+
+    /// issue #24：推理模型不认 temperature（回 400）：去掉它再问；要 JSON 而 response_format 也不认的，再去掉那个；别的 400 不再试
+    #[tokio::test]
+    async fn retries_without_temperature() {
+        let (url, seen) = testkit::serve(Arc::new(|v: &Value| {
+            if v.get("temperature").is_some() {
+                (400, "{\"error\": {\"message\": \"Unsupported value: 'temperature' does not support 0.2 with this model. Only the default (1) value is supported.\", \"param\": \"temperature\"}}".into())
+            } else if v.get("response_format").is_some() {
+                (400, "{\"error\": \"response_format not supported\"}".into())
+            } else {
+                (200, "{\"ok\": true}".into())
+            }
+        }))
+        .await;
+        let llm = Llm { base_url: url, model: "gpt-6.1-terra".into(), api_key: "sk-x".into() };
+        let http = reqwest::Client::new();
+        chat(&http, &llm, &Chat::new("s", vec![Part::Text("u".into())])).await.unwrap();
+        chat(&http, &llm, &Chat::new("s", vec![Part::Text("u".into())]).json()).await.unwrap();
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 5, "不要 JSON：2 次；要 JSON：先去 temperature、再去 response_format，3 次");
+        assert!(seen[1].get("temperature").is_none() && seen[4].get("temperature").is_none() && seen[4].get("response_format").is_none());
+        assert_eq!(next_try("{\"error\": \"bad model\"}", true, false), None, "说的不是这两个参数：不再试");
+        assert_eq!(next_try("Unsupported parameter: temperature", false, false), None, "已经去掉过了");
     }
 
     /// 看不了图的模型常回「我看不到你发的图」：里面的 shared、colored 不能算答了 red

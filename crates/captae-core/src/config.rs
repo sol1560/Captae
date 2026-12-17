@@ -263,7 +263,21 @@ impl Settings {
             }
             None => {}
         }
+        s.retire_models();
         s.with_hint()
+    }
+
+    /// 服务商已经停掉的模型换成它说的替代（读设置时就换，界面、命令行、AI 助手看到的都是新的；下次存设置时写进文件）。
+    /// issue #24：OpenAI 预设原来填的 gpt-5-mini 2026-12-11 停用，之后每次翻译、整理都回错误；OpenAI 弃用页写的替代是 gpt-6.1-terra
+    fn retire_models(&mut self) {
+        const RETIRED: &[(&str, &[&str], &str)] = &[("api.openai.com", &["gpt-5-mini", "gpt-5-mini-2025-08-07"], "gpt-6.1-terra")];
+        let host = url::Url::parse(self.llm_base_url.trim()).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase));
+        for (h, old, new) in RETIRED {
+            if host.as_deref() == Some(*h) && old.contains(&self.llm_model.trim()) {
+                tracing::info!("设置里的模型 {} 已经停用，换成 {new}", self.llm_model);
+                self.llm_model = new.to_string();
+            }
+        }
     }
 
     /// 算好给界面看的密钥提示
@@ -298,6 +312,7 @@ impl Settings {
         if let Some(v) = secrets.and_then(|t| serde_json::from_str::<serde_json::Value>(t).ok()) {
             s.llm_api_key = v["llmApiKey"].as_str().unwrap_or("").to_string();
         }
+        s.retire_models();
         s.with_hint()
     }
 
@@ -380,6 +395,23 @@ mod tests {
         assert_eq!(s.llm_api_key, "sk-old-9999");
         assert!(!std::fs::read_to_string(&old).unwrap().contains("sk-old"), "打开以后 settings.json 里不再有密钥");
         assert_eq!(Settings::load(&old).llm_api_key, "sk-old-9999");
+    }
+
+    /// issue #24：OpenAI 停掉的 gpt-5-mini 读设置时换成 gpt-6.1-terra；别家的同名模型、别的模型不动
+    #[test]
+    fn retired_models_are_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("settings.json");
+        let load = |url: &str, model: &str| {
+            std::fs::write(&p, serde_json::json!({"llmBaseUrl": url, "llmModel": model}).to_string()).unwrap();
+            Settings::load(&p).llm_model
+        };
+        assert_eq!(load("https://api.openai.com/v1", "gpt-5-mini"), "gpt-6.1-terra");
+        assert_eq!(load("https://API.openai.com/v1/", " gpt-5-mini-2025-08-07 "), "gpt-6.1-terra");
+        assert_eq!(load("https://api.openai.com/v1", "gpt-6.2-astra"), "gpt-6.2-astra");
+        assert_eq!(load("https://openrouter.ai/api/v1", "gpt-5-mini"), "gpt-5-mini", "别家转接的同名模型不管");
+        let s = Settings::from_parts(Some(r#"{"llmBaseUrl":"https://api.openai.com/v1","llmModel":"gpt-5-mini"}"#), None);
+        assert_eq!(s.llm_model, "gpt-6.1-terra", "服务器模式读库里的设置也换");
     }
 
     /// 默认数据目录（不设 CAPTAE_HOME 时）：Windows 在 %LOCALAPPDATA%\Captae\data，Linux 在 XDG 数据目录，macOS 照旧
