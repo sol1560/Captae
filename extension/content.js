@@ -1177,8 +1177,8 @@
 
   async function mediaOf(v) {
     if (!v) return { kind: 'unknown', url: '', name: '', img: '', dur: '' };
-    let item = null;
-    try { item = await send({ t: 'tab-media' }); } catch { /* 后台不在 */ }
+    let item = null, scrambled = '';
+    try { ({ item = null, scrambled = '' } = (await send({ t: 'tab-media' })) || {}); } catch { /* 后台不在 */ }
     const own = ownerOf(v);
     if (own === null) return { kind: 'unknown', url: '', name: '', img: v.poster || '', dur: isFinite(v.duration) && v.duration ? clock(v.duration) : '' };
     if (own) {
@@ -1210,7 +1210,8 @@
       return { kind: 'file', url: src, ext, alts: alts.filter(a => !seen.has(a.uri) && seen.add(a.uri)), name, img, dur, size: item && item.url === src ? item.size : 0, height: shortEdge(v) };
     }
     if (item) return { kind: item.hls ? 'hls' : 'file', item, url: item.url, ext: item.ext || 'mp4', alts: [], name, img, dur: item.dur || dur, size: item.size, height: shortEdge(v) };
-    return { kind: 'page', url: location.href, name, img, dur };
+    // 嗅探到的只有下下来是花的 HLS（央视网的高清，后台没列）：按网页交给 Captae（央视网读网页链接拿到的是不加密的那一路），菜单上说明一句
+    return { kind: 'page', url: location.href, name, img, dur, scrambled };
   }
 
   /** 清晰度数字按短边算：竖屏视频（1080×1920）叫 1080p，不叫 1920p（和桌面端读到的清晰度一样） */
@@ -1427,6 +1428,8 @@
       opts = [{ ch: { q: 'best' }, label: tr('在 Captae 里选要下的'), sub: tr('交给 Captae，列出全部视频，选好再下'), size: '', choose: true }];
     } else {
       kids.unshift(h('div', { class: 'h' }, h('span', { class: 't', text: head })));
+      // 网页上放的是加密的高清，嗅探到的那几路没列（lib/sniff.js 的 scrambledHls，GitHub issue #20）：下面是 Captae 按网页读到的
+      if (m.scrambled === 'cctv') kids.push(h('div', { class: 'cx-note', style: 'margin:2px 4px 6px' }, icon('info', 16), h('div', { class: 'grow', text: tr('央视网的高清画面是加密的，下下来会花屏。这里按网页交给 Captae，下画质低一些、能正常播放的版本。') })));
       if (m.kind === 'page' && !mm.probe && !mm.probeErr) {
         kids.push(h('div', { class: 'cx-wait' }, spinner(), tr('正在读取清晰度…')));
       } else if (mm.probeErr) {

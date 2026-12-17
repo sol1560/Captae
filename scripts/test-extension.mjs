@@ -176,6 +176,31 @@ test('复制的文字：一整段链接、App 分享出来的一小段文字都�
 
 const guard = await import('../extension/lib/guard.js');
 
+test('央视网私有加密的 HLS 认得出（issue #20：/asp/h5e/、/asp/enc/、/asp/enc2/ 下下来是花的），不加密的 /asp/hls/ 和别的网站照旧', () => {
+  const P = '0303000a/3/default/d936e7f7b1de4d34af7666026dc2f5d4';
+  // 2026-12-17 网页播放器实际请求的（主列表、子列表），和视频信息接口给的另外两种
+  for (const u of [
+    `https://dh5.cntv.cdn20.com/asp/h5e/hls/main/${P}/main.m3u8?maxbr=2048&contentid=15120519184043`,
+    `https://dh5.cntv.cdn20.com/asp/h5e/hls/1200/${P}/1200.m3u8`,
+    `https://dhls.cntv.cdn20.com/asp/enc/hls/main/${P}/main.m3u8?maxbr=2048&contentid=18120319242338`,
+    `https://dhls2.cntv.cdn20.com/asp/enc2/hls/2000/${P}/2000.m3u8`,
+    `https://dh5.cntv.myalicdn.com/asp/h5e/hls/450/${P}/450.m3u8`,
+  ]) assert.equal(sniff.scrambledHls(u), 'cctv', u);
+  for (const u of [
+    `https://hls.cntv.cdn20.com/asp/hls/main/${P}/main.m3u8?maxbr=2048`,
+    `https://hls.cntv.cdn20.com/asp/hls/450/${P}/450.m3u8`,
+    `https://dhls.cntv.cdn20.com/asp/hlsaudio/hls/main/${P}/main.m3u8`,
+    'https://example.com/asp/h5e/hls/main/x/main.m3u8',
+    'https://notcntv.com/asp/enc/hls/main.m3u8',
+    'not a url',
+  ]) assert.equal(sniff.scrambledHls(u), '', u);
+  // 主列表照常解析（没有 EXT-X-KEY，看列表本身认不出加密，只能看地址）
+  const master = '#EXTM3U\n#EXT-X-STREAM-INF:PROGRAM-ID=1, BANDWIDTH=460800, RESOLUTION=480x270\n/asp/h5e/hls/450/x/450.m3u8\n#EXT-X-STREAM-INF:PROGRAM-ID=1, BANDWIDTH=2048000, RESOLUTION=1280x720\n/asp/h5e/hls/2000/x/2000.m3u8\n';
+  const m = sniff.parseM3U8(master, 'https://dh5.cntv.cdn20.com/asp/h5e/hls/main/x/main.m3u8');
+  assert.deepEqual(m.variants.map(v => v.p), ['720p', '270p']);
+  assert.equal(sniff.parseM3U8('#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:10.000000,\n0.ts\n#EXT-X-ENDLIST\n', 'https://x/').encrypted, false);
+});
+
 test('F12：M3U8 的属性行再长也是一遍读完（原来的正则在一长串没有「=」的大写字母上来回试，8 万个字要 6 秒，后台整个卡住）', () => {
   const t0 = performance.now();
   const r = sniff.parseM3U8(`#EXTM3U\n#EXT-X-STREAM-INF:${'A'.repeat(80_000)}\nv.m3u8\n`, 'https://a.com/m.m3u8');

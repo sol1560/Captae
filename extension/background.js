@@ -10,7 +10,7 @@
  * 失败的回复：{ok:false, e:一句话, code, fail?, reason?, login?}
  *   code 是宿主层面的（HOST_MISSING 没装 / HOST_BROKEN 装了但宿主起不来 / APP_NOT_RUNNING 没开 / HOST_GONE / TIMEOUT），
  *   或者桌面端分类过的错误码（need_login、drm……，这时 fail 里有 {code, message, raw, action}）。 */
-import { classify, parseM3U8, pageSite, canonicalPage, fileName, mediaLinkIn, clock, estBytes, listCreds, variantCreds, isInternalHost, refererFor, MAX_LIST_BYTES } from './lib/sniff.js';
+import { classify, parseM3U8, pageSite, canonicalPage, fileName, mediaLinkIn, clock, estBytes, listCreds, variantCreds, isInternalHost, refererFor, scrambledHls, MAX_LIST_BYTES } from './lib/sniff.js';
 import { tr, tAny, setLang, lang, parseLang, browserLang } from './lib/i18n.js';
 import { synToken, normalize, imageUrls, bigUrl } from './lib/xcard.js';
 import { createCloner } from './lib/clone.js';
@@ -51,7 +51,8 @@ const key = tabId => `tab:${tabId}`;
 async function getTab(tabId) {
   const k = key(tabId);
   const v = (await chrome.storage.session.get(k))[k];
-  return Object.assign({ url: '', title: '', items: [], dl: {}, qual: {} }, v || {});
+  // scrambled：这一页嗅探到过下下来是花的 HLS（lib/sniff.js 的 scrambledHls，央视网是 'cctv'），没列出来，网页上的菜单据此说明一句
+  return Object.assign({ url: '', title: '', items: [], dl: {}, qual: {}, scrambled: '' }, v || {});
 }
 /* 同一个标签页的写入排队，避免并发请求互相覆盖 */
 const locks = new Map();
@@ -114,7 +115,7 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
   if (info.url) {
     withTab(tabId, t => {
       if (t.url && sameDoc(t.url, info.url)) return;
-      t.url = info.url; t.title = tab.title || ''; t.items = []; t.dl = {}; t.qual = {};
+      t.url = info.url; t.title = tab.title || ''; t.items = []; t.dl = {}; t.qual = {}; t.scrambled = '';
       const site = pageSite(info.url);
       if (site && failedNav.get(tabId) !== info.url) t.items.push(pageItem(info.url, tab.title, site));
     }).then(() => badge(tabId));
@@ -227,6 +228,12 @@ function pageMayFetch(url, sender) {
 }
 
 async function onMedia(tabId, url, c, length, contentType, initiator) {
+  // 网站私有加密的 HLS（央视网的高清，GitHub issue #20）：下下来是花的，不列、不交给 Captae，也不去读它；只在标签页上记一笔，网页上的菜单说明一句
+  const bad = c.kind === 'hls' ? scrambledHls(url) : '';
+  if (bad) {
+    await withTab(tabId, t => { t.scrambled = bad; });
+    return;
+  }
   let hls = null;
   if (c.kind === 'hls') {
     try { hls = await readM3U8(url, initiator); } catch { /* 读不到列表也照样列出来，桌面端会再读一次 */ }
@@ -878,14 +885,16 @@ async function probe(tabId, itemId, url) {
   return r;
 }
 
-/* 这个标签页里最像「正在看的那个视频」的条目：blob: 播放器用它，而不是页面地址 */
+/* 这个标签页里最像「正在看的那个视频」的条目：blob: 播放器用它，而不是页面地址。
+ * 回 {item, scrambled}：scrambled 是这一页嗅探到过、没列出来的花屏 HLS 是哪一家（getTab 的说明），网页上的菜单据此说明一句 */
 async function tabMedia(tabId) {
   const t = await getTab(tabId);
   const vids = t.items.filter(i => i.kind === 'video');
-  return vids.find(i => i.src === 'page')
+  const item = vids.find(i => i.src === 'page')
     || vids.filter(i => i.hls).sort((a, b) => (b.variants || []).length - (a.variants || []).length || b.at - a.at)[0]
     || vids.sort((a, b) => (b.size || 0) - (a.size || 0))[0]
     || null;
+  return { item, scrambled: t.scrambled || '' };
 }
 
 /* 发给 AI。item：多视频的帖子里只发第几个（content.js 比对过网页上的是哪一个），Captae 下载时带 --playlist-items */

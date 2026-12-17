@@ -95,6 +95,25 @@ export function classify({ url, type, contentType, length, status }) {
   return null;
 }
 
+/* 下下来是花的 HLS：网站自己加了私有加密（不是标准的 EXT-X-KEY，下载引擎解不了），认出来就不列，返回是哪一家（'cctv'），不是就是 ''。
+ *
+ * 央视网（tv.cctv.com，GitHub issue #20，2026-12-17 实测《就是要跑》第 1 集）：网页播放器放的是视频信息接口（vdn.apps.cntv.cn/api/getHttpVideoInfo.do）
+ * 给的 manifest.hls_h5e_url，dh5.cntv.cdn20.com/asp/h5e/hls/main/…/main.m3u8，主列表有 270p、360p、720p 两路；同一个接口还给 /asp/enc/hls/、/asp/enc2/hls/ 两种，清晰度一样。
+ * 这三种的子列表都是普通的 VOD 列表（0.ts、1.ts…，没有 EXT-X-KEY、没有私有标签），分片是普通的 TS，H.264 的 SPS / PPS 是好的（读得出 1280×720），
+ * 但画面数据被打乱了（网页播放器自己解开再放，它的统计请求里自称 HTML5_VOD_DRM_PLAYER；没看到单独的 .wasm 请求）：
+ * ffmpeg 直接解一个分片，几乎每一帧都报 "error while decoding MB"，解出来是灰底马赛克。连 270p 那一路也一样。
+ * 改之前插件把这几路列成 720p（推荐）、360p、270p，交给 Captae 自己的 HLS 下载器拼起来，就是 issue 里说的「视频是花的」。
+ * 不加密的只有接口的 hls_url，hls.cntv.cdn20.com/asp/hls/main/…，只有 270p（解码零错误），yt-dlp 读网页链接用的就是它。
+ * 解开等于绕开网站的保护（docs/DESIGN.md 第 5 节），不做；插件不列这几种，网页上的菜单按网页交给 Captae，说明一句。
+ * 认法：主机名里有 cntv、cctv 这一段（dh5.cntv.cdn20.com、dhls.cntv.cdn20.com、dhls2.cntv.cdn20.com，换别的 CDN 也是 *.cntv.*），
+ * 路径以 /asp/h5e/、/asp/enc/、/asp/enc2/ 开头（不加密的是 /asp/hls/） */
+export function scrambledHls(url) {
+  let u;
+  try { u = new URL(url); } catch { return ''; }
+  if (!/(^|\.)(cntv|cctv)\./i.test(u.hostname)) return '';
+  return /^\/asp\/(?:h5e|enc\d*)\//i.test(u.pathname) ? 'cctv' : '';
+}
+
 /* M3U8 文本 → 主列表的清晰度，或者分段列表的总时长 */
 export function parseM3U8(text, base) {
   // 太长的行不看（MAX_LINE）：正常的列表没有这么长的行
