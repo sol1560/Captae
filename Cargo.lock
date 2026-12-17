@@ -845,7 +845,7 @@ dependencies = [
 
 [[package]]
 name = "captae-api"
-version = "0.5.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -863,7 +863,7 @@ dependencies = [
 
 [[package]]
 name = "captae-cli"
-version = "0.5.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "captae-core",
@@ -877,7 +877,7 @@ dependencies = [
 
 [[package]]
 name = "captae-core"
-version = "0.5.0"
+version = "1.0.0"
 dependencies = [
  "aes 0.8.4",
  "anyhow",
@@ -920,7 +920,7 @@ dependencies = [
 
 [[package]]
 name = "captae-desktop"
-version = "0.5.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -962,7 +962,7 @@ dependencies = [
 
 [[package]]
 name = "captae-mobile"
-version = "0.5.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -986,7 +986,7 @@ dependencies = [
 
 [[package]]
 name = "captae-remote"
-version = "0.5.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1017,7 +1017,7 @@ dependencies = [
 
 [[package]]
 name = "captae-server"
-version = "0.5.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "argon2 0.5.3",

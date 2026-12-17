@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/captae-core", "crates/captae-cli", "crates/captae-mobile", "crates/captae-remote", "crates/captae-api", "crates/captae-server", "apps/desktop/src-tauri"]
 
 [workspace.package]
-version = "0.5.0"
+version = "1.0.0"
 edition = "2021"
 license = "AGPL-3.0-or-later"
 repository = "https://github.com/sol1560/Captae"
