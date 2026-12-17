@@ -1871,7 +1871,6 @@ svg { display: block; flex: none; }
   }
   function nbMake(s) {
     const host = document.createElement('captae-nb');
-    if (s.hostClass) host.className = s.hostClass;
     const sr = host.attachShadow({ mode: 'closed' });
     const st = document.createElement('style');
     st.textContent = NB_BASE + (site.CSS || '');
@@ -2151,7 +2150,9 @@ svg { display: block; flex: none; }
     if (scanT || dead) return;
     scanT = setTimeout(() => { scanT = 0; scanAt = performance.now(); scan(); }, Math.max(0, scanAt + 300 - performance.now()));
   };
-  new MutationObserver(scanSoon).observe(document.documentElement, { childList: true, subtree: true });
+  // 也盯着 data-server-rendered 被去掉：服务端渲染的网页（B 站视频页）要等网站的主程序接管以后才放原生按钮（lib/sites/bili.js 的 slots，issue #27），
+  // 接管只是去掉这个属性，不一定马上有增删节点，不盯的话按钮要等到下一次网页变动才补上
+  new MutationObserver(scanSoon).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-server-rendered'] });
   for (const ev of ['play', 'playing', 'loadedmetadata']) addEventListener(ev, e => { if (e.target instanceof HTMLVideoElement && !overlays.has(e.target)) scanSoon(); }, true);
 
   /* 鼠标在视频上停一下（100ms，免得划过就闪）才显示按钮组；菜单开着、焦点在按钮上时一直显示（配方 l1） */

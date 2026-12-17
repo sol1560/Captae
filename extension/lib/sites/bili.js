@@ -52,15 +52,24 @@ export function owner(v, loc = location) {
 }
 
 /* ---------------- 工具栏里的下载按钮（设计稿 work/native-buttons/design/bilibili.jpg） ----------------
- * 视频页「点赞 投币 收藏 转发」后面，实心图标 + 「下载」。按钮的外壳用 B 站自己的 toolbar-left-item-wrap，间距和旁边几个一样。 */
+ * 视频页「点赞 投币 收藏 转发」后面，实心图标 + 「下载」。间距是「转发」自己的右外边距给的（1440 宽 8px、1920 宽 18px），按钮本身不加。
+ *
+ * 等 B 站的主程序接管了网页再放（GitHub issue #27，2026-12-17 实测）：视频页是 Vue 2 服务端渲染的，
+ * #app 带 data-server-rendered，主程序要等播放器初始化完（实测 1.5–6 秒，限速 800 kbps、CPU 降 4 倍时 4–64 秒）才接管（hydrate），接管一开始就把这个属性去掉。
+ * 原来播放器的 <video> 一出来就放（约 0.3 秒），接管时 Vue 发现操作栏里多了一个元素、和它渲染的对不上，就扔掉服务端渲染的整个 #app 重画一遍，
+ * 另外挂在旧 DOM 上的页头（#biliMainHeader 里的导航栏）跟着没了，只剩一条空白（测试浏览器里开插件 4 次 4 次没页头，不开插件都在）。
+ * 所以 data-server-rendered 还在时什么都不放：content.js 的观察器盯着这个属性，一去掉就重新扫、补上按钮。
+ * 外壳也不再用 B 站自己的类名 toolbar-left-item-wrap：B 站给它的样式带 Vue 的作用域属性，本来就套不到我们的元素上（实测按钮的宽、外边距和不加类名一样），
+ * 留着它只会让 B 站自己按这个类名找元素的脚本把我们的按钮也算进去。 */
 export function slots(doc = document) {
   const main = doc.querySelector('.video-toolbar-left-main');
   const v = doc.querySelector('#bilibili-player video');
   if (!main || !v) return [];
-  const items = [...main.querySelectorAll(':scope > .toolbar-left-item-wrap')].filter(e => e.localName !== 'captae-nb');
+  if (main.closest('[data-server-rendered]')) return [];
+  const items = main.querySelectorAll(':scope > .toolbar-left-item-wrap');
   const last = items[items.length - 1];
   if (!last) return [];
-  return [{ bar: main, parent: main, after: last, videos: [v], style: 'bili', ref: last.querySelector('.video-toolbar-left-item, div') || last, hostClass: 'toolbar-left-item-wrap', align: 'left' }];
+  return [{ bar: main, parent: main, after: last, videos: [v], style: 'bili', ref: last.querySelector('.video-toolbar-left-item, div') || last, align: 'left' }];
 }
 
 /* 和「点赞 投币 收藏 转发」一样：28px 图标 + 13px 字，颜色取旁边那个（--c），悬停 B 站蓝 */

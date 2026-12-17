@@ -39,6 +39,25 @@ test('B 站：av 号换算成 BV 号再比（原来 key 是 av 号，下载引�
   assert.equal(p2.match('BV17x411w7KC_p2'), true);
 });
 
+test('B 站操作栏的下载按钮：主程序接管服务端渲染的网页之前不放（issue #27：早放了 Vue 接管时对不上、整页重画，页头没了）；外壳不用 B 站自己的类名', () => {
+  let ssr = true;
+  const wraps = [{ querySelector: () => ({ id: 'like' }) }, { querySelector: () => ({ id: 'share' }) }];
+  const main = { closest: sel => (sel === '[data-server-rendered]' && ssr ? { id: 'app' } : null), querySelectorAll: sel => (sel === ':scope > .toolbar-left-item-wrap' ? wraps : []) };
+  const video = { id: 'v' };
+  const doc = { querySelector: sel => (sel === '.video-toolbar-left-main' ? main : sel === '#bilibili-player video' ? video : null) };
+  assert.deepEqual(bili.slots(doc), [], '#app 还带 data-server-rendered');
+  ssr = false;
+  const [s, ...rest] = bili.slots(doc);
+  assert.equal(rest.length, 0);
+  assert.equal(s.after, wraps[1], '放在最后一个（转发）后面');
+  assert.equal(s.parent, main);
+  assert.deepEqual(s.videos, [video]);
+  assert.equal(s.ref.id, 'share', '颜色照转发');
+  assert.equal('hostClass' in s, false, '不借 B 站的 toolbar-left-item-wrap');
+  // 没有播放器、没有操作栏时都不放
+  assert.deepEqual(bili.slots({ querySelector: sel => (sel === '.video-toolbar-left-main' ? main : null) }), []);
+});
+
 test('Instagram：原声页 /reels/audio/<编号>/ 不是帖子（原来认成编号「audio」），编号后面不能再跟一段路径', () => {
   assert.equal(ig.codeOf('/reels/audio/1234567890123456/'), null);
   assert.equal(ig.codeOf('/reels/audio/'), null);
