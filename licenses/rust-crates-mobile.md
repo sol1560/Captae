@@ -235,7 +235,7 @@
 | ripemd | 0.1.3 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/RustCrypto/hashes | Copyright (c) 2021 RustCrypto Developers |
 | rsa | 0.9.10 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/RustCrypto/RSA | 作者：RustCrypto Developers、dignifiedquire |
 | rusqlite | 0.41.1 | iOS + Android | MIT | MIT | https://github.com/rusqlite/rusqlite | Copyright (c) 2014 The rusqlite developers |
-| rustix | 1.1.5 | iOS + Android | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | MIT | https://github.com/bytecodealliance/rustix | 作者：Dan Gohman、Jakub Konka |
+| rustix | 1.1.6 | iOS + Android | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | MIT | https://github.com/bytecodealliance/rustix | 作者：Dan Gohman、Jakub Konka |
 | rustls | 0.23.47 | iOS + Android | Apache-2.0 OR ISC OR MIT | MIT | https://github.com/rustls/rustls | Copyright (c) 2016, Joseph Birr-Pixton <jpixton@gmail.com>；Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com> |
 | rustls-pki-types | 1.15.1 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/rustls/pki-types | Copyright 2023 Dirkjan Ochtman；Copyright (c) 2023 Dirkjan Ochtman <dirkjan@ochtman.nl> |
 | rustls-platform-verifier | 0.7.1 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/rustls/rustls-platform-verifier | Copyright (c) 2022 1Password |
@@ -248,9 +248,9 @@
 | security-framework | 3.7.0 | iOS | MIT OR Apache-2.0 | MIT | https://github.com/kornelski/rust-security-framework | Copyright (c) 2015 Steven Fackler |
 | security-framework-sys | 2.17.0 | iOS | MIT OR Apache-2.0 | MIT | https://github.com/kornelski/rust-security-framework | Copyright (c) 2015 Steven Fackler |
 | semver | 1.0.28 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/dtolnay/semver | 作者：David Tolnay |
-| serde | 1.0.229 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/serde | 作者：Erick Tryzelaar、David Tolnay |
-| serde_core | 1.0.229 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/serde | 作者：Erick Tryzelaar、David Tolnay |
-| serde_derive | 1.0.229 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/serde | 作者：Erick Tryzelaar、David Tolnay |
+| serde | 1.0.230 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/serde | 作者：Erick Tryzelaar、David Tolnay |
+| serde_core | 1.0.230 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/serde | 作者：Erick Tryzelaar、David Tolnay |
+| serde_derive | 1.0.230 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/serde | 作者：Erick Tryzelaar、David Tolnay |
 | serde_json | 1.0.157 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/json | — |
 | serde_spanned | 1.1.1 | iOS + Android | MIT OR Apache-2.0 | MIT | https://github.com/toml-rs/toml | Copyright (c) Individual contributors |
 | serde_urlencoded | 0.7.1 | iOS + Android | MIT/Apache-2.0 | MIT | https://github.com/nox/serde_urlencoded | Copyright (c) 2016 Anthony Ramine |

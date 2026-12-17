@@ -442,7 +442,7 @@ Linux（x86_64 GNU）上真正编进去的第三方 crate，合成一张表，�
 | rsa | 0.9.10 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/RustCrypto/RSA | 作者：RustCrypto Developers、dignifiedquire |
 | rusqlite | 0.41.1 | 全部 | MIT | MIT | https://github.com/rusqlite/rusqlite | Copyright (c) 2014 The rusqlite developers |
 | rustc-hash | 2.1.3 | 全部 | Apache-2.0 OR MIT | MIT | https://github.com/rust-lang/rustc-hash | 作者：The Rust Project Developers |
-| rustix | 1.1.5 | macOS + Linux | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | MIT | https://github.com/bytecodealliance/rustix | 作者：Dan Gohman、Jakub Konka |
+| rustix | 1.1.6 | macOS + Linux | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | MIT | https://github.com/bytecodealliance/rustix | 作者：Dan Gohman、Jakub Konka |
 | rustls | 0.23.47 | 全部 | Apache-2.0 OR ISC OR MIT | MIT | https://github.com/rustls/rustls | Copyright (c) 2016, Joseph Birr-Pixton <jpixton@gmail.com>；Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com> |
 | rustls-native-certs | 0.8.5 | Linux | Apache-2.0 OR ISC OR MIT | MIT | https://github.com/rustls/rustls-native-certs | Copyright (c) 2016, Joseph Birr-Pixton <jpixton@gmail.com>；Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com> |
 | rustls-pki-types | 1.15.1 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/rustls/pki-types | Copyright 2023 Dirkjan Ochtman；Copyright (c) 2023 Dirkjan Ochtman <dirkjan@ochtman.nl> |
@@ -459,10 +459,10 @@ Linux（x86_64 GNU）上真正编进去的第三方 crate，合成一张表，�
 | security-framework-sys | 2.17.0 | macOS | MIT OR Apache-2.0 | MIT | https://github.com/kornelski/rust-security-framework | Copyright (c) 2015 Steven Fackler |
 | selectors | 0.38.0 | 全部 | MPL-2.0 | MPL-2.0 | https://github.com/servo/stylo | 作者：The Servo Project Developers |
 | semver | 1.0.28 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/dtolnay/semver | 作者：David Tolnay |
-| serde | 1.0.229 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/serde | 作者：Erick Tryzelaar、David Tolnay |
+| serde | 1.0.230 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/serde | 作者：Erick Tryzelaar、David Tolnay |
 | serde-untagged | 0.1.9 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/dtolnay/serde-untagged | 作者：David Tolnay |
-| serde_core | 1.0.229 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/serde | 作者：Erick Tryzelaar、David Tolnay |
-| serde_derive | 1.0.229 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/serde | 作者：Erick Tryzelaar、David Tolnay |
+| serde_core | 1.0.230 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/serde | 作者：Erick Tryzelaar、David Tolnay |
+| serde_derive | 1.0.230 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/serde | 作者：Erick Tryzelaar、David Tolnay |
 | serde_derive_internals | 0.29.1 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/serde | 作者：Erick Tryzelaar、David Tolnay |
 | serde_json | 1.0.157 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/json | — |
 | serde_path_to_error | 0.1.20 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/dtolnay/path-to-error | 作者：David Tolnay |

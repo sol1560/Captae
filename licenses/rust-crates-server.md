@@ -154,7 +154,7 @@
 | dsa | 0.6.3 | 全部 | Apache-2.0 OR MIT | MIT | https://github.com/RustCrypto/signatures/tree/master/dsa | Copyright 2018-2022 RustCrypto Developers；Copyright (c) 2018-2023 RustCrypto Developers |
 | eax | 0.5.0 | 全部 | Apache-2.0 OR MIT | MIT | https://github.com/RustCrypto/AEADs | Copyright (c) 2020 The RustCrypto Project Developers |
 | ecdsa | 0.16.9 | 全部 | Apache-2.0 OR MIT | MIT | https://github.com/RustCrypto/signatures/tree/master/ecdsa | Copyright 2018-2022 RustCrypto Developers；Copyright (c) 2018-2022 RustCrypto Developers |
-| ecdsa | 0.17.0 | 全部 | Apache-2.0 OR MIT | MIT | https://github.com/RustCrypto/signatures | Copyright 2018-2022 RustCrypto Developers；Copyright (c) 2018-2026 RustCrypto Developers |
+| ecdsa | 0.17.1 | 全部 | Apache-2.0 OR MIT | MIT | https://github.com/RustCrypto/signatures | Copyright 2018-2022 RustCrypto Developers；Copyright (c) 2018-2026 RustCrypto Developers |
 | ed25519 | 2.2.3 | 全部 | Apache-2.0 OR MIT | MIT | https://github.com/RustCrypto/signatures/tree/master/ed25519 | Copyright 2018-2022 RustCrypto Developers；Copyright (c) 2018-2023 RustCrypto Developers |
 | ed25519-dalek | 2.2.0 | 全部 | BSD-3-Clause | BSD-3-Clause | https://github.com/dalek-cryptography/curve25519-dalek/tree/main/ed25519-dalek | Copyright (c) 2017-2019 isis agora lovecruft. All rights reserved. |
 | either | 1.19.0 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/rayon-rs/either | Copyright (c) 2015 |
@@ -281,7 +281,7 @@
 | p384 | 0.13.1 | 全部 | Apache-2.0 OR MIT | MIT | https://github.com/RustCrypto/elliptic-curves/tree/master/p384 | Copyright (c) 2020-2021 RustCrypto Developers |
 | p384 | 0.14.0 | 全部 | Apache-2.0 OR MIT | MIT | https://github.com/RustCrypto/elliptic-curves | Copyright (c) 2020-2021 RustCrypto Developers |
 | p521 | 0.13.3 | 全部 | Apache-2.0 OR MIT | MIT | https://github.com/RustCrypto/elliptic-curves/tree/master/p521 | Copyright (c) 2020-2022 RustCrypto Developers |
-| p521 | 0.14.0 | 全部 | Apache-2.0 OR MIT | MIT | https://github.com/RustCrypto/elliptic-curves | Copyright (c) 2020-2026 RustCrypto Developers |
+| p521 | 0.14.1 | 全部 | Apache-2.0 OR MIT | MIT | https://github.com/RustCrypto/elliptic-curves | Copyright (c) 2020-2026 RustCrypto Developers |
 | parking_lot | 0.12.5 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/Amanieu/parking_lot | Copyright (c) 2016 The Rust Project Developers |
 | parking_lot_core | 0.9.12 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/Amanieu/parking_lot | Copyright (c) 2016 The Rust Project Developers |
 | password-hash | 0.5.0 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/RustCrypto/traits/tree/master/password-hash | Copyright (c) 2020-2023 RustCrypto Developers |
@@ -348,10 +348,10 @@
 | scrypt | 0.12.0 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/RustCrypto/password-hashes | Copyright (c) 2021-2026 The RustCrypto Project Developers |
 | sec1 | 0.7.3 | 全部 | Apache-2.0 OR MIT | MIT | https://github.com/RustCrypto/formats/tree/master/sec1 | Copyright (c) 2021-2022 The RustCrypto Project Developers |
 | sec1 | 0.8.1 | 全部 | Apache-2.0 OR MIT | MIT | https://github.com/RustCrypto/formats | Copyright (c) 2021-2026 The RustCrypto Project Developers |
-| serde | 1.0.229 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/serde | 作者：Erick Tryzelaar、David Tolnay |
+| serde | 1.0.230 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/serde | 作者：Erick Tryzelaar、David Tolnay |
 | serde_cbor_2 | 0.13.0 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/kanidm/cbor | Copyright (c) 2015 Pyfisch |
-| serde_core | 1.0.229 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/serde | 作者：Erick Tryzelaar、David Tolnay |
-| serde_derive | 1.0.229 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/serde | 作者：Erick Tryzelaar、David Tolnay |
+| serde_core | 1.0.230 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/serde | 作者：Erick Tryzelaar、David Tolnay |
+| serde_derive | 1.0.230 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/serde | 作者：Erick Tryzelaar、David Tolnay |
 | serde_json | 1.0.157 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/serde-rs/json | — |
 | serde_path_to_error | 0.1.20 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/dtolnay/path-to-error | 作者：David Tolnay |
 | serde_urlencoded | 0.7.1 | 全部 | MIT/Apache-2.0 | MIT | https://github.com/nox/serde_urlencoded | Copyright (c) 2016 Anthony Ramine |
