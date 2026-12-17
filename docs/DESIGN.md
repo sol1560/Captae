@@ -561,6 +561,9 @@ AI 助手 `download` 的 `start` / `end` / `precise`（秒或「1:23」，错的
   `kind` 除了 video / audio / image，还有插件存的网页 `page`（一个 .html）和复刻的整站 `site`（一个文件夹，`format` 存页数），查询时 `web` 表示这两种一起（见第 8 节「存网页」「复刻整站」）。
   后来加的列（目前只有 `live`）在 `Library::migrate` 里补：第一版建的素材库打开时补上，新列都带默认值，退回旧版时旧版照样能读写（它写明列名插入、按列名读）。
   界面里能转换、剪辑（胶片条和波形 + 两个把手）、拼接、换音轨、生成字幕、打标签、在访达中显示、移到废纸篓（6 秒内可以撤销）。
+  多选以后也能一起移到废纸篓（GitHub issue #21，2026-12-17）：多选工具条上的按钮或 ⌘⌫（Windows、Linux 是 Delete），确认一次（写清几项、其中几项的文件已经不在了），
+  一张提示条上的「撤销」把这一批都放回来。撤销靠的和单条一样是「晚一点再删」：6 秒以后桌面端一次调 `library_trash_many`（后台线程里一条条移，只发一个 library 事件，
+  窗口在中途关了也照样做完，回移成的和没移成的各是哪几条）；网页版一条条调 `library_trash`，同时最多 4 条（每次请求都短，不怕被代理掐断）。没移成的放回网格，提示「有 N 项没移到废纸篓」和第一条的原因。
 - 字幕：先用 yt-dlp 取网站字幕（包括自动字幕，去掉 YouTube 自动字幕的重复行），没有再用 faster-whisper 本地识别。可以导出 SRT、VTT、TXT，可以烧录（附带的 ffmpeg 带 libass；有中日韩文字时用 `force_style` 指定系统自带的字体，见下），
   可以翻译（走设置里的「AI 模型」，见 6.1，没填就不提供）。
   取网站字幕时先读字幕列表，只下要的那一条（`subtitle::platform` → `fetch_one`，2026-11-28 改）：原来一次要 `zh.*,en.*,ja.*`，YouTube 会连机翻出来的几十种语言一起下，常被 429 拦。
@@ -2144,8 +2147,8 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
   `task_export_edl`、`library_frames_at` 回的是电脑上的路径，这个入口不给手机；手机导出、取时间轴的小图走 `captae-remote` 里不带路径的写法（`/v1/exports`、`/v1/library/{id}/frame`，第 18 节）。
   改设置、删素材、整理分类、订阅、转换这些手机都不能。
   手机也不能连 `/events`、不能取 `/files`：事件里有完整的设置和电脑上的路径，`captae-remote` 给手机的是筛过的事件、按素材编号取的文件。
-- 桌面端另外 57 条命令不在表里：它们要的是用户面前那台电脑的窗口、访达、剪贴板、浏览器、登录窗口、应用内更新、本机 MCP 配置、主窗口里的原生播放器、Mac 上的「音乐」，在服务器上没有意义。
-  `table.rs` 的 `ELSEWHERE` 逐条记着它们在网页版（第 3 阶段）换成什么。68 + 57 = 125，就是桌面端全部的 Tauri 命令（S3 归类时是 59 + 43 = 102，1.0 加了 `engine_parts`、只在桌面端有的 `open_licenses`，简单剪辑的 5 条（`edl_get`、`edl_set`、`task_export_edl`、`library_keyframes`、`library_frames_at`），和搜画面的 3 条（`library_frames_search`、`frame_index_status`、`frame_index_set`），和只在桌面端有的播放器 5 条 `player_*`：网页版用浏览器的 `<video>`；加入 Apple Music 的 6 条 `music_prepare`、`task_music_add`、`music_reveal`、`music_permission`、`music_open_privacy`、`pick_image_file`，和对歌词时间的组件 2 条 `music_pack_install`、`music_pack_remove`，都只在 macOS 注册，网页版没有 Apple Music，6.4），测试里核对这个数。
+- 桌面端另外 58 条命令不在表里：它们要的是用户面前那台电脑的窗口、访达、剪贴板、浏览器、登录窗口、应用内更新、本机 MCP 配置、主窗口里的原生播放器、Mac 上的「音乐」，在服务器上没有意义。
+  `table.rs` 的 `ELSEWHERE` 逐条记着它们在网页版（第 3 阶段）换成什么。68 + 58 = 126，就是桌面端全部的 Tauri 命令（S3 归类时是 59 + 43 = 102，1.0 加了 `engine_parts`、只在桌面端有的 `open_licenses`，简单剪辑的 5 条（`edl_get`、`edl_set`、`task_export_edl`、`library_keyframes`、`library_frames_at`），和搜画面的 3 条（`library_frames_search`、`frame_index_status`、`frame_index_set`），和只在桌面端有的播放器 5 条 `player_*`：网页版用浏览器的 `<video>`；加入 Apple Music 的 6 条 `music_prepare`、`task_music_add`、`music_reveal`、`music_permission`、`music_open_privacy`、`pick_image_file`，和对歌词时间的组件 2 条 `music_pack_install`、`music_pack_remove`，都只在 macOS 注册，网页版没有 Apple Music，6.4；素材库多选以后一起移到废纸篓的 `library_trash_many`，issue #21，网页版的界面一条条调 `library_trash`），测试里核对这个数。
 
 除了「能不能调」，有几条命令按入口多管一层参数（`guard.rs`）：
 

@@ -24,9 +24,15 @@ export async function fetchAsset(id: number): Promise<Asset | null> {
 let hidden = new Set<number>();
 const hiddenSubs = new Set<() => void>();
 export function setHidden(id: number, on: boolean) {
+  setHiddenMany([id], on);
+}
+/** 一批一起藏起来 / 放回来（多选移到废纸篓）：只换一次集合、只通知一次，几百条时网格也只重画一遍 */
+export function setHiddenMany(ids: number[], on: boolean) {
   const next = new Set(hidden);
-  if (on) next.add(id);
-  else next.delete(id);
+  for (const id of ids) {
+    if (on) next.add(id);
+    else next.delete(id);
+  }
   hidden = next;
   hiddenSubs.forEach((f) => f());
 }

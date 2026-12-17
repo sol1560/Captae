@@ -585,7 +585,7 @@ async fn entries_and_allow_list() {
     let lan = setup(Entry::Lan).await;
     let desktop = setup(Entry::Desktop).await;
 
-    // 桌面端另外 57 条命令（加入 Apple Music：M2 6 条、M3 2 条）、随便编的名字：三个入口都是 403
+    // 桌面端另外 58 条命令（加入 Apple Music：M2 6 条、M3 2 条；多选移到废纸篓 1 条）、随便编的名字：三个入口都是 403
     for t in [&web, &lan, &desktop] {
         for (cmd, _) in ELSEWHERE {
             t.call(cmd, json!({})).await.forbidden();

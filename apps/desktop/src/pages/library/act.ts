@@ -14,7 +14,7 @@ import { go } from "@/lib/route";
 import { addJob, getState, onEvent, useApp } from "@/lib/store";
 import type { MusicAddOpts, MusicDone, TaskStatus } from "@/lib/types";
 import { copyWithToast } from "@/shell/actions";
-import { setHidden } from "./data";
+import { setHidden, setHiddenMany } from "./data";
 import { fileName, sourceUrl, type Asset, type Embed, type NewFile, type SubResult, type SubStyle } from "./model";
 
 /** 「在访达中显示」这一类的说法和「废纸篓 / 回收站」按系统换，定义在 lib/os.ts（下载页、AI 助手页、插件页也用），这里接着导出 */
@@ -324,7 +324,8 @@ export async function tagMany(L: Asset[], tag: string): Promise<boolean> {
  * 窗口在这期间关了，文件和记录都还在（宁可没删，也不误删） */
 
 const UNDO_MS = 6000;
-const waiting = new Map<number, { timer: number; doIt: () => Promise<unknown> }>();
+/** 还在等着真删的：单条按素材编号，多选的一批按「batch:第几批」 */
+const waiting = new Map<number | string, { timer: number; doIt: () => Promise<unknown> }>();
 
 function later(a: Asset, title: string, doIt: () => Promise<unknown>, failTitle: string, onUndo?: () => void) {
   setHidden(a.id, true);
@@ -364,6 +365,82 @@ export function trash(a: Asset, onUndo?: () => void) {
   const trashName = t(TRASH);
   later(a, t("已移到{trash}", { trash: trashName }), () => invoke("library_trash", { id: a.id }), t("没有移到{trash}", { trash: trashName }), onUndo);
 }
+/** 一批删除的结果：桌面端 library_trash_many 回的；网页版一条条调完拼成同样的形状 */
+type ManyResult = { done: number[]; failed: { id: number; err: string }[] };
+let batchSeq = 0;
+
+/** 网页版：一条条调 library_trash（服务器上是直接删），同时最多 4 条。
+ *  不做成一条批量命令：几百个文件、存在对象存储里时一次请求可能要一两分钟，中间的代理（Nginx 默认 60 秒、Cloudflare 100 秒）会把它掐断 */
+async function deleteEach(ids: number[]): Promise<ManyResult> {
+  const r: ManyResult = { done: [], failed: [] };
+  let k = 0;
+  const worker = async () => {
+    while (k < ids.length) {
+      const id = ids[k++];
+      await invoke("library_trash", { id }).then(
+        () => r.done.push(id),
+        (e) => r.failed.push({ id, err: errText(e) }),
+      );
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, ids.length) }, worker));
+  return r;
+}
+
+/** 多选以后一起移到废纸篓（确认之后调，GitHub issue #21）。和单条一样先藏起来、6 秒后才真的做；
+ *  一张提示条、一个「撤销」管这一批（几百条也只有一张，不刷屏）。桌面端一次交给后端（library_trash_many：
+ *  后台线程里一条条移，只发一个 library 事件，窗口中途关了也照样做完）；网页版见 deleteEach。
+ *  没移成的放回网格，提示几项没移成和第一条的原因；文件已经不在了的只去掉记录（和单条一样） */
+export function trashMany(L: Asset[], onUndo?: () => void) {
+  if (!L.length) return;
+  // 只有一项：和单条完全一样（提示条上写它的标题）
+  if (L.length === 1) return trash(L[0], onUndo);
+  const ids = L.map((a) => a.id);
+  const key = `batch:${++batchSeq}`;
+  const trashName = t(TRASH);
+  setHiddenMany(ids, true);
+  toast(WEB ? t("已删除") : t("已移到{trash}", { trash: trashName }), {
+    description: t("{n}项素材", { n: ids.length }),
+    duration: UNDO_MS,
+    action: {
+      label: t("撤销"),
+      onClick: () => {
+        const w = waiting.get(key);
+        if (w) clearTimeout(w.timer);
+        waiting.delete(key);
+        setHiddenMany(ids, false);
+        onUndo?.();
+      },
+    },
+  });
+  const doIt = () => (WEB ? deleteEach(ids) : invoke<ManyResult>("library_trash_many", { ids }));
+  const timer = window.setTimeout(() => {
+    waiting.delete(key);
+    doIt()
+      .then(
+        (r) => {
+          if (!r.failed.length) return;
+          // 没移成的马上放回来，用户看得到是哪几条
+          setHiddenMany(
+            r.failed.map((f) => f.id),
+            false,
+          );
+          const n = r.failed.length;
+          notify(WEB ? t("有{n}项没有删除", { n }) : t("有{n}项没移到{trash}", { n, trash: trashName }), r.failed[0].err);
+        },
+        (e) => {
+          setHiddenMany(ids, false);
+          notify(WEB ? t("没有删除") : t("没有移到{trash}", { trash: trashName }), errText(e));
+        },
+      )
+      .finally(() => {
+        // 后端会发 library 事件，列表刷新后移成的自己就没了；这里只是不再藏着
+        window.setTimeout(() => setHiddenMany(ids, false), 1500);
+      });
+  }, UNDO_MS);
+  waiting.set(key, { timer, doIt });
+}
+
 /** 只从素材库里去掉记录，文件留在原处（文件已经不在了时也用它） */
 export function removeFromLibrary(a: Asset, onUndo?: () => void) {
   later(a, t("已从素材库移除"), () => invoke("library_remove", { id: a.id }), t("没有移除"), onUndo);

@@ -4,7 +4,7 @@
 // 功能和旧界面（ui/js/page-library.js、app-library.html）逐条对齐：分页读取、筛选和搜索、空库和没有匹配的说明、
 // 文件不在了、详情（播放、胶片条、波形、信息、标签、在访达中显示、打开、复制来源链接、发给 AI、移除、移到废纸篓）、
 // 转换 / 字幕 / 剪辑、多选后批量转换 / 拼接 / 加标签、后台任务的进度、#/library?asset= 和 ?search 跳转。
-// 键盘：方向键换素材（不动画）、空格选上 / 取消（多选）、⌘A 全选、⌘⌫ 移到废纸篓、⌘F 搜索、Esc 退出多选或收起详情、Shift F10 右键菜单。
+// 键盘：方向键换素材（不动画）、空格选上 / 取消（多选）、⌘A 全选、⌘⌫ 移到废纸篓（多选时选中的一起，issue #21）、⌘F 搜索、Esc 退出多选或收起详情、Shift F10 右键菜单。
 import { Album02Icon, ArrowDown01Icon, CheckmarkSquare02Icon, Search01Icon, Cancel01Icon, Download04Icon, SparklesIcon, FolderLibraryIcon, Tag01Icon, Settings02Icon, GitMergeIcon } from "@hugeicons/core-free-icons";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
@@ -27,7 +27,7 @@ import { clearParams, go, useRoute } from "@/lib/route";
 import { onEvent, setState, useApp } from "@/lib/store";
 import { Icon, SiteIcon, TipIcon } from "@/parts";
 import { Topbar } from "@/shell/Topbar";
-import { moveToTrash, openFile, removeFromLibrary, TRASH, trash, useOps } from "./library/act";
+import { moveToTrash, openFile, removeFromLibrary, TRASH, trash, trashMany, useOps } from "./library/act";
 // D2 网页版：删除前的确认换一句说法
 import { WEB } from "@/web/env";
 import { serverPath } from "@/web/MainParts";
@@ -51,6 +51,10 @@ import "./library/library.css";
 import "./library/search.css";
 
 const EASE = [0.23, 1, 0.32, 1] as const;
+
+/** 移到废纸篓的键：macOS ⌘⌫；Windows、Linux 照文件管理器的习惯，单按 Delete 也是（Ctrl+Delete、Ctrl+Backspace 也认） */
+const isTrashKey = (e: { key: string; ctrlKey: boolean; altKey: boolean; metaKey: boolean; shiftKey: boolean }) =>
+  ((e.key === "Backspace" || e.key === "Delete") && modKey(e)) || (!isMac && e.key === "Delete" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey);
 
 /** 回到素材库时还是上次的筛选和搜索（只在这次打开 Captae 期间记住） */
 let lastFilters: Filters = NO_FILTERS;
@@ -96,6 +100,8 @@ export function Library() {
   const [kbdPick, setKbdPick] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
   const [trashing, setTrashing] = useState<Asset | null>(null);
+  /** 多选以后一起移到废纸篓：确认弹窗里的这一批（issue #21） */
+  const [trashingMany, setTrashingMany] = useState<Asset[] | null>(null);
   /** 「用 AI 整理」/「管理分类」弹窗 */
   const [org, setOrg] = useState<OrganizeMode | null>(null);
   const lastOrg = useRef<OrganizeMode>("organize");
@@ -156,8 +162,8 @@ export function Library() {
   const wide = useWideEnough(mainRef, 900, [], () => innerWidth - 16 - (innerWidth <= 760 || getPref("sideOff", false) ? 0 : 244) >= 900);
 
   // 回调里要拿到最新的列表和状态，又不想每次都换函数（卡片是 memo 的）
-  const live = useRef({ items, selected, selecting, picked, wide });
-  live.current = { items, selected, selecting, picked, wide };
+  const live = useRef({ items, selected, selecting, picked, pickedAssets, wide });
+  live.current = { items, selected, selecting, picked, pickedAssets, wide };
 
   /* ---------------- 选中 ---------------- */
 
@@ -358,10 +364,12 @@ export function Library() {
         e.preventDefault();
         if (L.selecting) togglePick(a.id, true);
         else select(a.id, "key");
-      } else if (((e.key === "Backspace" || e.key === "Delete") && modKey(e)) || (!isMac && e.key === "Delete" && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey)) {
+      } else if (isTrashKey(e)) {
         // macOS ⌘⌫；Windows、Linux 照文件管理器的习惯，单按 Delete 也是移到回收站（都先弹确认）
         e.preventDefault();
-        if (a.exists) setTrashing(a);
+        // 多选着、选了东西：选中的一起（不只是焦点所在的这一张；访达也是这样）
+        if (L.selecting && L.pickedAssets.length) setTrashingMany(L.pickedAssets);
+        else if (a.exists) setTrashing(a);
         else askRemove(a);
       }
     },
@@ -382,6 +390,10 @@ export function Library() {
         e.preventDefault();
         setKbdPick(true);
         setPicked(live.current.items.map((a) => a.id));
+      } else if (isTrashKey(e) && !typing && !inLayer && !e.defaultPrevented && live.current.pickedAssets.length) {
+        // 多选时焦点不在网格里（刚点了工具条上的按钮、点了空白处）：选中的一起移到废纸篓。网格里按的在 onTileKey 里已经处理过（defaultPrevented）
+        e.preventDefault();
+        setTrashingMany(live.current.pickedAssets);
       } else if (e.key === "Escape" && !typing && !inLayer && !e.defaultPrevented) {
         if (live.current.picked.length || selectMode) clearPicks();
         else if (!live.current.wide) setSheet(false);
@@ -417,6 +429,31 @@ export function Library() {
   const lastTrash = useRef<Asset | null>(null);
   if (trashing) lastTrash.current = trashing;
   const tj = lastTrash.current;
+  // 弹窗关掉时内容还要留到退场画完
+  const lastTrashMany = useRef<Asset[]>([]);
+  if (trashingMany) lastTrashMany.current = trashingMany;
+  const tm = lastTrashMany.current;
+  const tmGone = tm.filter((a) => !a.exists).length;
+  /** 多选的一批确认了：退出多选；选中的（详情里那一条）也在这一批里时，换到这一批以外最近的一条。撤销时选中的原样选回来 */
+  const confirmTrashMany = useCallback(() => {
+    const L = lastTrashMany.current;
+    if (!L.length) return;
+    const ids = new Set(L.map((a) => a.id));
+    const all = live.current.items;
+    const sel = live.current.selected;
+    if (sel && ids.has(sel.id)) {
+      const k = all.findIndex((x) => x.id === sel.id);
+      const next = all.slice(k + 1).find((x) => !ids.has(x.id)) ?? all.slice(0, Math.max(0, k)).reverse().find((x) => !ids.has(x.id));
+      if (next) select(next.id, "nav");
+      else setSheet(false);
+    }
+    const back = L.map((a) => a.id);
+    clearPicks();
+    trashMany(L, () => {
+      setKbdPick(false);
+      setPicked(back);
+    });
+  }, [select, clearPicks]);
 
   /* ---------------- 处理：右键菜单里点「转换…」之类 ---------------- */
 
@@ -803,7 +840,7 @@ export function Library() {
           )}
         </div>
         <div className="lib-batch-wrap">
-          <AnimatePresence>{selecting && <BatchBar key="batch" picked={pickedAssets} tags={lib.tags} onClear={clearPicks} onDone={clearPicks} />}</AnimatePresence>
+          <AnimatePresence>{selecting && <BatchBar key="batch" picked={pickedAssets} tags={lib.tags} onClear={clearPicks} onDone={clearPicks} onTrash={() => setTrashingMany(pickedAssets)} />}</AnimatePresence>
         </div>
       </div>
 
@@ -856,6 +893,26 @@ export function Library() {
             ? t("文件会从服务器上删掉，素材库里也不再显示。几秒内可以撤销；服务器上没有废纸篓，之后就找不回来了。")
             : t("文件会移到{trash}，素材库里也不再显示。几秒内可以撤销，之后想找回的话，可以去{trash}里拿。", { trash: t(TRASH) })}
           {tj && <span className="lib-dlg-path">{WEB ? serverPath(tj.path) : home(tj.path)}</span>}
+        </p>
+      </AlertDialog>
+
+      {/* 多选以后一起移到废纸篓（issue #21）：确认一次，写清几项；文件已经不在了的只从素材库里去掉 */}
+      <AlertDialog
+        className="cp"
+        open={!!trashingMany}
+        onOpenChange={(o) => !o && setTrashingMany(null)}
+        title={WEB ? t("删除选中的{n}项？", { n: tm.length }) : t("把选中的{n}项移到{trash}？", { n: tm.length, trash: t(TRASH) })}
+        confirmLabel={moveToTrash()}
+        cancelLabel={t("先不删")}
+        danger
+        onConfirm={confirmTrashMany}
+      >
+        <p className="cp-dlg-p">
+          {WEB
+            ? t("这些文件会从服务器上删掉，素材库里也不再显示。几秒内可以撤销；服务器上没有废纸篓，之后就找不回来了。")
+            : t("这些文件会移到{trash}，素材库里也不再显示。几秒内可以撤销，之后想找回的话，可以去{trash}里拿。", { trash: t(TRASH) })}
+          {/* 独立的一句，前面空一格和上一句隔开 */}
+          {tmGone > 0 && " " + t("其中{n}项的文件已经不在了，只从素材库里去掉。", { n: tmGone })}
         </p>
       </AlertDialog>
     </main>

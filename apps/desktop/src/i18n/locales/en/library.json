@@ -531,5 +531,27 @@
   "不重新编码，几秒钟就好；在播放器的字幕菜单里开关、换语言。烧进画面要完整版的 ffmpeg": "No re-encoding, done in seconds. Turn them on or off and switch languages in the player's subtitle menu. Burning in needs the full version of ffmpeg",
   "画进画面里，放到哪里都看得到；要重新编码，比较慢": "Drawn into the picture, so they show up anywhere. Re-encodes, so it's slower",
   "下载对照的译文": "Download the translation",
-  "把字幕轨放进视频": "Add subtitle tracks to the video"
+  "把字幕轨放进视频": "Add subtitle tracks to the video",
+  "删除选中的{n}项？": {
+    "one": "Delete the {n} selected item?",
+    "other": "Delete the {n} selected items?"
+  },
+  "把选中的{n}项移到{trash}？": {
+    "one": "Move the {n} selected item to the {trash}?",
+    "other": "Move the {n} selected items to the {trash}?"
+  },
+  "这些文件会从服务器上删掉，素材库里也不再显示。几秒内可以撤销；服务器上没有废纸篓，之后就找不回来了。": "These files are deleted from the server and removed from the Library. You can undo for a few seconds. The server has no trash, so after that they're gone.",
+  "这些文件会移到{trash}，素材库里也不再显示。几秒内可以撤销，之后想找回的话，可以去{trash}里拿。": "These files move to the {trash} and no longer show in your Library. You can undo for a few seconds. After that, you can still get them back from the {trash}.",
+  "其中{n}项的文件已经不在了，只从素材库里去掉。": {
+    "one": "The file for {n} of them is already gone, so it's only removed from the Library.",
+    "other": "The files for {n} of them are already gone, so they're only removed from the Library."
+  },
+  "有{n}项没有删除": {
+    "one": "{n} item wasn't deleted",
+    "other": "{n} items weren't deleted"
+  },
+  "有{n}项没移到{trash}": {
+    "one": "Couldn't move {n} item to the {trash}",
+    "other": "Couldn't move {n} items to the {trash}"
+  }
 }

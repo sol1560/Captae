@@ -105,6 +105,59 @@ pub async fn library_trash(app: State<'_, App>, id: i64) -> R<()> {
     Ok(())
 }
 
+/// 多选以后一起移到废纸篓（GitHub issue #21）：一条一条移，移成的从素材库里去掉，移不成的留着、说清是哪几条和原因。
+/// 回 `{done: [id], failed: [{id, err}]}`。
+///
+/// 为什么不让界面循环调 `library_trash`：几百条时那样是几百次来回、几百个 library 事件（界面每收到一个就重读一遍网格），
+/// 窗口在中途关了还会只删到一半。这里一次交给后台线程做完（移废纸篓、写库都不在主线程上），最后只发一个 library 事件；
+/// 界面发出这一条命令以后就算窗口关了，这一批也照样做完。
+/// 已经不在素材库里的（别处刚删掉）算移成了：用户要的结果就是它不在了。
+#[tauri::command]
+pub async fn library_trash_many(app: State<'_, App>, ids: Vec<i64>) -> R<Value> {
+    let core = app.core.clone();
+    let (done, failed) = tokio::task::spawn_blocking(move || {
+        let mut done: Vec<i64> = Vec::with_capacity(ids.len());
+        let mut failed: Vec<Value> = vec![];
+        for id in ids {
+            let a = match core.lib.get(id) {
+                Ok(Some(a)) => a,
+                Ok(None) => {
+                    done.push(id);
+                    continue;
+                }
+                Err(x) => {
+                    failed.push(json!({"id": id, "err": e(x)}));
+                    continue;
+                }
+            };
+            // 文件已经不在了的（素材库里标着「文件不在了」）：和单条一样，只去掉记录
+            if a.path.exists() {
+                if let Err(x) = move_to_trash(&a.path) {
+                    failed.push(json!({"id": id, "err": trash_error(x)}));
+                    continue;
+                }
+            }
+            match core.lib.remove(id) {
+                Ok(()) => {
+                    ops::library::drop_thumb(&core, &a);
+                    done.push(id);
+                }
+                // 文件已经进了废纸篓、记录没去掉：下次打开素材库时它会标成「文件不在了」，这里照实说没做完
+                Err(x) => failed.push(json!({"id": id, "err": e(x)})),
+            }
+        }
+        if !done.is_empty() {
+            core.emit_library();
+        }
+        // 日志里只有条数（错误原文里有文件路径，界面上会给人看，这里不重复）
+        tracing::info!("多选移到废纸篓：移成 {} 条，没移成 {} 条", done.len(), failed.len());
+        (done, failed)
+    })
+    .await
+    .map_err(e)?;
+    Ok(json!({"done": done, "failed": failed}))
+}
+
 /// 移不进去时给人看的话：系统里那个地方的叫法按系统换（macOS 废纸篓，Windows、Linux 回收站——GNOME、KDE 的中文界面都叫回收站）。
 /// Linux 上外置盘、网络盘、只读的位置常常没有回收站（规范要求在那个盘的根目录建 .Trash-<uid>，建不了就移不进去），多说一句怎么办
 pub(crate) fn trash_error(x: trash::Error) -> String {

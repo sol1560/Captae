@@ -9,6 +9,7 @@
 //   &whisper   语音转文字已经装好（默认没装，字幕面板会引导安装）
 //   &fail      转换、字幕、剪辑、拼接都会失败（看出错的样子）
 //   &ltask     打开时已经有一个转换在跑（124 号 Sintel，停在 37%，截图用）
+//   &trashfail 多选移到废纸篓时，编号是单数的移不进去（看「有 N 项没移到废纸篓」的样子，issue #21）
 //   ?mock=empty 素材库是空的
 // 想一打开就选中某一条，用真实的跳转地址：#/library?asset=124
 import type { Asset, Second, SubInfo, Track } from "@/pages/library/model";
@@ -20,6 +21,7 @@ const qs = new URLSearchParams(location.search);
 const EMPTY = qs.get("mock") === "empty";
 const WHISPER = qs.has("whisper");
 const FAIL = qs.has("fail");
+const TRASH_FAIL = qs.has("trashfail");
 const T0 = Date.now();
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -800,6 +802,28 @@ export const libraryHandlers: Record<string, MockHandler> = {
     lib(ctx).delete(Number(id));
     gone.add(Number(id));
     ctx.emit({ type: "library" });
+  },
+  // 多选以后一起移到废纸篓（library_cmds.rs 的 library_trash_many）：回 {done, failed}，只发一个 library 事件
+  library_trash_many: async ({ ids }, ctx) => {
+    const done: number[] = [];
+    const failed: { id: number; err: string }[] = [];
+    await sleep(ctx.still ? 0 : 400);
+    for (const raw of (ids as number[]) ?? []) {
+      const id = Number(raw);
+      if (!lib(ctx).has(id)) {
+        done.push(id);
+        continue;
+      }
+      if (TRASH_FAIL && id % 2) {
+        failed.push({ id, err: "没能移到废纸篓：没有权限（演示）" });
+        continue;
+      }
+      lib(ctx).delete(id);
+      gone.add(id);
+      done.push(id);
+    }
+    if (done.length) ctx.emit({ type: "library" });
+    return { done, failed };
   },
   library_share: async ({ id }, ctx) => {
     const a = needFile(ctx, id);

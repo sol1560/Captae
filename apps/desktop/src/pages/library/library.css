@@ -908,11 +908,23 @@
   position: relative;
   display: inline-flex;
 }
-@container libcol (max-width: 600px) {
-  .lib-batch .ui-button__icon,
-  .lib-batch .n {
-    display: none;
-  }
+/* 放不下时谁让位（docs/design/README.md 第 7 节「放不下时谁让位」，按内容量，见 Batch.tsx 的 fit）：
+ * 按钮上的字不截，所以每一样都不缩；先去掉按钮上的小图标（data-noicon），还放不下就折成两行、居中（data-wrap），
+ * 折行时分隔线不要（它可能落在行首行尾）。原来是一律在网格那一栏窄到 600px 时藏图标和「已选几项」：
+ * 中文刚好放得下，德文、法文在 1280 宽的窗口里就已经截成「In M…」「Zu…」 */
+.lib-batch > * {
+  flex-shrink: 0;
+}
+.lib-batch[data-noicon] .ui-button__icon {
+  display: none;
+}
+.lib-batch[data-wrap] {
+  flex-wrap: wrap;
+  justify-content: center;
+  row-gap: 2px;
+}
+.lib-batch[data-wrap] .sep {
+  display: none;
 }
 
 /* 给几项加标签的小弹层 */
