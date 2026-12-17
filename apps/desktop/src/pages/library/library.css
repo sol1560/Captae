@@ -1183,11 +1183,13 @@
   }
 }
 
-/* 字幕面板：翻译打开时「字幕里写：只要译文 / 原文 + 译文」那一行（标题在左、分段控件占满右边） */
+/* 字幕面板：跟着开关出现的选项（字幕里写、译文从哪来、怎么放、样子）：标题在左、控件占满右边。
+   控件按自己的内容宽度排，并排放不下（德文、法文的字长）就整个换到标题下面一行、占满宽（docs/design/README.md「放不下时谁让位」：两样并排放不下就上下排） */
 .lib-subopt {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 6px 10px;
   margin: -2px 0 2px;
   padding-left: 2px;
 }
@@ -1196,5 +1198,6 @@
   margin: 0;
 }
 .lib-subopt > :last-child {
-  flex: 1;
+  flex: 1 1 max-content;
+  min-width: 0;
 }

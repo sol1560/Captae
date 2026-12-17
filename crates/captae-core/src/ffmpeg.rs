@@ -854,7 +854,7 @@ pub fn cjk_font(text: &str) -> Option<&'static str> {
     cjk_font_for(text, std::env::consts::OS)
 }
 
-/// 西文字幕用的字体（双语字幕里原文那一行，subtitle.rs 的 bilingual_ass）：各平台都自带的无衬线字体
+/// 西文字幕用的字体（字幕里西文那一行，subtitle.rs 的 styled_ass）：各平台都自带的无衬线字体
 pub fn latin_font() -> &'static str {
     match std::env::consts::OS {
         "macos" => "Helvetica",

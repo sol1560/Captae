@@ -146,7 +146,6 @@
   "已经是中文了§字幕已经是界面语言，不用翻译：每种语言都写「已经是这种语言了」（英文 It's already in English）": "Ist bereits auf Deutsch",
   "把字幕嵌进画面": "Untertitel einbrennen",
   "另存一份新视频，原文件不变": "Speichert ein neues Video, das Original bleibt unverändert",
-  "现在的 ffmpeg 做不到，需要完整版": "Das aktuelle ffmpeg kann das nicht, dafür ist die Vollversion nötig",
   "正在识别": "Wird transkribiert",
   "下载字幕": "Untertitel herunterladen",
   "生成字幕": "Untertitel erstellen",

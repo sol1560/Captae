@@ -163,7 +163,10 @@ pub const TOOLS: &[ToolDef] = &[
                 "format": {"type": "string", "enum": ["srt", "vtt", "txt"], "default": "srt"},
                 "translate_to": {"type": "string", "description": "Language to translate into. Requires the user to set up a translation service in Captae's settings"},
                 "bilingual": {"type": "boolean", "default": false, "description": "With translate_to: keep the original under each translated line (two lines per subtitle; when burned in, the original is smaller)"},
-                "burn": {"type": "boolean", "default": false, "description": "Also make a copy of the video with the subtitles burned in"}
+                "translation_track": {"type": "string", "description": "With translate_to: take the translation from this subtitle track of the site instead of the AI model, aligned to the original by time. Use a track code in the target language, such as zh-Hans (on YouTube this can be YouTube's own auto-translation)"},
+                "burn": {"type": "boolean", "default": false, "description": "Also make a copy of the video with the subtitles burned in (same as embed=burn)"},
+                "embed": {"type": "string", "enum": ["track", "burn"], "description": "Also make a copy of the video with the subtitles in it: track adds them as subtitle tracks that players can turn on and off (no re-encoding, takes seconds); burn draws them into the picture (re-encodes)"},
+                "burn_style": {"type": "string", "enum": ["plate", "glow"], "default": "plate", "description": "Look of burned-in subtitles (and of the tracks in an MKV): plate is a translucent dark box, glow is a soft dark glow without a box"}
             })), output_props("subtitle file"))})
         },
     },
@@ -712,6 +715,7 @@ async fn dispatch(core: &Core, client: &str, name: &str, a: &Value, adv: bool) -
                 translate_to: s(a, "translate_to"),
                 model: None,
                 bilingual: flag(a, "bilingual"),
+                translate_track: s(a, "translation_track"),
             };
             let dst = match s(a, "output") {
                 Some(out) => Some(resolve_output(&p, &out, crate::subtitle::render(&[], &o.format)?.1, adv, flag(a, "overwrite"))?),
@@ -719,13 +723,19 @@ async fn dispatch(core: &Core, client: &str, name: &str, a: &Value, adv: bool) -
             };
             let replace = flag(a, "overwrite") && adv;
             let burn = a.get("burn").and_then(Value::as_bool).unwrap_or(false);
+            let embed = crate::subtitle::Embed::from_args(burn, s(a, "embed").as_deref());
+            let style = crate::subtitle::SubStyle::parse(s(a, "burn_style").as_deref());
             let c2 = core.clone();
             let p2 = p.clone();
             // 任务标题先算好：带参数的 tr! 有个临时参数表（&dyn Display，不是 Send），不能跨过下面的 .await
             let title = tr!("{title} 的字幕", title = asset.title);
             let r = core
                 .run_task("subtitle", title, Some(id), |rep| async move {
-                    let k = if burn { 0.6 } else { 1.0 };
+                    let k = match embed {
+                        Some(crate::subtitle::Embed::Burn) => 0.6,
+                        Some(crate::subtitle::Embed::Track) => 0.9,
+                        None => 1.0,
+                    };
                     let mut r = crate::subtitle::run(&c2, id, &url, &p2, &o, |x| rep.pct(x * k)).await?;
                     if let Some(dst) = dst {
                         if let Err(e) = place(&r.path, &dst, replace).await {
@@ -735,9 +745,13 @@ async fn dispatch(core: &Core, client: &str, name: &str, a: &Value, adv: bool) -
                         r.path = dst;
                     }
                     let mut v = serde_json::to_value(&r)?;
-                    // 嵌进画面用字幕内容本身（导出成 TXT 也能烧录）
-                    if burn {
-                        let burned = crate::subtitle::burn_result(&c2, &p2, &r, |x| rep.pct(0.6 + x * 0.4)).await?;
+                    // 放进视频用字幕内容本身（导出成 TXT 也能放）
+                    if let Some(how) = embed {
+                        let on = |x: f64| rep.pct(k + x * (1.0 - k));
+                        let burned = match how {
+                            crate::subtitle::Embed::Track => crate::subtitle::embed_tracks(&c2, &p2, &r, style, on).await?,
+                            crate::subtitle::Embed::Burn => crate::subtitle::burn_result(&c2, &p2, &r, style, on).await?,
+                        };
                         let bid = c2.import_file(&burned, Some(id), None).await?;
                         v["burned_path"] = json!(burned);
                         v["burned_asset_id"] = json!(bid);

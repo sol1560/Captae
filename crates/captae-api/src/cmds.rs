@@ -126,7 +126,13 @@ pub(crate) async fn run(api: &Api, cmd: &str, a: &Args) -> Result<Value, Fail> {
             j(ok)
         }
         "task_convert" => j(ops::tasks::convert(c, a.req("id")?, a.req("format")?, a.opt("height")?, a.opt("quality")?).await?),
-        "task_subtitle" => j(ops::tasks::subtitle(c, a.req("id")?, a.req::<SubOpts>("opts")?, a.req("burn")?).await?),
+        "task_subtitle" => {
+            // embed：track（字幕轨）/ burn（烧进画面）/ none；旧的调用只给 burn（2026-12-17）
+            let embed: Option<String> = a.opt("embed")?;
+            let style: Option<String> = a.opt("style")?;
+            let how = captae_core::subtitle::Embed::from_args(a.opt("burn")?.unwrap_or(false), embed.as_deref());
+            j(ops::tasks::subtitle(c, a.req("id")?, a.req::<SubOpts>("opts")?, how, captae_core::subtitle::SubStyle::parse(style.as_deref())).await?)
+        }
         "task_trim" => j(ops::tasks::trim(c, a.req("id")?, a.req::<TrimOpts>("opts")?).await?),
         "task_cut_lines" => j(ops::tasks::cut_lines(c, a.req::<Vec<LineCut>>("lines")?).await?),
         "task_concat" => j(ops::tasks::concat(c, a.req("ids")?).await?),

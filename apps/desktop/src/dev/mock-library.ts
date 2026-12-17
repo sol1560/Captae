@@ -11,7 +11,7 @@
 //   &ltask     打开时已经有一个转换在跑（124 号 Sintel，停在 37%，截图用）
 //   ?mock=empty 素材库是空的
 // 想一打开就选中某一条，用真实的跳转地址：#/library?asset=124
-import type { Asset, SubInfo, Track } from "@/pages/library/model";
+import type { Asset, Second, SubInfo, Track } from "@/pages/library/model";
 import type { MockCtx, MockHandler } from "./mock";
 import { LONG, LONG_EN, LONG_ZH } from "./mock-long";
 import { catFilter, decorate } from "./mock-categories";
@@ -640,10 +640,15 @@ function peaks(id: number, n: number, speech: boolean): number[] {
 
 const YT_TRACKS: Track[] = [
   { code: "en", name: "English", auto: false },
-  { code: "zh-Hans", name: "中文（简体）", auto: false },
+  { code: "zh-CN", name: "中文（简体）", auto: false },
   { code: "en-orig", name: "English（自动生成）", auto: true },
 ];
 const BILI_TRACKS: Track[] = [{ code: "ai-zh", name: "中文（自动生成）", auto: true }];
+/** 「译文从哪来」：YouTube 那条有中文人工字幕，也能用 YouTube 自动翻译（后端按界面语言挑，演示里固定给中文的） */
+const YT_SECOND: Second[] = [
+  { code: "zh-CN", name: "中文（简体）", kind: "track" },
+  { code: "zh-Hans", name: "zh-Hans", kind: "yt" },
+];
 
 const CUES: [string, string][] = [
   ["0:00", "（风声）"],
@@ -818,7 +823,8 @@ export const libraryHandlers: Record<string, MockHandler> = {
     const a = need(ctx, id);
     await sleep(ctx.still ? 0 : 650);
     const tracks = a.src === "YouTube" ? YT_TRACKS : a.src === "哔哩哔哩" ? BILI_TRACKS : [];
-    return { tracks, err: null, hasAudio: a.exists && (a.type === "video" || a.type === "audio") && !silent.has(a.id), whisper: WHISPER, canBurn: true };
+    const second = a.src === "YouTube" ? YT_SECOND.slice(qs.has("noytsub") ? 1 : 0) : [];
+    return { tracks, err: null, hasAudio: a.exists && (a.type === "video" || a.type === "audio") && !silent.has(a.id), whisper: WHISPER, canBurn: true, second };
   },
   pick_audio_file: async () => {
     await sleep(300);
@@ -846,17 +852,21 @@ export const libraryHandlers: Record<string, MockHandler> = {
     });
     return { path, assetId: nid };
   },
-  task_subtitle: async ({ id, opts = {}, burn }, ctx) => {
+  task_subtitle: async ({ id, opts = {}, burn, embed }, ctx) => {
     const a = needFile(ctx, id);
     const fmt = String(opts.format ?? "srt").toLowerCase();
     const lang = opts.language || (opts.source === "whisper" ? "zh" : "en");
-    await runTask(ctx, "subtitle", `${a.title} 的字幕`, a.id, burn ? 5200 : opts.source === "whisper" ? 4200 : 1800, "没能下载字幕：HTTP Error 429");
+    // embed：track（字幕轨，很快）/ burn（烧进画面，慢）/ none；老的调用只给 burn
+    const how = embed === "track" || embed === "burn" ? embed : burn ? "burn" : null;
+    await runTask(ctx, "subtitle", `${a.title} 的字幕`, a.id, how === "burn" ? 5200 : how === "track" ? 2400 : opts.source === "whisper" ? 4200 : 1800, "没能下载字幕：HTTP Error 429");
     const path = a.path.replace(/\.[^./]+$/, "") + `.${lang}.${fmt}`;
     const r: Record<string, unknown> = { path, source: opts.source === "whisper" ? "whisper" : "platform", language: lang, cues: 182, preview: CUES };
-    if (burn) {
-      const bpath = a.path.replace(/\.[^./]+$/, "") + " (字幕).mp4";
+    if (how) {
+      const ext = how === "track" ? (a.path.split(".").pop() ?? "mp4").toLowerCase() : "mp4";
+      const bpath = a.path.replace(/\.[^./]+$/, "") + (how === "track" ? " (字幕轨)." : " (字幕).") + ext;
       r.burned = bpath;
-      r.burnedId = addChild(ctx, a, { path: bpath, fmt: "MP4", type: "video" });
+      r.burnedId = addChild(ctx, a, { path: bpath, fmt: ext.toUpperCase(), type: "video" });
+      r.embed = how;
     }
     return r;
   },

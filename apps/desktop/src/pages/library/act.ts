@@ -15,7 +15,7 @@ import { addJob, getState, onEvent, useApp } from "@/lib/store";
 import type { MusicAddOpts, MusicDone, TaskStatus } from "@/lib/types";
 import { copyWithToast } from "@/shell/actions";
 import { setHidden } from "./data";
-import { fileName, sourceUrl, type Asset, type NewFile, type SubResult } from "./model";
+import { fileName, sourceUrl, type Asset, type Embed, type NewFile, type SubResult, type SubStyle } from "./model";
 
 /** 「在访达中显示」这一类的说法和「废纸篓 / 回收站」按系统换，定义在 lib/os.ts（下载页、AI 助手页、插件页也用），这里接着导出 */
 export { REVEAL, TRASH };
@@ -421,10 +421,20 @@ export async function convertMany(L: Asset[], skipped: string) {
 
 /* ---------------- 字幕 ---------------- */
 
-export type SubOpts = { source: "platform" | "whisper"; language: string | null; format: string; translate_to: string | null; /** 原文 + 译文（双语）：SRT / VTT 一句两行，嵌进画面时两种样式 */ bilingual?: boolean };
+export type SubOpts = {
+  source: "platform" | "whisper";
+  language: string | null;
+  format: string;
+  translate_to: string | null;
+  /** 原文 + 译文（双语）：SRT / VTT 一句两行，放进视频时译文在上、原文在下小一号 */
+  bilingual?: boolean;
+  /** 译文不用 AI 翻，下网站上的这一条（字幕列表里的代码：界面语言的人工字幕、YouTube 自动翻译），按时间对到原文上 */
+  translate_track?: string | null;
+};
 
-export async function subtitle(a: Asset, opts: SubOpts, burn: boolean, steps: string[]) {
-  const r = await run<SubResult>(a, "subtitle", "task_subtitle", { id: a.id, opts, burn }, { steps });
+/** embed：字幕轨 / 烧进画面 / 不放；style：烧进画面（和 MKV 字幕轨）的样子。burn 照旧带上（老的网页版服务器只认它） */
+export async function subtitle(a: Asset, opts: SubOpts, embed: Embed | null, style: SubStyle, steps: string[]) {
+  const r = await run<SubResult>(a, "subtitle", "task_subtitle", { id: a.id, opts, burn: embed === "burn", embed: embed ?? "none", style }, { steps });
   if (r === STOPPED) return;
   if (r)
     notify(

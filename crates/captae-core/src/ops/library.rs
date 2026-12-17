@@ -169,12 +169,14 @@ async fn capabilities(core: &Core) -> (bool, bool) {
     (w, b)
 }
 
-/// `subtitle_tracks`：字幕面板要知道的：网站上有哪些字幕（按素材缓存）、文件有没有声音、本地识别和烧录能不能用。
-/// 回 `{tracks, err, hasAudio, whisper, canBurn}`。`refresh` 为真时不用缓存，重新去网站读
+/// `subtitle_tracks`：字幕面板要知道的：网站上有哪些字幕（按素材缓存）、文件有没有声音、本地识别和烧录能不能用，
+/// 还有「译文从哪来」能选的网站字幕（`second`：界面语言的人工字幕、网站自动生成的、YouTube 自动翻译，好的在前，见 subtitle::second_options）。
+/// 回 `{tracks, err, hasAudio, whisper, canBurn, second}`。`refresh` 为真时不用缓存，重新去网站读
 pub async fn subtitle_tracks(core: &Core, id: i64, refresh: bool) -> Result<Value> {
     let a = asset(core, id)?;
     let url = if a.page.is_empty() { a.url.clone() } else { a.page.clone() };
-    const KEY: &str = "subtitle_tracks";
+    // 2026-12-17 起缓存里另存 YouTube 能自动翻译成的语言（autoTrans），换个名字，旧的缓存不用
+    const KEY: &str = "subtitle_tracks2";
     let cached = if refresh {
         None
     } else {
@@ -188,9 +190,9 @@ pub async fn subtitle_tracks(core: &Core, id: i64, refresh: bool) -> Result<Valu
     let site = match cached {
         Some(v) => v,
         None => {
-            let v = match crate::subtitle::tracks(core, &url).await {
-                Ok(t) => json!({"tracks": t, "err": null}),
-                Err(x) => json!({"tracks": [], "err": x.to_string()}),
+            let v = match crate::subtitle::tracks_full(core, &url).await {
+                Ok((t, auto)) => json!({"tracks": t, "autoTrans": auto, "err": null}),
+                Err(x) => json!({"tracks": [], "autoTrans": [], "err": x.to_string()}),
             };
             core.lib.cache_set(id, KEY, &v.to_string())?;
             v
@@ -198,7 +200,11 @@ pub async fn subtitle_tracks(core: &Core, id: i64, refresh: bool) -> Result<Valu
     };
     let has_audio = if a.exists { crate::ffmpeg::probe(&core.toolbox(), &a.path).await.map(|p| p.has_audio).unwrap_or(true) } else { false };
     let (whisper, burn) = capabilities(core).await;
-    Ok(json!({"tracks": site["tracks"], "err": site["err"], "hasAudio": has_audio, "whisper": whisper, "canBurn": burn}))
+    // 「译文从哪来」按现在的界面语言算（换了语言不用重新去网站读）
+    let tracks: Vec<crate::subtitle::Track> = serde_json::from_value(site["tracks"].clone()).unwrap_or_default();
+    let auto: Vec<String> = serde_json::from_value(site["autoTrans"].clone()).unwrap_or_default();
+    let second = crate::subtitle::second_options(&tracks, &auto, crate::i18n::current().code(), crate::login::is_youtube(&url));
+    Ok(json!({"tracks": site["tracks"], "err": site["err"], "hasAudio": has_audio, "whisper": whisper, "canBurn": burn, "second": second}))
 }
 
 /// `site_snapshot`：复刻的整站里第一页的定格版（原网站的代码回放不了时看它）：按清单里各页的顺序，第一个真有这个文件的；没存成是 None。

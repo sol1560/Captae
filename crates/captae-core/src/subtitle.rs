@@ -38,11 +38,56 @@ pub struct SubOpts {
     pub model: Option<String>,
     /// 翻译了的话，字幕里原文、译文都写（双语，2026-11-30）：SRT / VTT 一句两行（译文在上），TXT 两行一组，嵌进画面时译文在上、原文在下小一号
     pub bilingual: bool,
+    /// 译文不用 AI 模型翻，下网站上的这一条字幕当译文（字幕列表里的完整代码：别的语言的人工字幕，或者 YouTube 自动翻译的那条），
+    /// 按时间对到原文上（[`align_to`]）。要和 `translate_to` 一起给（2026-12-17）
+    pub translate_track: Option<String>,
 }
 
 impl Default for SubOpts {
     fn default() -> Self {
-        SubOpts { source: Source::Auto, language: None, format: "srt".into(), translate_to: None, model: None, bilingual: false }
+        SubOpts { source: Source::Auto, language: None, format: "srt".into(), translate_to: None, model: None, bilingual: false, translate_track: None }
+    }
+}
+
+/// 字幕怎么放进视频（2026-12-17）：另存一份新视频，原文件不动
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Embed {
+    /// 字幕轨：不重新编码，几秒就好；播放器里能开关、换语言（MP4 / MOV 是 mov_text，MKV 是带样式的 ASS，WebM 是 WebVTT）
+    Track,
+    /// 烧进画面：重新编码，放到哪里都看得到
+    Burn,
+}
+
+impl Embed {
+    /// 命令参数 → 放法：`embed` 给了就按它（"track" / "burn"，"none" 是不放）；没给时照旧看 `burn`
+    pub fn from_args(burn: bool, embed: Option<&str>) -> Option<Embed> {
+        match embed {
+            Some("track") => Some(Embed::Track),
+            Some("burn") => Some(Embed::Burn),
+            Some(_) => None,
+            None => burn.then_some(Embed::Burn),
+        }
+    }
+}
+
+/// 字幕的样子（烧进画面、MKV 的字幕轨用；2026-12-17，用户要「像 Apple 那种」，两种都给、让用的人选）
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SubStyle {
+    /// 半透明暗底：一整块圆不了角的暗底托着两行字（苹果系统字幕默认的那种），亮画面、白底上也最清楚
+    #[default]
+    Plate,
+    /// 柔光：没有底板，字外面一圈柔和的暗光
+    Glow,
+}
+
+impl SubStyle {
+    pub fn parse(s: Option<&str>) -> SubStyle {
+        match s {
+            Some("glow") => SubStyle::Glow,
+            _ => SubStyle::Plate,
+        }
     }
 }
 
@@ -65,6 +110,9 @@ pub struct SubResult {
     /// 双语时的原文、译文两份（时间一样），嵌进画面时用两种样式（burn_result）
     #[serde(skip)]
     pub pair: Option<(Vec<Cue>, Vec<Cue>)>,
+    /// 译文的语言代码（zh、en……），放进字幕轨时标语言用；没翻译、认不出是 None
+    #[serde(skip)]
+    pub trans_lang: Option<String>,
 }
 
 /// 网站上能下载的一条字幕。
@@ -137,17 +185,153 @@ pub fn tracks_from_info(v: &serde_json::Value) -> Vec<Track> {
     out
 }
 
+/// YouTube 能自动翻译成哪些语言（`automatic_captions` 里不带 `-orig` 的那些代码：把原语言的自动字幕机翻过去）。
+/// 只有带 `-orig` 的（YouTube 的写法）才算；别的网站的自动字幕在 [`tracks_from_info`] 里已经列了
+pub fn auto_translations_from_info(v: &serde_json::Value) -> Vec<String> {
+    let Some(m) = v.get("automatic_captions").and_then(serde_json::Value::as_object) else { return vec![] };
+    if !m.keys().any(|k| k.ends_with("-orig")) {
+        return vec![];
+    }
+    m.keys().filter(|k| !k.ends_with("-orig") && !matches!(k.as_str(), "live_chat" | "danmaku" | "rechat" | "comments")).cloned().collect()
+}
+
 /// 问 yt-dlp 这个网页有哪些字幕（不下载视频）。
 pub async fn tracks(core: &Core, url: &str) -> Result<Vec<Track>> {
+    Ok(tracks_full(core, url).await?.0)
+}
+
+/// 同 [`tracks`]，另外回 YouTube 能自动翻译成的语言（[`auto_translations_from_info`]）
+pub async fn tracks_full(core: &Core, url: &str) -> Result<(Vec<Track>, Vec<String>)> {
     if !url.starts_with("http") {
-        return Ok(vec![]);
+        return Ok((vec![], vec![]));
     }
     crate::net::guard_url(&core.toolbox(), url).await?;
     let mut c = core.toolbox().command(Tool::YtDlp)?;
     c.args(["-J", "--skip-download", "--no-playlist", "--no-warnings"]).arg(url);
     let out = tokio::time::timeout(std::time::Duration::from_secs(90), crate::tools::run_ok(c)).await.map_err(|_| anyhow!(tr!("读取网站信息超时了")))??;
     let v: serde_json::Value = serde_json::from_slice(&out).context(tr!("网站信息无法解析"))?;
-    Ok(tracks_from_info(&v))
+    Ok((tracks_from_info(&v), auto_translations_from_info(&v)))
+}
+
+/// 字幕面板里「译文从哪来」能选的一条网站字幕
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SecondOpt {
+    pub code: String,
+    pub name: String,
+    /// track：网站上的人工字幕；auto：网站自动生成的（B 站 AI 字幕这类）；yt：YouTube 自动翻译
+    pub kind: &'static str,
+}
+
+/// 字幕代码和界面语言有多对得上：0 是不对，越大越好。简体中文界面先要简体（zh-Hans、zh-CN），繁体中文界面先要繁体，都没有时另一种也算
+pub fn ui_lang_score(code: &str, ui: &str) -> u8 {
+    let c = code.to_ascii_lowercase();
+    let c = c.strip_prefix("ai-").unwrap_or(&c);
+    let base = c.split(['-', '_']).next().unwrap_or(c);
+    let ui = ui.to_ascii_lowercase();
+    let ui_base = ui.split('-').next().unwrap_or(&ui);
+    if base != ui_base {
+        return 0;
+    }
+    if base != "zh" {
+        return if c == ui_base { 3 } else { 2 };
+    }
+    let hant = ["zh-hant", "zh-tw", "zh-hk", "zh-mo"].iter().any(|p| c.starts_with(p));
+    let want_hant = ui == "zh-tw";
+    match (hant == want_hant, c == "zh") {
+        (true, _) => 3,
+        (false, true) => 2,
+        (false, false) => 1,
+    }
+}
+
+/// 「译文从哪来」的网站字幕，好的在前：界面语言的人工字幕 → 网站自动生成的 → YouTube 自动翻译（`yt` 为真时才有，只取最对得上的一条）
+pub fn second_options(tracks: &[Track], auto_trans: &[String], ui: &str, yt: bool) -> Vec<SecondOpt> {
+    let mut v: Vec<(u8, u8, SecondOpt)> = tracks
+        .iter()
+        .filter_map(|t| {
+            let s = ui_lang_score(&t.code, ui);
+            (s > 0).then(|| (if t.auto { 1 } else { 2 }, s, SecondOpt { code: t.code.clone(), name: t.name.clone(), kind: if t.auto { "auto" } else { "track" } }))
+        })
+        .collect();
+    if yt {
+        // 同样对得上时要带文字写法的（zh-Hans、zh-Hant 是 YouTube 自动翻译的正式代码；列表里的 zh-CN 是没有名字的别名）
+        let script = |c: &str| c.to_ascii_lowercase().contains("-han");
+        // 和网站上某条字幕同一个代码的不要：按代码下载时 yt-dlp 先给人工字幕，下到的不是自动翻译
+        let best = auto_trans.iter().filter(|c| !tracks.iter().any(|t| &t.code == *c)).map(|c| (ui_lang_score(c, ui), script(c), c)).filter(|(s, _, _)| *s > 0).fold(None, |m: Option<(u8, bool, &String)>, x| match m {
+            Some(m) if (m.0, m.1) >= (x.0, x.1) => Some(m),
+            _ => Some(x),
+        });
+        if let Some((s, _, c)) = best {
+            v.push((0, s, SecondOpt { code: c.clone(), name: c.clone(), kind: "yt" }));
+        }
+    }
+    v.sort_by(|a, b| (b.0, b.1).cmp(&(a.0, a.1)));
+    v.into_iter().map(|x| x.2).collect()
+}
+
+/// 翻译的目标（界面传来的语言名字，或者 AI 助手给的代码）→ 语言代码，放进字幕轨时标语言用
+pub fn target_code(to: &str) -> Option<String> {
+    let t = to.trim();
+    let named = match t {
+        "中文" | "简体中文" | "繁體中文" | "Chinese" => Some("zh"),
+        "English" | "英文" => Some("en"),
+        "日本語" | "Japanese" => Some("ja"),
+        "한국어" | "Korean" => Some("ko"),
+        "Deutsch" | "German" => Some("de"),
+        "Español" | "Spanish" => Some("es"),
+        "Français" | "French" => Some("fr"),
+        _ => None,
+    };
+    named.map(str::to_string).or_else(|| (t.len() <= 8 && !t.is_empty() && t.chars().all(|c| c.is_ascii_alphabetic() || c == '-' || c == '_')).then(|| lang_base(t)))
+}
+
+/// 网站上下的另一种语言的字幕对到原文上：时间以原文为准，另一条每句按中点归到原文的哪一句（一句只归一次），
+/// 中点不在任何一句里的归到最近的那句（2 秒以内，再远的是片头片尾的译者署名这类，不要）。
+/// 回的和原文一样多、时间一样，没对上的那句文字是空的。两边分句常常不一样（YouTube 自动翻译是按自动字幕分的）
+pub fn align_to(base: &[Cue], other: &[Cue]) -> Vec<Cue> {
+    let mut parts: Vec<Vec<String>> = vec![vec![]; base.len()];
+    for o in other {
+        // 网站字幕一句里自带的换行合成一行（双语时译文那行自己会折）
+        let text = one_line(&o.text);
+        let text = text.as_str();
+        if text.is_empty() {
+            continue;
+        }
+        let mid = (o.start + o.end) / 2.0;
+        let gap = |b: &Cue| if mid < b.start { b.start - mid } else if mid >= b.end { mid - b.end } else { 0.0 };
+        let best = base.iter().enumerate().map(|(i, b)| (gap(b), i)).min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, i)) = best.filter(|(g, _)| *g <= 2.0) {
+            // YouTube 自动字幕逐词滚动，相邻两条可能一样：不重复接
+            if parts[i].last().map(String::as_str) != Some(text) {
+                parts[i].push(text.to_string());
+            }
+        }
+    }
+    base.iter().zip(parts).map(|(b, p)| Cue { start: b.start, end: b.end, text: join_pieces(&p) }).collect()
+}
+
+/// 每句都合成一行（[`one_line`]）：放进字幕轨时用，换行交给播放器
+fn flat(c: &[Cue]) -> Vec<Cue> {
+    c.iter().map(|c| Cue { start: c.start, end: c.end, text: one_line(&c.text) }).collect()
+}
+
+/// 一句里的几行合成一行（中日韩文字相接不加空格）：放进视频时让字幕库按画面宽度自己折行，不照网站分的行（双语时一句会变成三四行）
+fn one_line(text: &str) -> String {
+    join_pieces(&text.lines().map(str::to_string).collect::<Vec<_>>())
+}
+
+/// 几段字连成一句：中日韩文字相接不加空格，别的加一个
+fn join_pieces(p: &[String]) -> String {
+    let cjk = |c: char| matches!(c as u32, 0x3000..=0x30FF | 0x3400..=0x9FFF | 0xAC00..=0xD7AF | 0xF900..=0xFAFF | 0xFF00..=0xFFEF);
+    let mut s = String::new();
+    for x in p {
+        let x = x.trim();
+        if !s.is_empty() && !(s.chars().last().is_some_and(cjk) && x.chars().next().is_some_and(cjk)) {
+            s.push(' ');
+        }
+        s.push_str(x);
+    }
+    s
 }
 
 /// 本地识别组件（faster-whisper）装好了没有。
@@ -158,30 +342,35 @@ pub async fn whisper_available(tools: &crate::tools::Toolbox) -> bool {
     }
 }
 
-/// 把 run 的结果烧进画面：双语的用两种样式（bilingual_ass），别的照旧（burn）
-pub async fn burn_result(core: &Core, video: &Path, r: &SubResult, on: impl FnMut(f64)) -> Result<PathBuf> {
-    match &r.pair {
-        Some((orig, trans)) => burn_pair(core, video, orig, trans, on).await,
-        None => burn(core, video, &r.list, on).await,
-    }
+/// 把 run 的结果烧进画面：按选的样式写一份 ASS（[`styled_ass`]，单语、双语都是），读不出画面大小时照旧用 SRT（[`burn`]）
+pub async fn burn_result(core: &Core, video: &Path, r: &SubResult, style: SubStyle, on: impl FnMut(f64)) -> Result<PathBuf> {
+    let (orig, main) = match &r.pair {
+        Some((orig, trans)) => (Some(&orig[..]), &trans[..]),
+        None => (None, &r.list[..]),
+    };
+    burn_styled(core, video, orig, main, style, on).await
 }
 
-/// 双语字幕烧进画面：按视频转正以后的宽高写一份 ASS（bilingual_ass）
-pub async fn burn_pair(core: &Core, video: &Path, orig: &[Cue], trans: &[Cue], on: impl FnMut(f64)) -> Result<PathBuf> {
-    if trans.is_empty() {
+/// 烧进画面：按视频转正以后的宽高写一份带样式的 ASS。`orig` 是双语时下面那行原文
+pub async fn burn_styled(core: &Core, video: &Path, orig: Option<&[Cue]>, main: &[Cue], style: SubStyle, on: impl FnMut(f64)) -> Result<PathBuf> {
+    if main.iter().all(|c| c.text.trim().is_empty()) {
         bail!(tr!("没有字幕内容，没法嵌进画面"));
     }
     let tools = core.toolbox();
-    // 读不出画面大小：不猜（竖屏按横屏写会被压扁），照平常的一句两行烧
+    // 读不出画面大小：不猜（竖屏按横屏写会被压扁），照平常的 SRT 烧（双语是一句两行）
     let Some((w, h)) = crate::ffmpeg::display_size(&tools, video).await else {
-        tracing::warn!("读不出 {} 的画面大小，双语字幕照一句两行烧", video.display());
-        return burn(core, video, &pair_cues(orig, trans), on).await;
+        tracing::warn!("读不出 {} 的画面大小，字幕照 SRT 烧", video.display());
+        let cues = match orig {
+            Some(o) => pair_cues(o, main),
+            None => main.to_vec(),
+        };
+        return burn(core, video, &cues, on).await;
     };
     tokio::fs::create_dir_all(&core.paths.work).await?;
     crate::tasks::sweep_scratch(&core.paths.work);
     let tmp = core.paths.work.join(format!("burn-{}.ass", crate::util::now_ms()));
     let _tmp = crate::tasks::Scratch::new(&tmp);
-    tokio::fs::write(&tmp, bilingual_ass(orig, trans, w, h)).await?;
+    tokio::fs::write(&tmp, styled_ass(orig, main, w, h, style)).await?;
     crate::ffmpeg::burn_subtitles(&tools, video, &tmp, on).await
 }
 
@@ -196,33 +385,54 @@ fn ass_ts(t: f64) -> String {
     format!("{}:{:02}:{:02}.{:02}", cs / 360_000, cs / 6000 % 60, cs / 100 % 60, cs % 100)
 }
 
-/// 双语字幕的 ASS（2026-11-30）：画布就是视频画面的大小（w×h），字号、边距按短边算（竖屏视频也对：1080 宽的竖屏和 1080p 横屏字一样大）。
-/// 译文在上、粗一点；原文在下、小一号、颜色淡一点。一句一条：「译文\N{\rOrig}原文」，两行总在一起
-/// （分成两条事件时 libass 按碰撞摆，长句折行以后上下顺序会乱）。字体按各自的文字选（ffmpeg::cjk_font，issue #5 那次的做法），西文用系统自带的无衬线字体
-pub fn bilingual_ass(orig: &[Cue], trans: &[Cue], w: u32, h: u32) -> String {
+/// 带样式的字幕 ASS（2026-11-30 双语，2026-12-17 改成「像 Apple 那种」、单语也用）：画布就是视频画面的大小（w×h），
+/// 字号、边距、光晕都按短边算（1080 宽的竖屏和 1080p 横屏字一样大）。`main` 是主行（双语时是界面语言的译文，在上、半粗、白），
+/// `orig` 是双语时下面那行原文（小一号、白色 85% 不透明）。两行之间垫一行很矮的空行，不挤在一起。
+/// 一句一条事件：「主行\N{\rSub}…原文」，两行总在一起（分成两条事件时 libass 按碰撞摆，长句折行以后上下顺序会乱）。
+/// 样式（[`SubStyle`]）：
+/// - 半透明底：BorderStyle 4（libass 0.17 起：整条事件一块底，不是逐行的；逐行的 BorderStyle 3 两行接缝处叠出一道深色），
+///   45% 不透明的近黑，边上略虚。更老的 libass 不认 4、当成描边画，成了一圈半透明的粗暗边，照样看得清
+/// - 柔光：不要底板，描边换成半透明的暗边再虚化成一圈柔光，另加一点点阴影
+///
+/// 字体按各自的文字选（ffmpeg::cjk_font，issue #5 那次的做法），西文用系统自带的无衬线字体
+pub fn styled_ass(orig: Option<&[Cue]>, main: &[Cue], w: u32, h: u32, style: SubStyle) -> String {
     let base = w.min(h).max(1) as f64;
     let px = |k: f64| (base * k).round().max(1.0);
+    // 光晕、底板的边距这类按 720 的短边定的数，换算到这个画面
+    let k720 = |x: f64| base * x / 720.0;
     let all = |c: &[Cue]| c.iter().map(|c| c.text.as_str()).collect::<Vec<_>>().join("\n");
-    let tfont = crate::ffmpeg::cjk_font(&all(trans)).unwrap_or(crate::ffmpeg::latin_font());
-    let ofont = crate::ffmpeg::cjk_font(&all(orig)).unwrap_or(crate::ffmpeg::latin_font());
-    let (ml, mv) = (((w as f64) * 0.0625).round(), px(0.06));
+    let mfont = crate::ffmpeg::cjk_font(&all(main)).unwrap_or(crate::ffmpeg::latin_font());
+    let ofont = orig.map(|o| crate::ffmpeg::cjk_font(&all(o)).unwrap_or(crate::ffmpeg::latin_font())).unwrap_or(crate::ffmpeg::latin_font());
+    let (msize, osize) = if orig.is_some() { (px(0.048), px(0.034)) } else { (px(0.052), px(0.034)) };
+    let (ml, mv) = (((w as f64) * 0.08).round(), px(0.07));
+    // 两种样式不一样的几项：底板 / 描边的颜色、BorderStyle、描边宽、阴影、虚化
+    let (outline_c, back_c, border, outline, shadow, blur) = match style {
+        SubStyle::Plate => ("&HFF000000", "&H8C141414", 4, k720(10.0), 0.0, k720(1.5)),
+        SubStyle::Glow => ("&H70000000", "&H80000000", 1, k720(3.0), k720(1.0), k720(6.0)),
+    };
     let mut s = format!(
         "[Script Info]\nScriptType: v4.00+\nPlayResX: {w}\nPlayResY: {h}\nWrapStyle: 0\nScaledBorderAndShadow: yes\n\n\
 [V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n\
-Style: Trans,{tfont},{},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,0,0,1,{:.1},{:.1},2,{ml},{ml},{mv},1\n\
-Style: Orig,{ofont},{},&H00E6E6E6,&H00E6E6E6,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,{:.1},{:.1},2,{ml},{ml},{mv},1\n\n\
-[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n",
-        px(0.056),
-        base * 2.6 / 1080.0,
-        base * 0.8 / 1080.0,
-        px(0.039),
-        base * 2.2 / 1080.0,
-        base * 0.8 / 1080.0,
+Style: Main,{mfont},{msize},&H00FFFFFF,&H00FFFFFF,{outline_c},{back_c},1,0,0,0,100,100,0.3,0,{border},{outline:.1},{shadow:.1},2,{ml},{ml},{mv},1\n\
+Style: Sub,{ofont},{osize},&H26FFFFFF,&H26FFFFFF,{outline_c},{back_c},0,0,0,0,100,100,0.2,0,{border},{outline:.1},{shadow:.1},2,{ml},{ml},{mv},1\n\n\
+[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     );
-    for (o, t) in orig.iter().zip(trans) {
-        let (tt, ot) = (ass_text(&t.text), ass_text(&o.text));
-        let text = if ot.is_empty() || ot == tt { tt } else { format!("{tt}\\N{{\\rOrig}}{ot}") };
-        s.push_str(&format!("Dialogue: 0,{},{},Trans,,0,0,0,,{text}\n", ass_ts(t.start), ass_ts(t.end)));
+    // \r 换样式时虚化也清掉了，每一段都要再写一次
+    let fx = format!("\\blur{blur:.1}");
+    let gap = (osize * 0.4).round().max(1.0);
+    let empty: Vec<Cue> = vec![];
+    let origs = orig.unwrap_or(&empty);
+    for (i, m) in main.iter().enumerate() {
+        let mt = ass_text(&one_line(&m.text));
+        let ot = origs.get(i).map(|o| ass_text(&one_line(&o.text))).unwrap_or_default();
+        let text = match (mt.is_empty(), ot.is_empty() || ot == mt) {
+            (true, true) => continue,
+            // 这一句没有译文：原文当主行
+            (true, false) => format!("{{{fx}}}{ot}"),
+            (false, true) => format!("{{{fx}}}{mt}"),
+            (false, false) => format!("{{{fx}}}{mt}\\N{{\\rSub{fx}\\fs{gap}}} \\N{{\\rSub{fx}}}{ot}"),
+        };
+        s.push_str(&format!("Dialogue: 0,{},{},Main,,0,0,0,,{text}\n", ass_ts(m.start), ass_ts(m.end)));
     }
     s
 }
@@ -236,15 +446,154 @@ pub fn render_pair(orig: &[Cue], trans: &[Cue], fmt: &str) -> Result<(String, &'
     render(&both, fmt)
 }
 
-/// 原文、译文合成一句两行
+/// 原文、译文合成一句两行（这一句没有译文时只写原文，原文和译文一样时只写一行；两边都空的不要）
 fn pair_cues(orig: &[Cue], trans: &[Cue]) -> Vec<Cue> {
     orig.iter()
         .zip(trans)
-        .map(|(o, t)| {
+        .filter_map(|(o, t)| {
             let (ot, tt) = (o.text.trim(), t.text.trim());
-            Cue { start: t.start, end: t.end, text: if ot.is_empty() || ot == tt { tt.to_string() } else { format!("{tt}\n{ot}") } }
+            let text = match (tt.is_empty(), ot.is_empty() || ot == tt) {
+                (true, true) => return None,
+                (true, false) => ot.to_string(),
+                (false, true) => tt.to_string(),
+                (false, false) => format!("{tt}\n{ot}"),
+            };
+            Some(Cue { start: t.start, end: t.end, text })
         })
         .collect()
+}
+
+/// 字幕轨上标的语言（ISO 639-2）：MP4 / MOV 用 T 码（zho、deu、fra），MKV 用 B 码（chi、ger、fre）；认不出是 und
+fn iso639_2(code: Option<&str>, mkv: bool) -> &'static str {
+    let b = code.map(lang_base).unwrap_or_default();
+    let (t, bib) = match b.as_str() {
+        "zh" => ("zho", "chi"),
+        "en" => ("eng", "eng"),
+        "ja" => ("jpn", "jpn"),
+        "ko" => ("kor", "kor"),
+        "es" => ("spa", "spa"),
+        "fr" => ("fra", "fre"),
+        "de" => ("deu", "ger"),
+        "pt" => ("por", "por"),
+        "ru" => ("rus", "rus"),
+        "it" => ("ita", "ita"),
+        "ar" => ("ara", "ara"),
+        "hi" => ("hin", "hin"),
+        "vi" => ("vie", "vie"),
+        "th" => ("tha", "tha"),
+        "id" => ("ind", "ind"),
+        "tr" => ("tur", "tur"),
+        "nl" => ("nld", "dut"),
+        "pl" => ("pol", "pol"),
+        "uk" => ("ukr", "ukr"),
+        "he" | "iw" => ("heb", "heb"),
+        "sv" => ("swe", "swe"),
+        "ms" => ("msa", "may"),
+        _ => ("und", "und"),
+    };
+    if mkv {
+        bib
+    } else {
+        t
+    }
+}
+
+/// 字幕轨的名字（播放器的字幕菜单里显示）：语言代码 → 这门语言自己的叫法，认不出就用代码本身
+fn track_title(code: Option<&str>) -> String {
+    let b = code.map(lang_base).unwrap_or_default();
+    let name = match b.as_str() {
+        "zh" if code.is_some_and(|c| ui_lang_score(c, "zh-TW") == 3) => "繁體中文",
+        "zh" => "中文",
+        "en" => "English",
+        "ja" => "日本語",
+        "ko" => "한국어",
+        "es" => "Español",
+        "fr" => "Français",
+        "de" => "Deutsch",
+        "pt" => "Português",
+        "ru" => "Русский",
+        "it" => "Italiano",
+        _ => return code.unwrap_or("").to_string(),
+    };
+    name.to_string()
+}
+
+/// 把字幕作为字幕轨放进视频（2026-12-17）：另存一份新视频，画面和声音照搬（不重新编码，几秒就好），原文件不动。
+/// - MP4 / M4V / MOV：mov_text（QuickTime、iPhone、Apple TV、IINA、VLC 都认，苹果设备上按系统的字幕样式显示）
+/// - MKV（还有 FLV、TS 这类装不了文字字幕的，出 MKV）：ASS，带选的样式（[`styled_ass`]），IINA、VLC、mpv 和 Captae 自己的播放器照样式显示；读不出画面大小时放 SRT
+/// - WebM：WebVTT
+///
+/// 双语放两条：「译文 + 原文」一条（默认打开，语言标译文的）、原文一条；单语一条（默认打开）。原视频里原来的字幕轨不带过去
+pub async fn embed_tracks(core: &Core, video: &Path, r: &SubResult, style: SubStyle, on: impl FnMut(f64)) -> Result<PathBuf> {
+    if r.list.iter().all(|c| c.text.trim().is_empty()) {
+        bail!(tr!("没有字幕内容，没法放进视频"));
+    }
+    let tools = core.toolbox();
+    let ext = video.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let (out_ext, codec) = match ext.as_str() {
+        "mp4" | "m4v" | "mov" => (ext.as_str(), "mov_text"),
+        "webm" => ("webm", "webvtt"),
+        _ => ("mkv", "ass"),
+    };
+    let mkv = out_ext == "mkv";
+    let size = if mkv { crate::ffmpeg::display_size(&tools, video).await } else { None };
+    // 每条轨：(文件内容, 扩展名, 语言代码, 名字)
+    let mut tracks: Vec<(String, &str, Option<String>, String)> = vec![];
+    let orig_lang = r.language.clone();
+    match &r.pair {
+        Some((orig, trans)) => {
+            let both = format!("{} + {}", track_title(r.trans_lang.as_deref()), track_title(orig_lang.as_deref()));
+            match size {
+                Some((w, h)) => {
+                    tracks.push((styled_ass(Some(orig), trans, w, h, style), "ass", r.trans_lang.clone(), both));
+                    tracks.push((styled_ass(None, orig, w, h, style), "ass", orig_lang.clone(), track_title(orig_lang.as_deref())));
+                }
+                None => {
+                    tracks.push((to_srt(&pair_cues(&flat(orig), &flat(trans))), "srt", r.trans_lang.clone(), both));
+                    tracks.push((to_srt(&flat(orig)), "srt", orig_lang.clone(), track_title(orig_lang.as_deref())));
+                }
+            }
+        }
+        None => {
+            let lang = r.trans_lang.clone().or(orig_lang);
+            let list: Vec<Cue> = flat(&r.list).into_iter().filter(|c| !c.text.trim().is_empty()).collect();
+            match size {
+                Some((w, h)) => tracks.push((styled_ass(None, &list, w, h, style), "ass", lang.clone(), track_title(lang.as_deref()))),
+                None => tracks.push((to_srt(&list), "srt", lang.clone(), track_title(lang.as_deref()))),
+            }
+        }
+    }
+    tokio::fs::create_dir_all(&core.paths.work).await?;
+    crate::tasks::sweep_scratch(&core.paths.work);
+    let stamp = crate::util::now_ms();
+    let mut guards = vec![];
+    let mut pre: Vec<String> = vec!["-i".into(), video.display().to_string()];
+    for (k, (body, sext, _, _)) in tracks.iter().enumerate() {
+        let p = core.paths.work.join(format!("embed-{stamp}-{k}.{sext}"));
+        tokio::fs::write(&p, body).await?;
+        pre.extend(["-i".into(), p.display().to_string()]);
+        guards.push(crate::tasks::Scratch::new(&p));
+    }
+    let mut mid: Vec<String> = ["-map", "0:v", "-map", "0:a?"].map(String::from).to_vec();
+    for k in 0..tracks.len() {
+        mid.extend(["-map".into(), format!("{}:0", k + 1)]);
+    }
+    // 读不出画面大小时 MKV 里放的是 SRT
+    let codec = if mkv && size.is_none() { "srt" } else { codec };
+    mid.extend(["-c:v", "copy", "-c:a", "copy", "-c:s", codec].map(String::from));
+    for (k, (_, _, lang, title)) in tracks.iter().enumerate() {
+        let tag = format!("-metadata:s:s:{k}");
+        mid.extend([tag.clone(), format!("language={}", iso639_2(lang.as_deref(), mkv)), tag.clone(), format!("title={title}"), tag, format!("handler_name={title}")]);
+        mid.extend([format!("-disposition:s:{k}"), if k == 0 { "default".into() } else { "0".into() }]);
+    }
+    mid.extend(["-map_metadata", "0", "-map_chapters", "0"].map(String::from));
+    if codec == "mov_text" {
+        mid.extend(["-movflags".into(), "+faststart".into()]);
+    }
+    let info = crate::ffmpeg::probe(&tools, video).await?;
+    let out = crate::ffmpeg::out_path(video, None, &format!(" {}", tr!("(字幕轨)§放进了字幕轨的视频的文件名后缀：「Sintel (字幕轨).mp4」")), out_ext);
+    crate::ffmpeg::Job { tools: &tools, duration: info.duration, extra: vec![] }.run(&pre, &mid, &out, on).await?;
+    Ok(out)
 }
 
 /// 把字幕烧进画面。不管导出的是 SRT、VTT 还是 TXT，都先写一份临时 SRT 给 ffmpeg 用。
@@ -682,15 +1031,18 @@ pub async fn run(core: &Core, asset_id: i64, url: &str, media: &Path, o: &SubOpt
     };
     // 逐句字幕（搜台词）：原文存一份；翻译了的话译文另存一份（语言是翻译的目标）
     store_cues(core, asset_id, &lang, if source == "platform" { "platform" } else { "whisper" }, &cues);
+    let mut trans_lang = None;
     let (cues, pair) = match &o.translate_to {
         Some(to) => {
-            let t = translate(core, &cues, to).await?;
+            let (t, tl) = second_language(core, url, o.translate_track.as_deref(), &cues, to, &work).await?;
+            trans_lang = tl;
             store_cues(core, asset_id, to, "translated", &t);
             // 双语：文件里一句两行，烧进画面时用两种样式（pair）
             if o.bilingual {
                 (pair_cues(&cues, &t), Some((cues, t)))
             } else {
-                (t, None)
+                // 只要译文：网站上那条对不上的句子是空的，不要
+                (t.into_iter().filter(|c| !c.text.trim().is_empty()).collect(), None)
             }
         }
         None => (cues, None),
@@ -713,7 +1065,35 @@ pub async fn run(core: &Core, asset_id: i64, url: &str, media: &Path, o: &SubOpt
     // 文字稿（搜索、发给 AI、分类时附上的字幕开头）：双语时只放译文，不两种语言交替
     core.lib.set_transcript(asset_id, &to_txt(pair.as_ref().map(|p| &p.1[..]).unwrap_or(&cues)))?;
     core.emit(crate::model::Event::Library);
-    Ok(SubResult { path: out, source, language: Some(lang).filter(|l| !l.is_empty()), cues: cues.len(), list: cues, pair })
+    Ok(SubResult { path: out, source, language: Some(lang).filter(|l| !l.is_empty()), cues: cues.len(), list: cues, pair, trans_lang })
+}
+
+/// 译文从哪来（2026-12-17）：给了 `track` 就下网站上的这一条、按时间对到原文上（[`align_to`]）；没给、或者下不成而设置里填了 AI 模型，
+/// 用 AI 模型翻（下不成时任务说明里写一句）。回 (和原文一一对应的译文, 译文的语言代码)
+async fn second_language(core: &Core, url: &str, track: Option<&str>, cues: &[Cue], to: &str, work: &Path) -> Result<(Vec<Cue>, Option<String>)> {
+    if let Some(code) = track {
+        let got = async {
+            if url.is_empty() {
+                bail!(tr!("这个素材没有来源链接，没法下载网站字幕"));
+            }
+            let other = parse(&fetch_one(core, url, code, work, None).await?);
+            let t = align_to(cues, &other);
+            if t.iter().all(|c| c.text.trim().is_empty()) {
+                bail!(tr!("网站上的这条字幕和原文的时间对不上"));
+            }
+            Ok(t)
+        }
+        .await;
+        match got {
+            Ok(t) => return Ok((t, Some(lang_base(code)))),
+            Err(e) if crate::llm::Llm::from_settings(&core.settings()).is_some() => {
+                tracing::warn!("网站上的 {code} 字幕没下成，改用 AI 模型翻译：{e:#}");
+                crate::tasks::note(tr!("网站上的译文没下成，改用 AI 模型翻译"));
+            }
+            Err(e) => return Err(e.context(tr!("没能下载网站上的译文（YouTube 自动翻译常常要过几分钟才能再下），可以过一会儿再试，或者在设置里填 AI 模型来翻译"))),
+        }
+    }
+    Ok((translate(core, cues, to).await?, target_code(to)))
 }
 
 /// 逐句字幕写进素材库（搜台词用，library.rs 的 cues 表）。写不进去只记一行日志：字幕文件已经写好了，不因为这个算失败
@@ -851,28 +1231,200 @@ mod tests {
         assert!(render_pair(&orig, &trans, "vtt").unwrap().0.starts_with("WEBVTT\n\n00:00:01.000 --> 00:00:02.500\n大兔子醒了。\nThe big rabbit wakes up."));
     }
 
-    /// 双语 ASS：画布是视频的宽高，字号按短边（竖屏 1080×1920 和横屏 1920×1080 字一样大），字体按各自的文字选，花括号、反斜杠不当成命令
+    /// 带样式的 ASS：画布是视频的宽高，字号按短边（竖屏 1080×1920 和横屏 1920×1080 字一样大），字体按各自的文字选，花括号、反斜杠不当成命令；
+    /// 两种样式的底板 / 光晕；单语一行；这一句没有译文时原文当主行
     #[test]
-    fn bilingual_ass_layout() {
-        let orig = [cue(1.0, 2.5, "Hello {world}\\n"), cue(61.25, 62.0, "Bye")];
-        let trans = [cue(1.0, 2.5, "你好\n世界"), cue(61.25, 62.0, "再见")];
-        let land = bilingual_ass(&orig, &trans, 1920, 1080);
+    fn styled_ass_layout() {
+        let orig = [cue(1.0, 2.5, "Hello {world}\\n"), cue(61.25, 62.0, "Bye"), cue(70.0, 71.0, "No translation here")];
+        let trans = [cue(1.0, 2.5, "你好\n世界"), cue(61.25, 62.0, "再见"), cue(70.0, 71.0, "")];
+        let land = styled_ass(Some(&orig), &trans, 1920, 1080, SubStyle::Plate);
         assert!(land.contains("PlayResX: 1920\nPlayResY: 1080"));
-        let trans_style = |s: &str| s.lines().find(|l| l.starts_with("Style: Trans,")).unwrap().split(',').nth(2).unwrap().to_string();
-        let orig_style = |s: &str| s.lines().find(|l| l.starts_with("Style: Orig,")).unwrap().split(',').nth(2).unwrap().to_string();
-        assert_eq!((trans_style(&land), orig_style(&land)), ("60".to_string(), "42".to_string()));
-        let port = bilingual_ass(&orig, &trans, 1080, 1920);
+        let field = |s: &str, style: &str, n: usize| s.lines().find(|l| l.starts_with(&format!("Style: {style},"))).unwrap().split(',').nth(n).unwrap().to_string();
+        assert_eq!((field(&land, "Main", 2), field(&land, "Sub", 2)), ("52".to_string(), "37".to_string()));
+        let port = styled_ass(Some(&orig), &trans, 1080, 1920, SubStyle::Plate);
         assert!(port.contains("PlayResX: 1080\nPlayResY: 1920"));
-        assert_eq!((trans_style(&port), orig_style(&port)), ("60".to_string(), "42".to_string()));
-        assert_eq!(trans_style(&bilingual_ass(&orig, &trans, 1280, 720)), "40");
+        assert_eq!((field(&port, "Main", 2), field(&port, "Sub", 2)), ("52".to_string(), "37".to_string()));
+        assert_eq!(field(&styled_ass(Some(&orig), &trans, 1280, 720, SubStyle::Plate), "Main", 2), "35");
+        // 单语大一点
+        assert_eq!(field(&styled_ass(None, &trans, 1920, 1080, SubStyle::Plate), "Main", 2), "56");
+        // 半透明底：BorderStyle 4、底色在 BackColour；柔光：BorderStyle 1、半透明的暗边
+        assert_eq!((field(&land, "Main", 15), field(&land, "Main", 6)), ("4".to_string(), "&H8C141414".to_string()));
+        let glow = styled_ass(Some(&orig), &trans, 1920, 1080, SubStyle::Glow);
+        assert_eq!((field(&glow, "Main", 15), field(&glow, "Main", 5)), ("1".to_string(), "&H70000000".to_string()));
         // 字体：译文是中文 → 中文字体；原文是英文 → 西文字体
-        let tl = land.lines().find(|l| l.starts_with("Style: Trans,")).unwrap();
-        assert_eq!(tl.split(',').nth(1), crate::ffmpeg::cjk_font("你好"));
-        assert!(land.lines().any(|l| l.starts_with(&format!("Style: Orig,{},", crate::ffmpeg::latin_font()))));
-        // 一句一条：译文（换行写成 \N）→ 换成原文的样式 → 原文
+        assert_eq!(Some(field(&land, "Main", 1).as_str()), crate::ffmpeg::cjk_font("你好"));
+        assert_eq!(field(&land, "Sub", 1), crate::ffmpeg::latin_font());
+        // 一句一条：主行（一句里自带的换行合成一行，让字幕库自己折）→ 一行很矮的空行 → 换成原文的样式 → 原文；每段都带虚化
         let ev: Vec<&str> = land.lines().filter(|l| l.starts_with("Dialogue:")).collect();
-        assert_eq!(ev[0], "Dialogue: 0,0:00:01.00,0:00:02.50,Trans,,0,0,0,,你好\\N世界\\N{\\rOrig}Hello ｛world｝＼n");
-        assert_eq!(ev[1], "Dialogue: 0,0:01:01.25,0:01:02.00,Trans,,0,0,0,,再见\\N{\\rOrig}Bye");
+        assert_eq!(ev[0], "Dialogue: 0,0:00:01.00,0:00:02.50,Main,,0,0,0,,{\\blur2.2}你好世界\\N{\\rSub\\blur2.2\\fs15} \\N{\\rSub\\blur2.2}Hello ｛world｝＼n");
+        assert_eq!(ev[2], "Dialogue: 0,0:01:10.00,0:01:11.00,Main,,0,0,0,,{\\blur2.2}No translation here", "没有译文：原文当主行");
+        let mono = styled_ass(None, &trans[..2], 1920, 1080, SubStyle::Glow);
+        assert_eq!(mono.lines().filter(|l| l.starts_with("Dialogue:")).nth(1).unwrap(), "Dialogue: 0,0:01:01.25,0:01:02.00,Main,,0,0,0,,{\\blur9.0}再见");
+    }
+
+    /// 网站上另一种语言的字幕按时间对到原文上：分句不一样时按中点归、相邻重复的不接、中日韩不加空格；片头的译者署名（离得远）不要
+    #[test]
+    fn align_other_track() {
+        let base = [cue(12.6, 14.0, "So in college,"), cue(15.3, 16.9, "I was a government major,"), cue(16.9, 19.4, "which means I had to write a lot of papers.")];
+        let other = [
+            cue(0.0, 7.0, "翻译人员: Jade Liu"),
+            cue(12.6, 14.0, "上大学那会儿，"),
+            cue(15.3, 16.0, "我是学"),
+            cue(16.0, 16.8, "政务专业的，"),
+            cue(16.9, 19.4, "意味着我得写很多论文。"),
+            cue(17.0, 19.4, "意味着我得写很多论文。"),
+        ];
+        let t = align_to(&base, &other);
+        assert_eq!(t.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(), ["上大学那会儿，", "我是学政务专业的，", "意味着我得写很多论文。"]);
+        // 一句里自带的换行合成一行
+        assert_eq!(align_to(&[cue(0.0, 3.0, "x")], &[cue(0.0, 3.0, "他们也许会像这样，\n把任务分摊开。")])[0].text, "他们也许会像这样，把任务分摊开。");
+        assert_eq!(one_line("which means I had to write\na lot of papers."), "which means I had to write a lot of papers.");
+        assert_eq!((t[1].start, t[1].end), (15.3, 16.9), "时间以原文为准");
+        let en = align_to(&[cue(0.0, 3.0, "你好")], &[cue(0.0, 1.0, "Hello"), cue(1.0, 2.0, "there")]);
+        assert_eq!(en[0].text, "Hello there");
+        assert_eq!(align_to(&base, &[])[0].text, "");
+        // 没有译文的那句：双语文件里只写原文，两边都空的不要
+        let p = pair_cues(&[cue(0.0, 1.0, "A"), cue(1.0, 2.0, "")], &[cue(0.0, 1.0, ""), cue(1.0, 2.0, "")]);
+        assert_eq!(p.len(), 1);
+        assert_eq!(p[0].text, "A");
+    }
+
+    /// 真的网站字幕对一次（要给两个字幕文件：CAPTAE_TEST_SUB_BASE 原文、CAPTAE_TEST_SUB_OTHER 另一种语言；没给就跳过）。
+    /// 打出对上了几句，CAPTAE_TEST_OUT 给了的话写一份双语 ASS（半透明底，1280×720）给人看
+    #[test]
+    fn align_real_tracks() {
+        let (Ok(a), Ok(b)) = (std::env::var("CAPTAE_TEST_SUB_BASE"), std::env::var("CAPTAE_TEST_SUB_OTHER")) else { return eprintln!("skip: 没给 CAPTAE_TEST_SUB_BASE / CAPTAE_TEST_SUB_OTHER") };
+        let base = parse(&std::fs::read_to_string(a).unwrap());
+        let other = parse(&std::fs::read_to_string(b).unwrap());
+        let t = align_to(&base, &other);
+        let hit = t.iter().filter(|c| !c.text.trim().is_empty()).count();
+        eprintln!("原文 {} 句，另一条 {} 句，对上 {hit} 句", base.len(), other.len());
+        for (o, x) in base.iter().zip(&t).take(8) {
+            eprintln!("{:>7.2} {} ｜ {}", o.start, o.text.replace('\n', " "), x.text.replace('\n', " "));
+        }
+        assert!(hit * 10 >= base.len() * 8, "对上的不到八成");
+        if let Ok(o) = std::env::var("CAPTAE_TEST_OUT") {
+            std::fs::create_dir_all(&o).unwrap();
+            std::fs::write(Path::new(&o).join("real.ass"), styled_ass(Some(&base), &t, 1280, 720, SubStyle::Plate)).unwrap();
+        }
+    }
+
+    /// 从头到尾真跑一次（联网；要给 CAPTAE_TEST_YT_URL，没给就跳过）：读字幕列表 → 原文用 CAPTAE_TEST_YT_BASE（默认 en）、
+    /// 译文下网站上的 CAPTAE_TEST_YT_SECOND（默认 zh-CN）→ 双语 SRT → 放进一段本机做的视频的字幕轨。CAPTAE_TEST_OUT 给了的话把结果拷过去
+    #[tokio::test]
+    async fn bilingual_from_site_for_real() {
+        let Ok(url) = std::env::var("CAPTAE_TEST_YT_URL") else { return eprintln!("skip: 没给 CAPTAE_TEST_YT_URL") };
+        let base = std::env::var("CAPTAE_TEST_YT_BASE").unwrap_or_else(|_| "en".into());
+        let second = std::env::var("CAPTAE_TEST_YT_SECOND").unwrap_or_else(|_| "zh-CN".into());
+        let dir = tempfile::tempdir().unwrap();
+        let paths = crate::config::Paths::portable(&dir.path().join("home"));
+        paths.ensure().unwrap();
+        let core = Core::open(crate::queue::Options { paths, sidecar_dir: None, restore: false }).await.unwrap();
+        let (tracks, auto) = tracks_full(&core, &url).await.unwrap();
+        let opts = second_options(&tracks, &auto, "zh-CN", true);
+        eprintln!("字幕 {} 条，YouTube 能自动翻译成 {} 种；译文能选：{:?}", tracks.len(), auto.len(), opts.iter().map(|o| format!("{} {}", o.code, o.kind)).collect::<Vec<_>>());
+        let v = dir.path().join("v.mp4");
+        assert!(std::process::Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=d=30:size=640x360:rate=25", "-f", "lavfi", "-i", "sine=d=30", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"])
+            .arg(&v)
+            .status()
+            .unwrap()
+            .success());
+        let id = core.import_file(&v, None, None).await.unwrap();
+        let o = SubOpts { source: Source::Platform, language: Some(base), translate_to: Some("中文".into()), bilingual: true, translate_track: Some(second), ..Default::default() };
+        let r = run(&core, id, &url, &v, &o, |_| {}).await.unwrap();
+        let (orig, trans) = r.pair.clone().unwrap();
+        let hit = trans.iter().filter(|c| !c.text.trim().is_empty()).count();
+        eprintln!("原文 {} 句，对上译文 {hit} 句，译文语言 {:?}；前三句：{:?}", orig.len(), r.trans_lang, r.list.iter().take(3).map(|c| c.text.replace('\n', " / ")).collect::<Vec<_>>());
+        assert!(hit * 10 >= orig.len() * 8);
+        let out = embed_tracks(&core, &v, &r, SubStyle::Plate, |_| {}).await.unwrap();
+        if let Ok(o) = std::env::var("CAPTAE_TEST_OUT") {
+            std::fs::create_dir_all(&o).unwrap();
+            std::fs::copy(&out, Path::new(&o).join("bilingual-track.mp4")).unwrap();
+            std::fs::copy(&r.path, Path::new(&o).join("bilingual.srt")).unwrap();
+        }
+    }
+
+    /// 「译文从哪来」：界面语言的人工字幕在前（简体中文界面先简体），然后网站自动生成的，最后 YouTube 自动翻译（只取最对得上的一条）
+    #[test]
+    fn second_language_options() {
+        let tr = |c: &str, auto: bool| Track { code: c.into(), name: c.into(), auto };
+        let tracks = [tr("en", false), tr("zh-TW", false), tr("zh-CN", false), tr("ja", false), tr("en-orig", true)];
+        let auto = ["zh-Hans".to_string(), "zh-Hant".into(), "zh-CN".into(), "fr".into()];
+        let o = second_options(&tracks, &auto, "zh-CN", true);
+        assert_eq!(o.iter().map(|x| (x.code.as_str(), x.kind)).collect::<Vec<_>>(), [("zh-CN", "track"), ("zh-TW", "track"), ("zh-Hans", "yt")]);
+        let o = second_options(&tracks, &auto, "zh-TW", true);
+        assert_eq!(o[0].code, "zh-TW");
+        assert_eq!(o.last().unwrap().code, "zh-Hant");
+        assert!(second_options(&tracks, &auto, "zh-CN", false).iter().all(|x| x.kind != "yt"), "不是 YouTube 不给自动翻译");
+        // 自动翻译和人工字幕同一个代码：不列（按代码下到的是人工字幕）
+        let o = second_options(&[tr("en", false), tr("zh-Hans", false)], &["zh-Hans".to_string()], "zh-CN", true);
+        assert_eq!(o.iter().map(|x| x.kind).collect::<Vec<_>>(), ["track"]);
+        assert_eq!(second_options(&tracks, &auto, "de", true), vec![]);
+        // B 站的 AI 字幕算网站自动生成的
+        assert_eq!(second_options(&[tr("ai-zh", true)], &[], "zh-CN", false)[0].kind, "auto");
+        // 只有带 -orig 的（YouTube）才算自动翻译
+        let v = serde_json::json!({"automatic_captions": {"en-orig": [{}], "en": [{}], "zh-Hans": [{}], "live_chat": [{}]}});
+        let mut a = auto_translations_from_info(&v);
+        a.sort();
+        assert_eq!(a, ["en", "zh-Hans"]);
+        assert!(auto_translations_from_info(&serde_json::json!({"automatic_captions": {"zh": [{}]}})).is_empty());
+        assert_eq!(target_code("中文").as_deref(), Some("zh"));
+        assert_eq!(target_code("Français").as_deref(), Some("fr"));
+        assert_eq!(target_code("zh-Hans").as_deref(), Some("zh"));
+        assert_eq!((iso639_2(Some("zh-Hans"), false), iso639_2(Some("zh-Hans"), true), iso639_2(Some("de"), true), iso639_2(None, false)), ("zho", "chi", "ger", "und"));
+        assert_eq!(Embed::from_args(true, None), Some(Embed::Burn));
+        assert_eq!(Embed::from_args(true, Some("track")), Some(Embed::Track));
+        assert_eq!(Embed::from_args(false, None), None);
+    }
+
+    /// 放进字幕轨（本机有 ffmpeg 时真的放）：MP4 里两条 mov_text（双语那条默认打开、语言标 zho；原文那条 eng），画面没重新编码；
+    /// MKV 里是带样式的 ASS；FLV 出 MKV
+    #[tokio::test]
+    async fn embed_soft_tracks() {
+        if std::process::Command::new("ffmpeg").arg("-version").output().is_err() {
+            return eprintln!("skip: 没有 ffmpeg");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let paths = crate::config::Paths::portable(&dir.path().join("home"));
+        paths.ensure().unwrap();
+        let core = Core::open(crate::queue::Options { paths, sidecar_dir: None, restore: false }).await.unwrap();
+        let orig = vec![cue(0.2, 1.5, "The big rabbit wakes up."), cue(1.6, 2.8, "He stretches.")];
+        let trans = vec![cue(0.2, 1.5, "大兔子醒了。"), cue(1.6, 2.8, "")];
+        let r = SubResult {
+            path: dir.path().join("x.srt"),
+            source: "platform",
+            language: Some("en".into()),
+            cues: 2,
+            list: pair_cues(&orig, &trans),
+            pair: Some((orig.clone(), trans.clone())),
+            trans_lang: Some("zh".into()),
+        };
+        let ffprobe_streams = |p: &Path| -> serde_json::Value {
+            let o = std::process::Command::new("ffprobe").args(["-v", "error", "-print_format", "json", "-show_streams"]).arg(p).output().unwrap();
+            serde_json::from_slice(&o.stdout).unwrap()
+        };
+        for (ext, vcodec, want_ext, scodec) in [("mp4", "libx264", "mp4", "mov_text"), ("mkv", "libx264", "mkv", "ass"), ("flv", "flv1", "mkv", "ass")] {
+            let v = dir.path().join(format!("v.{ext}"));
+            let mut c = std::process::Command::new("ffmpeg");
+            c.args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=d=3:size=320x180:rate=25", "-f", "lavfi", "-i", "sine=d=3"]);
+            c.args(["-c:v", vcodec, "-c:a", if ext == "flv" { "mp3" } else { "aac" }, "-shortest"]).arg(&v);
+            if !c.status().map(|s| s.success()).unwrap_or(false) {
+                eprintln!("skip {ext}: 做不出测试视频");
+                continue;
+            }
+            let out = embed_tracks(&core, &v, &r, SubStyle::Plate, |_| {}).await.unwrap();
+            assert_eq!(out.extension().unwrap(), want_ext);
+            let s = ffprobe_streams(&out);
+            let subs: Vec<&serde_json::Value> = s["streams"].as_array().unwrap().iter().filter(|x| x["codec_type"] == "subtitle").collect();
+            assert_eq!(subs.len(), 2, "{ext}: {s}");
+            assert!(subs.iter().all(|x| x["codec_name"] == scodec), "{ext}: {s}");
+            let lang = |x: &serde_json::Value| x["tags"]["language"].as_str().unwrap_or("").to_string();
+            assert_eq!((lang(subs[0]), lang(subs[1])), if want_ext == "mkv" { ("chi".into(), "eng".into()) } else { ("zho".to_string(), "eng".to_string()) }, "{ext}");
+            assert_eq!((subs[0]["disposition"]["default"].as_i64(), subs[1]["disposition"]["default"].as_i64()), (Some(1), Some(0)), "{ext}");
+            let video = s["streams"].as_array().unwrap().iter().find(|x| x["codec_type"] == "video").unwrap();
+            assert_eq!(video["codec_name"], if vcodec == "flv1" { "flv1" } else { "h264" }, "画面照搬");
+        }
     }
 
     /// 竖屏视频（存成横的、带转 90 度的标记）：按转正以后的宽高
@@ -917,14 +1469,16 @@ mod tests {
             if rotate.is_some() {
                 assert_eq!((w, h), (1080, 1920), "转 90 度的按转正以后的宽高");
             }
-            let ass = dir.path().join(format!("{name}.ass"));
-            std::fs::write(&ass, bilingual_ass(&orig, &trans, w, h)).unwrap();
-            let burned = crate::ffmpeg::burn_subtitles(&tools, &v, &ass, |_| {}).await.unwrap();
-            if let Some(o) = &out_dir {
-                std::fs::create_dir_all(o).unwrap();
-                let png = o.join(format!("bilingual-{name}.png"));
-                assert!(std::process::Command::new(&ff).args(["-hide_banner", "-loglevel", "error", "-y", "-ss", "0.5", "-i"]).arg(&burned).args(["-frames:v", "1"]).arg(&png).status().unwrap().success());
-                eprintln!("{name}: {w}x{h} → {}", png.display());
+            for style in [SubStyle::Plate, SubStyle::Glow] {
+                let ass = dir.path().join(format!("{name}-{style:?}.ass"));
+                std::fs::write(&ass, styled_ass(Some(&orig), &trans, w, h, style)).unwrap();
+                let burned = crate::ffmpeg::burn_subtitles(&tools, &v, &ass, |_| {}).await.unwrap();
+                if let Some(o) = &out_dir {
+                    std::fs::create_dir_all(o).unwrap();
+                    let png = o.join(format!("bilingual-{name}-{style:?}.png"));
+                    assert!(std::process::Command::new(&ff).args(["-hide_banner", "-loglevel", "error", "-y", "-ss", "0.5", "-i"]).arg(&burned).args(["-frames:v", "1"]).arg(&png).status().unwrap().success());
+                    eprintln!("{name} {style:?}: {w}x{h} → {}", png.display());
+                }
             }
         }
     }

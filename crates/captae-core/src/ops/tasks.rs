@@ -4,7 +4,7 @@
 use super::asset_path;
 use crate::ffmpeg::{ConvertOpts, Quality, TrimOpts};
 use crate::presets::{self, Preset, StepResult};
-use crate::subtitle::{LineCut, SubOpts};
+use crate::subtitle::{Embed, LineCut, SubOpts, SubStyle};
 use crate::{tr, Core};
 use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Value};
@@ -32,23 +32,35 @@ pub async fn convert(core: &Core, id: i64, format: String, height: Option<u32>, 
     file_done(core, out, id).await
 }
 
-/// `task_subtitle`：取网站字幕或本地识别，可选翻译；`burn` 为真时再把字幕烧进画面、得到一个新素材
-pub async fn subtitle(core: &Core, id: i64, opts: SubOpts, burn: bool) -> Result<Value> {
+/// `task_subtitle`：取网站字幕或本地识别，可选翻译；`embed` 给了时再把字幕放进视频（字幕轨 / 烧进画面，`style` 是样式）、得到一个新素材
+pub async fn subtitle(core: &Core, id: i64, opts: SubOpts, embed: Option<Embed>, style: SubStyle) -> Result<Value> {
     let (a, p) = asset_path(core, id)?;
     let url = if a.page.is_empty() { a.url.clone() } else { a.page.clone() };
     let c2 = core.clone();
     let p2 = p.clone();
     // 任务标题先单独算好：tr! 的参数是借用（&dyn Display，不能跨线程），不能一直留到下面的 .await
     let title = tr!("{title} 的字幕", title = a.title);
+    // 进度：放字幕轨只是照搬，几秒钟；烧进画面要重新编码，占四成
+    let k = match embed {
+        Some(Embed::Burn) => 0.6,
+        Some(Embed::Track) => 0.9,
+        None => 1.0,
+    };
     core.run_task("subtitle", title, Some(id), |rep| async move {
-        let r = crate::subtitle::run(&c2, id, &url, &p2, &opts, |x| rep.pct(x * if burn { 0.6 } else { 1.0 })).await?;
+        let r = crate::subtitle::run(&c2, id, &url, &p2, &opts, |x| rep.pct(x * k)).await?;
         let mut v = serde_json::to_value(&r)?;
         v["preview"] = json!(r.list.iter().take(6).map(|c| (crate::util::clock(c.start).max("0:00".into()), c.text.clone())).collect::<Vec<_>>());
-        if burn {
-            // 导出的格式可能是 TXT（没有时间轴），烧录用字幕内容另写一份：平常是 SRT，双语是两种样式的 ASS（subtitle::burn_result）
-            let b = crate::subtitle::burn_result(&c2, &p2, &r, |x| rep.pct(0.6 + x * 0.4)).await?;
+        if let Some(how) = embed {
+            // 导出的格式可能是 TXT（没有时间轴），放进视频用字幕内容另写一份（subtitle::embed_tracks、burn_result）
+            let on = |x: f64| rep.pct(k + x * (1.0 - k));
+            let b = match how {
+                Embed::Track => crate::subtitle::embed_tracks(&c2, &p2, &r, style, on).await?,
+                Embed::Burn => crate::subtitle::burn_result(&c2, &p2, &r, style, on).await?,
+            };
+            // 字段名沿用烧进画面那时候的（界面、网页版、AI 助手都认它）
             v["burnedId"] = json!(c2.import_file(&b, Some(id), None).await?);
             v["burned"] = json!(b);
+            v["embed"] = json!(how);
         }
         Ok(v)
     })

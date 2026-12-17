@@ -64,11 +64,18 @@ export type LibPage = { items: Asset[]; total: number; all: number; sites: [stri
 /** 网站上能下载的一条字幕（subtitle.rs 的 Track） */
 export type Track = { code: string; name: string; auto: boolean };
 
-/** subtitle_tracks 的返回 */
-export type SubInfo = { tracks: Track[]; err: string | null; hasAudio: boolean; whisper: boolean; canBurn: boolean };
+/** 「译文从哪来」能选的一条网站字幕（后端按界面语言挑好、好的在前）：track 网站上的人工字幕，auto 网站自动生成的，yt YouTube 自动翻译 */
+export type Second = { code: string; name: string; kind: "track" | "auto" | "yt" };
 
-/** task_subtitle 的返回：字幕文件、来源、条数、前几条预览（[时间, 文字]），嵌进画面的新视频 */
-export type SubResult = { path: string; source: string; language?: string | null; cues: number; preview?: [string, string][]; burned?: string; burnedId?: number };
+/** subtitle_tracks 的返回（second 是 2026-12-17 加的，老的网页版服务器没有） */
+export type SubInfo = { tracks: Track[]; err: string | null; hasAudio: boolean; whisper: boolean; canBurn: boolean; second?: Second[] };
+
+/** 字幕怎么放进视频：字幕轨（不重新编码）/ 烧进画面；烧进画面（和 MKV 的字幕轨）的样子：半透明底 / 柔光 */
+export type Embed = "track" | "burn";
+export type SubStyle = "plate" | "glow";
+
+/** task_subtitle 的返回：字幕文件、来源、条数、前几条预览（[时间, 文字]），放进了字幕的新视频（字段名沿用烧进画面那时的） */
+export type SubResult = { path: string; source: string; language?: string | null; cues: number; preview?: [string, string][]; burned?: string; burnedId?: number; embed?: Embed };
 
 /** task_convert / task_trim / task_concat 的返回 */
 export type NewFile = { path: string; assetId: number };
@@ -330,12 +337,14 @@ export const trackName = (tk: Track) => (tk.auto ? t("{name}（自动生成）",
  *  其他语言传它自己的名字（English、日本語……），翻译接口按这个名字翻，文件名后缀也是它 */
 export const translateTarget = () => (lang() === "zh-CN" ? "中文" : (LANGS.find((l) => l.code === lang())?.name ?? "English"));
 
-/** 字幕任务的步骤（显示用；进度按百分比落在第几步）。trackLabel：网站字幕那一条的名字（不带「（自动生成）」），用语音转文字时不用 */
-export function subSteps(mode: SubMode, trackLabel: string, fmt: string, translate: boolean, burn: boolean): string[] {
+/** 字幕任务的步骤（显示用；进度按百分比落在第几步）。trackLabel：网站字幕那一条的名字（不带「（自动生成）」），用语音转文字时不用。
+ *  fromSite：译文是下网站上现成的（不是 AI 翻的） */
+export function subSteps(mode: SubMode, trackLabel: string, fmt: string, translate: boolean, embed: Embed | null, fromSite = false): string[] {
   const s = mode === "platform" ? [t("读取网站字幕"), t("下载{lang}字幕", { lang: trackLabel })] : [t("提取声音"), t("把语音转成文字")];
-  if (translate) s.push(t("翻译成中文§字幕翻译成界面语言：每种语言都写「翻译成这种语言」（英文 Translate to English）"));
+  if (translate) s.push(fromSite ? t("下载对照的译文") : t("翻译成中文§字幕翻译成界面语言：每种语言都写「翻译成这种语言」（英文 Translate to English）"));
   s.push(t("导出{fmt}", { fmt }));
-  if (burn) s.push(t("把字幕嵌进画面"));
+  if (embed === "burn") s.push(t("把字幕嵌进画面"));
+  if (embed === "track") s.push(t("把字幕轨放进视频"));
   return s;
 }
 

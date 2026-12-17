@@ -317,8 +317,10 @@ async fn task_convert(st: State<'_, App>, id: i64, format: String, height: Optio
 }
 
 #[tauri::command]
-async fn task_subtitle(st: State<'_, App>, id: i64, opts: SubOpts, burn: bool) -> R<Value> {
-    ops::tasks::subtitle(&st.core, id, opts, burn).await.map_err(e)
+async fn task_subtitle(st: State<'_, App>, id: i64, opts: SubOpts, burn: bool, embed: Option<String>, style: Option<String>) -> R<Value> {
+    // embed：track（字幕轨）/ burn（烧进画面）/ none；旧的调用只给 burn（2026-12-17）
+    let how = captae_core::subtitle::Embed::from_args(burn, embed.as_deref());
+    ops::tasks::subtitle(&st.core, id, opts, how, captae_core::subtitle::SubStyle::parse(style.as_deref())).await.map_err(e)
 }
 
 #[tauri::command]
