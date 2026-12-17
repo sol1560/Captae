@@ -534,7 +534,7 @@ fn main() {
                 });
             });
             tauri::async_runtime::block_on(captae_core::api::serve(core.clone(), on_focus))?;
-            // 让手机连接这台电脑（局域网，和上面的本机控制接口分开）：上次开着就接着开（remote_cmds.rs）
+            // 让手机连接这台电脑（局域网，和上面的本机控制接口分开）：上次开着就接着开；手机 App 发布以前不开（remote_cmds.rs 的 PHONES_ENABLED）
             remote_cmds::init(app.handle(), &core);
             if let Some(p) = app_path() {
                 let _ = std::fs::write(paths.data.join("app_path"), p.display().to_string());

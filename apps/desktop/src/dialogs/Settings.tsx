@@ -23,6 +23,7 @@ import { installWhisper, modelInfo, useWhisper, WHISPER_MODELS } from "@/lib/whi
 import { Collapse, Icon, ProgressBar, SiteIcon } from "@/parts";
 import { restartOnboarding } from "@/dialogs/Onboarding";
 import { Phones } from "@/dialogs/SettingsPhones";
+import { PHONES_ENABLED } from "@/lib/phones";
 import { EngineCard, SearchSettings } from "@/dialogs/SettingsEngine";
 import { MusicSettings } from "@/dialogs/SettingsMusic";
 import { isMac } from "@/lib/os";
@@ -172,7 +173,8 @@ function Body({ s, open }: { s: Settings; open: boolean }) {
         </div>
       </div>
 
-      <Phones open={open} />
+      {/* 手机 App 发布以前不显示（lib/phones.ts） */}
+      {PHONES_ENABLED && <Phones open={open} />}
 
       <AboutCaptae s={s} />
 

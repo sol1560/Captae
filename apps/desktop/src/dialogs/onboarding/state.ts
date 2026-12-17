@@ -10,9 +10,10 @@ import { notify } from "@/lib/notify";
 import { getPref, setPref } from "@/lib/prefs";
 import { onEvent, useApp } from "@/lib/store";
 import { getDialog, openDialog } from "@/shell/actions";
+import { PHONES_ENABLED } from "@/lib/phones";
 import { WEB } from "@/web/env";
 
-// D2 网页版：清单多一项「给手机配对」（phone），见下面的 ITEMS
+// D2 网页版：清单多一项「给手机配对」（phone），见下面的 ITEMS；手机 App 发布以前没有这一项（lib/phones.ts）
 export type ItemKey = "dl" | "convert" | "ext" | "agent" | "phone";
 export type Ob = { items: Partial<Record<ItemKey, boolean>>; hidden: boolean };
 
@@ -22,7 +23,7 @@ export const ITEMS: { k: ItemKey; label: Key }[] = WEB
     [
       { k: "dl", label: N_("下载第一个视频") },
       { k: "ext", label: N_("把浏览器插件连上来") },
-      { k: "phone", label: N_("给手机配对") },
+      ...(PHONES_ENABLED ? [{ k: "phone" as const, label: N_("给手机配对") }] : []),
       { k: "convert", label: N_("转换一次格式") },
     ]
   : [
@@ -185,7 +186,7 @@ export function useAutoTick() {
   }, [clients]);
   // D2 网页版：手机配上了（设置 › 手机里出的二维码被扫了）就打勾
   useEffect(() => {
-    if (!WEB) return;
+    if (!WEB || !PHONES_ENABLED) return;
     const look = () =>
       invoke<{ devices: unknown[] }>("phone_status")
         .then((r) => r.devices.length > 0 && markDone("phone"))

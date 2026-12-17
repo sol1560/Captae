@@ -30,6 +30,7 @@ import { showChecklist } from "@/dialogs/onboarding/state";
 import { SetAiModel, SetLanguage, SetRow as Row, SetWhisper } from "@/dialogs/Settings";
 import { EngineCard } from "@/dialogs/SettingsEngine";
 import { Phones } from "@/dialogs/SettingsPhones";
+import { PHONES_ENABLED } from "@/lib/phones";
 import { openDialog } from "@/shell/actions";
 import { deployDoc } from "./docs";
 import { MOCK, webParam } from "./env";
@@ -137,8 +138,13 @@ export function WebSettingsBody({ s, open }: { s: Settings; open: boolean }) {
 
       <Speech />
 
-      <span id="set-phone" />
-      <Phones open={open} />
+      {/* 手机 App 发布以前不显示（lib/phones.ts） */}
+      {PHONES_ENABLED && (
+        <>
+          <span id="set-phone" />
+          <Phones open={open} />
+        </>
+      )}
 
       <About open={open} />
 

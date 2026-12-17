@@ -24,6 +24,7 @@ import { claim, CLAIM_LEN, createPasskey, fmtClaim, hasPlatformKey, recoveryCode
 import type { Go } from "./index";
 import { PasskeyScene, ProxyScene, WEB_ART } from "./scenes";
 import { CopyButton } from "../CopyButton";
+import { PHONES_ENABLED } from "@/lib/phones";
 import { Note, Points, Shell, StatusRow } from "./Shell";
 
 /** 「继续」：和上手引导底栏的主按钮同一个（近黑胶囊） */
@@ -281,17 +282,20 @@ export function Done({ go }: { go: Go }) {
     >
       <div className="wb-rows">
         <StatusRow icon={PuzzleIcon} title={t("把浏览器插件连到这里")} sub={t("在插件面板里点「连接我的 Captae 服务器」，填下面这个地址。网页上的视频点一下就发到服务器下")} />
-        <StatusRow
-          icon={SmartPhone01Icon}
-          title={t("给手机配对")}
-          sub={t("在「设置 › 手机」里出二维码，用手机上的 Captae 扫一下。不在同一个 Wi-Fi 也能用")}
-          // 直接进主界面、打开「设置 › 手机」（shell/Window.tsx 认 ?open=phone）；演示里照常进主界面
-          end={
-            <Button variant="ghost" size="sm" onClick={() => (MOCK ? go("main") : location.replace("/?open=phone"))}>
-              {t("现在去配")}
-            </Button>
-          }
-        />
+        {/* 手机 App 发布以前不显示（lib/phones.ts）：「设置 › 手机」也藏着 */}
+        {PHONES_ENABLED && (
+          <StatusRow
+            icon={SmartPhone01Icon}
+            title={t("给手机配对")}
+            sub={t("在「设置 › 手机」里出二维码，用手机上的 Captae 扫一下。不在同一个 Wi-Fi 也能用")}
+            // 直接进主界面、打开「设置 › 手机」（shell/Window.tsx 认 ?open=phone）；演示里照常进主界面
+            end={
+              <Button variant="ghost" size="sm" onClick={() => (MOCK ? go("main") : location.replace("/?open=phone"))}>
+                {t("现在去配")}
+              </Button>
+            }
+          />
+        )}
       </div>
       <div className="wb-addr">
         <span>{t("这台服务器的地址")}</span>

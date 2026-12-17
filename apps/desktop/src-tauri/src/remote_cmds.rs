@@ -1,6 +1,7 @@
 //! 「设置 › 手机」：让手机在同一个 Wi-Fi 下遥控这台电脑（crates/captae-remote）。
 //! 服务随桌面端启动：上次开着就接着开（开关存在 `<数据目录>/remote/state.json`，不在 settings.json 里）。
 //! 有变化（配对了、撤销了、手机连上 / 断开、开关变了）时给页面发 `captae://event` `{type: "remote"}`，页面再来取状态。
+//! 手机 App 没发布时（[`PHONES_ENABLED`] 是 false）启动时不打开，界面里的入口也藏着。
 
 use captae_core::Core;
 use captae_remote::server::{computer_name, Opts, PairingView, Remote, Status};
@@ -17,7 +18,13 @@ pub const LOCAL_NETWORK_USAGE: &str = captae_core::tr_key!("让同一个 Wi-Fi �
 
 type R<T> = Result<T, String>;
 
-/// 建好服务（还不监听），交给 Tauri 管；上次开着的在后台打开
+/// 手机 App（iOS / Android）发布了没有。2026-12-17 用户定：1.0 不发手机 App，代码留在仓库里、照旧能编。
+/// 关着时桌面端启动不打开「让手机连接这台电脑」（0.5.0 起「设置 › 手机」就露着，有人打开过；界面藏起来以后不能留一个看不见的局域网服务一直开着），
+/// 开关本身（`<数据目录>/remote/state.json`）不动，配对过的手机也留着。命令照旧登记（`captae-api` 的权限表会数）。
+/// **手机 App 发布时改成 true**，界面那边 `apps/desktop/src/lib/phones.ts` 的 `PHONES_ENABLED` 一起改。
+pub const PHONES_ENABLED: bool = false;
+
+/// 建好服务（还不监听），交给 Tauri 管；上次开着的在后台打开（手机 App 没发布时不打开，见 [`PHONES_ENABLED`]）
 pub fn init(app: &AppHandle, core: &Core) {
     let h = app.clone();
     let on_change = std::sync::Arc::new(move || {
@@ -34,7 +41,13 @@ pub fn init(app: &AppHandle, core: &Core) {
         opts.bonjour = false;
     }
     let remote = Remote::new(core.clone(), opts);
+    // 命令要用它，开关关着、不打开时也照样交给 Tauri 管
     app.manage(RemoteState(remote.clone()));
+    if !PHONES_ENABLED {
+        let was = if remote.status().enabled { "上次是开着的，这次不打开" } else { "上次就是关着的" };
+        tracing::info!("手机 App 还没发布（PHONES_ENABLED = false）：不打开「让手机连接这台电脑」，{was}");
+        return;
+    }
     tauri::async_runtime::spawn(async move { remote.start_if_enabled().await });
 }
 

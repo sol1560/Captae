@@ -35,7 +35,7 @@ AI assistants such as Claude and Cursor can also have it download, find items an
 - **Rebuild with AI as an editable project**: if [magpie](https://github.com/yetone/magpie) is installed, a model you pick in magpie can rewrite a cloned page as a clean HTML / CSS project. Captae compares it with the original by screenshot and has it revised if it's far off (up to 3 rounds). This uses your model quota in magpie.
 - **AI assistants**: the MCP server offers tools for downloading, converting, subtitles, trimming, combining, searching and filing the library, searching what's said in subtitles, presets, Send to AI and more. It also has a few prompts for studying a video (shots, structure, key points and quotes, moments to clip) that your own AI runs. You can turn it off entirely or allow only some tools, and every call is logged.
 - **Self-hosted web version** (1.0): put Captae on your own NAS, VPS or a cloud platform and open it in a browser, with the same interface as the desktop app (see “Self-hosting the web version” below).
-- **Phones and iPad** (1.0): Captae on iPhone, iPad and Android can download on its own, or pair with your computer or your own server to send links there, browse the library and stream items (see “Phones and iPad” below; the apps aren't released yet).
+- **Phones and iPad**: Captae for iPhone, iPad and Android is still in the works and will be released separately (see “Phones and iPad” below).
 - **Languages**: the interface, messages and command line support 简体中文, English, 繁體中文, 日本語, 한국어, Deutsch, Español and Français. It follows your system by default and can be changed in Settings.
 
 | | |
@@ -150,7 +150,7 @@ Get the latest version from [Releases](https://github.com/sol1560/Captae/release
 The same page lists the SHA256 of each file and has the source archives of the bundled GPL programs (FFmpeg, aria2, yt-dlp, and from 1.0 mpv).
 <!-- Release placeholder (README-1): once the 1.0 release is out, check this sentence: the source archives must include mpv 0.42.0 and the FFmpeg bundled with PyAV in the server's full image (see “1.0 发版的顺序” in HANDOFF). Then delete this comment. -->
 
-The phone apps (iPhone, iPad, Android) and the server image aren't on that page; see “Phones and iPad” and “Self-hosting the web version” below.
+The server image isn't on that page; see “Self-hosting the web version” below. The phone apps (iPhone, iPad, Android) are still in the works and will be released separately.
 <!-- Release placeholder (README-2): once the phone apps are released, add how to get them here: the TestFlight / App Store link for iOS; for Android, which release has the APK, the SHA-256 fingerprint of the signing certificate, and the address and fingerprint of the F-Droid repository (which route to take hasn't been decided). -->
 
 The interface comes in 8 languages (简体中文, English, 繁體中文, 日本語, 한국어, Deutsch, Español, Français). Everything other than Simplified Chinese was translated by AI and hasn't been reviewed by native speakers yet.
@@ -218,31 +218,11 @@ The extension isn't in the stores yet, so load it in developer mode:
 
 ## Phones and iPad
 
-New in 1.0: Captae for iPhone, iPad (including iPhone Duo) and Android.
+Captae for iPhone, iPad and Android is still in the works. It wasn't released with 1.0 and will be released separately. For now there's no Phones section in the desktop app's or the web version's Settings, and pairing isn't available.
 
-> The apps haven't been released on the App Store, TestFlight, GitHub Releases or F-Droid yet. For now you can only build them from source (see “Development” below).
+> The apps haven't been released on the App Store, TestFlight, GitHub Releases or F-Droid yet. The code is in the repository (`apps/ios`, `apps/android`) and you can build it from source (see “Development” below), but pairing with a computer or your own server will only work once the apps are released.
 <!-- Release placeholder (README-3): once the phone apps are released, replace the sentence above with where to get each one and how to install it (the same information as README-2). -->
-
-What they do:
-
-- **Download on the phone**: “Share” a link to Captae from another app, or paste it in Captae. Downloads go into the app's own library, and you can save them to the system photo library.
-- **Pair with your computer**: on the computer, turn on “Let phones connect to this computer” in Settings › Phones; on the phone, go to Manage Devices › Add Computer and scan the QR code (or enter the pairing code). After that, on the same Wi-Fi, the phone can send links to the computer, watch progress and browse the computer's library.
-- **Pair with your own server**: show the QR code in Settings › Phones on the server's web page and scan it from Manage Devices › Add Server on the phone. It connects from anywhere (see the [deployment guide](docs/DEPLOY.en.md#phone)).
-- **Once paired** (the computer or server needs to be on 1.0): stream items from the computer straight to the phone and save them to the phone; read the subtitles line by line and tap a line to jump there; search titles, spoken lines and frames; browse by category; download only part of a video.
-- **Trimming** (iPhone, iPad): mark the parts to keep and delete lines by subtitle, on the same edit the desktop app uses. Items on the computer are exported by the computer; items on the phone are exported lossless on the phone (MP4, MOV, M4V, M4A). On the subtitles, a horizontal stroke deletes that line and circling several lines selects them, with a finger or Apple Pencil.
-- **Large screens**: on iPad and an unfolded iPhone Duo, the Library is on the left and the preview on the right. iPhone Duo has its own layouts when closed, unfolded and half-folded, and what you're looking at stays put when you fold or unfold it.
-- Downloads in progress show as a Live Activity (the iPhone Lock Screen and Dynamic Island).
-
-Limits:
-
-- **The iPhone / iPad app can't download from sites like YouTube and Bilibili on its own** (it's built to App Store rules and has no yt-dlp): it can only download direct media links, M3U8 and video addresses written directly in a web page. For anything else it tells you to download on your computer; pair a computer or your own server and hand it over. The Android app includes yt-dlp and downloads on the phone.
-- Pairing with a computer only works on the same local network. To use it away from home, pair with your own server, and the server needs an https address.
-- The Android app in this version has only the portrait phone layout and no trimming page.
-- A phone can add, pause and resume downloads, browse the library, play, save to the phone and export an edit. It can't change the computer's or server's settings, delete items, or read sign-ins for sites.
-- Containers the system player can't open (for example H.264 in MKV) play on iPhone after the computer first makes an MP4 copy; codecs it can't play at all (VP9, AV1 and so on) offer saving to the phone instead. On Android, MKV and WebM play directly.
-- The Live Activity only updates while the app hasn't been suspended by the system.
-- Not yet verified on real devices: how Apple Pencil feels, Split View on iPhone Duo, and background downloads. The apps haven't been run on a real iPad or iPhone Duo either (only in simulators).
-- Requires iOS / iPadOS 26 or later, or Android 8.0 or later (arm64, x86_64).
+<!-- When the phone apps are released: what this section used to say under “What it can do” and “Limits” is in the README before the commit that postponed the phone apps. Bring it back and check it against how things are then. -->
 
 ## Self-hosting the web version
 
@@ -274,7 +254,7 @@ For a site you need to be signed in to, hand its sign-in to the server from the 
 
 Limits:
 
-- **Passkeys only work over https (or on `http://localhost`)**. If you open it at a local-network address like `http://192.168.x.x:8787`, either set up https or use an access password instead (over http it's sent in plain text, so only do that on your home network). Phones only pair with a server over https.
+- **Passkeys only work over https (or on `http://localhost`)**. If you open it at a local-network address like `http://192.168.x.x:8787`, either set up https or use an access password instead (over http it's sent in plain text, so only do that on your home network).
 - **Different from the desktop app**: there's no sign-in window (for sites that need sign-in, upload a `cookies.txt` or hand over the sign-in with the extension); no clipboard prompt, no in-app updates (update by replacing the image) and no “AI assistant” page (AI assistants connect to Captae on a computer); “Show in Finder” becomes “Download to this device”;
   the player is the browser's own, without saving a frame; and the extension's “Save page”, “Clone site” and “Send to AI” still go to Captae on your computer, not the server.
 - **Codecs your browser can't play** (HEVC, AC3 and others, depending on the browser): Captae says whether it's the picture or the sound that can't play and offers “Download to this device” and “Make a playable copy”.

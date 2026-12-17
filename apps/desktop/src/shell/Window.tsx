@@ -28,6 +28,7 @@ import { TitleBar } from "./WindowControls";
 import { WEB } from "@/web/env";
 import { WebOffline } from "@/web/MainParts";
 import { setWebSettingsAt } from "@/web/server";
+import { PHONES_ENABLED } from "@/lib/phones";
 import { UploadTray, useWebDrop, WebDropZone } from "@/web/Upload";
 
 const narrowQuery = matchMedia("(max-width: 760px)");
@@ -95,10 +96,12 @@ export function Window() {
     return () => removeEventListener("keydown", f);
   }, []);
 
-  // 网页版：首次设置的「好了」那一页点「现在去配」进来（/?open=phone）：打开设置、滚到「手机」那一组，再把这个参数从地址里去掉
+  // 网页版：首次设置的「好了」那一页点「现在去配」进来（/?open=phone）：打开设置、滚到「手机」那一组，再把这个参数从地址里去掉。
+  // 手机 App 发布以前「设置 › 手机」藏着（lib/phones.ts）：参数照样去掉，不打开设置
   useEffect(() => {
     if (!WEB || new URLSearchParams(location.search).get("open") !== "phone") return;
     history.replaceState(null, "", location.pathname + location.hash);
+    if (!PHONES_ENABLED) return;
     setWebSettingsAt("phone");
     openDialog("settings");
   }, []);
