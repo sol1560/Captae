@@ -1190,7 +1190,7 @@ AI 助手页据此显示「已连接 · Claude Desktop · 2 分钟前用过」�
   X 图片帖：和视频帖同一个位置，菜单「全部 N 张原图」和每一张（信息流里看不出正在看哪一张），原图 `pbs.twimg.com/media/<编号>?format=…&name=orig`；
   图片在 `/photo/<n>` 的链接里，没登录时帖子页上不在链接里，按网页上的顺序取这条帖子自己的图（引用帖里的不算）。图片帖的菜单、下载各网站共用（站点模块给 `images`、`note`、`imageMeta`）。
   外部贡献 PR #10（作者 iF2007，2026-12-17 搬进 1.0）：原来一个 `/photo/` 链接都没有时直接回空、上面那段走不到；帖子页的主帖没有自己的帖子链接时
-  `note`、`imageMeta` 不像 `owner` 那样用网址兜底（现在三个共用 `postAt`）；图片载完也扫一次（只在 X、小红书）；插件重新加载后旧脚本放进操作栏的按钮跟着拿掉。
+  `note`、`imageMeta` 不像 `owner` 那样用网址兜底（现在三个共用 `postAt`）；图片载完也扫一次（只在 X、小红书）；插件重新加载后旧脚本放进操作栏的按钮跟着拿掉（旧脚本每次扫网页之前先看 `chrome.runtime.id` 还在不在，不在就收起；原来要等它下一次和后台说话失败才收，不点它就一直留着，2026-12-18 Devin 实测）。
 - 小红书图文笔记（2026-11-28 加）：同一个位置的按钮，菜单是「全部 N 张原图」「只下这一张」（只有一张时是「原图」）。图片从弹窗轮播里读
   （`data-swiper-slide-index`，首尾复制出来的 `swiper-slide-duplicate` 不算），原图是 `sns-img-qc.xhscdn.com/<fileId>`（fileId 从显示的地址里取，`rednotecdn.com` 上的也一样），
   按文件头认格式（服务器常回 `application/octet-stream`）；原图是 HEIC 时换成加 `?imageView2/2/format/jpg/q/95` 的同尺寸 JPEG，都取不到用显示的那一档 webp。

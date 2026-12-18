@@ -1599,10 +1599,11 @@
         saveFile(zip(files.map(f => ({ name: f.name, data: f.data }))), file);
       }
       el._busy = false;
-      el.replaceChildren(
+      // replaceChildren 会把 null 变成一行字「null」（2026-12-18 Devin 在 X 图片帖上看到）：没有的那一项不放进去
+      el.replaceChildren(...[
         topBar(tr('图片下载好了'), { mark: doneMark(true, 18), tone: 'ok', onX: () => dockOut(el) }).el,
         note('ok', 'done', tr('「{file}」在浏览器的下载文件夹里。', { file })),
-        bad ? note('warn', 'alert', tr('有{n}张没取到，其余的已经存好。', { n: bad })) : null);
+        bad ? note('warn', 'alert', tr('有{n}张没取到，其余的已经存好。', { n: bad })) : null].filter(Boolean));
       autoClose(el, 7000);
     } catch (e) {
       dockOut(el);
@@ -2137,6 +2138,9 @@ svg { display: block; flex: none; }
   }
   function scan() {
     if (dead) return;
+    // 插件被重新加载、停用以后这个旧脚本还在网页里：原来要等它下一次和后台说话失败才收起，不碰它的话放进操作栏的按钮一直留着、点不动
+    // （2026-12-18 Devin 的 Windows、macOS：B 站视频页重新加载插件后旧按钮还在）。网页一有变动就扫，扫之前先看一眼
+    if (!chrome.runtime?.id) return teardown();
     if (!S.inj) {
       for (const o of overlays.values()) o.box.remove();
       overlays.clear();
