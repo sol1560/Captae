@@ -208,7 +208,10 @@ public static extern bool FreeLibrary(IntPtr hLibModule);
       if ($embedded | Where-Object { $_ -match '^/assets/index-[A-Za-z0-9_-]+\.js$' }) { Pass '是正式构建（index.html + 分开的 js/css）' } else { Fail '没找到正式构建的 index-*.js' }
     }
   }
-  $odd = Get-ChildItem -LiteralPath $D -Recurse -File | Where-Object { $_.Name -like '*mock*' -or $_.Extension -eq '.map' -or $_.Name -eq '.DS_Store' -or $_.FullName -like '*\dev\img\*' } | Select-Object -First 5 -ExpandProperty Name
+  # 数据目录（%LOCALAPPDATA%\Captae\data）在安装目录底下：查装好、用过的 Captae 时，语音识别装进 data\venv 的 Python 包里有 mock.py 这类，不是安装包带的，不算
+  # （2026-12-18 Devin 的 Windows 用这个脚本查装好的 1.0 候选包，报了 httpx2 \ httpcore2 里的 mock.py）
+  $dataDir = Join-Path $D 'data'
+  $odd = Get-ChildItem -LiteralPath $D -Recurse -File | Where-Object { -not $_.FullName.StartsWith($dataDir + '\', [StringComparison]::OrdinalIgnoreCase) } | Where-Object { $_.Name -like '*mock*' -or $_.Extension -eq '.map' -or $_.Name -eq '.DS_Store' -or $_.FullName -like '*\dev\img\*' } | Select-Object -First 5 -ExpandProperty Name
   if ($odd) { Fail "安装目录里有不该有的文件：$($odd -join ' ')" } else { Pass '安装目录里没有 .DS_Store、mock、dev\img、source map' }
 
   # ---------- 5. 调试钩子和本机路径 ----------

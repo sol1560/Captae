@@ -1537,7 +1537,9 @@ assets/               字体（Geist）、上手引导的剧照、站点图标
 
 右栏的小预览点了播放、放大后的预览、剪辑页，画面都由同一个播放器来放。macOS 上是 libmpv：什么封装和编码都放得了（MKV、WebM、AV1、HEVC 10bit、多音轨、内嵌字幕），
 能逐帧、能精确跳转。Windows、Linux 这一版没有原生画面层，放大后的预览和剪辑页用系统的 `<video>` 套同一套控制条（没有换音轨、截一帧，逐帧按 30 帧每秒挪，
-字幕由页面按逐句字幕画），右栏照旧是 `LegacyPreview`、多一个「放大」；网页版一直是 `<video>`。这套壳只在 Mac 的 WebKit 里强行打开冒烟过（2026-12-03），Windows、Linux 真机上还没看。
+字幕由页面按逐句字幕画），右栏照旧是 `LegacyPreview`、多一个「放大」；网页版一直是 `<video>`。这套壳 2026-12-03 只在 Mac 的 WebKit 里强行打开冒烟过，2026-12-18 Devin 的 Windows 上测了预览、剪辑、导出（1.0 候选包）。
+素材是带画面的视频、`<video>` 读出来却没有画面（`loadeddata` 时 `videoWidth` 是 0）算放不了（`engine.ts` 的 `wantPicture`）：解不了画面编码、解得了声音时浏览器不报错，
+只放声音、画面一直黑着（Devin 的 Windows：没装「HEVC 视频扩展」时 WebView2 放 HEVC；Chrome for Testing 放 MPEG-4 Part 2 + AAC 一样是 0×0、不报错，`work/release-1.0/nopic/`）。
 
 **网页版**（经 HTTP 连着自己部署的服务器，`bridge.ts` 的 `http`；1.0 第 3 阶段 D）用的是同一套 `<video>` 壳，右栏同样有「放大」，能进剪辑。和桌面端不一样的五处都在 `engine.ts`：
 - 打开之前先问服务器这台浏览器放不放得了（17.5），放不了的直接是 `cant`，不去试：HEVC、AC3 在浏览器里不报错，等不到 `<video>` 的 error。

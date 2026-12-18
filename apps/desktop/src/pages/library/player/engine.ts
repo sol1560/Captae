@@ -117,6 +117,8 @@ export const snapshot = () => live;
 
 /** 第几次打开：回来得晚的结果靠它知道自己已经被后来的顶掉了 */
 let gen = 0;
+/** 打开的素材是带画面的视频：<video> 后端读出来却一点画面都没有（videoWidth 0）时算放不了，见 bindMedia 的 ready */
+let wantPicture = false;
 /** 有几个部件在用（小预览、放大后的预览各算一个） */
 let holders = 0;
 let closeTimer = 0;
@@ -180,6 +182,7 @@ export function release() {
 
 function open(a: Asset, start?: Start) {
   const g = ++gen;
+  wantPicture = a.type === "video" && (a.width ?? 0) > 0;
   hold = { until: 0, restarts: -1 };
   const at = Math.max(0, start?.at ?? 0);
   // 倍速、音量跟着播放器走，不跟着素材走
@@ -514,6 +517,14 @@ export function bindMedia(el: HTMLMediaElement | null) {
   /** 准备好了，能播了 */
   const ready = () => {
     window.clearTimeout(stall);
+    // 素材是带画面的视频，这里却一点画面都没有：这台电脑解不了它的画面编码，只放得出声音。算放不了（遮罩写「这台电脑上没法在这里播放」、给「用默认程序打开」），
+    // 不当成只有声音的文件接着放（2026-12-18 Devin 的 Windows：没装「HEVC 视频扩展」时 WebView2 放 HEVC，画面一直黑着、时间照走，原来算放得了）。
+    // iPhone、iPad 读到时长就算准备好（LAZY_MEDIA），那时画面大小可能还没读出来，不在那里判断
+    if (wantPicture && !LAZY_MEDIA && el instanceof HTMLVideoElement && el.videoWidth === 0) {
+      el.pause();
+      if (live.status !== "cant") set({ status: "cant", playing: false, info: live.info ? { ...live.info, status: "cant" } : null });
+      return;
+    }
     const kind = el instanceof HTMLVideoElement && el.videoWidth > 0 ? "video" : "audio";
     const dur = Number.isFinite(el.duration) ? el.duration : live.dur;
     if (live.status !== "ready") set({ status: "ready", dur, info: { status: "ready", kind, dur, subs: live.subs, audio: [], sid: live.sid, aid: null } });
