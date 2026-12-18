@@ -72,6 +72,7 @@ fn build_env(lib_dirs: &[PathBuf]) -> Result<ort::environment::Environment> {
 /// 运行库加载不了时给人看的话。Windows 上 onnxruntime.dll 依赖微软的 VC++ 运行库，Windows Server、精简过的系统上常常没有，
 /// 加载时只报一句「LoadLibraryExW failed」（2026-12-18 Devin 的 Windows Server 2022 实测）：缺这几个 DLL 时直接说去装运行库、装好重开
 /// （运行库在这个进程里只加载一次，装好以后要重新打开 Captae）。语音识别那边同样的情况见 `whisper_setup::whisper_failure`
+#[cfg(any(not(target_os = "macos"), test))]
 pub(crate) fn load_failure(raw: &str, vc_missing: bool) -> String {
     if vc_missing {
         return crate::tr!("这台电脑缺少微软的 Visual C++ 运行库。装上以后重新打开 Captae 再试：{url}", url = crate::whisper_setup::VC_REDIST_URL);

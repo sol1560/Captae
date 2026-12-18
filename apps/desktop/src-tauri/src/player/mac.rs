@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
 extern "C" {
-    fn cap_player_attach(wk: *mut c_void, mpv: *mut c_void, fns: *const mpv::RenderFns, on_visible: extern "C" fn(c_int, *mut c_void), ud: *mut c_void, err: *mut c_int) -> *mut c_void;
+    fn cap_player_attach(wk: *mut c_void, mpv: *mut c_void, fns: *const mpv::RenderFns, on_visible: extern "C" fn(c_int, *mut c_void), ud: *mut c_void, soft: c_int, err: *mut c_int) -> *mut c_void;
     fn cap_player_set_rect(view: *mut c_void, x: f64, y: f64, w: f64, h: f64, vh: f64, fill: c_int);
     fn cap_fs_observe(wk: *mut c_void, f: extern "C" fn(c_int)) -> c_int;
     fn cap_window_is_key(wk: *mut c_void) -> c_int;
@@ -109,6 +109,15 @@ fn find_lib() -> Result<PathBuf, String> {
         }
     }
     Err(format!("没有找到 libmpv（找过：{}）", tried.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("、")))
+}
+
+/// 调试版的测试开关 CAPTAE_TEST_PLAYER_SOFTGL：不试硬件加速的 OpenGL，直接走软件渲染器那一路（native.m 的 initWithMpv）。
+/// 真的 Mac 上都有硬件渲染器，那一路只有虚拟机走得到，本机要靠它验证
+fn soft_gl() -> c_int {
+    #[cfg(debug_assertions)]
+    return std::env::var_os("CAPTAE_TEST_PLAYER_SOFTGL").is_some() as c_int;
+    #[cfg(not(debug_assertions))]
+    0
 }
 
 /// 调试版的测试开关：窗口看不见时也照常播（藏着窗口的测试版永远「看不见」，不设它一播就被停下）
@@ -494,11 +503,14 @@ impl Engine {
                     let mut err: c_int = 0;
                     // 多留一个引用给「看得见 / 看不见」的回调，一直不放（引擎活到退出）
                     let ud = Arc::into_raw(e2.clone()) as *mut c_void;
-                    let v = cap_player_attach(wk, e2.mpv.h as *mut c_void, &e2.mpv.lib.render, on_visible, ud, &mut err);
+                    let v = cap_player_attach(wk, e2.mpv.h as *mut c_void, &e2.mpv.lib.render, on_visible, ud, soft_gl(), &mut err);
                     if v.is_null() {
                         drop(Arc::from_raw(ud as *const Engine));
                         Err(format!("原生画面层没接上（错误码 {err}{}）", if (-100..0).contains(&err) { format!("：{}", e2.mpv.err(err)) } else { String::new() }))
                     } else {
+                        if err == 1 {
+                            tracing::warn!("播放器：这台电脑没有硬件加速的 OpenGL（虚拟机里常见），画面改用系统的软件渲染器，会慢一些、费 CPU");
+                        }
                         e2.visible.store(cap_player_visible(v) != 0, Ordering::SeqCst);
                         e2.view.store(v, Ordering::SeqCst);
                         Ok(())

@@ -101,7 +101,9 @@ static CVReturn cap_on_display_link(CVDisplayLinkRef l, const CVTimeStamp *now, 
 
 @implementation CapGLLayer
 
-- (instancetype)initWithMpv:(void *)mpv fns:(const CapRenderFns *)f error:(int *)err {
+/// soft：不试硬件加速的渲染器，直接用软件的（只有调试版的测试开关会给 1，见 mac.rs）。
+/// 成功时 err 是 0；退到软件渲染器时是 1（调用方记一句日志）
+- (instancetype)initWithMpv:(void *)mpv fns:(const CapRenderFns *)f soft:(int)soft error:(int *)err {
     self = [super init];
     if (!self) return nil;
     fns = *f;
@@ -127,12 +129,34 @@ static CVReturn cap_on_display_link(CVDisplayLinkRef l, const CVTimeStamp *now, 
         kCGLPFAOpenGLProfile, (CGLPixelFormatAttribute)kCGLOGLPVersion_3_2_Core,
         kCGLPFAAccelerated, kCGLPFADoubleBuffer, kCGLPFAAllowOfflineRenderers, kCGLPFASupportsAutomaticGraphicsSwitching,
         (CGLPixelFormatAttribute)0};
+    // 没有硬件加速的 OpenGL 渲染器时（虚拟机里：2026-12-18 Devin 的 macOS 虚拟机上上面两种都报 kCGLBadPixelFormat，
+    // 播放器报「原生画面层没接上（错误码 -11002）」、什么都放不了）退到系统的软件渲染器（Apple Software Renderer，GL 4.1）。
+    // 慢、费 CPU，但放得出来。本机实测（work/release-1.0/softgl/）：随包的 libmpv 在它上面建得了渲染上下文、画得出画面，硬解照常用 videotoolbox
+    CGLPixelFormatAttribute aSoft[] = {
+        kCGLPFAOpenGLProfile, (CGLPixelFormatAttribute)kCGLOGLPVersion_3_2_Core,
+        kCGLPFARendererID, (CGLPixelFormatAttribute)kCGLRendererGenericFloatID, kCGLPFADoubleBuffer,
+        (CGLPixelFormatAttribute)0};
     GLint n = 0;
-    CGLError e = CGLChoosePixelFormat(a10, &pf, &n);
-    bitDepth = 16;
+    CGLError e = kCGLBadPixelFormat;
+    pf = NULL;
+    if (!soft) {
+        e = CGLChoosePixelFormat(a10, &pf, &n);
+        bitDepth = 16;
+        if (e != kCGLNoError || !pf) {
+            pf = NULL;
+            e = CGLChoosePixelFormat(a8, &pf, &n);
+            bitDepth = 8;
+        }
+    }
+    BOOL software = NO;
     if (e != kCGLNoError || !pf) {
-        e = CGLChoosePixelFormat(a8, &pf, &n);
+        CGLError hw = e;
+        pf = NULL;
+        e = CGLChoosePixelFormat(aSoft, &pf, &n);
         bitDepth = 8;
+        software = YES;
+        // 软件的也要不到：报硬件那次的错（-11002 这类，查起来是同一个原因）
+        if (e != kCGLNoError || !pf) e = soft ? e : hw;
     }
     if (e != kCGLNoError || !pf) {
         if (err) *err = -1000 - (int)e;
@@ -169,7 +193,7 @@ static CVReturn cap_on_display_link(CVDisplayLinkRef l, const CVTimeStamp *now, 
         CVDisplayLinkSetOutputCallback(link, cap_on_display_link, (__bridge void *)self);
         CVDisplayLinkStart(link);
     }
-    if (err) *err = 0;
+    if (err) *err = software ? 1 : 0;
     return self;
 }
 
@@ -365,14 +389,14 @@ static NSRect cap_rect_in_parent(NSView *parent, WKWebView *web, double x, doubl
 
 /// 在主线程调用。把画面视图放进 webview 的父视图里、webview 的下面，先藏着（网页报了位置才显示）。
 /// 成功返回视图指针（调用方拿着，最后交给 cap_player_detach），失败返回 NULL、err 里是错误码（负的小数字是 mpv 的错误码）
-void *cap_player_attach(void *wk, void *mpv, const CapRenderFns *fns, CapVisibleFn onVisible, void *ud, int *err) {
+void *cap_player_attach(void *wk, void *mpv, const CapRenderFns *fns, CapVisibleFn onVisible, void *ud, int soft, int *err) {
     WKWebView *web = (__bridge WKWebView *)wk;
     NSView *parent = web.superview;
     if (!parent) {
         if (err) *err = -1;
         return NULL;
     }
-    CapGLLayer *layer = [[CapGLLayer alloc] initWithMpv:mpv fns:fns error:err];
+    CapGLLayer *layer = [[CapGLLayer alloc] initWithMpv:mpv fns:fns soft:soft error:err];
     if (!layer) return NULL;
     CapVideoView *v = [[CapVideoView alloc] initWithFrame:NSMakeRect(0, 0, 16, 9)];
     v.gl = layer;

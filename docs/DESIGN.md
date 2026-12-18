@@ -1572,6 +1572,10 @@ assets/               字体（Geist）、上手引导的剧照、站点图标
   body 和窗口骨架的底色就是窗口本身的背景色（`backgroundColor` = `--side`，这两个值要一起改），画面挂着时不画。鼠标全归网页（原生视图的 `hitTest:` 返回 nil）。
   磨砂（`backdrop-filter`）糊得到底下的原生画面，所以控制条、菜单压在画面上就是平常的轻玻璃。
 - 图层设 sRGB（不设的话半浮点缓冲里的值被当成线性的，画面发灰，S1 实测平均偏 37 个色阶）；10bit 的片子用半浮点的颜色缓冲。
+- 没有硬件加速的 OpenGL 渲染器时（虚拟机里，2026-12-18 Devin 的 macOS 虚拟机：两种像素格式都报 `kCGLBadPixelFormat`，播放器报「原生画面层没接上（错误码 -11002）」，什么都放不了）
+  退到系统的软件渲染器（`kCGLRendererGenericFloatID`，Apple Software Renderer，GL 4.1），8 位颜色缓冲，日志记一句。慢、费 CPU，但放得出来；真的 Mac 上前两次就要到了，走不到这一步。
+  本机验证：`work/release-1.0/softgl/` 的小程序让随包 libmpv 在软件渲染器上画（30 帧都有内容，硬解照常是 videotoolbox）；调试版的测试开关 `CAPTAE_TEST_PLAYER_SOFTGL` 直接走这一路，
+  藏着窗口的测试版放一段视频：接上、在走、在画，深度 8。
 - 网页量到的位置要加上标题栏那一段再给原生视图：用「webview 视图高度 − 页面的 `innerHeight`」（主窗口是 Overlay 标题栏，这一段是 0；不用 `safeAreaInsets`，它在两种标题栏下都是 32）。
 
 **位置同步**（`hole.ts` → `player_rect`，同步命令，直接在主线程上改视图的位置）：页面每一帧量一次画面那一块，变了才发。
