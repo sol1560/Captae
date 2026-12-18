@@ -456,6 +456,8 @@ let unbind: (() => void) | null = null;
 let stall = 0;
 /** 点了以后多久还没读出画面就算放不了（同 Detail.tsx 的 STALL_MS：有的格式不报错、只是一直停着） */
 const STALL_MS = 6000;
+/** 桌面端的 <video>：在播、时间却这么久一动不动，算放不了（见 bindMedia 里的 watch） */
+const STUCK_MS = 8000;
 /** iPhone、iPad 上的浏览器（不管哪一家，内核都是系统的 WebKit）：用户点播放之前不取媒体数据，只读到时长和大小（loadedmetadata），
  *  preload="auto" 也一样，所以等不到 loadeddata。这两种设备上读到时长就算准备好了，点了播放以后还读不出数据才算放不了。
  *  只认这两种设备、不放宽到所有浏览器：桌面上「放不了的文件」有一种正是读得到时长、读不出画面的（一直停着），放宽了它就会被当成放得了。
@@ -570,7 +572,26 @@ export function bindMedia(el: HTMLMediaElement | null) {
       set({ status: "cant", info: live.info ? { ...live.info, status: "cant" } : null });
     }),
   ];
+  // 桌面端（本机文件）：在播、时间却 STUCK_MS 一动不动，算放不了：浏览器内核解不了的时候常常不报错，只是卡住
+  // （2026-12-18 Devin 的 Ubuntu：缺 GStreamer 的组件时 H.264 的 MP4 停在第一帧、带条纹，MJPEG 的 MOV 停在 0.17 秒，原来一直不说）。
+  // 网页版不判断（网络慢时等数据是正常的）；在拖进度、暂停、播完、窗口看不见的时候不算
+  let lastT = -1;
+  let lastMove = performance.now();
+  const moved = () => {
+    lastT = el.currentTime;
+    lastMove = performance.now();
+  };
+  const watch =
+    http || LAZY_MEDIA
+      ? 0
+      : window.setInterval(() => {
+          if (!mine() || live.status !== "ready" || !live.playing || live.seeking || el.paused || el.ended || document.visibilityState !== "visible" || el.currentTime !== lastT) return moved();
+          if (performance.now() - lastMove < STUCK_MS) return;
+          el.pause();
+          set({ status: "cant", playing: false, info: live.info ? { ...live.info, status: "cant" } : null });
+        }, 1000);
   unbind = () => {
+    window.clearInterval(watch);
     offs.forEach((f) => f());
     el.pause();
   };
