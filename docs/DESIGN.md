@@ -930,7 +930,11 @@ AI 助手 `download` 的 `start` / `end` / `precise`（秒或「1:23」，错的
   几乎都是静态链接进来的 ONNX Runtime（预编译库里连 CoreML 的部分也带着，没有用）。桌面端的程序多出来的也是这么多。
   Linux、Windows 带的动态库：x86_64 的 `libonnxruntime.so.1.32.0` 34.8 MB（gzip 以后 13.1 MB，deb 大这么多；zstd 以后 10.4 MB，AppImage 大这么多），
   `onnxruntime.dll` 22.7 MB（xz 以后 5.4 MB，NSIS 安装程序大约大这么多，没实际打过）；arm64 的 27.2 MB（实际打出来的 deb 259.4 MB、AppImage 320.2 MB）。
-- **没做的**：批量截帧（一次 ffmpeg 截多帧，建索引能快几倍）；按相似度留帧；CoreML / 显卡加速；中英以外语言的平均向量；手机上显示小图的接口；Windows 上缺 VC++ 运行库时的提示；
+- **运行库加载不了**（2026-12-18，Devin 的 Windows Server 2022 实测）：`onnxruntime.dll` 依赖微软 VC++ 运行库，安装程序不带。缺它时加载只报「LoadLibraryExW failed」，
+  原来「运行库在不在」用的是「加载成功没有」，一失败设置里整个「搜索」组就藏了，素材库搜画面也什么都不说。现在（`model::runtime_available`）只看库文件在不在；
+  加载失败算「在、但用不了」，状态的 `unusable` 写原因：系统目录里缺 `vcruntime140.dll`、`vcruntime140_1.dll`、`msvcp140.dll` 之一时说去装运行库、装好重开（带下载地址，同语音识别），
+  不缺时带加载的原文（`model::load_failure`）；这种原因原样显示，不套「模型自检没做成」。运行库一个进程只加载一次，所以要重开。
+- **没做的**：批量截帧（一次 ffmpeg 截多帧，建索引能快几倍）；按相似度留帧；CoreML / 显卡加速；中英以外语言的平均向量；手机上显示小图的接口；
   Linux x86_64、Windows 真机上 fp16 的验证（带 `CAPTAE_TEST_VISION_REQUIRE=1` 执行 `vision::` 的测试、内存和速度）；x86_64 的 Mac 上 int8 对不对；
   macOS 上 int8 没过自检时自动改下 fp16；Linux、Windows 上的下载量比 macOS 大一倍（785 MB 对 412 MB），想小只能等哪天 int8 在这些平台上算得对。
 

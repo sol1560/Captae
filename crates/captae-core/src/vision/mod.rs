@@ -237,6 +237,8 @@ struct Checked {
     record: Option<selfcheck::Record>,
     /// 没做成的原因（模型加载不了）。不记到文件里，下次启动再试
     error: Option<String>,
+    /// 没做成是运行库加载不了（Windows 缺 VC++ 运行库这类）：原因原样显示，不说成「模型自检没做成」
+    runtime: bool,
 }
 
 impl std::fmt::Debug for State {
@@ -435,7 +437,7 @@ fn unusable(core: &Core) -> Option<String> {
     let rec = {
         let g = core.vision.check.lock().unwrap();
         if let Some(e) = &g.error {
-            return Some(tr!("模型自检没做成：{why}", why = e));
+            return Some(if g.runtime { e.clone() } else { tr!("模型自检没做成：{why}", why = e) });
         }
         g.record.clone()
     };
@@ -513,7 +515,11 @@ pub async fn ensure_checked(core: &Core) -> bool {
             }
             Err(e) => {
                 tracing::warn!("搜画面：模型自检没做成：{e:#}");
-                core.vision.check.lock().unwrap().error = Some(e.to_string());
+                // 运行库加载不了时那句话已经说清楚了（缺 VC++ 运行库就说去装，model::load_failure），原样给状态
+                let rt = model::runtime_error();
+                let mut g = core.vision.check.lock().unwrap();
+                g.runtime = rt.is_some();
+                g.error = Some(rt.unwrap_or_else(|| e.to_string()));
                 false
             }
         };

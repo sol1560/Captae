@@ -522,5 +522,7 @@
   "网站上的这条字幕和原文的时间对不上": "This subtitle track on the site doesn't line up with the original",
   "网站上的译文没下成，改用 AI 模型翻译": "Couldn't download the site's translation, translating with the AI model instead",
   "没能下载网站上的译文（YouTube 自动翻译常常要过几分钟才能再下），可以过一会儿再试，或者在设置里填 AI 模型来翻译": "Couldn't download the site's translation (YouTube auto-translations often can't be downloaded again for a few minutes). Try again later, or set up an AI model in Settings to translate",
-  "这台电脑上的 Python {version} 太旧了，语音识别要 Python 3.9 或更新的版本。请装 Python 3.12（python.org），装好后再试": "Python {version} on this computer is too old. Speech recognition needs Python 3.9 or later. Install Python 3.12 (python.org) and try again"
+  "这台电脑上的 Python {version} 太旧了，语音识别要 Python 3.9 或更新的版本。请装 Python 3.12（python.org），装好后再试": "Python {version} on this computer is too old. Speech recognition needs Python 3.9 or later. Install Python 3.12 (python.org) and try again",
+  "这台电脑缺少微软的 Visual C++ 运行库。装上以后重新打开 Captae 再试：{url}": "This computer is missing Microsoft's Visual C++ runtime. Install it, then reopen Captae and try again: {url}",
+  "ONNX Runtime 的库加载不了：{error}": "The ONNX Runtime library couldn't be loaded: {error}"
 }

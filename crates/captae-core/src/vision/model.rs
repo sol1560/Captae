@@ -61,19 +61,48 @@ fn build_env(_lib_dirs: &[PathBuf]) -> Result<ort::environment::Environment> {
 fn build_env(lib_dirs: &[PathBuf]) -> Result<ort::environment::Environment> {
     let lib = super::runtime::find(lib_dirs).ok_or_else(|| anyhow!(crate::tr!("没有找到 ONNX Runtime 的库，搜画面用不了。重新安装 Captae 可以修好")))?;
     tracing::info!("ONNX Runtime：{}", lib.display());
-    let b = ort::init_from(&lib).map_err(|e| anyhow!("{}：{e}", lib.display()))?;
+    let b = ort::init_from(&lib).map_err(|e| {
+        let raw = format!("{}：{e}", lib.display());
+        tracing::warn!("ONNX Runtime 加载不了：{raw}");
+        anyhow!(load_failure(&raw, cfg!(windows) && vc_runtime_missing()))
+    })?;
     Ok(b.with_name("captae").with_telemetry(false).build()?)
 }
 
-/// 这台电脑上能不能算向量：macOS 一直能；别的系统要找得到运行库
+/// 运行库加载不了时给人看的话。Windows 上 onnxruntime.dll 依赖微软的 VC++ 运行库，Windows Server、精简过的系统上常常没有，
+/// 加载时只报一句「LoadLibraryExW failed」（2026-12-18 Devin 的 Windows Server 2022 实测）：缺这几个 DLL 时直接说去装运行库、装好重开
+/// （运行库在这个进程里只加载一次，装好以后要重新打开 Captae）。语音识别那边同样的情况见 `whisper_setup::whisper_failure`
+pub(crate) fn load_failure(raw: &str, vc_missing: bool) -> String {
+    if vc_missing {
+        return crate::tr!("这台电脑缺少微软的 Visual C++ 运行库。装上以后重新打开 Captae 再试：{url}", url = crate::whisper_setup::VC_REDIST_URL);
+    }
+    crate::tr!("ONNX Runtime 的库加载不了：{error}", error = raw)
+}
+
+/// Windows：微软 VC++ 运行库（x64）那几个 DLL 在不在系统目录里
+#[cfg(not(target_os = "macos"))]
+fn vc_runtime_missing() -> bool {
+    let sys = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows")).join("System32");
+    ["vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"].iter().any(|n| !sys.join(n).is_file())
+}
+
+/// 运行库加载失败的原因（[`load_failure`] 给的那句）；没加载过、加载成功了是 None。
+/// 自检「没做成」时据此分清是运行库的事还是模型的事（运行库的事原样显示，不套「模型自检没做成」）
+pub fn runtime_error() -> Option<String> {
+    ENV.get().and_then(|r| r.as_ref().err().cloned())
+}
+
+/// 这台电脑上有没有算向量的运行库：macOS 一直有；别的系统看库文件在不在。
+/// 文件在、加载失败（Windows 缺 VC++ 运行库）也算有：设置和素材库照样出「搜画面」，写明为什么用不了（[`super::ModelStatus::unusable`]）。
+/// 原来加载失败就算没有，整组藏起来，用的人看不到任何说明（2026-12-18 Devin 的 Windows 实测）
 pub fn runtime_available(lib_dirs: &[PathBuf]) -> bool {
     if cfg!(target_os = "macos") {
         return true;
     }
     #[cfg(not(target_os = "macos"))]
     {
-        if let Some(r) = ENV.get() {
-            return r.is_ok();
+        if matches!(ENV.get(), Some(Ok(_))) {
+            return true;
         }
         super::runtime::find(lib_dirs).is_some()
     }
@@ -364,6 +393,15 @@ mod tests {
 
     fn cos(a: &[f32], b: &[f32]) -> f32 {
         quant::dot_f32(a, b)
+    }
+
+    /// 运行库加载不了：缺 VC++ 运行库时说去装、带下载地址（不带看不懂的 LoadLibraryExW）；不缺时带上原文（2026-12-18 Devin 的 Windows 实测）
+    #[test]
+    fn runtime_load_failure_text() {
+        let raw = r"C:\Captae\lib\onnxruntime.dll：failed to load from `C:\Captae\lib\onnxruntime.dll`: LoadLibraryExW failed";
+        let vc = load_failure(raw, true);
+        assert!(vc.contains(crate::whisper_setup::VC_REDIST_URL) && !vc.contains("LoadLibraryExW"), "{vc}");
+        assert!(load_failure(raw, false).contains("LoadLibraryExW"));
     }
 
     /// 分词对着 S2 存下的 Python 输出核对：9 句（中文、英文、带大写、超长、带 emoji 和全角空格）逐个相同。
