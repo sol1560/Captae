@@ -319,43 +319,65 @@ export async function tagMany(L: Asset[], tag: string): Promise<boolean> {
   return !bad;
 }
 
-/* ---------------- 移除、移到废纸篓：先藏起来，提示条上能撤销，6 秒后才真的做 ---------------- */
-/* 后端没有「从废纸篓放回」的命令，所以撤销靠「晚一点再删」：提示条消失之前都能撤销；
- * 窗口在这期间关了，文件和记录都还在（宁可没删，也不误删） */
+/* ---------------- 移除、移到废纸篓：先藏起来，提示条上能撤销，提示条走了才真的做 ---------------- */
+/* 后端没有「从废纸篓放回」的命令，所以撤销靠「晚一点再删」：提示条还在、「撤销」还点得到，就一定撤得了。
+ * 真删的时刻跟着提示条走（它自己到时间消失、或者被关掉时），不另外计时：鼠标停在提示条上时 Sonner 不让它走，
+ * 原来另有一个 6 秒的计时器照样删，过了 6 秒还点得到「撤销」、点了什么都不发生（2026-12-18 Devin macOS 实测多选删除，
+ * 演示构建里单条删除同样复现，work/release-1.0/undo/undo_late.py）。
+ * 关窗口时还在等的马上做掉（来得及的话，见最下面的 pagehide） */
 
 const UNDO_MS = 6000;
-/** 还在等着真删的：单条按素材编号，多选的一批按「batch:第几批」 */
-const waiting = new Map<number | string, { timer: number; doIt: () => Promise<unknown> }>();
+/** 还在等着真删的：单条按素材编号，多选的一批按「batch:第几批」。值是「现在就做」 */
+const waiting = new Map<number | string, () => void>();
 
-function later(a: Asset, title: string, doIt: () => Promise<unknown>, failTitle: string, onUndo?: () => void) {
-  setHidden(a.id, true);
+/** 先藏起来、出提示条：「撤销」把它们放回来；提示条走了（到时间、被关掉）才调 doIt。doIt、撤销只会有一个发生，各一次 */
+function deferUndoable(key: number | string, ids: number[], title: string, description: string, doIt: () => void, onUndo?: () => void) {
+  let settled = false;
+  const go = () => {
+    if (settled) return;
+    settled = true;
+    waiting.delete(key);
+    doIt();
+  };
+  setHiddenMany(ids, true);
   toast(title, {
-    description: a.title,
+    description,
     duration: UNDO_MS,
+    onAutoClose: go,
+    onDismiss: go,
     action: {
       label: t("撤销"),
       onClick: () => {
-        const w = waiting.get(a.id);
-        if (w) clearTimeout(w.timer);
-        waiting.delete(a.id);
-        setHidden(a.id, false);
+        if (settled) return;
+        settled = true;
+        waiting.delete(key);
+        setHiddenMany(ids, false);
         onUndo?.();
       },
     },
   });
-  const timer = window.setTimeout(() => {
-    waiting.delete(a.id);
-    doIt()
-      .catch((e) => {
-        setHidden(a.id, false);
-        notify(failTitle, errText(e));
-      })
-      .finally(() => {
-        // 后端会发 library 事件，列表刷新后这一条自己就没了；这里只是不再藏着
-        window.setTimeout(() => setHidden(a.id, false), 1500);
-      });
-  }, UNDO_MS);
-  waiting.set(a.id, { timer, doIt });
+  waiting.set(key, go);
+}
+
+function later(a: Asset, title: string, doIt: () => Promise<unknown>, failTitle: string, onUndo?: () => void) {
+  deferUndoable(
+    a.id,
+    [a.id],
+    title,
+    a.title,
+    () => {
+      doIt()
+        .catch((e) => {
+          setHidden(a.id, false);
+          notify(failTitle, errText(e));
+        })
+        .finally(() => {
+          // 后端会发 library 事件，列表刷新后这一条自己就没了；这里只是不再藏着
+          window.setTimeout(() => setHidden(a.id, false), 1500);
+        });
+    },
+    onUndo,
+  );
 }
 
 /** 移到废纸篓（确认之后调） */
@@ -396,26 +418,9 @@ export function trashMany(L: Asset[], onUndo?: () => void) {
   // 只有一项：和单条完全一样（提示条上写它的标题）
   if (L.length === 1) return trash(L[0], onUndo);
   const ids = L.map((a) => a.id);
-  const key = `batch:${++batchSeq}`;
   const trashName = t(TRASH);
-  setHiddenMany(ids, true);
-  toast(WEB ? t("已删除") : t("已移到{trash}", { trash: trashName }), {
-    description: t("{n}项素材", { n: ids.length }),
-    duration: UNDO_MS,
-    action: {
-      label: t("撤销"),
-      onClick: () => {
-        const w = waiting.get(key);
-        if (w) clearTimeout(w.timer);
-        waiting.delete(key);
-        setHiddenMany(ids, false);
-        onUndo?.();
-      },
-    },
-  });
   const doIt = () => (WEB ? deleteEach(ids) : invoke<ManyResult>("library_trash_many", { ids }));
-  const timer = window.setTimeout(() => {
-    waiting.delete(key);
+  const run = () => {
     doIt()
       .then(
         (r) => {
@@ -437,8 +442,8 @@ export function trashMany(L: Asset[], onUndo?: () => void) {
         // 后端会发 library 事件，列表刷新后移成的自己就没了；这里只是不再藏着
         window.setTimeout(() => setHiddenMany(ids, false), 1500);
       });
-  }, UNDO_MS);
-  waiting.set(key, { timer, doIt });
+  };
+  deferUndoable(`batch:${++batchSeq}`, ids, WEB ? t("已删除") : t("已移到{trash}", { trash: trashName }), t("{n}项素材", { n: ids.length }), run, onUndo);
 }
 
 /** 只从素材库里去掉记录，文件留在原处（文件已经不在了时也用它） */
@@ -448,10 +453,7 @@ export function removeFromLibrary(a: Asset, onUndo?: () => void) {
 
 /** 关窗口前：还在等的移除马上做掉（来得及的话） */
 addEventListener("pagehide", () => {
-  for (const w of waiting.values()) {
-    clearTimeout(w.timer);
-    w.doIt().catch(() => undefined);
-  }
+  for (const go of [...waiting.values()]) go();
   waiting.clear();
 });
 

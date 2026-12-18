@@ -102,6 +102,12 @@ export function Library() {
   const [trashing, setTrashing] = useState<Asset | null>(null);
   /** 多选以后一起移到废纸篓：确认弹窗里的这一批（issue #21） */
   const [trashingMany, setTrashingMany] = useState<Asset[] | null>(null);
+  /** 打开多选「移到废纸篓」的确认。文件可能在 Captae 外面被删了、网格里那份还没刷新：先按编号重读一遍（本机调用，几百条也很快），
+   *  确认框里「其中 N 项的文件已经不在了」才算得对（2026-12-18 Devin macOS 实测：终端里删掉的那条，这一句没出来）。重读不到的照原来的 */
+  const askTrashMany = useCallback((L: Asset[]) => {
+    if (!L.length) return;
+    void Promise.all(L.map((a) => fetchAsset(a.id).then((x) => x ?? a))).then(setTrashingMany);
+  }, []);
   /** 「用 AI 整理」/「管理分类」弹窗 */
   const [org, setOrg] = useState<OrganizeMode | null>(null);
   const lastOrg = useRef<OrganizeMode>("organize");
@@ -368,7 +374,7 @@ export function Library() {
         // macOS ⌘⌫；Windows、Linux 照文件管理器的习惯，单按 Delete 也是移到回收站（都先弹确认）
         e.preventDefault();
         // 多选着、选了东西：选中的一起（不只是焦点所在的这一张；访达也是这样）
-        if (L.selecting && L.pickedAssets.length) setTrashingMany(L.pickedAssets);
+        if (L.selecting && L.pickedAssets.length) askTrashMany(L.pickedAssets);
         else if (a.exists) setTrashing(a);
         else askRemove(a);
       }
@@ -393,7 +399,7 @@ export function Library() {
       } else if (isTrashKey(e) && !typing && !inLayer && !e.defaultPrevented && live.current.pickedAssets.length) {
         // 多选时焦点不在网格里（刚点了工具条上的按钮、点了空白处）：选中的一起移到废纸篓。网格里按的在 onTileKey 里已经处理过（defaultPrevented）
         e.preventDefault();
-        setTrashingMany(live.current.pickedAssets);
+        askTrashMany(live.current.pickedAssets);
       } else if (e.key === "Escape" && !typing && !inLayer && !e.defaultPrevented) {
         if (live.current.picked.length || selectMode) clearPicks();
         else if (!live.current.wide) setSheet(false);
@@ -840,7 +846,7 @@ export function Library() {
           )}
         </div>
         <div className="lib-batch-wrap">
-          <AnimatePresence>{selecting && <BatchBar key="batch" picked={pickedAssets} tags={lib.tags} onClear={clearPicks} onDone={clearPicks} onTrash={() => setTrashingMany(pickedAssets)} />}</AnimatePresence>
+          <AnimatePresence>{selecting && <BatchBar key="batch" picked={pickedAssets} tags={lib.tags} onClear={clearPicks} onDone={clearPicks} onTrash={() => askTrashMany(pickedAssets)} />}</AnimatePresence>
         </div>
       </div>
 
