@@ -114,6 +114,8 @@ pub fn download_args(req: &AddRequest, out_dir: &Path, tmp: &Path, ffmpeg: Optio
         "--print".into(),
         format!("after_move:{TAG}N|%(format_note)s"),
         "--print".into(),
+        format!("after_move:{TAG}I|%(id)s"),
+        "--print".into(),
         format!("after_move:{TAG}F|%(filepath)s"),
         "-P".into(),
         out_dir.display().to_string(),
@@ -206,6 +208,35 @@ pub fn download_args(req: &AddRequest, out_dir: &Path, tmp: &Path, ffmpeg: Optio
         a.extend(raw.iter().cloned());
     }
     a
+}
+
+/// 下完会是什么扩展名（小写）；说不准的（只要声音又要保持原格式：抽出来是 opus 还是 m4a 要看下的是哪一路）回 None
+pub fn final_ext(req: &AddRequest, info: Option<&MediaInfo>) -> Option<String> {
+    let own = || info.and_then(|m| m.ext.as_deref()).map(str::to_ascii_lowercase);
+    let fmt = req.format.as_deref().unwrap_or("MP4").to_ascii_uppercase();
+    if Shape::of(info).image {
+        return own();
+    }
+    match (req.audio_only, fmt.as_str()) {
+        (true, "MP3" | "FLAC" | "WAV" | "M4A") => Some(fmt.to_ascii_lowercase()),
+        (true, "AAC") => Some("m4a".into()),
+        (true, _) => None,
+        (false, "MP4" | "WEBM" | "MKV") => Some(fmt.to_ascii_lowercase()),
+        (false, _) => own(),
+    }
+}
+
+/// 文件名的主干是不是按这个标题起的：标题本身、「标题 [编号]」、再加「 (2)」。yt-dlp 会把文件名里不能用的字符换成全角的、
+/// 按字节截短，所以只比字母和数字，标题很长时比前面那一段
+pub fn named_after(stem: &str, title: &str) -> bool {
+    static TAIL: once_cell::sync::Lazy<regex::Regex> = once_cell::sync::Lazy::new(|| regex::Regex::new(r"^(.+?)(?: \[[^\[\]]+\])?(?: \(\d+\))?$").unwrap());
+    let norm = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+    let t = norm(title);
+    let same = |s: &str| {
+        let n = norm(s);
+        n == t || (n.is_empty() && t.is_empty()) || (s.len() >= 120 && !n.is_empty() && t.starts_with(&n))
+    };
+    same(stem) || TAIL.captures(stem).is_some_and(|c| same(&c[1]))
 }
 
 /// 输出文件名。只下一段时在标题后面加上这一段的时间，和素材库剪辑的片段一样（「标题 1.23-4.56.mp4」）。
@@ -1069,6 +1100,8 @@ pub enum Line {
     File(PathBuf),
     /// 实际选中的格式说明（抖音 / TikTok 带水印的会标 watermarked）
     Note(String),
+    /// 视频在网站上的编号（保存位置里有同名的文件时加在文件名后面）
+    Id(String),
     Other(String),
 }
 
@@ -1079,6 +1112,9 @@ pub fn parse_line(l: &str) -> Line {
         }
         if let Some(p) = rest.strip_prefix("N|") {
             return Line::Note(p.trim().to_string());
+        }
+        if let Some(p) = rest.strip_prefix("I|") {
+            return Line::Id(p.trim().to_string());
         }
         if let Some(p) = rest.strip_prefix("P|") {
             let f: Vec<&str> = p.split('|').collect();
@@ -1096,32 +1132,109 @@ pub fn parse_line(l: &str) -> Line {
     Line::Other(l.to_string())
 }
 
-pub async fn download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &Path, no_watermark: bool) -> Result<Output> {
-    download_as(ctx, url, info_json, out_dir, no_watermark, false).await
+/// yt-dlp 把成品放在哪：任务自己的中间目录里的这个文件夹，做好了再由 Captae 挪进保存位置（[`place`]）。
+/// 不让它直接往保存位置写：它看到那里有同名的旧文件就不下了、拿旧文件当成品；要转格式时还会把旧文件删掉
+///（先存 M4A、再存 MP3，前面那个 M4A 就没了。2026-12-22 用真的 yt-dlp 试出来的；2026-12-08 安全扫描 F15 说的是同一类）
+fn done_dir(tmp: &Path) -> PathBuf {
+    tmp.join("done")
 }
 
-/// 同 [`download`]。`with_id`：文件名在标题后面带上视频编号（「标题 [编号].mp4」）。
-/// 平常的文件名只有标题：保存位置里已经有同名的文件时 yt-dlp 不下、直接给出它（[`Output::reused`]）。那个文件要是另一条视频的
-///（标题一样的两条：Instagram 的标题都是「Video by 某某」，同一个人的第二条就会碰上），调用方就带上编号再下一次
-pub async fn download_as(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &Path, no_watermark: bool, with_id: bool) -> Result<Output> {
+/// `dir` 下面的所有文件（相对路径）
+fn files_under(dir: &Path) -> Vec<PathBuf> {
+    let (mut out, mut stack) = (vec![], vec![dir.to_path_buf()]);
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                stack.push(p);
+            } else if let Ok(r) = p.strip_prefix(dir) {
+                out.push(r.to_path_buf());
+            }
+        }
+    }
+    out
+}
+
+/// 把 `done` 里做好的文件挪进保存位置，返回成品的新路径。名字只有标题，有人占着时在后面带上视频编号（「标题 [编号].mp4」：
+/// Instagram 的标题都是「Video by 某某」，同一个人的第二条就会碰上），还占着再加 (2)。绝不动原来就在那儿的文件。
+/// 高级参数让 yt-dlp 另外写的（字幕、封面图）也一起挪，名字的前半段跟着成品走。
+/// `file` 不在 `done` 里（高级参数自己指定了位置）：原样返回
+async fn place(done: &Path, out_dir: &Path, file: &Path, id: Option<&str>) -> Result<PathBuf> {
+    // 取名字和改名中间不让别的任务插进来（两条同名的几乎同时做好）
+    static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _one = ONE.lock().await;
+    let rel = file.strip_prefix(done).map(Path::to_path_buf).ok().or_else(|| {
+        let (f, d) = (std::fs::canonicalize(file).ok()?, std::fs::canonicalize(done).ok()?);
+        f.strip_prefix(d).map(Path::to_path_buf).ok()
+    });
+    let stem_of = |p: &Path| p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let mut all = files_under(done);
+    let mut main = None;
+    let (mut old_stem, mut new_stem) = (String::new(), String::new());
+    if let Some(rel) = &rel {
+        let want = out_dir.join(rel);
+        old_stem = stem_of(rel);
+        let ext = rel.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+        let id = id.map(str::trim).filter(|i| !i.is_empty() && *i != "NA").map(crate::util::safe_name);
+        let to = match id {
+            Some(id) if crate::util::taken(&want) => want.with_file_name(crate::util::fit_name(&old_stem, &format!(" [{id}]{ext}"))),
+            _ => want,
+        };
+        let to = crate::util::unique_path(to);
+        new_stem = stem_of(&to);
+        put(&done.join(rel), &to).await?;
+        all.retain(|p| p != rel);
+        main = Some(to);
+    }
+    for r in all {
+        let name = r.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let name = match name.strip_prefix(&old_stem) {
+            Some(tail) if !old_stem.is_empty() => format!("{new_stem}{tail}"),
+            _ => name,
+        };
+        put(&done.join(&r), &crate::util::unique_path(out_dir.join(&r).with_file_name(name))).await?;
+    }
+    Ok(main.unwrap_or_else(|| file.to_path_buf()))
+}
+
+/// 改名（同一个磁盘上，不抄内容）。Windows 上杀毒软件正在看刚写好的文件时改不了名，等一会儿再试
+async fn put(from: &Path, to: &Path) -> Result<()> {
+    if let Some(d) = to.parent() {
+        tokio::fs::create_dir_all(d).await?;
+    }
+    let mut tries = 0;
+    loop {
+        match tokio::fs::rename(from, to).await {
+            Ok(()) => return Ok(()),
+            Err(e) if tries >= 10 => return Err(anyhow::Error::from(e).context(format!("{} → {}", from.display(), to.display()))),
+            Err(_) => {
+                tries += 1;
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        }
+    }
+}
+
+pub async fn download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &Path, no_watermark: bool) -> Result<Output> {
     // 交给 yt-dlp 之前查一次内网地址（要拦时才查）。它自己跟的跳转、网页里写的地址由过滤代理查（net/gate.rs）
     crate::net::guard_url(&ctx.tools, url).await?;
     let snap = ctx.h.snapshot();
     let shape = Shape::of(snap.meta.as_ref());
     let tmp = temp_dir(out_dir, url, snap.req.playlist_item);
     let mp4 = !snap.req.audio_only && !shape.image && snap.req.format.as_deref().unwrap_or("MP4").eq_ignore_ascii_case("MP4");
-    let r = run_download(ctx, url, info_json, out_dir, &tmp, no_watermark, shape, true, with_id).await;
-    let out = match r {
+    let r = run_download(ctx, url, info_json, out_dir, &tmp, no_watermark, shape, true).await;
+    let (mut out, id) = match r {
         // 只有 MP4 装不下的格式（Theora 这类）：yt-dlp 转封装失败。按原格式下，再由 Captae 用 ffmpeg 转成 MP4（FIXES 第 16 项）。
         // 录直播不重下（直播回不去了），录到的部分在 run_download 里已经整理过
         Err(e) if mp4 && !snap.live && errors::failure_in(&e).is_some_and(|f| f.raw.to_ascii_lowercase().contains("conversion failed")) => {
             ctx.h.update(|j| j.warn(tr!("这个视频的格式装不进 MP4，先按原格式下完，再转成 MP4")));
-            let mut o = run_download(ctx, url, info_json, out_dir, &tmp, no_watermark, shape, false, with_id).await?;
+            let (mut o, id) = run_download(ctx, url, info_json, out_dir, &tmp, no_watermark, shape, false).await?;
             o.format_done = false;
-            o
+            (o, id)
         }
         r => r?,
     };
+    out.path = place(&done_dir(&tmp), out_dir, &out.path, id.as_deref()).await?;
     let _ = tokio::fs::remove_dir_all(&tmp).await;
     let _ = tokio::fs::remove_dir(out_dir.join(".captae-tmp")).await;
     Ok(out)
@@ -1149,8 +1262,9 @@ pub fn prepare_info(v: &mut Value) {
     }
 }
 
+/// 跑一次 yt-dlp。返回成品（还在 [`done_dir`] 里）和视频编号
 #[allow(clippy::too_many_arguments)]
-async fn run_download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &Path, tmp: &Path, no_watermark: bool, shape: Shape, remux: bool, with_id: bool) -> Result<Output> {
+async fn run_download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &Path, tmp: &Path, no_watermark: bool, shape: Shape, remux: bool) -> Result<(Output, Option<String>)> {
     let snap = ctx.h.snapshot();
     let live = snap.live;
     let mut req = snap.req;
@@ -1158,13 +1272,10 @@ async fn run_download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &
     // 录直播不交给 aria2c（它录不了直播；`m3u8:native` 也会被 yt-dlp 改交给 ffmpeg，这里干脆不加）
     let aria = if ctx.settings.ytdlp_use_aria2 && !live { ctx.tools.path(Tool::Aria2).ok() } else { None };
     req.threads = req.threads.or(Some(ctx.settings.threads));
-    let mut args = download_args(&req, out_dir, tmp, ffmpeg.as_deref(), aria.as_deref().map(|p| (p, ctx.settings.threads)), no_watermark, shape, remux);
+    let mut args = download_args(&req, &done_dir(tmp), tmp, ffmpeg.as_deref(), aria.as_deref().map(|p| (p, ctx.settings.threads)), no_watermark, shape, remux);
     // 只下一段、没写结束时间：文件名里的结束时间用读取信息时拿到的时长
     if let (Some(sec), Some(i)) = (req.section.filter(|s| s.end.is_none()), args.iter().position(|x| x == "-o")) {
         args[i + 1] = out_template(Some(&sec), snap.meta.as_ref().and_then(|m| m.duration));
-    }
-    if let (true, Some(i)) = (with_id, args.iter().position(|x| x == "-o")) {
-        args[i + 1] = args[i + 1].replacen("%(title).150B", "%(title).150B [%(id)s]", 1);
     }
     // 读取信息时 YouTube 换过客户端：信息过期重新解析时也用那一组
     args.extend(snap.probe_args.iter().cloned());
@@ -1203,8 +1314,9 @@ async fn run_download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &
     let mut meter = SpeedMeter::default();
     let mut last_emit = std::time::Instant::now() - std::time::Duration::from_secs(1);
     let mut file: Option<PathBuf> = None;
+    let mut id: Option<String> = None;
     let mut merging_logged = false;
-    // 一行进度都没有：yt-dlp 看到保存位置里已经有同名的成品，直接跳过（它这时什么都不打印，只给出路径），见下面 reused
+    // 一行进度都没有：yt-dlp 看到已经有同名的成品，直接跳过（它这时什么都不打印，只给出路径），见下面 reused
     let mut saw_progress = false;
     let started = std::time::SystemTime::now();
     let mut lines = BufReader::new(stdout).lines();
@@ -1264,6 +1376,7 @@ async fn run_download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &
                 }
             }
             Line::File(p) => file = Some(p),
+            Line::Id(i) => id = Some(i),
             Line::Note(n) => {
                 if no_watermark && n.to_ascii_lowercase().contains("watermark") {
                     ctx.h.update(|j| j.warn(tr!("这个视频没有无水印的版本，下载的是带水印的")));
@@ -1308,21 +1421,20 @@ async fn run_download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &
                 }
                 _ => p,
             };
-            return Ok(Output { path: p, format_done: true, reused: false });
+            return Ok((Output { path: p, format_done: true, reused: false }, id));
         }
         // 没收好尾（被直接结束、网络断了）：中间目录里写了一半的那个就是录到的部分
         let why = (!ok && stop_by.is_none()).then(|| errors::classify(&stderr, url));
-        return leftover(ctx, tmp, out_dir, why).await;
+        return leftover(ctx, tmp, out_dir, why).await.map(|o| (o, None));
     }
     if !ok {
         return Err(errors::classify(&stderr, url).into());
     }
     let path = file.ok_or_else(|| anyhow!(tr!("yt-dlp 没有返回文件路径")))?;
-    // 同一个链接下到同一个文件夹、成品已经在了：yt-dlp 不重下，直接给出那个文件（0.4.0 起就这样）。
-    // 用了 --no-mtime，这次写出来的文件修改时间一定在开始之后，所以早于开始的就是原来就在的。
-    // 是不是同一条视频这里看不出（文件名只有标题），交给调用方核对；是的话它调 [`note_reused`] 写一句
-    let reused = !saw_progress && std::fs::metadata(&path).and_then(|m| m.modified()).is_ok_and(|t| t < started);
-    Ok(Output { path, format_done: true, reused })
+    // 成品在这个任务自己的中间目录里，都是它写的。只有高级参数另外指定了位置时，才会碰上原来就在那儿的同名文件
+    //（yt-dlp 不重下，直接给出它）：用了 --no-mtime，这次写出来的修改时间一定在开始之后，早于开始的就是原来就在的，不能当自己的删
+    let reused = !path.starts_with(done_dir(tmp)) && !saw_progress && std::fs::metadata(&path).and_then(|m| m.modified()).is_ok_and(|t| t < started);
+    Ok((Output { path, format_done: true, reused }, id))
 }
 
 /// 任务记录里写一句「直接用了已有的文件」。原来什么都没写，零点几秒就「完成」，看着像出错（0.5.0 发版前 Devin Windows BL2）
@@ -1699,6 +1811,7 @@ mod tests {
         let tmp = temp_dir(Path::new("/o"), "https://archive.org/details/Popeye_forPresident", None);
         assert!(tmp.starts_with("/o/.captae-tmp/") && tmp != Path::new("/o/.captae-tmp"));
         assert_eq!(tmp, temp_dir(Path::new("/o"), "https://archive.org/details/Popeye_forPresident", None), "暂停后继续还是同一个目录");
+        assert!(done_dir(&tmp).starts_with(&tmp), "成品先放在中间目录里，取消时一起删");
         let a = download_args(&r, Path::new("/o"), &tmp, None, None, false, Shape::default(), true);
         let at = |k: &str| a.iter().position(|x| x == k).map(|i| a[i + 1].clone());
         // 先比清晰度（issue #26：4K 不能因为没有 H.264 退成 1080p），同一档里再按容器、编码排
@@ -1831,5 +1944,59 @@ mod tests {
         let a = download_args(&r, Path::new("/o"), Path::new("/o/.captae-tmp/x"), None, None, false, Shape::default(), true);
         assert!(a.windows(2).any(|w| w[0] == "--audio-format" && w[1] == "mp3"));
         assert!(a.contains(&"-x".to_string()));
+    }
+
+    /// 安全扫描 F15：成品从中间目录挪进保存位置，绝不动那里原来就有的文件；另外写的字幕、封面跟着改名
+    #[tokio::test]
+    async fn finished_files_never_replace_others() {
+        let d = tempfile::tempdir().unwrap();
+        let (out, done) = (d.path().join("out"), d.path().join("out/.captae-tmp/abc/done"));
+        let make = |names: &[&str]| {
+            for n in names {
+                let p = done.join(n);
+                std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+                std::fs::write(p, b"new").unwrap();
+            }
+        };
+        let read = |n: &str| std::fs::read_to_string(out.join(n)).unwrap_or_default();
+        // 没人占着：就叫标题
+        make(&["T.mp4", "T.zh.srt"]);
+        assert_eq!(place(&done, &out, &done.join("T.mp4"), Some("id1")).await.unwrap(), out.join("T.mp4"));
+        assert_eq!(read("T.zh.srt"), "new");
+        std::fs::write(out.join("T.mp4"), b"mine").unwrap();
+        std::fs::write(out.join("T.zh.srt"), b"mine").unwrap();
+        // 占着：带上编号；编号的也占着：再加 (2)。没有编号、编号里有不能用的字符也行
+        make(&["T.mp4", "T.zh.srt", "cover.jpg"]);
+        assert_eq!(place(&done, &out, &done.join("T.mp4"), Some("id1")).await.unwrap(), out.join("T [id1].mp4"));
+        assert_eq!((read("T [id1].zh.srt").as_str(), read("cover.jpg").as_str()), ("new", "new"));
+        for (id, want) in [(Some("id1"), "T [id1] (2).mp4"), (Some("NA"), "T (2).mp4"), (None, "T (3).mp4"), (Some("a/../b"), "T [a_.._b].mp4")] {
+            make(&["T.mp4"]);
+            assert_eq!(place(&done, &out, &done.join("T.mp4"), id).await.unwrap(), out.join(want));
+        }
+        assert_eq!((read("T.mp4").as_str(), read("T.zh.srt").as_str()), ("mine", "mine"), "原来的没动");
+        assert!(files_under(&done).is_empty());
+        // 高级参数自己指定了子文件夹：照样；指定了别的位置：不动
+        make(&["up/T.mp4"]);
+        assert_eq!(place(&done, &out, &done.join("up/T.mp4"), None).await.unwrap(), out.join("up/T.mp4"));
+        assert_eq!(place(&done, &out, Path::new("/elsewhere/T.mp4"), None).await.unwrap(), Path::new("/elsewhere/T.mp4"));
+    }
+
+    #[test]
+    fn reuse_goes_by_name_and_format() {
+        assert!(named_after("Video by someone", "Video by someone"));
+        assert!(named_after("Video by someone [abc_1]", "Video by someone") && named_after("Video by someone [abc] (2)", "Video by someone"));
+        // yt-dlp 换掉了不能用的字符
+        assert!(named_after("为什么？ ⧸ 答案：1080p", "为什么? / 答案: 1080p"));
+        assert!(named_after("MV [Official]", "MV [Official]") && !named_after("MV", "MV [Official]"));
+        assert!(!named_after("Video by someone 480p", "Video by someone") && !named_after("Other", "Video by someone"));
+        let long = "很长的标题".repeat(40);
+        assert!(named_after(&long[..150], &long));
+        let r = |fmt: Option<&str>, audio_only: bool| AddRequest { url: "https://a.example/v".into(), format: fmt.map(str::to_string), audio_only, ..Default::default() };
+        let m = MediaInfo { ext: Some("WEBM".into()), ..Default::default() };
+        assert_eq!(final_ext(&r(None, false), Some(&m)).as_deref(), Some("mp4"));
+        assert_eq!(final_ext(&r(Some("保持原格式"), false), Some(&m)).as_deref(), Some("webm"));
+        assert_eq!(final_ext(&r(Some("MP3"), true), Some(&m)).as_deref(), Some("mp3"));
+        assert_eq!(final_ext(&r(Some("AAC"), true), Some(&m)).as_deref(), Some("m4a"));
+        assert_eq!(final_ext(&r(Some("保持原格式"), true), Some(&m)), None);
     }
 }

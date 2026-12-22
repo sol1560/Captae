@@ -132,7 +132,7 @@ const CHANNELS_URL_FRESH_SECS: u64 = 1800;
 
 /// 视频号重新解析以后：和上次解析的是同一个文件（同一个视频、同一档）就留着上次没下完的，接着下；
 /// 不是（换了档位、上次的解析结果没了）就删掉上次下的（没下完的、下完还没解开的），清掉 path 换新名字。
-/// 素材库里的这条素材是不是这个任务要下的那条视频（yt-dlp 给出已有的同名文件时核对，见 pipeline）：
+/// 素材库里的这条素材是不是这个任务要下的那条视频（见 `same_download`）：
 /// 来源是同一个链接，而且时长对得上（多视频帖子里的几条是同一个链接，时长两边都知道时差在 1.5 秒以内才算）
 fn same_video(a: &crate::library::Asset, job: &Job) -> bool {
     let norm = |u: &str| detect::canonical(u).trim_end_matches('/').to_string();
@@ -1560,7 +1560,17 @@ impl Core {
                 return Err(crate::net::no_socks(&step, &job.url).into());
             }
         }
+        // 同一条视频以前下过、文件还在保存位置里：直接用它，不重新下
+        let have = if eng == Engine::YtDlp { self.same_download(&h.snapshot(), &out_dir) } else { None };
+        let ready = match &have {
+            Some(a) if a.path.is_file() => self.still_good(&h.snapshot(), &ctx.tools, &a.path).await,
+            _ => false,
+        };
         let out = match eng {
+            Engine::YtDlp if ready => {
+                ytdlp::note_reused(&h);
+                crate::engine::Output { path: have.map(|a| a.path).unwrap_or_default(), format_done: true, reused: true }
+            }
             Engine::YtDlp => {
                 let mut ij = info_json.exists().then_some(info_json.as_path()).filter(|p| {
                     // 信息里的直链一般几小时后过期，太旧就重新解析
@@ -1583,7 +1593,7 @@ impl Core {
                 }
                 let tmp = ytdlp::temp_dir(&out_dir, &job.url, req.playlist_item);
                 h.update(|j| j.tmp = Some(tmp));
-                let out = match ytdlp::download(&ctx, &job.url, ij, &out_dir, no_watermark).await {
+                let mut out = match ytdlp::download(&ctx, &job.url, ij, &out_dir, no_watermark).await {
                     // YouTube 下载时偶发 403：读取阶段有「换一组客户端」，下载阶段也来一次，还不行才说要验证（FIXES 第 17 项）
                     Err(e) if ytdlp::is_youtube(&job.url) && !h.snapshot().probe_args.iter().any(|a| a.contains("player_client")) && crate::errors::failure_in(&e).is_some_and(|f| f.code == crate::errors::ErrorCode::NeedVerify && f.raw.contains("403")) => {
                         h.update(|j| j.warn(tr!("YouTube 拒绝了下载（403），换一组客户端（{clients}）重新读取，再下一次", clients = ytdlp::YT_ALT_CLIENTS)));
@@ -1606,29 +1616,20 @@ impl Core {
                     }
                     r => r?,
                 };
-                // yt-dlp 没下、直接给出了保存位置里已有的同名文件：是这条视频以前下的那一份才用它。
-                // 素材库里记着它是另一条视频的（标题一样的两条视频，文件名只有标题）：带上视频编号再下一次，
-                // 不然入库是把原来那条素材的来源换成这条链接，内容还是原来那条视频（0.4.0 起就这样）
-                if out.reused && self.lib.by_path(&out.path).ok().flatten().is_some_and(|a| !same_video(&a, &h.snapshot())) {
-                    tracing::info!("任务 {id}：保存位置里同名的文件是另一条视频的，文件名带上编号重新下");
-                    let ij = info_json.exists().then_some(info_json.as_path());
-                    let again = ytdlp::download_as(&ctx, &job.url, ij, &out_dir, no_watermark, true).await?;
-                    if again.reused {
-                        ytdlp::note_reused(&h);
+                // 对象存储：同一条视频以前下的那一份在存储里、本地没有。新下的和它一样大就还用原来的名字（还是那条素材），不多出一条
+                if let Some(s) = have.as_ref().and_then(|a| Some((a.path.clone(), self.stored(&a.path)?.size))).filter(|(p, n)| !p.exists() && std::fs::metadata(&out.path).is_ok_and(|m| m.len() == *n)) {
+                    if tokio::fs::rename(&out.path, &s.0).await.is_ok() {
+                        out.path = s.0;
                     }
-                    again
-                } else {
-                    if out.reused {
-                        ytdlp::note_reused(&h);
-                    }
-                    out
                 }
+                out
             }
             Engine::Aria2 => {
                 let name = aria_name.ok_or_else(|| anyhow!(tr!("没有拿到文件名")))?;
                 // 这个任务开始前就记着这个文件（暂停过、重开 Captae 恢复的）：是它自己的半截，可以接着写
                 let own = job.path.as_deref() == Some(out_dir.join(&name).as_path());
-                h.update(|j| j.path = Some(out_dir.join(&name)));
+                // 写到哪个文件由 aria2::download 定好（同名的已经有了就换名字）再记到任务上：先记了，在那之前取消会把别人的同名文件删掉
+                //（2026-12-08 安全扫描 F25）
                 aria2::download(&ctx, &job.url, &out_dir, &name, own).await?
             }
             Engine::Hls => {
@@ -1681,8 +1682,8 @@ impl Core {
 
         // ---- 3.5 核对、4. 入库 ----
         // 对象存储：下载工具自己定的文件名可能落在别的素材还用着的名字上（storage/ 的 settle_name）
-        let path = self.settle_name(&path).await;
-        let (asset_id, media) = self.check_and_ingest(&h, &ctx.tools, &path).await?;
+        let path = if out.reused { path } else { self.settle_name(&path).await };
+        let (asset_id, media) = self.check_and_ingest(&h, &ctx.tools, &path, !out.reused).await?;
 
         // ---- 5. 预设里下载之后的步骤 ----
         if let Some(p) = preset {
@@ -1845,13 +1846,17 @@ impl Core {
             target
         } else {
             let fname = target.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(name);
+            let aria = ctx.tools.has(crate::tools::Tool::Aria2);
             h.update(|j| {
                 j.phase = Phase::Dl;
-                j.path = Some(target.clone());
+                // 交给 aria2::download 的，由它定好名字再记（F25，见上面 Engine::Aria2 那一段）
+                if !aria {
+                    j.path = Some(target.clone());
+                }
                 j.log(tr!("开始下载§任务记录"));
             });
             self.persist_queue();
-            let got = if ctx.tools.has(crate::tools::Tool::Aria2) { aria2::download(ctx, &v.url, &out_dir, &fname, snap.path.as_deref() == Some(target.as_path())).await } else { crate::engine::direct::run(ctx, &v.url, &target).await };
+            let got = if aria { aria2::download(ctx, &v.url, &out_dir, &fname, snap.path.as_deref() == Some(target.as_path())).await } else { crate::engine::direct::run(ctx, &v.url, &target).await };
             // 视频地址过期（CDN 回 400 / 401 / 403 / 404）：说清楚；存的解析结果标成旧的，点「重试」会重新解析
             got.map_err(|e| {
                 let f = crate::errors::from_anyhow(&e, &snap.url);
@@ -1878,7 +1883,7 @@ impl Core {
             }
         }
         let _ = tokio::fs::remove_file(info_json).await;
-        let (asset_id, media) = self.check_and_ingest(h, &ctx.tools, &path).await?;
+        let (asset_id, media) = self.check_and_ingest(h, &ctx.tools, &path, true).await?;
         self.stash_for_job(h, asset_id).await;
         self.finish_done(h, &path, asset_id, media.as_ref());
         Ok(())
@@ -1992,27 +1997,61 @@ impl Core {
         }
     }
 
+    /// 保存位置里已经有这个任务要下的那条视频（素材库里记着：同一个链接、时长对得上、格式一样、还叫原来的名字）：以前下好的那条素材。
+    /// 只认素材库里有记录的：光是文件名一样的可能是另一条视频，也可能是用户自己的文件。
+    /// 对象存储下文件可能不在本地。只下一段的、录直播、自己加了参数的不认，照常下
+    fn same_download(&self, job: &Job, out_dir: &Path) -> Option<crate::library::Asset> {
+        let req = &job.req;
+        if job.live || req.record_live || req.section.is_some() || req.raw_args.as_ref().is_some_and(|a| !a.is_empty()) {
+            return None;
+        }
+        let meta = job.meta.as_ref()?;
+        let title = meta.title.as_deref()?;
+        let ext = ytdlp::final_ext(req, Some(meta))?;
+        self.lib
+            .files_in(out_dir)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(_, p)| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(&ext)) && p.file_stem().is_some_and(|s| ytdlp::named_after(&s.to_string_lossy(), title)))
+            .filter_map(|(id, _)| self.lib.get(id).ok().flatten())
+            .find(|a| a.parent_id.is_none() && !a.live && !a.clip && same_video(a, job))
+    }
+
+    /// 以前下好的文件还能用：读得出来、不是只有试看的一小段（ffprobe 不在、启动不了时没法核对，当成能用）
+    async fn still_good(&self, job: &Job, tools: &Toolbox, path: &Path) -> bool {
+        match crate::ffmpeg::probe(tools, path).await {
+            Ok(p) => usable(&p) && preview_after(job, &p).is_none(),
+            Err(e) => crate::errors::from_anyhow(&e, &job.url).code == crate::errors::ErrorCode::Tool,
+        }
+    }
+
     /// 下载完（或者录完）的文件：核对下到的是不是媒体、是不是只有试看片段（FIXES 第 7、8、9 项），再入库，
-    /// 任务上记下文件、素材编号和封面。返回素材编号和 ffprobe 读到的信息
-    async fn check_and_ingest(&self, h: &JobHandle, tools: &Toolbox, path: &Path) -> Result<(i64, Option<crate::ffmpeg::Probe>)> {
+    /// 任务上记下文件、素材编号和封面。返回素材编号和 ffprobe 读到的信息。
+    /// `mine`：文件是这个任务写的。核对没过时只删自己写的（2026-12-08 安全扫描 F15：保存位置里原来就有的同名文件，网页说个假时长就能让它被删掉）
+    async fn check_and_ingest(&self, h: &JobHandle, tools: &Toolbox, path: &Path, mine: bool) -> Result<(i64, Option<crate::ffmpeg::Probe>)> {
         // 以前只看下载工具的退出码：网页、HTML 当成 .mp4 进了素材库，会员节目只下到 5 分钟试看也当成完整的
         let snap = h.snapshot();
+        let drop_it = || async {
+            if mine {
+                let _ = tokio::fs::remove_file(path).await;
+            }
+        };
         let media = match crate::ffmpeg::probe(tools, path).await {
             Ok(p) => Some(p),
             // ffprobe 本身不在、启动不了：没法核对，照旧入库
             Err(e) if crate::errors::from_anyhow(&e, &snap.url).code == crate::errors::ErrorCode::Tool => None,
             Err(e) => {
-                let _ = tokio::fs::remove_file(&path).await;
+                drop_it().await;
                 return Err(not_media(&tr!("ffprobe 读不了 {path}：{error}", path = path.display(), error = format!("{e:#}"))).into());
             }
         };
         if let Some(p) = &media {
             if !usable(p) {
-                let _ = tokio::fs::remove_file(&path).await;
+                drop_it().await;
                 return Err(not_media(&format!("ffprobe: kind={} format={} size={:?}x{:?} duration={:?} ({})", p.kind, p.format, p.width, p.height, p.duration, path.display())).into());
             }
             if let Some(f) = preview_after(&snap, p) {
-                let _ = tokio::fs::remove_file(&path).await;
+                drop_it().await;
                 return Err(f.into());
             }
         }
@@ -2168,7 +2207,7 @@ impl Core {
             let _ = tokio::fs::remove_file(format!("{}.aria2", raw.display())).await;
             aria2::tidy_stream(&ctx.tools, &raw).await?
         };
-        let (asset_id, media) = self.check_and_ingest(h, &ctx.tools, &path).await?;
+        let (asset_id, media) = self.check_and_ingest(h, &ctx.tools, &path, true).await?;
         self.stash_for_job(h, asset_id).await;
         self.finish_done(h, &path, asset_id, media.as_ref());
         Ok(())
@@ -3403,7 +3442,7 @@ mod tests {
         let fake = dir.join("yt-dlp");
         let info = r#"{"id":"live1","title":"直播测试","live_status":"is_live","is_live":true,"ext":"mp4","protocol":"m3u8_native","url":"https://example.invalid/live.m3u8","formats":[{"format_id":"hls-1","url":"https://example.invalid/live.m3u8","ext":"mp4","protocol":"m3u8_native","vcodec":"avc1","acodec":"mp4a","width":640,"height":360}]}"#;
         let script = format!(
-            "#!/bin/sh\nfor a; do if [ \"$a\" = \"-J\" ]; then echo '{info}'; exit 0; fi; done\nhome=\"\"; tmp=\"\"; prev=\"\"\nfor a; do\n  if [ \"$prev\" = \"-P\" ]; then case \"$a\" in temp:*) tmp=\"${{a#temp:}}\";; *) home=\"$a\";; esac; fi\n  prev=\"$a\"\ndone\nmkdir -p \"$tmp\"\necho $$ > '{pid}'\ntrap '{on_int}' INT\nwhile :; do printf '0123456789abcdef' >> \"$tmp/live.mp4.part\"; sleep 0.1; done\n",
+            "#!/bin/sh\nfor a; do if [ \"$a\" = \"-J\" ]; then echo '{info}'; exit 0; fi; done\nhome=\"\"; tmp=\"\"; prev=\"\"\nfor a; do\n  if [ \"$prev\" = \"-P\" ]; then case \"$a\" in temp:*) tmp=\"${{a#temp:}}\";; *) home=\"$a\";; esac; fi\n  prev=\"$a\"\ndone\nmkdir -p \"$tmp\" \"$home\"\necho $$ > '{pid}'\ntrap '{on_int}' INT\nwhile :; do printf '0123456789abcdef' >> \"$tmp/live.mp4.part\"; sleep 0.1; done\n",
             pid = pidf.display()
         );
         crate::tools::testkit::write_script(&fake, &script);
@@ -3697,6 +3736,35 @@ mod tests {
 
     fn blocked(j: &Job) -> bool {
         j.state == JobState::Failed && j.fail.as_ref().is_some_and(|f| f.reason.as_deref() == Some("internal_address"))
+    }
+
+    /// 安全扫描 F25：直链的任务还没定好写到哪个文件就停了（这里是下载那一步查出内网地址），移除它时不能删保存位置里原来就有的同名文件
+    #[tokio::test]
+    async fn removing_a_job_keeps_the_file_that_was_there() {
+        use crate::net::test_dns;
+        let dir = tempfile::tempdir().unwrap();
+        test_dns::set("flip-q.captae.test", &["127.0.0.1"], true);
+        // 读取信息时是外网地址，读完就换成内网的
+        let app = axum::Router::new().fallback(|| async {
+            test_dns::set("flip-q.captae.test", &["127.0.0.1"], false);
+            ([("content-type", "video/mp4"), ("accept-ranges", "bytes")], vec![7u8; 4096])
+        });
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(l, app).await });
+        let paths = Paths::portable(&dir.path().join("home"));
+        paths.ensure().unwrap();
+        let core = Core::open_server(Options { paths, sidecar_dir: None, restore: false }, Arc::new(crate::tools::DesktopRunner)).await.unwrap();
+        core.patch_settings(&serde_json::json!({"proxyMode": "none"})).unwrap();
+        let out = dir.path().join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let mine = out.join("holiday.mp4");
+        std::fs::write(&mine, b"mine").unwrap();
+        let j = run_job(&core, AddRequest { url: format!("http://flip-q.captae.test:{port}/holiday.mp4"), output_dir: Some(out.clone()), ..Default::default() }).await;
+        assert!(blocked(&j) && j.phase == Phase::Dl, "要停在下载那一步：{:?} {:?} {:?}", j.state, j.phase, j.fail);
+        assert_eq!(j.path, None, "还没定好写到哪，不能先记着同名的");
+        core.act(j.id, JobAction::Remove).unwrap();
+        assert_eq!(std::fs::read(&mine).unwrap(), b"mine");
     }
 
     /// S3 第 8.1 节（work/1.0/spikes/s3/scripts/extras.mjs 的 B 项）：只听回环的小服务。

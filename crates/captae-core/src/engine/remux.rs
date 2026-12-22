@@ -895,6 +895,8 @@ struct FTrack {
     def_size: u32,
     def_flags: u32,
     samples: Vec<Sample>,
+    /// 样本加起来多少字节
+    bytes: u64,
     next: i64,
     edit: Option<(f64, i64)>,
 }
@@ -966,7 +968,14 @@ fn elst_start(trak: &[u8], movie_ts: u32) -> Option<(f64, i64)> {
     None
 }
 
-fn parse_moof(moof: &[u8], moof_at: u64, tracks: &mut [FTrack]) {
+// 分片里写的数字都是网站给的（2026-12-08 安全扫描 F21）：几十字节就能说「这里有 40 亿个样本」「这个样本 4 GB」
+/// 一路最多多少个样本（60 帧的视频 24 小时是 500 多万，声音更少）
+const MAX_SAMPLES: usize = 8_000_000;
+/// 索引（moov、一个 moof）最多多大：真的只有几十 KB 到几 MB
+const MAX_INDEX: u64 = 64 << 20;
+
+/// `file_len`：整个文件多大。样本不会重叠，一路的样本加起来超过它、个数多得不正常的，就是坏的分片
+fn parse_moof(moof: &[u8], moof_at: u64, file_len: u64, tracks: &mut [FTrack]) -> Result<()> {
     for (t, _, traf) in children(moof) {
         if &t != b"traf" {
             continue;
@@ -1009,7 +1018,7 @@ fn parse_moof(moof: &[u8], moof_at: u64, tracks: &mut [FTrack]) {
                 Some(v)
             };
             if let Some(off) = take(0x1) {
-                pos = (base as i64 + off as i32 as i64) as u64;
+                pos = base.wrapping_add_signed(off as i32 as i64);
             }
             let first_flags = take(0x4);
             for n in 0..count {
@@ -1018,12 +1027,17 @@ fn parse_moof(moof: &[u8], moof_at: u64, tracks: &mut [FTrack]) {
                 let flags = take(0x400).or(if n == 0 { first_flags } else { None }).unwrap_or(df);
                 let cto = take(0x800).map(|c| if v1 { c as i32 } else { c.min(i32::MAX as u32) as i32 }).unwrap_or(0);
                 let sync = !tr.video || flags & 0x1_0000 == 0;
+                tr.bytes += size as u64;
+                if tr.samples.len() >= MAX_SAMPLES || tr.bytes > file_len {
+                    bail!(tr!("下载到的分片不完整，封装不了"));
+                }
                 tr.samples.push(Sample { dts: tr.next, dur, cto, size, sync, off: pos });
-                tr.next += dur as i64;
-                pos += size as u64;
+                tr.next = tr.next.wrapping_add(dur as i64);
+                pos = pos.wrapping_add(size as u64);
             }
         }
     }
+    Ok(())
 }
 
 fn demux_fmp4(p: &Path, want_video: bool, want_audio: bool) -> Result<Vec<Track>> {
@@ -1049,6 +1063,9 @@ fn demux_fmp4(p: &Path, want_video: bool, want_audio: bool) -> Result<Vec<Track>
             break;
         }
         if matches!(&typ, b"moov" | b"moof") {
+            if size - hl > MAX_INDEX {
+                bail!(tr!("下载到的分片不完整，封装不了"));
+            }
             let mut body = vec![0u8; (size - hl) as usize];
             read_full(&mut f, &mut body)?;
             if &typ == b"moov" {
@@ -1057,7 +1074,7 @@ fn demux_fmp4(p: &Path, want_video: bool, want_audio: bool) -> Result<Vec<Track>
                     tracks = parse_moov(&body)?;
                 }
             } else {
-                parse_moof(&body, pos, &mut tracks);
+                parse_moof(&body, pos, len, &mut tracks)?;
             }
         }
         pos += size;
@@ -1444,7 +1461,8 @@ fn write_mp4(tracks: &[Track], out: &Path, on: &mut dyn FnMut(f64), stop: &Atomi
         w.write_all(b"mdat")?;
     }
     let mut readers: Vec<(BufReader<File>, u64)> = tracks.iter().map(|t| Ok((BufReader::with_capacity(1 << 20, File::open(&t.data)?), 0u64))).collect::<Result<_>>()?;
-    let mut buf = vec![];
+    // 一块一块地抄：样本多大是分片里写的，不照着它要内存
+    let mut buf = vec![0u8; 1 << 20];
     let mut done = 0u64;
     let mut last_pct = -1i64;
     for c in &list {
@@ -1456,12 +1474,16 @@ fn write_mp4(tracks: &[Track], out: &Path, on: &mut dyn FnMut(f64), stop: &Atomi
             if *pos != s.off {
                 r.seek(SeekFrom::Start(s.off))?;
             }
-            buf.resize(s.size as usize, 0);
-            if read_full(r, &mut buf)? < buf.len() {
-                bail!(tr!("下载到的分片不完整，封装不了"));
+            let mut left = s.size as usize;
+            while left > 0 {
+                let n = left.min(buf.len());
+                if read_full(r, &mut buf[..n])? < n {
+                    bail!(tr!("下载到的分片不完整，封装不了"));
+                }
+                w.write_all(&buf[..n])?;
+                left -= n;
             }
             *pos = s.off + s.size as u64;
-            w.write_all(&buf)?;
         }
         done += c.bytes;
         let pct = (done * 100 / total.max(1)) as i64;
@@ -1762,6 +1784,75 @@ mod tests {
         let reference = d.path().join("ref.mp4");
         assert!(ffmpeg(&["-i", src.to_str().unwrap(), "-c", "copy", reference.to_str().unwrap()]));
         same_tracks(&out, &reference, offset(&starts(&src)));
+    }
+
+    /// 安全扫描 F21：几百字节的分片说自己有几十亿个样本、一个样本几 GB：马上报错，不照着要内存
+    #[test]
+    fn lying_fragments_are_refused() {
+        let moov = |def_size: u32| {
+            bx(b"moov", |b| {
+                b.extend(bx(b"trak", |b| {
+                    b.extend(fbx(b"tkhd", 0, 0, |b| {
+                        b.extend([0u8; 8]);
+                        p32(b, 1);
+                        b.extend([0u8; 68]);
+                    }));
+                    b.extend(bx(b"mdia", |b| {
+                        b.extend(fbx(b"mdhd", 0, 0, |b| {
+                            b.extend([0u8; 8]);
+                            p32(b, 1000);
+                            b.extend([0u8; 8]);
+                        }));
+                        b.extend(fbx(b"hdlr", 0, 0, |b| {
+                            b.extend([0u8; 4]);
+                            b.extend(b"soun");
+                            b.extend([0u8; 13]);
+                        }));
+                        b.extend(bx(b"minf", |b| {
+                            b.extend(bx(b"stbl", |b| {
+                                b.extend(fbx(b"stsd", 0, 0, |b| {
+                                    p32(b, 1);
+                                    b.extend(bx(b"mp4a", |b| b.extend([0u8; 28])));
+                                }))
+                            }))
+                        }));
+                    }));
+                }));
+                b.extend(bx(b"mvex", |b| {
+                    b.extend(fbx(b"trex", 0, 0, |b| {
+                        for v in [1, 1, 10, def_size, 0] {
+                            p32(b, v);
+                        }
+                    }))
+                }));
+            })
+        };
+        let moof = |count: u32, sizes: &[u32]| {
+            bx(b"moof", |b| {
+                b.extend(bx(b"traf", |b| {
+                    b.extend(fbx(b"tfhd", 0, 0, |b| p32(b, 1)));
+                    b.extend(fbx(b"trun", 0, if sizes.is_empty() { 0 } else { 0x200 }, |b| {
+                        p32(b, count);
+                        sizes.iter().for_each(|s| p32(b, *s));
+                    }));
+                }))
+            })
+        };
+        let d = tempfile::tempdir().unwrap();
+        let try_it = |def_size: u32, count: u32, sizes: &[u32]| {
+            let src = d.path().join("a.mp4");
+            std::fs::write(&src, [moov(def_size), moof(count, sizes), bx(b"mdat", |b| b.extend([7u8; 64]))].concat()).unwrap();
+            remux(&src, None, &d.path().join("out.mp4"), &d.path().join("work"), |_| {}).map(|_| ()).map_err(|e| e.to_string())
+        };
+        let t0 = std::time::Instant::now();
+        // 对照：正常的写法能过解析这一关（样本是假的声音，别的原因过不了没关系）
+        let ok = try_it(16, 4, &[]);
+        for (def, count, sizes) in [(0u32, u32::MAX, &[][..]), (1, u32::MAX, &[][..]), (0, 1, &[u32::MAX - 8][..]), (u32::MAX, 1, &[][..])] {
+            let e = try_it(def, count, sizes).unwrap_err();
+            assert!(e.contains("不完整"), "{def} {count}: {e}");
+        }
+        assert!(ok.as_ref().err().is_none_or(|e| !e.contains("不完整")), "{ok:?}");
+        assert!(t0.elapsed().as_secs() < 20, "{:?}", t0.elapsed());
     }
 
     /// fMP4 画面和声音分两路（EXT-X-MEDIA），各自带 edit list：和 ffmpeg `-map 0:v -map 1:a -c copy` 的结果对照

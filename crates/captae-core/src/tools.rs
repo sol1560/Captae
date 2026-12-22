@@ -817,20 +817,31 @@ impl std::ops::DerefMut for Proc {
 impl Proc {
     /// 等它结束，同时读完 stdout、stderr（和 `Command::output` 一样，但被丢掉时整棵进程树都会结束）
     pub async fn output(&mut self) -> std::io::Result<std::process::Output> {
+        self.output_max(u64::MAX - 1).await
+    }
+
+    /// 同 `output`，stdout、stderr 各最多读 `max` 字节，再多就报错（跑的是别人的代码时用，不让它的输出把内存撑爆）
+    pub async fn output_max(&mut self, max: u64) -> std::io::Result<std::process::Output> {
         use tokio::io::AsyncReadExt;
         let mut out = self.child.stdout.take();
         let mut err = self.child.stderr.take();
         let fo = async {
             let mut v = Vec::new();
             if let Some(o) = out.as_mut() {
-                o.read_to_end(&mut v).await?;
+                o.take(max + 1).read_to_end(&mut v).await?;
+            }
+            if v.len() as u64 > max {
+                return Err(std::io::Error::other("stdout over limit"));
             }
             Ok::<_, std::io::Error>(v)
         };
         let fe = async {
             let mut v = Vec::new();
             if let Some(e) = err.as_mut() {
-                e.read_to_end(&mut v).await?;
+                e.take(max + 1).read_to_end(&mut v).await?;
+            }
+            if v.len() as u64 > max {
+                return Err(std::io::Error::other("stderr over limit"));
             }
             Ok::<_, std::io::Error>(v)
         };

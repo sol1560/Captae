@@ -676,6 +676,18 @@ pub async fn check_url(url: &str, eff: &Effective) -> Result<(), crate::errors::
     }
 }
 
+/// 读正文，最多 `max` 字节，再多就停下报错（对方能一直发，不能整个读进内存）
+pub async fn read_body(mut r: reqwest::Response, max: usize) -> anyhow::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    while let Some(c) = r.chunk().await? {
+        if out.len() + c.len() > max {
+            anyhow::bail!("response over {max} bytes");
+        }
+        out.extend_from_slice(&c);
+    }
+    Ok(out)
+}
+
 /// 交给外部程序（aria2c、yt-dlp、ffmpeg）或者不是 `Core::http` 的客户端之前查一次：这个工具箱要拦内网地址（`Toolbox::block_internal`，
 /// 服务器模式、设置里打开了、或者这次的地址是网页给的）时照 `check_url` 查，不拦时直接放行。
 /// 外部程序自己跟着跳转走、自己再解析一次域名，这两样这里管不到，由过滤代理管（[`gate`]，`Toolbox::prepare` 设上）

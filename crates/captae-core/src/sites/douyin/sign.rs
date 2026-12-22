@@ -395,6 +395,10 @@ pub fn find_script(html: &str) -> Option<(String, String)> {
     found.iter().find(|(u, _)| u.contains("runtime_bundler")).or(found.first()).cloned()
 }
 
+/// 签名脚本的输出最多多大：真的只有一行签好的地址（几 KB）。脚本是网页给的代码，deno 的 256 MB 上限管不到它往外写多少，
+/// 超时之前能写几 GB（2026-12-08 安全扫描 F16）
+const MAX_OUTPUT: u64 = 1 << 20;
+
 /// 在不给任何权限的 deno 里执行一段程序（从标准输入喂进去），返回它的标准输出。
 /// 不能联网、不能读写文件、不能读环境变量、不能起进程；不读配置文件、不装也不取任何包
 pub async fn run_sandboxed(deno: &Path, program: &str) -> Result<String, String> {
@@ -417,7 +421,7 @@ pub async fn run_sandboxed(deno: &Path, program: &str) -> Result<String, String>
         let _ = stdin.write_all(text.as_bytes()).await;
         let _ = stdin.shutdown().await;
     });
-    let res = tokio::time::timeout(SIGN_TIMEOUT, p.output()).await;
+    let res = tokio::time::timeout(SIGN_TIMEOUT, p.output_max(MAX_OUTPUT)).await;
     feed.abort();
     match res {
         // 超时：p 被丢掉时连同子进程一起结束
@@ -758,6 +762,12 @@ console.log("CAPTAE-SIGN|" + JSON.stringify(out));
             assert!(v[k].as_str().is_some_and(|s| s != "allowed"), "{k}: {v}");
         }
         assert!(!std::path::Path::new("captae-sandbox-test.txt").exists());
+        // 一直往外写的：到 1 MB 就停，不等到超时（安全扫描 F16）
+        for out in ["log", "error"] {
+            let t0 = std::time::Instant::now();
+            let e = run_sandboxed(&deno, &format!("const s = 'x'.repeat(1 << 16); for (;;) console.{out}(s);")).await.unwrap_err();
+            assert!(e.contains("over limit") && t0.elapsed() < SIGN_TIMEOUT, "{out}: {e} {:?}", t0.elapsed());
+        }
         // 脚本里没人接的 Promise 出错、定时器里抛的错不会让签名进程退出（和浏览器里一样），照样签得出来
         let cfg = serde_json::json!({"script": "Promise.reject(new Error('stray')); setTimeout(() => { throw new Error('late'); }, 0); import('node:process').then(() => {}, () => {}); XMLHttpRequest.prototype.open = function (m, u) { this._u = u + '&x-secsdk-web-signature=still-signed'; };",
             "scriptUrl": "https://a.example/s.js", "projectId": "34", "api": "https://www.douyin.com/aweme/v1/web/aweme/detail/?aweme_id=1", "page": "https://www.douyin.com/video/1", "ua": UA, "cookie": "a=b", "waitMs": 500});

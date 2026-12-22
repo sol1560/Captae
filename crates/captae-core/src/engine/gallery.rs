@@ -89,37 +89,69 @@ pub fn existing(dir: &std::path::Path, stem: &str) -> Option<std::path::PathBuf>
 }
 
 /// 下一个地址到 `dir/<stem>.<按内容认的扩展名>`；先写 `.part`，下完再改名。返回文件路径和字节数
-async fn fetch(http: &reqwest::Client, url: &str, referer: &str, cookie: Option<String>, dir: &std::path::Path, stem: &str, ext_of: fn(&[u8]) -> Option<&'static str>, fallback_ext: &str) -> anyhow::Result<(std::path::PathBuf, u64)> {
+async fn fetch(http: &reqwest::Client, url: &str, referer: &str, cookie: Option<String>, dir: &std::path::Path, stem: &str, ext_of: fn(&[u8]) -> Option<&'static str>) -> anyhow::Result<(std::path::PathBuf, u64)> {
     use anyhow::{anyhow, Context};
+    use tokio::io::AsyncWriteExt;
+    let url = &secure(url);
     let mut req = http.get(url).header("Referer", referer);
     if let Some(c) = cookie {
         req = req.header("Cookie", c);
     }
-    let r = tokio::time::timeout(std::time::Duration::from_secs(60), req.send()).await.context("timeout")??;
+    let mut r = tokio::time::timeout(std::time::Duration::from_secs(60), req.send()).await.context("timeout")??;
     if !r.status().is_success() {
         return Err(anyhow!("HTTP {}", r.status()));
     }
     if r.content_length().is_some_and(|n| n > MAX_BYTES) {
         return Err(anyhow!("too large: {:?}", r.content_length()));
     }
-    let bytes = tokio::time::timeout(std::time::Duration::from_secs(180), r.bytes()).await.context("timeout")??;
-    if bytes.is_empty() || bytes.len() as u64 > MAX_BYTES {
-        return Err(anyhow!("empty or too large: {}", bytes.len()));
-    }
-    // 认不出是什么（CDN 给了 200 的错误页、HTML）：算没下成，不存成 .jpg
-    let ext = ext_of(&bytes).ok_or_else(|| anyhow!("not an image/video: {:?}", String::from_utf8_lossy(&bytes[..bytes.len().min(40)])))?;
-    let _ = fallback_ext;
-    let part = dir.join(format!("{stem}.{ext}.part"));
-    let guard = crate::tasks::Partial::new(&part);
-    tokio::fs::write(&part, &bytes).await?;
-    let path = dir.join(format!("{stem}.{ext}"));
-    tokio::fs::rename(&part, &path).await?;
-    guard.keep();
-    Ok((path, bytes.len() as u64))
+    let get = async {
+        // 开头一小段够认出是什么；认不出（CDN 给了 200 的错误页、HTML）算没下成，不存成 .jpg，后面的也不下了
+        let mut head: Vec<u8> = vec![];
+        while head.len() < HEAD {
+            let Some(c) = r.chunk().await? else { break };
+            head.extend_from_slice(&c);
+        }
+        if head.is_empty() {
+            return Err(anyhow!("empty"));
+        }
+        let ext = ext_of(&head).ok_or_else(|| anyhow!("not an image/video: {:?}", String::from_utf8_lossy(&head[..head.len().min(40)])))?;
+        let part = dir.join(format!("{stem}.{ext}.part"));
+        let guard = crate::tasks::Partial::new(&part);
+        let mut f = tokio::io::BufWriter::with_capacity(256 << 10, tokio::fs::File::create(&part).await?);
+        let mut n = head.len() as u64;
+        f.write_all(&head).await?;
+        while let Some(c) = r.chunk().await? {
+            n += c.len() as u64;
+            if n > MAX_BYTES {
+                return Err(anyhow!("too large: over {MAX_BYTES}"));
+            }
+            f.write_all(&c).await?;
+        }
+        f.flush().await?;
+        drop(f);
+        let path = dir.join(format!("{stem}.{ext}"));
+        tokio::fs::rename(&part, &path).await?;
+        guard.keep();
+        Ok((path, n))
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(180), get).await.context("timeout")?
 }
 
-/// 一张图、一段实况视频最大多大（整个读进内存；图一般几 MB，实况视频几 MB 到十几 MB）
+/// 一张图、一段实况视频最大多大（图一般几 MB，实况视频几 MB 到十几 MB）。边下边写盘，到了就停，不看对方报的大小
+/// （2026-12-08 安全扫描 F27：原来先整个读进内存再看多大，不报大小的回应能一直读下去）
 const MAX_BYTES: u64 = 200 * 1024 * 1024;
+/// 认是什么图要看的开头（HEIC / AVIF 的兼容品牌在 ftyp 盒子里，几十字节）
+const HEAD: usize = 512;
+
+/// 小红书给的图床、视频地址是 http 的：都支持 https（2026-12 试过 sns-video-*、sns-webpic-*、sns-img-*），换成 https 再下，
+/// 路上的人换不了图。别的网站给的地址不动（不知道它有没有 https；抖音给的本来就是）
+fn secure(url: &str) -> String {
+    let Ok(mut u) = url::Url::parse(url) else { return url.to_string() };
+    if u.scheme() == "http" && u.port().is_none() && u.domain().is_some_and(|d| d.ends_with(".xhscdn.com")) && u.set_scheme("https").is_ok() {
+        return u.to_string();
+    }
+    url.to_string()
+}
 
 /// 实况的视频：MP4 / MOV（第 4 个字节起是 ftyp）才要，叫 mp4
 fn video_ext(b: &[u8]) -> Option<&'static str> {
@@ -156,7 +188,7 @@ async fn one(ctx: &Env, g: &Gallery, k: usize, dir: &std::path::Path) -> (Option
                     if heic.is_some() && u == &item.url {
                         continue;
                     }
-                    match fetch(&ctx.http, u, &g.referer, cookie(u), dir, &st, image_ext, "jpg").await {
+                    match fetch(&ctx.http, u, &g.referer, cookie(u), dir, &st, image_ext).await {
                         Ok((p, b)) if p.extension().is_some_and(|e| e == "heic") && item.alt.is_some() && u == &item.url => {
                             heic = Some((p, b));
                         }
@@ -197,7 +229,7 @@ async fn one(ctx: &Env, g: &Gallery, k: usize, dir: &std::path::Path) -> (Option
     let tmp_stem = format!("{st}.live");
     let mut video = None;
     for t in 0..TRIES {
-        match fetch(&ctx.http, live_url, &g.referer, cookie(live_url), dir, &tmp_stem, video_ext, "mp4").await {
+        match fetch(&ctx.http, live_url, &g.referer, cookie(live_url), dir, &tmp_stem, video_ext).await {
             Ok((p, b)) => {
                 bytes += b;
                 video = Some(p);
@@ -263,6 +295,50 @@ mod tests {
         assert_eq!(image_ext(b"\0\0\0\x1cftypmif1\0\0\0\0mif1avifmiaf"), Some("avif"));
         assert_eq!(image_ext(b"\0\0\0\x1cftypmif1\0\0\0\0mif1heicmiaf"), Some("heic"));
         assert_eq!(image_ext(b"<html>"), None);
+    }
+
+    #[test]
+    fn plain_http_is_upgraded() {
+        assert_eq!(secure("http://sns-video-bd.xhscdn.com/stream/live.mp4?sign=a%2Fb"), "https://sns-video-bd.xhscdn.com/stream/live.mp4?sign=a%2Fb");
+        for same in ["https://a.example/1.jpg", "http://127.0.0.1:8080/1.jpg", "http://a.example/1.jpg", "http://sns-img-qc.xhscdn.com:8080/1.jpg", "http://xhscdn.com.evil.example/1.jpg"] {
+            assert_eq!(secure(same), same);
+        }
+    }
+
+    /// 安全扫描 F27：不报大小、一直发的回应到上限就停，写了一半的不留；认不出的看完开头就不要了
+    #[tokio::test]
+    async fn endless_body_is_cut_off() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use std::sync::Arc;
+        let sent = Arc::new(AtomicU64::new(0));
+        let s2 = sent.clone();
+        let app = axum::Router::new().fallback(move |uri: axum::http::Uri| {
+            let s = s2.clone();
+            async move {
+                let first: &[u8] = if uri.path() == "/a.jpg" { &[0xFF, 0xD8, 0xFF, 0xE0] } else { b"<html>" };
+                let head = axum::body::Bytes::from([first, &[0u8; 1024]].concat());
+                let more = axum::body::Bytes::from(vec![0u8; 1 << 20]);
+                axum::body::Body::from_stream(futures_util::stream::unfold(Some(head), move |h| {
+                    let (s, more) = (s.clone(), more.clone());
+                    async move {
+                        let b = h.unwrap_or(more);
+                        s.fetch_add(b.len() as u64, Ordering::SeqCst);
+                        Some((Ok::<_, std::io::Error>(b), None))
+                    }
+                }))
+            }
+        });
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(l, app).await });
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let d = tempfile::tempdir().unwrap();
+        let e = fetch(&http, &format!("http://{addr}/b.jpg"), "", None, d.path(), "02", image_ext).await.unwrap_err();
+        assert!(e.to_string().contains("not an image"), "{e:#}");
+        assert!(sent.load(Ordering::SeqCst) < 50 << 20, "认不出就不接着下");
+        let e = fetch(&http, &format!("http://{addr}/a.jpg"), "", None, d.path(), "01", image_ext).await.unwrap_err();
+        assert!(e.to_string().contains("too large"), "{e:#}");
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 0, "写了一半的不留");
     }
 
     #[test]

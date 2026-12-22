@@ -14,7 +14,7 @@ use crate::model::{SegState, Variant};
 use crate::tr;
 use crate::tools::Tool;
 use crate::util::{clock, mb};
-use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
+use aes::cipher::{block_padding::Pkcs7, inout::InOutBuf, BlockDecryptMut, KeyIvInit};
 use anyhow::{anyhow, bail, Result};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -45,7 +45,8 @@ pub const MAX_SEGMENTS: usize = 100_000;
 const MAX_URI_TOTAL: usize = 64 << 20;
 /// 主列表最多认多少路清晰度
 const MAX_VARIANTS: usize = 1000;
-/// 一个分段的正文最多多大（分段是整个读进内存再解密、写盘的）
+/// 一个分段的正文最多多大。边下边解密边写盘，内存里只有几百 KB（2026-12-08 安全扫描 F4：原来整段读进内存再解密一份，
+/// 16 段同时下、每段 500 MB 就是十几 GB）
 const MAX_SEGMENT: usize = 512 << 20;
 /// 密钥（AES-128 是 16 字节）、初始化分片的正文上限
 const MAX_KEY: usize = 4096;
@@ -463,14 +464,34 @@ pub async fn probe_live(http: &reqwest::Client, url: &str, headers: &BTreeMap<St
     Ok(Probe { variants: vars, media_url: None, info: MediaInfo { duration: Some(d), height: h, ..Default::default() }, live: false })
 }
 
-fn decrypt(data: &[u8], key: &[u8; 16], iv: &[u8; 16]) -> Result<Vec<u8>> {
-    let mut buf = data.to_vec();
-    let n = Aes128CbcDec::new(key.into(), iv.into())
-        .decrypt_padded_mut::<Pkcs7>(&mut buf)
-        .map_err(|_| anyhow!(tr!("分片解密失败")))?
-        .len();
-    buf.truncate(n);
-    Ok(buf)
+/// 一块一块地解 AES-128-CBC：来多少解多少，只把最后一个分组留到收尾时去掉填充
+struct Decryptor {
+    dec: Aes128CbcDec,
+    pend: Vec<u8>,
+}
+
+impl Decryptor {
+    fn new(key: &[u8; 16], iv: &[u8; 16]) -> Decryptor {
+        Decryptor { dec: Aes128CbcDec::new(key.into(), iv.into()), pend: vec![] }
+    }
+
+    /// 又来了一块密文，返回能确定不是结尾的那些明文
+    fn push(&mut self, data: &[u8]) -> Vec<u8> {
+        self.pend.extend_from_slice(data);
+        let full = self.pend.len().saturating_sub(1) / 16 * 16;
+        let rest = self.pend.split_off(full);
+        let mut out = std::mem::replace(&mut self.pend, rest);
+        let (blocks, _) = InOutBuf::from(&mut out[..]).into_chunks();
+        self.dec.decrypt_blocks_inout_mut(blocks);
+        out
+    }
+
+    /// 都来齐了：解最后一个分组，去掉填充
+    fn finish(mut self) -> Result<Vec<u8>> {
+        let n = self.dec.decrypt_padded_mut::<Pkcs7>(&mut self.pend).map_err(|_| anyhow!(tr!("分片解密失败")))?.len();
+        self.pend.truncate(n);
+        Ok(self.pend)
+    }
 }
 
 fn seq_iv(seq: u64) -> [u8; 16] {
@@ -486,7 +507,49 @@ struct Shared {
     last_err: Mutex<Option<String>>,
 }
 
-async fn fetch_segment(http: &reqwest::Client, seg: &Segment, headers: &BTreeMap<String, String>, jar: &Jar, sh: &Shared) -> Result<Vec<u8>> {
+/// 下一个分段到 `to`（边下边解密边写），返回写了多少字节。没下好时把写了一半的 `to` 删掉
+async fn fetch_segment(http: &reqwest::Client, seg: &Segment, headers: &BTreeMap<String, String>, jar: &Jar, sh: &Shared, to: &Path) -> Result<u64> {
+    let r = fetch_segment_into(http, seg, headers, jar, sh, to).await;
+    if r.is_err() {
+        let _ = tokio::fs::remove_file(to).await;
+    }
+    r
+}
+
+/// 这一段的密钥（同一把只取一次，几段同时要的等第一段取回来）
+async fn segment_key(http: &reqwest::Client, seg: &Segment, headers: &BTreeMap<String, String>, jar: &Jar, sh: &Shared) -> Result<Option<Decryptor>> {
+    let Some(k) = &seg.key else { return Ok(None) };
+    if k.method != "AES-128" {
+        // 分片的报错最后按文字归类（seg_failure）：中文认「可能是 DRM」，各种语言都认得说法里的 SAMPLE-AES。
+        // DRM 的密钥在读取信息时就拦下了（drm_in），走到这里的很少
+        bail!("{}", tr!("不支持的加密方式 {method}（可能是 DRM 保护的视频）", method = k.method));
+    }
+    let ku = k.uri.clone().ok_or_else(|| anyhow!(tr!("缺少密钥地址")))?;
+    let mut cache = sh.keys.lock().await;
+    let key = match cache.get(&ku) {
+        Some(k) => *k,
+        None => {
+            let mut r = http.get(&ku);
+            for (hk, hv) in headers {
+                r = r.header(hk, hv);
+            }
+            r = jar.apply(r, &ku, headers);
+            let b = tokio::time::timeout(IDLE, async { read_limited(r.send().await?, MAX_KEY, &ku).await }).await.map_err(|_| anyhow!(tr!("连接超时")))??;
+            let arr: [u8; 16] = b.as_slice().try_into().map_err(|_| anyhow!(tr!("密钥长度不对")))?;
+            cache.insert(ku, arr);
+            arr
+        }
+    };
+    Ok(Some(Decryptor::new(&key, &k.iv.unwrap_or_else(|| seq_iv(seg.seq)))))
+}
+
+/// 只限制「连上并拿到响应头」和「两次收到数据的间隔」，不限制整段下载的总时长：
+/// 大分片在多路并发、网速一般时要下很久，总超时会把正常下载当成失败反复重试。
+const IDLE: std::time::Duration = std::time::Duration::from_secs(30);
+
+async fn fetch_segment_into(http: &reqwest::Client, seg: &Segment, headers: &BTreeMap<String, String>, jar: &Jar, sh: &Shared, to: &Path) -> Result<u64> {
+    // 先拿密钥：正文一来就能解
+    let mut dec = segment_key(http, seg, headers, jar, sh).await?;
     let mut r = http.get(&seg.uri);
     for (k, v) in headers {
         r = r.header(k, v);
@@ -496,27 +559,42 @@ async fn fetch_segment(http: &reqwest::Client, seg: &Segment, headers: &BTreeMap
         let o = off.unwrap_or(0);
         r = r.header("Range", format!("bytes={}-{}", o, o + len.saturating_sub(1)));
     }
-    // 只限制「连上并拿到响应头」和「两次收到数据的间隔」，不限制整段下载的总时长：
-    // 大分片在多路并发、网速一般时要下很久，总超时会把正常下载当成失败反复重试。
-    const IDLE: std::time::Duration = std::time::Duration::from_secs(30);
     let resp = tokio::time::timeout(IDLE, r.send()).await.map_err(|_| anyhow!(tr!("连接超时")))??;
     if !resp.status().is_success() {
         bail!("HTTP {}", resp.status().as_u16());
     }
-    let mut body = Vec::new();
+    let mut f = tokio::io::BufWriter::with_capacity(256 << 10, tokio::fs::File::create(to).await?);
     let mut stream = resp.bytes_stream();
     use futures_util::StreamExt;
+    let (mut got, mut wrote) = (0usize, 0u64);
     let mut counted = 0.0;
     let res: Result<()> = async {
         while let Some(c) = tokio::time::timeout(IDLE, stream.next()).await.map_err(|_| anyhow!(tr!("30 秒没有收到数据")))? {
             let c = c?;
-            if body.len() + c.len() > MAX_SEGMENT {
+            got += c.len();
+            if got > MAX_SEGMENT {
                 bail!("segment over {} MB", MAX_SEGMENT >> 20);
             }
             counted += c.len() as f64;
             *sh.bytes.lock().await += c.len() as f64;
-            body.extend_from_slice(&c);
+            match dec.as_mut() {
+                Some(d) => {
+                    let p = d.push(&c);
+                    f.write_all(&p).await?;
+                    wrote += p.len() as u64;
+                }
+                None => {
+                    f.write_all(&c).await?;
+                    wrote += c.len() as u64;
+                }
+            }
         }
+        if let Some(d) = dec.take() {
+            let p = d.finish()?;
+            f.write_all(&p).await?;
+            wrote += p.len() as u64;
+        }
+        f.flush().await?;
         Ok(())
     }
     .await;
@@ -525,32 +603,7 @@ async fn fetch_segment(http: &reqwest::Client, seg: &Segment, headers: &BTreeMap
         *sh.bytes.lock().await -= counted;
         return Err(e);
     }
-    if let Some(k) = &seg.key {
-        if k.method != "AES-128" {
-            // 分片的报错最后按文字归类（seg_failure）：中文认「可能是 DRM」，各种语言都认得说法里的 SAMPLE-AES。
-            // DRM 的密钥在读取信息时就拦下了（drm_in），走到这里的很少
-            bail!("{}", tr!("不支持的加密方式 {method}（可能是 DRM 保护的视频）", method = k.method));
-        }
-        let ku = k.uri.clone().ok_or_else(|| anyhow!(tr!("缺少密钥地址")))?;
-        let key = {
-            let mut cache = sh.keys.lock().await;
-            if let Some(k) = cache.get(&ku) {
-                *k
-            } else {
-                let mut r = http.get(&ku);
-                for (hk, hv) in headers {
-                    r = r.header(hk, hv);
-                }
-                r = jar.apply(r, &ku, headers);
-                let b = read_limited(r.send().await?, MAX_KEY, &ku).await?;
-                let arr: [u8; 16] = b.as_slice().try_into().map_err(|_| anyhow!(tr!("密钥长度不对")))?;
-                cache.insert(ku.clone(), arr);
-                arr
-            }
-        };
-        body = decrypt(&body, &key, &k.iv.unwrap_or_else(|| seq_iv(seg.seq)))?;
-    }
-    Ok(body)
+    Ok(wrote)
 }
 
 /// 下载一个分片列表里的所有分片，更新 job.segs[offset..]。返回每个分片的本地路径。
@@ -587,33 +640,27 @@ async fn download_segments(ctx: &Ctx, media: &Media, dir: &Path, offset: usize, 
             let _permit = sem.acquire_owned().await;
             h.update(|j| j.segs[offset + i] = SegState::Loading);
             let mut tries = h.snapshot().tries.get(offset + i).copied().unwrap_or(0);
-            let mut last_err = String::new();
             loop {
-                match fetch_segment(&http, &seg, &headers, &jar, &sh).await {
-                    Ok(data) => {
-                        let tmp = path.with_extension("part");
-                        let ok = async {
-                            let mut f = tokio::fs::File::create(&tmp).await?;
-                            f.write_all(&data).await?;
-                            f.flush().await?;
-                            tokio::fs::rename(&tmp, &path).await
-                        }
-                        .await;
-                        if ok.is_ok() {
-                            h.update(|j| {
-                                j.segs[offset + i] = SegState::Done;
-                                if tries > 0 {
-                                    j.log(tr!("重新下载成功"));
-                                }
-                            });
-                            return;
-                        }
+                let tmp = path.with_extension("part");
+                let got = async {
+                    fetch_segment(&http, &seg, &headers, &jar, &sh, &tmp).await?;
+                    anyhow::Ok(tokio::fs::rename(&tmp, &path).await?)
+                };
+                let last_err = match got.await {
+                    Ok(()) => {
+                        h.update(|j| {
+                            j.segs[offset + i] = SegState::Done;
+                            if tries > 0 {
+                                j.log(tr!("重新下载成功"));
+                            }
+                        });
+                        return;
                     }
                     Err(e) => {
                         tracing::debug!("segment {i} failed: {e}");
-                        last_err = e.to_string();
+                        e.to_string()
                     }
-                }
+                };
                 tries += 1;
                 if tries >= MAX_TRIES {
                     h.update(|j| {
@@ -680,6 +727,12 @@ fn seg_failure(why: &str, url: &str) -> Failure {
     }
 }
 
+/// 把 `p` 接在 `f` 后面（一块一块地抄，不整个读进内存）
+async fn append(f: &mut tokio::fs::File, p: &Path) -> Result<u64> {
+    let mut r = BufReader::with_capacity(1 << 20, tokio::fs::File::open(p).await?);
+    Ok(tokio::io::copy_buf(&mut r, f).await?)
+}
+
 /// 分片按顺序写成一个文件。
 async fn concat(paths: &[PathBuf], init: Option<&[u8]>, out: &Path) -> Result<()> {
     let mut f = tokio::fs::File::create(out).await?;
@@ -687,8 +740,7 @@ async fn concat(paths: &[PathBuf], init: Option<&[u8]>, out: &Path) -> Result<()
         f.write_all(i).await?;
     }
     for p in paths {
-        let b = tokio::fs::read(p).await?;
-        f.write_all(&b).await?;
+        append(&mut f, p).await?;
     }
     f.flush().await?;
     Ok(())
@@ -877,14 +929,16 @@ impl LiveTrack {
         let mut n = 0;
         let mut f = tokio::fs::OpenOptions::new().append(true).open(&file).await?;
         for seg in m.segments.iter().filter(|s| s.seq >= start) {
+            // 先下到旁边，下完整了才接上去
+            let tmp = self.stem.with_extension("seg");
             let got = tokio::select! {
-                r = fetch_retry(&ctx.http, seg, headers, jar, sh) => r,
+                r = fetch_retry(&ctx.http, seg, headers, jar, sh, &tmp) => r,
                 _ = ctx.finish.cancelled() => break,
             };
             match got {
-                Ok(data) => {
-                    f.write_all(&data).await?;
-                    self.bytes += data.len() as u64;
+                Ok(_) => {
+                    self.bytes += append(&mut f, &tmp).await?;
+                    let _ = tokio::fs::remove_file(&tmp).await;
                     self.misses = 0;
                     n += 1;
                 }
@@ -999,11 +1053,11 @@ pub fn recorded_tracks(dir: &Path) -> (Option<PathBuf>, Option<PathBuf>) {
 
 // ------------------------------------------------------------------ 只下一小段（命令行 --sample）
 
-async fn fetch_retry(http: &reqwest::Client, seg: &Segment, headers: &BTreeMap<String, String>, jar: &Jar, sh: &Shared) -> Result<Vec<u8>> {
+async fn fetch_retry(http: &reqwest::Client, seg: &Segment, headers: &BTreeMap<String, String>, jar: &Jar, sh: &Shared, to: &Path) -> Result<u64> {
     let mut tries = 0u8;
     loop {
-        match fetch_segment(http, seg, headers, jar, sh).await {
-            Ok(b) => return Ok(b),
+        match fetch_segment(http, seg, headers, jar, sh, to).await {
+            Ok(n) => return Ok(n),
             Err(e) => {
                 tries += 1;
                 if tries >= MAX_TRIES {
@@ -1057,11 +1111,11 @@ async fn sample_track(http: &reqwest::Client, url: &str, headers: &BTreeMap<Stri
         f.write_all(&fetch_init(http, m, headers, jar).await?).await?;
     }
     let (mut got, mut secs) = (0u64, 0.0);
+    let tmp = out.with_extension("seg");
     for seg in &media.segments {
-        let b = fetch_retry(http, seg, headers, jar, &sh).await.map_err(|e| seg_failure(&format!("{} → {e:#}", seg.uri), url))?;
-        got += b.len() as u64;
+        fetch_retry(http, seg, headers, jar, &sh, &tmp).await.map_err(|e| seg_failure(&format!("{} → {e:#}", seg.uri), url))?;
+        got += append(&mut f, &tmp).await?;
         secs += seg.dur;
-        f.write_all(&b).await?;
         let enough = match max_secs {
             Some(t) => secs >= t,
             None => got >= max_bytes,
@@ -1071,6 +1125,7 @@ async fn sample_track(http: &reqwest::Client, url: &str, headers: &BTreeMap<Stri
         }
     }
     f.flush().await?;
+    let _ = tokio::fs::remove_file(&tmp).await;
     Ok(secs)
 }
 
@@ -1201,7 +1256,66 @@ seg9.ts
         let mut buf = plain.clone();
         buf.resize(32, 0);
         let ct = Enc::new(&key.into(), &iv.into()).encrypt_padded_mut::<Pkcs7>(&mut buf, plain.len()).unwrap().to_vec();
-        assert_eq!(decrypt(&ct, &key, &iv).unwrap(), plain);
+        let decrypt = |ct: &[u8], step: usize| {
+            let mut d = Decryptor::new(&key, &iv);
+            let mut out = vec![];
+            for c in ct.chunks(step) {
+                out.extend(d.push(c));
+            }
+            d.finish().map(|p| [out, p].concat())
+        };
+        assert_eq!(decrypt(&ct, 1000).unwrap(), plain);
+        // 一块一块地来，切在哪都一样；正好是整数个分组的也一样（最后多一个全是填充的分组）
+        for len in [0usize, 1, 15, 16, 17, 4096, 100_003] {
+            let plain: Vec<u8> = (0..len).map(|i| (i * 7) as u8).collect();
+            let mut buf = plain.clone();
+            buf.resize(len + 16, 0);
+            let ct = Enc::new(&key.into(), &iv.into()).encrypt_padded_mut::<Pkcs7>(&mut buf, len).unwrap().to_vec();
+            for step in [1usize, 15, 16, 33, 8192] {
+                assert!(decrypt(&ct, step).unwrap() == plain, "{len} 字节，每次 {step}");
+            }
+            // 少了一截的解不出来
+            assert!(decrypt(&ct[..ct.len() - 1], 16).is_err());
+        }
+        assert!(decrypt(&[], 16).is_err());
+    }
+
+    /// 安全扫描 F4：分段边下边写盘，不等整段到齐（到齐才写就是整段在内存里）；断在半路的，写了一半的删掉、进度退回去
+    #[tokio::test]
+    async fn segments_stream_to_disk() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        let (go, wait) = tokio::sync::oneshot::channel::<()>();
+        tokio::spawn(async move {
+            let (mut s, _) = l.accept().await.unwrap();
+            let mut b = [0u8; 4096];
+            let _ = s.read(&mut b).await;
+            s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", 8 << 20).as_bytes()).await.unwrap();
+            s.write_all(&vec![1u8; 4 << 20]).await.unwrap();
+            // 前一半到盘上了，断开：这一段没下完整
+            let _ = wait.await;
+        });
+        let d = tempfile::tempdir().unwrap();
+        let to = d.path().join("00000.part");
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let sh = Arc::new(Shared { keys: Mutex::new(HashMap::new()), bytes: Mutex::new(0.0), last_err: Mutex::new(None) });
+        let seg = Segment { uri: format!("http://{addr}/s.ts"), dur: 1.0, seq: 0, key: None, range: None };
+        let (sh2, to2) = (sh.clone(), to.clone());
+        let t = tokio::spawn(async move { fetch_segment(&http, &seg, &BTreeMap::new(), &Jar::default(), &sh2, &to2).await });
+        let mut on_disk = 0;
+        for _ in 0..200 {
+            on_disk = std::fs::metadata(&to).map(|m| m.len()).unwrap_or(0);
+            if on_disk >= 3 << 20 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert!(on_disk >= 3 << 20, "一半到了还没写盘：{on_disk}");
+        let _ = go.send(());
+        assert!(t.await.unwrap().is_err());
+        assert!(!to.exists(), "没下完整的删掉");
+        assert_eq!(*sh.bytes.lock().await, 0.0);
     }
     /// apple-da3434（bipbop_adv_example_hevc 的 v2/prog_index.m3u8 开头，2026-11-24 抓的）：整个视频是一个 main.mp4，
     /// 初始化分片和每一段都是字节范围
@@ -1357,7 +1471,8 @@ v-0576p-1400k-libx264-s3.mp4
         let (addr, _) = crate::net::testkit::local_site(vec![7u8; 1 << 20]).await;
         let seg = Segment { uri: format!("http://{addr}/s.ts"), dur: 1.0, seq: 0, key: Some(Arc::new(Key { method: "AES-128".into(), uri: Some(format!("http://{addr}/k.key")), iv: None, keyformat: None })), range: None };
         let sh = Shared { keys: Mutex::new(HashMap::new()), bytes: Mutex::new(0.0), last_err: Mutex::new(None) };
-        assert!(fetch_segment(&http, &seg, &none, &jar, &sh).await.is_err());
+        let d = tempfile::tempdir().unwrap();
+        assert!(fetch_segment(&http, &seg, &none, &jar, &sh, &d.path().join("s.part")).await.is_err());
         assert!(sh.keys.lock().await.is_empty());
         let init = fetch_init(&http, &Init { uri: format!("http://{addr}/main.mp4"), range: Some((100, 50)) }, &none, &jar).await.unwrap();
         assert_eq!(init.len(), 100);

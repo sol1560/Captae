@@ -135,7 +135,8 @@ pub async fn index(core: &Core) -> Result<Vec<Entry>> {
         }
         Ok(r) if r.status().is_success() => {
             let etag = r.headers().get("etag").and_then(|v| v.to_str().ok()).map(str::to_string);
-            let body = r.text().await?;
+            // 索引 4 MB 多（2026-11），留足以后长大的余地
+            let body = String::from_utf8_lossy(&crate::net::read_body(r, 64 << 20).await?).into_owned();
             if parse_index(&body).is_empty() {
                 bail!("AMLL 的索引读不出东西");
             }
@@ -161,7 +162,7 @@ async fn fetch(core: &Core, id: &str) -> Result<Option<Lyrics>> {
     if !r.status().is_success() {
         bail!("AMLL 的歌词取不到：{}", r.status());
     }
-    Ok(Some(ttml::parse(&r.text().await?, Source::Amll)?))
+    Ok(Some(ttml::parse(&String::from_utf8_lossy(&crate::net::read_body(r, 8 << 20).await?), Source::Amll)?))
 }
 
 /// 找这首歌的 AMLL 歌词；没有回 None。取到的歌名和要的对不上也当没有。

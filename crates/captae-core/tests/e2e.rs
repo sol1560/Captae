@@ -395,8 +395,8 @@ async fn same_title_videos_do_not_share_a_file() {
     // 两段不一样长的片子（6 秒、3 秒），两个网页，标题一样
     ffmpeg(&["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25:duration=6", "-f", "lavfi", "-i", "sine=frequency=440:duration=6", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", &s("one.mp4")]);
     ffmpeg(&["-f", "lavfi", "-i", "testsrc=size=320x180:rate=25:duration=3", "-f", "lavfi", "-i", "sine=frequency=880:duration=3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", &s("two.mp4")]);
-    for (page, clip) in [("a.html", "one.mp4"), ("b.html", "two.mp4")] {
-        std::fs::write(www.join(page), format!("<html><head><title>Video by someone</title><meta property=\"og:title\" content=\"Video by someone\"></head><body><video src=\"{clip}\" controls></video></body></html>")).unwrap();
+    for (page, clip, title) in [("a.html", "one.mp4", "Video by someone"), ("b.html", "two.mp4", "Video by someone"), ("talk.html", "one.mp4", "Talk")] {
+        std::fs::write(www.join(page), format!("<html><head><title>{title}</title><meta property=\"og:title\" content=\"{title}\"></head><body><video src=\"{clip}\" controls></video></body></html>")).unwrap();
     }
     let app = axum::Router::new().route("/{*p}", get(serve_file)).with_state(www.clone());
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -408,16 +408,17 @@ async fn same_title_videos_do_not_share_a_file() {
     let core = Core::open(Options { paths: paths.clone(), sidecar_dir: None, restore: false }).await.unwrap();
     core.patch_settings(&json!({"hwEncode": false})).unwrap();
 
-    let get = |page: &'static str| {
+    let get_as = |page: &'static str, audio: Option<&'static str>| {
         let (core, base) = (core.clone(), base.clone());
         async move {
-            let j = core.add(AddRequest { url: format!("{base}/{page}"), ..Default::default() }).unwrap();
+            let j = core.add(AddRequest { url: format!("{base}/{page}"), audio_only: audio.is_some(), format: audio.map(str::to_string), ..Default::default() }).unwrap();
             assert_eq!(j.eng, Engine::YtDlp);
             let j = done(&core, j.id).await;
             assert_eq!(j.state, JobState::Done, "{:?} {:?}", j.err, j.log);
             j
         }
     };
+    let get = |page: &'static str| get_as(page, None);
     let dur = |p: PathBuf| {
         let core = core.clone();
         async move { ffmpeg::probe(&core.toolbox(), &p).await.unwrap().duration.unwrap_or(0.0) }
@@ -434,10 +435,26 @@ async fn same_title_videos_do_not_share_a_file() {
 
     // 同一条链接再下一次：才是直接用已有的那个文件，写一句说明，素材还是那一条
     let again = get("a.html").await;
-    assert_eq!((again.path.clone(), again.asset_id), (Some(pa), a.asset_id));
+    assert_eq!((again.path.clone(), again.asset_id), (Some(pa.clone()), a.asset_id));
     assert!(again.log.iter().any(|l| l.1.contains("直接用它")), "{:?}", again.log);
     // 第二条再下一次：用的是带编号的那个文件
     let again = get("b.html").await;
-    assert_eq!((again.path.clone(), again.asset_id), (Some(pb), b.asset_id));
+    assert_eq!((again.path.clone(), again.asset_id), (Some(pb.clone()), b.asset_id));
     assert_eq!(core.lib.count().unwrap(), 2);
+
+    // 保存位置里原来就有的同名文件（不在素材库里：用户自己的、从库里拿掉了文件还留着的）：不拿来当成品，也绝不删
+    //（2026-12-08 安全扫描 F15：原来拿它当这次下的，时长对不上就当「只有试看」删掉）
+    let mine = pa.with_file_name("Talk.mp4");
+    std::fs::copy(&pb, &mine).unwrap();
+    let before = std::fs::read(&mine).unwrap();
+    let t = get("talk.html").await;
+    assert!(t.path.as_ref().unwrap() != &mine && (dur(t.path.clone().unwrap()).await - 6.0).abs() < 0.5, "真的下了一份，另取名字：{:?}", t.path);
+    assert!(std::fs::read(&mine).unwrap() == before && core.lib.by_path(&mine).unwrap().is_none());
+    // 同一条先存 M4A、再存 MP3：两个都在（原来 yt-dlp 转 MP3 时把前面那个 M4A 当成中间文件删了）
+    let m4a = get_as("talk.html", Some("M4A")).await.path.unwrap();
+    let kept = std::fs::read(&m4a).unwrap();
+    let mp3 = get_as("talk.html", Some("MP3")).await.path.unwrap();
+    assert_eq!((m4a.extension().unwrap().to_str(), mp3.extension().unwrap().to_str()), (Some("m4a"), Some("mp3")));
+    assert!(std::fs::read(&m4a).is_ok_and(|b| b == kept) && mp3.exists());
+    assert!(!m4a.parent().unwrap().join(".captae-tmp").exists() && !mine.parent().unwrap().join(".captae-tmp").exists(), "中间目录删掉了");
 }

@@ -48,6 +48,9 @@ pub fn from_record(v: &Value) -> Option<Lyrics> {
     Some(l)
 }
 
+/// 一次回复最多读多少（搜索一次 20 条，每条几十 KB）
+const MAX_REPLY: usize = 16 << 20;
+
 async fn get(http: &reqwest::Client, url: &str, query: &[(&str, String)]) -> Result<Option<Value>> {
     for attempt in 0..2 {
         let r = http.get(url).query(query).header("User-Agent", ua()).timeout(Duration::from_secs(20)).send().await?;
@@ -69,7 +72,7 @@ async fn get(http: &reqwest::Client, url: &str, query: &[(&str, String)]) -> Res
         if !st.is_success() {
             anyhow::bail!("LRCLIB 回了 {st}");
         }
-        return Ok(Some(r.json().await?));
+        return Ok(Some(serde_json::from_slice(&crate::net::read_body(r, MAX_REPLY).await?)?));
     }
     Ok(None)
 }

@@ -20,7 +20,26 @@ fn time(s: &str) -> Option<f64> {
     t.is_finite().then_some(t)
 }
 
+// LRCLIB 的歌词谁都能传（2026-12-08 安全扫描 F17）：一行写几万个时间、每个时间都把整行的逐词时间抄一份，几百 KB 的文字能展开成几十 GB
+/// 整份歌词最多多大（几分钟的歌、逐字时间，实际几十 KB）
+const MAX_TEXT: usize = 1 << 20;
+/// 一行前面最多认几个时间（重复的副歌一般两三个）
+const MAX_STAMPS: usize = 32;
+/// 展开以后一共最多多少个逐词时间（一首歌实际几百到几千个）
+const MAX_SYLS: usize = 100_000;
+/// `<mm:ss.xx>` 里面最多多长：更长的不是时间。不限的话满篇 `<` 时每一个都要往后找到底
+const MAX_TAG: usize = 24;
+
+/// `s` 的 `i` 处是 `<`：后面不远处的 `>` 离它多远
+fn tag_end(s: &str, i: usize) -> Option<usize> {
+    s.as_bytes()[i..].iter().take(MAX_TAG).position(|b| *b == b'>')
+}
+
 pub fn parse(text: &str, source: Source) -> Lyrics {
+    if text.len() > MAX_TEXT {
+        return Lyrics { source, ..Default::default() };
+    }
+    let mut total = 0;
     let mut offset = 0.0;
     let mut length = None;
     // (开始, 行)，同一行带几个时间的拆成几行，最后按时间排
@@ -34,7 +53,9 @@ pub fn parse(text: &str, source: Source) -> Lyrics {
             let Some(j) = r.find(']') else { break };
             let tag = &r[..j];
             if let Some(t) = time(tag) {
-                stamps.push(t);
+                if stamps.len() < MAX_STAMPS {
+                    stamps.push(t);
+                }
             } else if let Some((k, v)) = tag.split_once(':') {
                 match k.trim().to_ascii_lowercase().as_str() {
                     "offset" => offset = v.trim().parse::<f64>().unwrap_or(0.0) / 1000.0,
@@ -58,6 +79,10 @@ pub fn parse(text: &str, source: Source) -> Lyrics {
         }
         let (text, syls) = words(rest);
         for &t in &stamps {
+            total += syls.len();
+            if total > MAX_SYLS {
+                break;
+            }
             let shift = t - syls.first().map(|s| s.start).unwrap_or(t);
             let syls = syls.iter().map(|s| Syl { start: (s.start + shift - offset).max(0.0), end: (s.end + shift - offset).max(0.0), text: s.text.clone() }).collect();
             rows.push((t - offset, Line { start: Some((t - offset).max(0.0)), text: text.clone(), syls, stanza: blank_before, ..Default::default() }));
@@ -92,7 +117,7 @@ fn strip_word_tags(s: &str) -> String {
     let mut rest = s;
     while let Some(i) = rest.find('<') {
         out.push_str(&rest[..i]);
-        match rest[i..].find('>') {
+        match tag_end(rest, i) {
             Some(j) if time(&rest[i + 1..i + j]).is_some() => rest = &rest[i + j + 1..],
             _ => {
                 out.push('<');
@@ -110,14 +135,13 @@ fn words(s: &str) -> (String, Vec<Syl>) {
     let mut k = 0;
     while let Some(i) = s[k..].find('<') {
         let i = k + i;
-        match s[i..].find('>') {
-            Some(j) => {
-                if let Some(t) = time(&s[i + 1..i + j]) {
-                    marks.push((t, i, i + j + 1));
-                }
+        match tag_end(s, i).map(|j| (j, time(&s[i + 1..i + j]))) {
+            Some((j, Some(t))) => {
+                marks.push((t, i, i + j + 1));
                 k = i + j + 1;
             }
-            None => break,
+            // 不是时间：和 strip_word_tags 一样，从下一个字接着找
+            _ => k = i + 1,
         }
     }
     let text = strip_word_tags(s).split_whitespace().collect::<Vec<_>>().join(" ");
@@ -157,6 +181,24 @@ mod tests {
         assert!(l.lines[2].stanza, "空的时间行后面另起一段");
         assert_eq!(l.lines[3].start, Some(100.0));
         assert_eq!(l.lines[3].text, "副歌");
+    }
+
+    /// 安全扫描 F17：一行写满时间、满篇 `<`、大得不正常的，都很快就读完，不展开成一大片
+    #[test]
+    fn hostile_lrc_stays_small() {
+        let t0 = std::time::Instant::now();
+        let line = format!("{}{}\n", "[00:01.00]".repeat(5000), "<00:01.00>a ".repeat(5000));
+        let l = parse(&line.repeat(9), Source::Lrclib);
+        let n: usize = l.lines.iter().map(|l| l.syls.len()).sum();
+        assert!(n > 0 && n <= MAX_SYLS, "{n}");
+        let l = parse(&format!("[00:01.00]{}>\n", "<".repeat(900_000)), Source::Lrclib);
+        assert_eq!(l.lines.len(), 1);
+        assert!(parse(&"[00:01.00]a\n".repeat(100_000), Source::Lrclib).is_empty(), "超过 1 MB 的不读");
+        assert!(t0.elapsed().as_secs() < 20, "{:?}", t0.elapsed());
+        // 歌词里正常的尖括号照旧
+        let l = parse("[00:10.00]I <3 you <00:10.50>baby<00:11.00>\n[00:12.00]a > b < c\n", Source::Lrclib);
+        assert_eq!((l.lines[0].text.as_str(), l.lines[1].text.as_str()), ("I <3 you baby", "a > b < c"));
+        assert_eq!(l.lines[0].syls.len(), 1);
     }
 
     #[test]
