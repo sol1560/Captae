@@ -155,6 +155,7 @@ export function Workspace({ a, mode, onMode, tab, onTab, at, wide, onClose }: Wo
   };
 
   // 整页的快捷键
+  const pageKey = useRef<((e: KeyboardEvent) => void) | null>(null);
   const live = useRef({ p, edit, doMarkIn, doMarkOut, help, panel, wide, undo, redo, full, video, enterFull, exitFull });
   live.current = { p, edit, doMarkIn, doMarkOut, help, panel, wide, undo, redo, full, video, enterFull, exitFull };
   useEffect(() => {
@@ -198,9 +199,23 @@ export function Workspace({ a, mode, onMode, tab, onTab, at, wide, onClose }: Wo
         L.doMarkOut();
       } else if (playerKey(e, L.p)) e.preventDefault();
     };
+    pageKey.current = f;
     addEventListener("keydown", f);
     return () => removeEventListener("keydown", f);
   }, [onClose]);
+  // 按钮的悬停提示开着时（鼠标停在按钮上，或者键盘焦点在按钮上），提示会把第一下 Esc 拿去关自己：看着就是按了 Esc 没反应
+  // （2026-12-18 Devin 的 Windows）。只有提示、没有别的浮层开着时（消息提示那一层一直在，不算），抢在它前面照平常处理。
+  // 提示是打开时才开始听的，这里进页面时就听、中途不重挂，所以总是先轮到这里
+  useEffect(() => {
+    const f = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || !document.querySelector("[role=tooltip]") || document.querySelector("[popover]:not([role=tooltip], .cp-toast-layer), dialog[open]")) return;
+      pageKey.current?.(e);
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    addEventListener("keydown", f, true);
+    return () => removeEventListener("keydown", f, true);
+  }, []);
 
   // macOS：⌘Z、⇧⌘Z 先到菜单栏的「撤销」「重做」，页面收不到 keydown（上面那一段只在 Windows、Linux、演示构建里轮得到）。
   // 剪辑时把这两个键要过来：菜单把它们转成事件发到这里。输入框里有焦点、弹窗开着时撤销的还是文字（和 keydown 那边的规矩一样）；全屏时不响应

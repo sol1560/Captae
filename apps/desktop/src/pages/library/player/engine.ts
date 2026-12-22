@@ -228,7 +228,38 @@ function flushScrub() {
   const to = scrubTo;
   scrubTo = null;
   if (BACKEND === "native") void cmd({ op: "seek", to, exact: false });
-  else if (media) "fastSeek" in media ? media.fastSeek(to) : ((media as HTMLMediaElement).currentTime = to);
+  else seekMedia(to, true);
+}
+
+/** <video> 的跳转一次只发一个：上一个还没跳完就再发，WebKitGTK（经 GStreamer）会停在黑屏上，要再跳一次才出画面
+ *  （2026-12-18 Devin 的 Ubuntu，拖进度条到 6:00）。跳的时候来的只留最后一个，跳完（seeked）再发；超过 SEEK_WAIT 还没跳完就不等了 */
+const SEEK_WAIT = 1500;
+let nextSeek: { to: number; fast: boolean } | null = null;
+let seekSent = 0;
+let seekTimer = 0;
+function seekMedia(to: number, fast: boolean) {
+  if (!media) return;
+  window.clearTimeout(seekTimer);
+  const wait = seekSent + SEEK_WAIT - performance.now();
+  if (media.seeking && wait > 0) {
+    nextSeek = { to, fast };
+    seekTimer = window.setTimeout(flushSeek, wait);
+    return;
+  }
+  nextSeek = null;
+  seekSent = performance.now();
+  if (fast && "fastSeek" in media) media.fastSeek(to);
+  else (media as HTMLMediaElement).currentTime = to;
+}
+/** 发出等着的那一个；没有等着的返回 false */
+function flushSeek(): boolean {
+  window.clearTimeout(seekTimer);
+  const s = nextSeek;
+  nextSeek = null;
+  if (!s) return false;
+  seekSent = 0;
+  seekMedia(s.to, s.fast);
+  return true;
 }
 
 /** 跳到某一秒。scrub = 正在拖：按关键帧跳，一帧最多发一次；松手时调用方再不带 scrub 调一次，精确落到那一帧 */
@@ -258,7 +289,7 @@ export function seek(to: number, scrub = false) {
   hold = { until: performance.now() + 2000, restarts: live.restarts };
   set({ pos: x, seeking: true, ended: false });
   if (BACKEND === "native") void cmd({ op: "seek", to: x, exact: true });
-  else if (media) media.currentTime = x;
+  else seekMedia(x, false);
 }
 
 /** 往后（正）往前（负）走几帧，走完停着 */
@@ -509,6 +540,8 @@ export function bindMedia(el: HTMLMediaElement | null) {
   unbind?.();
   unbind = null;
   media = el;
+  nextSeek = null;
+  window.clearTimeout(seekTimer);
   if (!el) return;
   const g = gen;
   const mine = () => g === gen && media === el;
@@ -549,6 +582,8 @@ export function bindMedia(el: HTMLMediaElement | null) {
     on("timeupdate", () => mine() && performance.now() >= hold.until && set({ pos: el.currentTime })),
     on("seeked", () => {
       if (!mine()) return;
+      // 跳的时候又来了新的：接着跳，这次的位置不算
+      if (flushSeek()) return;
       hold.until = 0;
       set({ pos: el.currentTime, seeking: false, restarts: live.restarts + 1 });
     }),

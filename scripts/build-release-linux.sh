@@ -27,6 +27,8 @@
 #       检查要的（desktop-file-utils appstream，没有时那两项跳过）。
 #       AppImage 带上 GStreamer 的插件（bundleMediaFramework）：素材库里播放视频要 WebKitGTK 经 GStreamer 解 H.264 / AAC，
 #       打包机器上要装 gstreamer1.0-plugins-base / -good / gstreamer1.0-libav（deb 版靠依赖从系统装，见 tauri.release.linux.conf.json）。
+#       H.264 / HEVC 的解析器在 gstreamer1.0-plugins-bad 里，这个包不要装在打包机器上：装了会整包拷进 AppImage，连带几十个用不着的库。
+#       脚本自己下载它、只取那一个插件放进去（要 apt-get、dpkg-deb、patchelf）。
 # 在 Mac 上：只能在 Docker 里验证脚本（Apple Silicon 上是 arm64，打出来的不是正式包），见 work/winlinux/C/NOTES.md。
 # 产物：$CARGO_TARGET_DIR（默认 target）/release/bundle/deb/Captae_<版本>_amd64.deb、bundle/appimage/Captae_<版本>_amd64.AppImage
 set -euo pipefail
@@ -51,14 +53,14 @@ if [[ "${1:-}" == "--install-deps" ]]; then
   "${sudo[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     build-essential curl ca-certificates pkg-config file git unzip xz-utils gnupg perl python3 xdg-utils squashfs-tools \
     libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev \
-    desktop-file-utils appstream \
+    desktop-file-utils appstream patchelf \
     gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
   if ! tauri_cli_ok; then
     cargo install tauri-cli --version "$TAURI_CLI" --locked --force
   fi
 fi
 
-for c in cargo node npm xdg-open mksquashfs unsquashfs; do
+for c in cargo node npm xdg-open mksquashfs unsquashfs patchelf apt-get dpkg-deb; do
   command -v "$c" >/dev/null || { echo "缺少 ${c}（见开头的「需要」）" >&2; exit 2; }
 done
 tv="$(cargo tauri --version 2>/dev/null)"
@@ -137,6 +139,16 @@ comp="$(unsquashfs -s -o "$offset" "$appimage" | sed -n 's/^Compression \([a-z0-
 (cd "$work" && "$appimage" --appimage-extract >/dev/null)
 mkdir -p "$work/squashfs-root/usr/lib/Captae"
 cp -a "$TAURI_DIR"/binaries/linux/bin/* "$TAURI_DIR/binaries/linux/yt-dlp" "$TAURI_DIR"/binaries/linux/lib/libonnxruntime.so.* "$work/squashfs-root/usr/lib/Captae/"
+# H.264 / HEVC 的解析器（gstreamer1.0-plugins-bad 的 videoparsersbad）：没有它，有的电脑上视频卡在第一帧（2026-12 在 Devin 的 Ubuntu 22.04 上实测，
+# deb 版靠依赖装）。只取这一个插件和它要的 libgstcodecparsers，rpath 照 linuxdeploy 给别的插件写的那样改
+plugins="$work/squashfs-root/usr/lib/gstreamer-1.0"
+[[ -f "$plugins/libgstlibav.so" ]] || { echo "AppImage 里没有 GStreamer 的插件（bundleMediaFramework 没起作用？打包机器上没装 gstreamer1.0-libav？）" >&2; exit 1; }
+mkdir -p "$work/gst"
+(cd "$work/gst" && apt-get download -qq gstreamer1.0-plugins-bad libgstreamer-plugins-bad1.0-0 && for d in *.deb; do dpkg-deb -x "$d" x; done)
+install -m 644 "$work"/gst/x/usr/lib/*/gstreamer-1.0/libgstvideoparsersbad.so "$plugins/"
+install -m 644 "$work"/gst/x/usr/lib/*/libgstcodecparsers-1.0.so.0 "$work/squashfs-root/usr/lib/"
+patchelf --set-rpath '$ORIGIN/..:$ORIGIN' "$plugins/libgstvideoparsersbad.so"
+patchelf --set-rpath '$ORIGIN' "$work/squashfs-root/usr/lib/libgstcodecparsers-1.0.so.0"
 head -c "$offset" "$appimage" >"$work/runtime"
 mksquashfs "$work/squashfs-root" "$work/payload.squashfs" -root-owned -noappend -no-progress -quiet -comp "$comp"
 cat "$work/runtime" "$work/payload.squashfs" >"$appimage.new"

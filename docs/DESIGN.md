@@ -1615,6 +1615,8 @@ assets/               字体（Geist）、上手引导的剧照、站点图标
 状态由后端推（事件 `captae://player`，`Snapshot`）：播放中的位置一秒最多十次（S1 实测每帧推要占掉 WebKit 那头一个核的 4–10%），停着的时候每次变化都推。
 - **跳转完成认 `playback-restart`**（状态里的 `restarts` 加一），不认位置：命令发出去不到 3 毫秒位置就变成目标值了，那时一帧都还没解。
   拖进度条的过程中按关键帧跳、一帧最多发一次，松手补一次精确跳转；本地刚跳过以后，后端这之前推来的旧位置不认（`engine.ts` 的 `hold`）。
+  `<video>` 那一头（Windows、Linux、网页版）一次只发一个跳转（`seekMedia`）：正在跳的时候又来的只留最后一个，`seeked` 以后接着发，1.5 秒没等到也发。
+  叠着发的话 WebKitGTK 一直在重新开始跳，画面停住或者变黑（2026-12-18 Devin 的 Linux）。
 - 同一条素材已经开着时 `player_open` 不重新加载：右栏的小预览放大成整页、从整页回来，是同一个播放器换位置，接着原来的位置和播没播。
 - 字幕：内嵌的和 Captae 生成的（素材库里的逐句字幕，打开时写成 `<数据目录>/work/player/<素材>-<语言>.srt` 挂上去，原文那一份默认开着）都由 mpv 画在画面里；控制条出来时把字幕往上让（`sub-pos`）。
 - 截一帧：`screenshot-to-file`，不带字幕、原片的大小，PNG，放进图片的保存位置、挂在原素材下面（`ops::player::shot_path` / `shot_done`）。
@@ -1653,6 +1655,7 @@ assets/               字体（Geist）、上手引导的剧照、站点图标
 
 **全屏**（2026-12-03，只在放大后的预览里；`Workspace.tsx`、`engine.ts` 的 `setFullscreen`、`hole.ts` 的 `fill`）：
 - 进：控制条上的按钮、`F`、双击画面。出：`Esc`、再按 `F`、再双击、按钮；退出以后还在放大后的预览里，再按一次 `Esc` 才回素材库。只有视频能全屏。
+  按钮的悬停提示开着时，提示会把第一下 `Esc` 拿去关自己；只有提示开着、没有菜单和弹层时，放大页抢在它前面处理（`Workspace.tsx`，捕获阶段）。菜单、快捷键小抄、对话框开着时照旧先关它们。
   剪辑时也能进（剪到一半想放大看一眼，不该先切回「预览」），全屏时只是看：`I` `O`、撤销重做、小抄都不响应，退出以后段都还在。带修饰键的 `F` 不算（`⌃⌘F` 是系统的）。
 - 两件事分开管：这一页的**版式**（`<html data-pfull>`，样式在 `player.css` 的「全屏」）和**窗口**是不是全屏。macOS 用系统的全屏（`set_fullscreen`，窗口进全屏空间），不是自己把窗口铺满。
   窗口的状态由后端告诉页面（事件 `captae://player-fs`：`off` / `entering` / `on` / `exiting`，native.m 听窗口的四个全屏通知）：进出不一定是页面发起的
@@ -1661,7 +1664,7 @@ assets/               字体（Geist）、上手引导的剧照、站点图标
   窗口本来就全屏着（用户自己点的绿色按钮）时只换版式，退出时窗口照旧全屏；全屏期间窗口被别的办法退出了，版式跟着换回来。
 - 版式：侧栏、顶栏、时间轴、右边一栏都不显示（没卸掉：逐句列表滚到哪、时间轴放大到哪，退出还在），画面那一块铺满窗口，四周是黑的
   （普通窗口里「不垫黑底」只管窗口里）。控制条最宽 860px、摆在底边正中，没有「缩回去」。
-- 控制条：全屏时鼠标一直在窗口里，「鼠标在画面上就显示」不管用，改成看它动没动：2.5 秒没动、在播、没有菜单开着、键盘焦点不在控制条里，控制条和鼠标指针一起藏；
+- 控制条：全屏时鼠标一直在窗口里，「鼠标在画面上就显示」不管用，改成看它动没动：2.5 秒没动、在播、没有菜单开着，控制条和鼠标指针一起藏（键盘焦点还在控制条里也藏：点过全屏按钮以后焦点就一直在它上面，原来因此不收）；
   动一下、按一下键就回来；鼠标停在控制条上不藏；暂停着不藏。WebKit 在版式变了以后会补发位置没变的移动事件，那种不算动（比屏幕坐标）。
 - **原生层钉在整个窗口上**：全屏时画面那一块带 `data-fill`，`player_rect` 带 `fill`，native.m 把视图设成父视图那么大、跟着窗口自己变大小（autoresizing），黑边由 mpv 画。
   不钉的话，窗口大小由系统在改的时候位置要等网页量了再报，每一步都晚一拍（就是上面表里「拖窗口边」的那条缝）。钉住以后和网页无关。
@@ -1968,8 +1971,10 @@ Linux 的附带程序不放 `/usr/bin`：会和系统的 ffmpeg、aria2c 冲突�
   ffmpeg 用 BtbN 的静态版。搜画面用的 `libonnxruntime.so.1.32.0`（官方，取自 PyPI 的 wheel，x86_64 和 aarch64 的校验值都写死）放 `binaries/linux/lib/`，
   deb 里作为 resources 平铺进 `/usr/lib/Captae/`，AppImage 里和别的附带程序一样后放（不经过 linuxdeploy，文件原样）；deb 的依赖写明 `libstdc++6`；
   检查脚本核对它在、只有一个、校验值对、加载得了、版本对、要的 glibc 不超过 2.35（换版本时两个 Tauri 配置里的文件名要跟着改）。
-  素材库里播放靠 WebKitGTK 经 GStreamer 解码：deb 依赖 `gstreamer1.0-plugins-good`、`gstreamer1.0-libav`（Ubuntu 默认不装 libav，H.264 / AAC 播不了），
+  素材库里播放靠 WebKitGTK 经 GStreamer 解码：deb 依赖 `gstreamer1.0-plugins-good`、`gstreamer1.0-plugins-bad`、`gstreamer1.0-libav`
+  （Ubuntu 默认不装 libav，H.264 / AAC 播不了；`-bad` 里有 H.264 / HEVC 的解析器，2026-12 在一台 Ubuntu 22.04 上没有它时视频卡在第一帧，装上才播），
   AppImage 打开 `bundleMediaFramework` 带上打包机器上的 GStreamer 插件（随带哪些看打包机器装了什么，清单要在打包机器上重新生成）。
+  `-bad` 不装在打包机器上（会整包拷进去，连带几十个用不着的库），打包脚本单独下载它、只取 `libgstvideoparsersbad.so` 和它要的 `libgstcodecparsers` 放进 AppImage。
   WebKitGTK 放不了 asset 协议给的视频（一律 FormatError），素材库详情里的 `<video>`、`<audio>` 在 Linux 上改用桌面端起的本机小服务
   （`media_server.rs`：只听 127.0.0.1、地址带每次启动随机的令牌、只给 asset 协议放行范围里页面要过的文件、支持 Range），
   `tauri.linux.conf.json` 的 CSP 为它在 `media-src` 里加了 `http://127.0.0.1:*`（改主配置的 CSP 时这里要跟着改）。AppImage 分两步打：先让 Tauri / linuxdeploy 打不带附带程序的（linuxdeploy 处理不了 yt-dlp 目录版里的库），再解开、放进附带程序、用原来的 runtime 重新拼。

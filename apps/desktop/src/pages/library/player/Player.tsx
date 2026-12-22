@@ -188,13 +188,17 @@ export function PlayerView({ a, p, size, cues, onExpand, onShrink, full = false,
   const pct = p.dur > 0 ? (p.pos / p.dur) * 100 : 0;
 
   // 全屏：鼠标一直在窗口里，「鼠标在画面上就显示」不管用了，改成看它动没动。不动满 IDLE_MS 就藏（连指针一起），动一下回来；
-  // 鼠标停在控制条上时不藏（正要点）。WebKit 在版式变了以后会自己补发位置没变的移动事件，那种不算动
+  // 鼠标停在控制条上时不藏（正要点）。WebKit 在版式变了以后会自己补发位置没变的移动事件，那种不算动。
+  // 键盘焦点在控制条里也照样藏，按任何一个键就回来：用过键盘再进全屏，窗口的焦点回来时浏览器把它算成键盘焦点，原来控制条就一直不收
+  // （2026-12-18 Devin 的 Windows）
   const [rested, setStill] = useState(false);
   const idleTimer = useRef(0);
   const onBar = useRef(false);
   const lastXY = useRef("");
   useEffect(() => {
     if (!full) return;
+    // 点控制条上的全屏按钮进来的：版式变了，鼠标多半已经不在控制条上，不一定有离开的事件；真还在上面，动一下就知道了
+    onBar.current = false;
     const arm = () => {
       window.clearTimeout(idleTimer.current);
       idleTimer.current = window.setTimeout(() => !onBar.current && setStill(true), IDLE_MS);
@@ -220,8 +224,8 @@ export function PlayerView({ a, p, size, cues, onExpand, onShrink, full = false,
       setStill(false);
     };
   }, [full]);
-  /** 全屏、在播、没有菜单开着、键盘焦点不在控制条里、鼠标好一会儿没动：控制条和指针都藏 */
-  const idle = full && rested && ready && p.playing && menus === 0 && !keyFocus;
+  /** 全屏、在播、没有菜单开着、鼠标和键盘好一会儿没动：控制条和指针都藏 */
+  const idle = full && rested && ready && p.playing && menus === 0;
   const barShown = ready && (full ? !idle : over || keyFocus || !p.playing || menus > 0);
 
   // 键盘调了音量、静音（↑ ↓ M）：画面上方闪一下现在的音量。出现不做动画（键盘操作），过一秒淡掉
@@ -377,6 +381,7 @@ export function PlayerView({ a, p, size, cues, onExpand, onShrink, full = false,
           role="group"
           aria-label={t("播放控制")}
           onPointerEnter={() => (onBar.current = true)}
+          onPointerMove={() => (onBar.current = true)}
           onPointerLeave={() => (onBar.current = false)}
         >
           <input

@@ -317,7 +317,7 @@ for PKG in "${PKGS[@]}"; do
       pass "架构 $(field Architecture)"
       dep="$(field Depends)"
       miss=""
-      for p in libwebkit2gtk-4.1-0 libgtk-3-0 xdg-utils ca-certificates gstreamer1.0-plugins-good gstreamer1.0-libav 'libstdc++6'; do grep -q -F -w "$p" <<<"$dep" || miss="$miss $p"; done
+      for p in libwebkit2gtk-4.1-0 libgtk-3-0 xdg-utils ca-certificates gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav 'libstdc++6'; do grep -q -F -w "$p" <<<"$dep" || miss="$miss $p"; done
       if [[ -z "$miss" ]]; then pass "依赖：$dep"; else fail "依赖里缺：${miss}（现在是：${dep}）"; fi
       check_tree "$R" deb
       ;;
@@ -336,6 +336,11 @@ for PKG in "${PKGS[@]}"; do
       if [[ -x "$R/AppRun" || -L "$R/AppRun" ]]; then pass "有 AppRun"; else fail "没有 AppRun"; fi
       if [[ -f "$R/Captae.desktop" || -n "$(ls "$R"/*.desktop 2>/dev/null)" ]]; then pass "根目录有 .desktop：$(cd "$R" && ls *.desktop | tr '\n' ' ')"; else fail "根目录没有 .desktop"; fi
       if [[ -e "$R/.DirIcon" ]]; then pass "有 .DirIcon（文件管理器里显示的图标）"; else warn "没有 .DirIcon"; fi
+      # 播放 H.264 / HEVC 要的解析器和解码器；解析器是 build-release-linux.sh 单独放进去的，它要的库也得在包里找得到
+      gst="$R/usr/lib/gstreamer-1.0"
+      if [[ ! -f "$gst/libgstlibav.so" || ! -f "$gst/libgstvideoparsersbad.so" ]]; then fail "缺 GStreamer 的 libav 或 videoparsersbad 插件（素材库里 H.264 视频放不了）"
+      elif ldd "$gst/libgstvideoparsersbad.so" | grep -q 'not found' || ! ldd "$gst/libgstvideoparsersbad.so" | grep -q -F "libgstcodecparsers-1.0.so.0 => $R/"; then fail "videoparsersbad 要的库在包里找不全：$(ldd "$gst/libgstvideoparsersbad.so" | grep -E 'not found|codecparsers' | tr '\n' ' ')"
+      else pass "GStreamer 的 libav、videoparsersbad 插件在，要的库都找得到"; fi
       check_tree "$R" appimage
       ;;
     *)
