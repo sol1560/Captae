@@ -308,6 +308,16 @@ test('F2：网页里的脚本自己发一条「复制了」的消息不算数，
   assert.equal(guard.copyEventOk({ isTrusted: true }), true);
 });
 
+test('部件被网站拿掉以后放回去：一阵子里最多放回 20 次，过了 10 秒又可以（X 的新版网页接管时会删一次）', () => {
+  const may = guard.putBackLimit(20, 10000);
+  for (let i = 0; i < 20; i++) assert.equal(may(1000 + i), true, `第 ${i + 1} 次`);
+  assert.equal(may(1020), false);
+  assert.equal(may(10999), false, '第一次还没过 10 秒');
+  assert.equal(may(11000), true, '第一次满 10 秒，腾出一次');
+  assert.equal(may(11000), false);
+  assert.equal(may(30000), true);
+});
+
 test('F2（后半条）：交给 Captae 的 Referer 照浏览器的做法给，别的网站只拿得到「协议://主机/」，# 后面那段谁也不给', () => {
   const page = 'https://mail.example.com/inbox/thread/8842?token=abc#private-note';
   assert.deepEqual(sniff.refererFor(page, 'https://evil.example/p.m3u8'), { Referer: 'https://mail.example.com/' });

@@ -9,7 +9,7 @@
   const { icon, logo, ring, setRing, doneMark, h, mb, mbOf, speedOf, clock, host } = await import(chrome.runtime.getURL('lib/kit.js'));
   const { tr, tAny, N_, setLang, lang } = await import(chrome.runtime.getURL('lib/i18n.js'));
   const { langBase, langCode } = await import(chrome.runtime.getURL('lib/subs.js'));
-  const { copyMessageOk, copyEventOk } = await import(chrome.runtime.getURL('lib/guard.js'));
+  const { copyMessageOk, copyEventOk, putBackLimit } = await import(chrome.runtime.getURL('lib/guard.js'));
 
   /* ---------------- 外壳 ---------------- */
 
@@ -46,6 +46,19 @@
       toolPosts.clear();
     } catch { /* 还没走到 natives、tools 的声明 */ }
   }
+  /* 网站把 <html> 底下不认识的元素拿掉时，把部件放回去。X 的新版网页（2026-12 见到：没登录的帖子页、主页）由 React 从 <html> 起接管整份网页，
+   * 接管时把 captae-ui 一起删了：菜单、卡片没地方画，操作栏里的下载按钮还在、点了却没反应。
+   * 网站要是盯着删，短时间里放回去太多次就先停手，不和它来回抢；真的要用时（开菜单、出卡片，must）再放一次 */
+  const mayPutBack = putBackLimit();
+  function stay(must) {
+    if (dead || (hostEl.isConnected && ff.isConnected)) return;
+    if (!must && !mayPutBack(performance.now())) return;
+    if (!hostEl.isConnected) document.documentElement.appendChild(hostEl);
+    if (!ff.isConnected) (document.head || document.documentElement).appendChild(ff);
+  }
+  new MutationObserver(() => stay()).observe(document.documentElement, { childList: true });
+  /** 往部件里放一样东西：先确认部件还在网页上 */
+  function put(el) { stay(true); root.append(el); }
   /** 和后台说话；失败时错误上带着 code（HOST_MISSING…）和 fail（桌面端分类过的失败：{code, message, raw, action}） */
   function send(m) {
     if (dead) return Promise.reject(new Error('GONE'));
@@ -173,6 +186,7 @@
     } else {
       stack.push(el);
     }
+    stay(true);
     dockEl.append(el);
     ro.observe(el);
     layout();
@@ -1139,7 +1153,7 @@
     const ai = h('button', { class: 'cx-pill plain', attrs: { type: 'button' } }, icon('ai', 15), tr('发给 AI'));
     const box = h('div', { class: 'cx cx-inj' }, dl, ai);
     box.addEventListener('pointerdown', stopEv);
-    root.append(box);
+    put(box);
     const o = { box, dl, label, v, got: null, key: '' };
     dl.addEventListener('click', e => {
       e.stopPropagation();
@@ -1356,7 +1370,7 @@
     menu = mm;
     o.dl.setAttribute('aria-expanded', 'true');
     el.append(h('div', { class: 'h' }, h('span', { class: 't', text: tr('这个视频') })), h('div', { class: 'cx-wait' }, spinner(), tr('正在读取清晰度…')));
-    root.append(el);
+    put(el);
     wireMenu(mm);
     place();
     if (o.image) {
@@ -2157,6 +2171,7 @@ svg { display: block; flex: none; }
     // 插件被重新加载、停用以后这个旧脚本还在网页里：原来要等它下一次和后台说话失败才收起，不碰它的话放进操作栏的按钮一直留着、点不动
     // （2026-12-18 Devin 的 Windows、macOS：B 站视频页重新加载插件后旧按钮还在）。网页一有变动就扫，扫之前先看一眼
     if (!chrome.runtime?.id) return teardown();
+    stay();
     if (!S.inj) {
       for (const o of overlays.values()) o.box.remove();
       overlays.clear();
@@ -2334,7 +2349,7 @@ svg { display: block; flex: none; }
       else saveArticle();
     });
     tool.el.addEventListener('focusout', () => setTimeout(() => { if (!tool.el.contains(root.activeElement)) hover(); }, 0));
-    root.append(tool.el);
+    put(tool.el);
     return tool.el;
   }
   function hoverTool() {
@@ -2526,7 +2541,7 @@ svg { display: block; flex: none; }
       const holder = h('div', { class: 'cx-measure' });
       // cardHTML 里网页来的文字都转义过，图片是后台取回的 data URL；放在我们自己的封闭 Shadow DOM 里，网页碰不到
       holder.innerHTML = xc.cardHTML(post, imgs, { theme, lang: lang(), text, orig });
-      root.append(holder);
+      put(holder);
       try {
         await Promise.all([...holder.querySelectorAll('img')].map(i => i.decode().catch(() => {})));
         const out = await xc.rasterize(holder.firstElementChild, 3);
@@ -2953,7 +2968,7 @@ svg { display: block; flex: none; }
       h('div', { class: 'cx-foot' }, btn(tr('知道了'), () => { endIntro(); focusIfKey(o.dl); }, { primary: true })));
     el.addEventListener('pointerdown', stopEv);
     tip = { el, o };
-    root.append(el);
+    put(el);
     place();
   }
   function endIntro(silent) {

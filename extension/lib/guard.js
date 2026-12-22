@@ -15,3 +15,14 @@ export function copyMessageOk(e, win, activation) {
 export function copyEventOk(e) {
   return !!e && e.isTrusted === true;
 }
+
+/** 部件被网站从网页上拿掉以后，还放不放回去（content.js 的 stay）：ms 毫秒里最多放回 max 次，再多就先停手。返回的函数每问一次、答应了就算一次 */
+export function putBackLimit(max = 20, ms = 10000) {
+  let at = [];
+  return now => {
+    at = at.filter(t => now - t < ms);
+    if (at.length >= max) return false;
+    at.push(now);
+    return true;
+  };
+}
