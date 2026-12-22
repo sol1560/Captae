@@ -278,7 +278,7 @@ pub fn parallel_refused(f: &crate::errors::Failure) -> bool {
 async fn record(ctx: &Ctx, url: &str, out_dir: &Path, final_name: &str, builtin: bool) -> Result<Output> {
     let raw = out_dir.join(final_name);
     ctx.note_raw(&raw);
-    // builtin：不交给 aria2c（socks 代理、服务器模式），用自己的下载器一直写这个文件
+    // builtin：不交给 aria2c（socks 代理、要拦内网地址的任务），用自己的下载器一直写这个文件
     let r = if builtin { super::direct::stream(ctx, url, &raw).await } else { run(ctx, url, out_dir, final_name, 1).await.map(|_| ()) };
     let _ = tokio::fs::remove_file(format!("{}.aria2", raw.display())).await;
     let got = tokio::fs::metadata(&raw).await.map(|m| m.len()).unwrap_or(0);

@@ -49,7 +49,8 @@
 - 每次推送和 PR：`cargo deny`（依赖里已知的漏洞、许可证）、`npm audit`、macOS 和 Ubuntu 上的测试（`.github/workflows/ci.yml`）。
 - 每次发版前：对上一版以来的改动做一次安全扫描；大版本的候选版上对整个仓库再扫一次。扫出来的问题修完才发，摘要写进发布说明。
 - 2026-10 对整个仓库的一次扫描出了 14 条（0 条严重、0 条高危、5 条中危、9 条低危），都已经处理：修掉了，或者出问题的旧界面和功能已经删除。
-<!-- 发版占位（SECURITY-1）：1.0 候选版上对整个仓库的扫描做完、问题修完以后，在这里写一条结果摘要（几条、各是什么级别、都怎么处理了）。现在还没扫，不要提前写。 -->
+- 2026-12 在 1.0 候选版上对整个仓库又扫了一次，出了 27 条（0 条严重、0 条高危、8 条中危、19 条低危）。23 条在 1.0 里修掉了：借下载引擎的跳转去读内网、网站给的内容把内存撑爆、
+  同名的文件被误删、自己部署的服务器的登录和文件权限、浏览器插件和复刻的网站之间的隔离。另外 4 条只和手机配对、手机 App 有关：1.0 不带这个功能，随手机 App 一起修。
 
 自己部署的服务器防什么、不防什么、部署的人要自己做什么，写在 `docs/DEPLOY.md` 第 12 节。
 
@@ -104,6 +105,7 @@ Out of scope:
 - On every push and pull request: `cargo deny` (known vulnerabilities and licenses in dependencies), `npm audit`, and tests on macOS and Ubuntu (`.github/workflows/ci.yml`).
 - Before every release: a security scan of the changes since the previous release, plus a whole-repository scan on release candidates of major versions. Findings are fixed before the release and summarized in the release notes.
 - A whole-repository scan in October 2026 produced 14 findings (0 critical, 0 high, 5 medium, 9 low). All of them have been dealt with: fixed, or the old UI and feature they were in has been removed.
-<!-- Release placeholder (SECURITY-1): the summary of the whole-repository scan on the 1.0 release candidate goes here, in the same words as the Chinese section above. Not scanned yet; do not write it in advance. -->
+- A second whole-repository scan, on the 1.0 release candidate in December 2026, produced 27 findings (0 critical, 0 high, 8 medium, 19 low). 23 are fixed in 1.0: reaching the local network through redirects in the download engine, content from sites exhausting memory,
+  same-named files being deleted by mistake, sign-in and file permissions on self-hosted servers, and isolation between the browser extension and cloned sites. The other 4 only concern phone pairing and the phone apps: 1.0 doesn't include that feature, and they will be fixed with the phone apps.
 
 What a self-hosted server defends against, what it doesn't, and what the person deploying it has to do are in section 12 of `docs/DEPLOY.en.md`.

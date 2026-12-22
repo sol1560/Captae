@@ -273,7 +273,7 @@ Limits:
 - **Codecs your browser can't play** (HEVC, AC3 and others, depending on the browser): Captae says whether it's the picture or the sound that can't play and offers “Download to this device” and “Make a playable copy”.
 - **Speech to text and visual search aren't in the default image**. They need the `full` image (larger; 2 GB of memory or more is recommended), and visual search is off by default on a server.
 - From a data-center address, some video sites ask for verification or refuse to be read, so you may need a proxy.
-- Captae can't stop redirects that the download tools follow on their own. On the public internet, or when your local network has unprotected services, lock down the container's outbound traffic as in [section 2.4 of the deployment guide](docs/DEPLOY.en.md#egress). What it defends against and what it doesn't is in [section 12](docs/DEPLOY.en.md#security).
+- Captae blocks links that lead into your local network, including redirects the download tools follow. On the public internet, or when your local network has unprotected services, add a second line of defence: lock down the container's outbound traffic as in [section 2.4 of the deployment guide](docs/DEPLOY.en.md#egress). What it defends against and what it doesn't is in [section 12](docs/DEPLOY.en.md#security).
 - Not verified: real Synology, QNAP or other NAS devices; real fingerprint or face authentication (tests used the browser's virtual authenticator); Safari, Firefox and mobile browsers.
 
 ## Development

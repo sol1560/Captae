@@ -223,10 +223,10 @@ These were verified by simulation in Docker on a Mac (non-root user, folder perm
 
 ### 2.4 Keeping it away from your local network
 
-When someone hands you a link to download, that link can point at things on your local network (the router's admin page, the NAS's API, a cloud host's metadata address). Captae blocks such addresses itself (it decides after resolving to an IP, and checks again after redirects).
-But it has no say over redirects that yt-dlp and ffmpeg in the download engine follow on their own; see "What it doesn't defend against" under [Security](#security).
+When someone hands you a link to download, that link can point at things on your local network (the router's admin page, the NAS's API, a cloud host's metadata address). Captae blocks such addresses itself (it decides after resolving to an IP, and checks again after redirects; yt-dlp and ffmpeg go through the same check when they connect).
+In two cases, both with a proxy, it can't see the real address; see "What it doesn't defend against" under [Security](#security). The program itself may also have flaws nobody has found yet.
 
-The backstop is to make the container unable to reach the local network at all. `deploy/docker/examples/egress-proxy/` is a setup that has been verified: Captae's container sits on a Docker network with no way out,
+For a second line of defence, make the container unable to reach the local network at all. `deploy/docker/examples/egress-proxy/` is a setup that has been verified: Captae's container sits on a Docker network with no way out,
 all outbound requests go through a proxy (squid), the proxy resolves host names on its side, and anything headed for a private, loopback or metadata address is refused.
 
 ```sh
@@ -543,7 +543,7 @@ The situation assumed: the server is on the public internet and has one owner. A
 
 ### What it doesn't defend against
 
-1. **Redirects followed by the download engine itself.** Captae can check the one address it hands to yt-dlp or ffmpeg, not where they go next. An address on the public internet can lead them into your local network. For the backstop see [Keeping it away from your local network](#egress).
+1. **With an `https://` or `socks4` proxy, redirects followed by the download engine itself.** Otherwise Captae checks every connection yt-dlp and ffmpeg make; it can't sit in front of these two kinds of proxy, so it only checks the one address it hands over. Use an `http` or `socks5` proxy, or set up [Keeping it away from your local network](#egress).
 2. **With a proxy, host names are resolved at the proxy.** Captae can then only block local IPs and local names that are written out.
 3. **Whoever has the data volume has everything.** Site sign-ins are stored in plain form (downloads need them), along with the proxy password and your AI model key.
 4. **Over http the access password travels in plain text.** It is only suitable for your own home network.

@@ -220,7 +220,7 @@ impl Core {
     }
 
     /// 服务器模式（放在公网上的网页版）：默认不读这台机器上和内网里的地址（云平台的元数据地址也在里面），
-    /// 设置里的 `blockInternal` 可以改；直链不交给 aria2c（它自己跟着跳转走，拦不住），用自己的下载器
+    /// 设置里的 `blockInternal` 可以改；直链不交给 aria2c（它自己跟着跳转走），用自己的下载器，yt-dlp、ffmpeg 从本机过滤代理出网（`net/gate.rs`）
     pub async fn open_server(o: Options, runner: Arc<dyn crate::tools::Runner>) -> Result<Core> {
         Self::open_mode(o, runner, true, crate::storage::Config::Local).await
     }
