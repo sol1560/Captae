@@ -903,9 +903,22 @@ fn focus(text: &str) -> String {
     t.to_lowercase().replace(['\u{2019}', '\u{2018}'], "'")
 }
 
+/// 外部程序要连内网地址、被过滤代理拦下的（net/gate.rs）：和 Captae 自己拦下的说同一句话
+fn blocked_by_gate(text: &str, url: &str) -> Option<Failure> {
+    crate::net::gate::blocked_in(text).then(|| {
+        let mut f = crate::net::blocked_failure(url);
+        f.raw = tail(text);
+        f
+    })
+}
+
 /// 按文字归类（yt-dlp、aria2、ffmpeg、Captae 自己的报错都走这里）。`url` 用来给出站点名。
 pub fn classify(text: &str, url: &str) -> Failure {
     let text = &*strip_ansi(text);
+    if let Some(f) = blocked_by_gate(text, url) {
+        return f;
+    }
+    let text = &*crate::net::gate::plain(text);
     let d = classify_detail(text, url);
     let code = d.code;
     // 组件问题的线索常在 WARNING 行里（缺 JS 运行时），看全文；其他只看 ERROR 行
@@ -1347,6 +1360,10 @@ pub fn http_status(status: u16, url: &str) -> Failure {
 
 /// aria2c 的退出码 + 输出 → 分类。aria2 的错误写在 stdout（console-log-level=warn），两路都要看。
 pub fn classify_aria2(exit: Option<i32>, output: &str, url: &str) -> Failure {
+    if let Some(f) = blocked_by_gate(output, url) {
+        return f;
+    }
+    let output = &*crate::net::gate::plain(output);
     let lower = output.to_lowercase();
     // 「The response status is not successful. status=403」：按 HTTP 状态归
     if let Some(st) = http_status_in(&lower) {
@@ -1382,6 +1399,10 @@ pub fn classify_aria2(exit: Option<i32>, output: &str, url: &str) -> Failure {
 
 /// ffmpeg 的输出 → 分类（合并分片、转格式、截取样片时用）。
 pub fn classify_ffmpeg(output: &str, url: &str) -> Failure {
+    if let Some(f) = blocked_by_gate(output, url) {
+        return f;
+    }
+    let output = &*crate::net::gate::plain(output);
     let lower = output.to_lowercase();
     // ffmpeg 读网络地址时：「Server returned 403 Forbidden (access denied)」
     if let Some(st) = http_status_in(&lower) {

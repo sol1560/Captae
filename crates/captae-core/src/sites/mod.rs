@@ -183,6 +183,10 @@ async fn ask(sites: &[&dyn Site], cx: &Cx<'_>) -> Result<Probed, Failure> {
         }
         None => crate::detect::canonical(r.url),
     };
+    // 拆出来的不是原来查过的那条：再查一次（要拦内网时才查）
+    if start != r.url {
+        crate::net::guard_url(cx.tools, &start).await.map_err(|e| crate::errors::from_anyhow(&e, &start))?;
+    }
     for s in sites.iter().filter(|s| !s.raw() && s.matches(&start) && s.ready(cx.tools)) {
         if let Some(res) = s.probe(cx, &start).await {
             tracing::debug!("站点解析：{} 读了 {start}", s.key());

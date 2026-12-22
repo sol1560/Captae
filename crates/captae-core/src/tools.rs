@@ -258,7 +258,8 @@ pub struct Toolbox {
     pub runner: std::sync::Arc<dyn Runner>,
     /// 设置里「用显卡加速转换」（ffmpeg.rs 的 `Job::run`）。Default 是关：测试、手机端不碰显卡
     pub hw_encode: bool,
-    /// 交给外部程序的地址先查是不是内网的（`net::guard_url`）。由 `Core::toolbox` 按模式和设置填，Default 是不查
+    /// 不读本机和内网：交给外部程序的地址先查（`net::guard_url`），外部程序从过滤代理出网（`net::gate`）。
+    /// `from_settings` 照设置里的 `blockInternal` 填，`Core::toolbox` 再按模式和来源填；Default 是不查
     pub block_internal: bool,
 }
 
@@ -297,7 +298,7 @@ impl Toolbox {
                 overrides.push(("ffprobe".into(), dir.join(probe)));
             }
         }
-        Toolbox { sidecar_dir, overrides, data_dir, proxy_mode: s.proxy_mode.clone(), proxy_url: s.proxy_url.clone(), hw_encode: s.hw_encode, ..Default::default() }
+        Toolbox { sidecar_dir, overrides, data_dir, proxy_mode: s.proxy_mode.clone(), proxy_url: s.proxy_url.clone(), hw_encode: s.hw_encode, block_internal: s.block_internal.unwrap_or(false), ..Default::default() }
     }
 
     fn override_of(&self, key: &str) -> Option<PathBuf> {
@@ -435,6 +436,17 @@ impl Toolbox {
         c
     }
 
+    /// 要拦内网地址时：让这个外部程序从本机过滤代理出网（`net::gate`，用户自己的代理接在它后面）。
+    /// yt-dlp 启动的 ffmpeg、aria2c 继承同一份环境变量。返回 false = 不用拦，或者用户的代理接不上，照平常设代理
+    fn behind_gate(&self, c: &mut Command, eff: &crate::net::Effective) -> bool {
+        if !self.block_internal {
+            return false;
+        }
+        let Some(url) = crate::net::gate::url_for(eff) else { return false };
+        crate::net::gate::apply_env(c, &url);
+        true
+    }
+
     fn prepare(&self, mut c: Command, t: Tool) -> Command {
         c.kill_on_drop(true).stdin(std::process::Stdio::null());
         match t {
@@ -449,8 +461,10 @@ impl Toolbox {
                     c.arg("--no-js-runtimes").arg("--js-runtimes").arg(js.arg());
                 }
                 let eff = self.proxy();
-                c.args(crate::net::ytdlp_args(&eff));
-                crate::net::apply_env(&mut c, &eff);
+                if !self.behind_gate(&mut c, &eff) {
+                    c.args(crate::net::ytdlp_args(&eff));
+                    crate::net::apply_env(&mut c, &eff);
+                }
                 // 往管道里打印（`--print after_move:…%(filepath)s`、进度）一律用 UTF-8。yt-dlp 打印时按 stdout 的编码 `encode(…, 'ignore')`，
                 // Windows 上是 ANSI 代码页：全角的「？」「：」「｜」被直接丢掉，Captae 拿到的路径和磁盘上的文件名对不上，报「不是视频或音频」
                 // （2026-11-25 Devin 实测）。PyInstaller 打包的 yt-dlp 不认 PYTHONUTF8 这类环境变量，只能用它自己的 --encoding
@@ -458,8 +472,10 @@ impl Toolbox {
             }
             Tool::Aria2 => {
                 let eff = self.proxy();
-                c.args(crate::net::aria2_args(&eff));
-                crate::net::apply_env(&mut c, &eff);
+                if !self.behind_gate(&mut c, &eff) {
+                    c.args(crate::net::aria2_args(&eff));
+                    crate::net::apply_env(&mut c, &eff);
+                }
                 // Linux：静态编译的 aria2c 默认读编译时写死的证书包路径，那个文件不在时只报警告、不退回系统默认位置，
                 // https 一律验证失败；明确告诉它系统证书包在哪（用户自己设了 SSL_CERT_FILE 时不动）
                 if cfg!(target_os = "linux") && std::env::var_os("SSL_CERT_FILE").is_none() {
@@ -468,7 +484,12 @@ impl Toolbox {
                     }
                 }
             }
-            Tool::Ffmpeg | Tool::Ffprobe => crate::net::apply_env(&mut c, &self.proxy()),
+            Tool::Ffmpeg | Tool::Ffprobe => {
+                let eff = self.proxy();
+                if !self.behind_gate(&mut c, &eff) {
+                    crate::net::apply_env(&mut c, &eff);
+                }
+            }
             // 语音识别脚本打印的字幕里有各种语言的字（Windows 上按 ANSI 代码页写会出错）
             Tool::Python => python_utf8(&mut c),
             _ => {}
@@ -1378,6 +1399,32 @@ mod tests {
         let env = |k: &str| c.as_std().get_envs().find(|(n, _)| *n == OsStr::new(k)).and_then(|(_, v)| v.map(|v| v.to_string_lossy().to_string()));
         assert_eq!((env("PYTHONIOENCODING").as_deref(), env("PYTHONUTF8").as_deref()), (Some("utf-8"), Some("1")));
         assert!(out.contains("--encoding utf-8"), "{out}");
+    }
+
+    /// 要拦内网地址时，外部程序的代理都指到本机过滤代理（2026-12-08 安全扫描 F7）：用户自己的代理不出现在命令行和环境变量里
+    /// （接在过滤代理后面），也不留例外列表；不拦时照旧
+    #[test]
+    fn guarded_tools_go_through_the_gate() {
+        let dir = tempfile::tempdir().unwrap();
+        for t in ["yt-dlp", "aria2c", "ffmpeg", "ffprobe"] {
+            std::fs::write(dir.path().join(exe_name(t)), b"").unwrap();
+        }
+        let s = Settings { proxy_mode: "manual".into(), proxy_url: "socks5h://me:secret-pw@10.0.0.2:1080".into(), block_internal: Some(true), ..Default::default() };
+        let tb = Toolbox::from_settings(&s, Some(dir.path().to_path_buf()), None);
+        assert!(tb.block_internal, "照设置里的 blockInternal");
+        for t in [Tool::YtDlp, Tool::Aria2, Tool::Ffmpeg, Tool::Ffprobe] {
+            let c = tb.command(t).unwrap();
+            let env = |k: &str| c.as_std().get_envs().find(|(n, _)| *n == OsStr::new(k)).and_then(|(_, v)| v.map(|v| v.to_string_lossy().to_string()));
+            for k in ["http_proxy", "https_proxy"] {
+                let v = env(k).unwrap_or_default();
+                assert!(v.starts_with("http://captae:") && v.contains("@127.0.0.1:"), "{t:?} {k}={v}");
+            }
+            assert_eq!(env("no_proxy"), None);
+            let args: Vec<String> = c.as_std().get_args().map(|a| a.to_string_lossy().to_string()).collect();
+            assert!(!args.iter().any(|a| a.contains("proxy") || a.contains("secret-pw")), "{t:?} {args:?}");
+        }
+        let c = Toolbox { block_internal: false, ..tb }.command(Tool::YtDlp).unwrap();
+        assert!(c.as_std().get_args().any(|a| a == "socks5h://me:secret-pw@10.0.0.2:1080"));
     }
 
     /// 安装包里的 aria2c 启动时用 macOS 自带的根证书包（和 ffmpeg 一样）。

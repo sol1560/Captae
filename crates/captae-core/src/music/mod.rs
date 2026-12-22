@@ -495,7 +495,7 @@ async fn cover_bytes(core: &Core, src: &str, work: &Path) -> Result<Vec<u8>> {
 
 /// 视频自带的字幕当歌词（这个视频自己的时间，不用挪）
 async fn subs_lyrics(core: &Core, page: &str, lang: &str, work: &Path) -> Result<Lyrics> {
-    let text = crate::subtitle::fetch_one(core, page, lang, &work.join("subs-music"), None).await?;
+    let text = crate::subtitle::fetch_one(&core.toolbox(), page, lang, &work.join("subs-music"), None).await?;
     let cues = crate::subtitle::parse(&text);
     let mut l = Lyrics { source: Source::Subs, ..Default::default() };
     for c in cues {

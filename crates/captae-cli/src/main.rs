@@ -53,7 +53,8 @@ async fn local_core(p: Paths) -> Result<Core> {
 fn local_tools(p: &Paths) -> (Settings, Toolbox, captae_core::net::HttpClient) {
     let s = Settings::load(&p.settings());
     let tools = Toolbox::from_settings(&s, sidecar_dir(), Some(p.data.clone()));
-    let http = captae_core::net::build_client(&s);
+    // 设置里写了 blockInternal: true：和 Core 一样用带内网地址检查的客户端
+    let http = if tools.block_internal { captae_core::net::build_guarded(&captae_core::net::effective(&s)) } else { captae_core::net::build_client(&s) };
     (s, tools, http)
 }
 

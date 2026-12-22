@@ -207,7 +207,7 @@ pub async fn tracks_full(core: &Core, url: &str) -> Result<(Vec<Track>, Vec<Stri
     }
     crate::net::guard_url(&core.toolbox(), url).await?;
     let mut c = core.toolbox().command(Tool::YtDlp)?;
-    c.args(["-J", "--skip-download", "--no-playlist", "--no-warnings"]).arg(url);
+    c.args(["-J", "--skip-download", "--no-playlist", "--no-warnings", "--"]).arg(url);
     let out = tokio::time::timeout(std::time::Duration::from_secs(90), crate::tools::run_ok(c)).await.map_err(|_| anyhow!(tr!("读取网站信息超时了")))??;
     let v: serde_json::Value = serde_json::from_slice(&out).context(tr!("网站信息无法解析"))?;
     Ok((tracks_from_info(&v), auto_translations_from_info(&v)))
@@ -704,7 +704,7 @@ pub async fn platform(core: &Core, url: &str, lang: Option<&str>, work: &Path) -
             pick_track(&list, lang, crate::i18n::current().code()).map(|t| t.code.clone()).ok_or_else(|| anyhow!(tr!("这个视频在网站上没有字幕")))?
         }
     };
-    let text = fetch_one(core, url, &code, work, None).await?;
+    let text = fetch_one(&core.toolbox(), url, &code, work, None).await?;
     let cues = parse(&text);
     if cues.is_empty() {
         bail!(tr!("网站字幕是空的"));
@@ -728,9 +728,13 @@ pub fn pick_track<'a>(list: &'a [Track], want: Option<&str>, ui: &str) -> Option
     }
 }
 
+/// 网站字幕文件最大多少字节
+const SUB_MAX: u64 = 32 << 20;
+
 /// 只下网站上的这一条字幕（`code` 是字幕列表里的完整代码），返回字幕文件的内容。下载下来的文件在 `work` 里，读完、出错、被取消都删。
-/// 碰到 429（太多请求）等 3 秒、8 秒各再试一次。`auth`：浏览器插件带来的登录状态（B 站的 CC、AI 字幕要登录）
-pub(crate) async fn fetch_one(core: &Core, url: &str, code: &str, work: &Path, auth: Option<&crate::login::Auth>) -> Result<String> {
+/// 碰到 429（太多请求）等 3 秒、8 秒各再试一次。`auth`：浏览器插件带来的登录状态（B 站的 CC、AI 字幕要登录）。
+/// `tools`：网页给的地址要用带内网检查的那个工具箱（`Core::toolbox_for(true)`），字幕文件的地址是网页里写的，也要查
+pub(crate) async fn fetch_one(tools: &crate::tools::Toolbox, url: &str, code: &str, work: &Path, auth: Option<&crate::login::Auth>) -> Result<String> {
     // 字幕代码当 yt-dlp 的参数用（它按正则匹配）：只认字母、数字、- 和 _
     if code.is_empty() || !code.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
         bail!(tr!("不认识的字幕语言 {code}", code = code));
@@ -742,7 +746,7 @@ pub(crate) async fn fetch_one(core: &Core, url: &str, code: &str, work: &Path, a
         if wait > 0 {
             tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
         }
-        let mut c = core.toolbox().command(Tool::YtDlp)?;
+        let mut c = tools.command(Tool::YtDlp)?;
         // 临时 cookies 文件要活到 yt-dlp 退出
         let (extra, _cookies) = match auth {
             Some(a) if !a.is_empty() => a.ytdlp()?,
@@ -751,13 +755,18 @@ pub(crate) async fn fetch_one(core: &Core, url: &str, code: &str, work: &Path, a
         c.args(&extra)
             .args(["--skip-download", "--write-subs", "--write-auto-subs", "--no-playlist", "--sub-format", "vtt/srt/best", "--sub-langs", code, "-P"])
             .arg(work)
-            .args(["-o", "sub.%(ext)s"])
+            .args(["-o", "sub.%(ext)s", "--"])
             .arg(url);
         let out = crate::tools::output(&mut c).await.context(tr!("下载网站字幕失败"))?;
         let mut rd = tokio::fs::read_dir(work).await?;
         while let Some(e) = rd.next_entry().await? {
             let n = e.file_name().to_string_lossy().to_string();
-            if n.starts_with("sub.") && (n.ends_with(".vtt") || n.ends_with(".srt")) && e.metadata().await.map(|m| m.len() > 0).unwrap_or(false) {
+            let size = e.metadata().await.map(|m| m.len()).unwrap_or(0);
+            if n.starts_with("sub.") && (n.ends_with(".vtt") || n.ends_with(".srt")) && size > 0 {
+                // 几十小时的字幕也就几 MB。大得离谱的不读进内存（2026-12-08 安全扫描 F24）
+                if size > SUB_MAX {
+                    bail!(tr!("网站给的字幕文件太大（{size} MB），没有读", size = size / 1_048_576));
+                }
                 return Ok(tokio::fs::read_to_string(e.path()).await?);
             }
         }
@@ -817,15 +826,16 @@ pub async fn from_url(core: &Core, o: UrlSubs, on: impl Fn(f64, &str)) -> Result
         bail!(tr!("链接不完整"));
     }
     // 内网地址：交给下载引擎之前查（网页给的地址一律查，别的按模式）
-    crate::net::guard_url(&core.toolbox_for(o.web || core.block_internal()), &o.url).await?;
+    let tools = core.toolbox_for(o.web || core.block_internal());
+    crate::net::guard_url(&tools, &o.url).await?;
     crate::tasks::sweep_scratch(&core.paths.work);
     let work = core.paths.work.join(format!("subs-url-{}", crate::util::now_ms()));
     on(0.05, &tr!("正在下载字幕…"));
     // YouTube 先不带登录状态，网站说要登录、要验证时再带上试一次（和下载时的规矩一样）；别的网站带着
     let auth = if o.cookies.is_empty() { None } else { Some(crate::login::extension_auth(o.cookies.clone(), o.user_agent.clone(), &core.toolbox(), crate::login::auth_dir(&core.paths)).await) };
     let yt = crate::login::is_youtube(&o.url);
-    let text = match fetch_one(core, &o.url, &o.code, &work, if yt { None } else { auth.as_ref() }).await {
-        Err(e) if yt && auth.is_some() && crate::errors::failure_in(&e).is_some_and(|f| matches!(f.code, crate::errors::ErrorCode::NeedLogin | crate::errors::ErrorCode::NeedVerify)) => fetch_one(core, &o.url, &o.code, &work, auth.as_ref()).await?,
+    let text = match fetch_one(&tools, &o.url, &o.code, &work, if yt { None } else { auth.as_ref() }).await {
+        Err(e) if yt && auth.is_some() && crate::errors::failure_in(&e).is_some_and(|f| matches!(f.code, crate::errors::ErrorCode::NeedLogin | crate::errors::ErrorCode::NeedVerify)) => fetch_one(&tools, &o.url, &o.code, &work, auth.as_ref()).await?,
         r => r?,
     };
     let mut cues = parse(&text);
@@ -1076,7 +1086,7 @@ async fn second_language(core: &Core, url: &str, track: Option<&str>, cues: &[Cu
             if url.is_empty() {
                 bail!(tr!("这个素材没有来源链接，没法下载网站字幕"));
             }
-            let other = parse(&fetch_one(core, url, code, work, None).await?);
+            let other = parse(&fetch_one(&core.toolbox(), url, code, work, None).await?);
             let t = align_to(cues, &other);
             if t.iter().all(|c| c.text.trim().is_empty()) {
                 bail!(tr!("网站上的这条字幕和原文的时间对不上"));

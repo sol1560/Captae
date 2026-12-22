@@ -64,12 +64,11 @@ const AUDIO_RARE: &[&str] = &["m4b", "mka", "amr", "ac3", "eac3", "dts", "ape", 
 /// - Wikimedia Commons 文件页 `wiki/File:x.webm` → `wiki/Special:FilePath/x.webm`（直接给文件），不然下到的是网页
 pub fn canonical(input: &str) -> String {
     let mut cur = input.trim().to_string();
-    // 包装里还可能再套一层
-    for _ in 0..3 {
-        match unwrap_once(&cur) {
-            Some(n) if n != cur => cur = n,
-            _ => break,
-        }
+    // 包装里还可能再套一层：拆到拆不动为止。原来只拆 3 层，套 4 层时每过一遍这个函数得到的不一样，
+    // 查内网用的是前一遍的、交给下载引擎的是后一遍的（2026-12-08 安全扫描 F1）。
+    // 拆出来的总是外面那层的一截，层数有限，一定停得下来
+    while let Some(n) = unwrap_once(&cur).filter(|n| *n != cur) {
+        cur = n;
     }
     let Ok(mut u) = Url::parse(&cur) else { return cur };
     let host = u.host_str().unwrap_or("").to_ascii_lowercase();
@@ -402,6 +401,15 @@ mod tests {
     #[test]
     fn canonical_links() {
         // youtube-89ba86：YouTube 简介里的外链
+        // 套多少层都一次拆到底，再过一遍不会变（2026-12-08 安全扫描 F1）
+        let mut deep = "http://127.0.0.1:8080/x".to_string();
+        for _ in 0..9 {
+            deep = format!("https://www.google.com/url?q={}", url::form_urlencoded::byte_serialize(deep.as_bytes()).collect::<String>());
+        }
+        assert_eq!(canonical(&deep), "http://127.0.0.1:8080/x");
+        // 拆出来的比外面那层还长（中文、空格要转义）也照样拆
+        let han = canonical("https://www.google.com/url?q=https://example.com/很长很长的中文地址 很长很长的中文地址");
+        assert!(han.starts_with("https://example.com/%E5"), "{han}");
         assert_eq!(canonical("https://www.youtube.com/redirect?q=https%3A%2F%2Fwww.bilibili.com%2Fvideo%2FBV1jT421a72z"), "https://www.bilibili.com/video/BV1jT421a72z");
         assert_eq!(canonical("https://www.youtube.com/redirect?event=video_description&redir_token=x&q=https%3A%2F%2Fexample.com%2Fv.mp4&v=abc"), "https://example.com/v.mp4");
         assert_eq!(canonical("https://www.google.com/url?sa=t&url=https%3A%2F%2Fyoutu.be%2FmC73amqYFpQ&ved=1"), "https://youtu.be/mC73amqYFpQ");

@@ -339,7 +339,8 @@ async fn run_probe(tools: &Toolbox, url: &str, headers: &BTreeMap<String, String
     for (k, v) in headers {
         c.arg("--add-headers").arg(format!("{k}:{v}"));
     }
-    c.args(auth_args).args(extra).arg(url);
+    // 地址前面的 `--`：以 - 开头的一律当地址，不会被当成 yt-dlp 的选项（`--exec` 能跑命令）
+    c.args(auth_args).args(extra).arg("--").arg(url);
     let r = crate::tools::run_full(c, PROBE_TIMEOUT).await?;
     // 报错进任务记录、错误原文、AI 助手之前，先把 cookie 的值抹掉
     let stderr = match auth {
@@ -519,8 +520,10 @@ pub async fn probe_generic(cx: &crate::sites::Cx<'_>, start: &str) -> std::resul
                 }
                 // 只有一条、而且是个链接（还没解析）：接着读那条
                 Interp::Follow(u) if !followed => {
+                    // 网页里写的地址：和用户贴的一样，只认 http / https，要拦内网时也查（2026-12-08 安全扫描 F3）
+                    url = follow_target(&u)?;
+                    crate::net::guard_url(tools, &url).await.map_err(|e| errors::from_anyhow(&e, &url))?;
                     followed = true;
-                    url = u;
                     continue;
                 }
                 Interp::Follow(u) | Interp::Tab { url: u, .. } => return Err(Failure::new(ErrorCode::NoMedia, tr!("这个网页里没有找到视频或音频"), format!("playlist entry is only a link: {u}"))),
@@ -970,6 +973,14 @@ fn channel_videos_tab(v: &Value, url: &str) -> Option<(String, String, &'static 
     Some((format!("https://www.youtube.com/{root}/{path}"), name, label))
 }
 
+/// 列表里唯一那条的地址：完整的 http / https 地址才接着读
+fn follow_target(u: &str) -> std::result::Result<String, Failure> {
+    match url::Url::parse(u.trim()) {
+        Ok(x) if matches!(x.scheme(), "http" | "https") => Ok(x.to_string()),
+        _ => Err(Failure::new(ErrorCode::NoMedia, tr!("这个网页里没有找到视频或音频"), format!("playlist entry is not a web address: {u}"))),
+    }
+}
+
 fn is_flat(e: &Value) -> bool {
     matches!(e.get("_type").and_then(Value::as_str), Some("url") | Some("url_transparent"))
 }
@@ -1016,7 +1027,7 @@ pub fn entries_from(list: &[Value], parent: &str) -> Vec<Entry> {
             let s = |k: &str| e.get(k).and_then(Value::as_str).map(str::to_string).filter(|x| !x.is_empty());
             let n = e.get("playlist_index").and_then(Value::as_u64).map(|x| x as u32).unwrap_or(i as u32 + 1);
             let flat = is_flat(e);
-            let own = if flat { s("url").filter(|u| u.starts_with("http")) } else { None };
+            let own = if flat { s("url").filter(|u| follow_target(u).is_ok()) } else { None };
             let thumb = s("thumbnail").or_else(|| e.get("thumbnails").and_then(Value::as_array).and_then(|a| a.iter().rev().find_map(|t| t.get("url").and_then(Value::as_str).map(str::to_string))));
             Entry {
                 id: s("id").unwrap_or_else(|| n.to_string()),
@@ -1093,7 +1104,7 @@ pub async fn download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &
 /// 平常的文件名只有标题：保存位置里已经有同名的文件时 yt-dlp 不下、直接给出它（[`Output::reused`]）。那个文件要是另一条视频的
 ///（标题一样的两条：Instagram 的标题都是「Video by 某某」，同一个人的第二条就会碰上），调用方就带上编号再下一次
 pub async fn download_as(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &Path, no_watermark: bool, with_id: bool) -> Result<Output> {
-    // 交给 yt-dlp 之前查一次内网地址（要拦时才查）。它自己跟的跳转、网页里写的地址查不到，见 DESIGN 4.4
+    // 交给 yt-dlp 之前查一次内网地址（要拦时才查）。它自己跟的跳转、网页里写的地址由过滤代理查（net/gate.rs）
     crate::net::guard_url(&ctx.tools, url).await?;
     let snap = ctx.h.snapshot();
     let shape = Shape::of(snap.meta.as_ref());
@@ -1163,7 +1174,7 @@ async fn run_download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &
     c.args(&args).args(auth_args);
     match info_json {
         Some(p) => c.arg("--load-info-json").arg(p),
-        None => c.arg(url),
+        None => c.arg("--").arg(url),
     };
     c.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     // 暂停、取消时整个 future 被丢掉：yt-dlp 和它启动的 ffmpeg、aria2c 一起结束（tools::Proc）
@@ -1390,6 +1401,18 @@ mod tests {
         r.audio_only = true;
         assert_eq!(format_selector(&r, false, false), "ba/b");
         assert_eq!(format_selector(&r, true, false), "ba[format_note!*=watermark]/b[format_note!*=watermark]/ba/b");
+    }
+    /// 网页里写的「只有一条」的地址：长得像选项的、不是网址的都不接着读（2026-12-08 安全扫描 F3）
+    #[test]
+    fn follow_only_web_addresses() {
+        assert_eq!(follow_target(" https://example.com/a ").unwrap(), "https://example.com/a");
+        for u in ["--exec=touch /tmp/x", "-U", "file:///etc/passwd", "ytsearch:abc", "javascript:alert(1)", "", "httpx"] {
+            assert_eq!(follow_target(u).unwrap_err().code, ErrorCode::NoMedia, "{u}");
+        }
+        // 列表里的条目同一条规矩：不是网址的按帖子里的第几条下
+        let list = [serde_json::json!({"_type": "url", "url": "http--exec=x", "id": "1"}), serde_json::json!({"_type": "url", "url": "https://example.com/b", "id": "2"})];
+        let e = entries_from(&list, "https://example.com/list");
+        assert_eq!((e[0].url.as_str(), e[0].item, e[1].url.as_str(), e[1].item), ("https://example.com/list", Some(1), "https://example.com/b", None));
     }
     #[test]
     fn youtube_links() {

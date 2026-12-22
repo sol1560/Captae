@@ -114,10 +114,6 @@ impl JobHandle {
     pub fn persist(&self) {
         self.core.persist_queue();
     }
-    /// 这个 Core 对所有任务都拦内网地址（服务器模式，或者设置里打开了）。只是这一个任务要拦（插件交来的）不算
-    pub(crate) fn blocks_internal_everywhere(&self) -> bool {
-        self.core.block_internal()
-    }
 }
 
 pub struct Options {

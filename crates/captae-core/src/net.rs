@@ -17,7 +17,9 @@
 //! 代理地址里的密码不出现在状态、任务记录和错误原文里（`redact`、`scrub`）。
 //!
 //! 内网地址检查（`is_internal_ip`、`check_url`、`guard_url`、`build_guarded`）也在这里：服务器模式默认拦、桌面端默认不拦、
-//! 浏览器插件交来的地址一律拦。
+//! 浏览器插件交来的地址一律拦。要拦时外部程序从本机过滤代理出网（[`gate`]），它们跟的跳转、自己解析的域名也查得到。
+
+pub mod gate;
 
 use crate::config::Settings;
 use serde::Serialize;
@@ -372,6 +374,14 @@ impl Effective {
     pub fn active(&self) -> bool {
         self.http.is_some() || self.https.is_some()
     }
+    /// 系统代理读不出来时改成读环境变量（要自己排代理先后的地方用：`build_guarded`、[`gate`]）
+    fn known(&self) -> Effective {
+        if self.unknown {
+            from_system(&from_env(|k| std::env::var(k).ok()))
+        } else {
+            self.clone()
+        }
+    }
 }
 
 /// 「127.0.0.1:6152」→「http://127.0.0.1:6152」；已经带协议的原样返回。
@@ -465,6 +475,11 @@ fn in_net(ip: std::net::IpAddr, net: std::net::IpAddr, bits: u32) -> bool {
         }
         _ => false,
     }
+}
+
+/// 代理地址的协议（小写）：`socks5h://…` → `socks5h`
+fn proxy_scheme(proxy: &str) -> String {
+    proxy.trim().split("://").next().unwrap_or("").to_ascii_lowercase()
 }
 
 /// 这个代理是不是让代理那头解析域名（http / https 代理、socks5h、socks4a）；`socks5://`、`socks4://` 是本机解析
@@ -620,6 +635,14 @@ pub fn is_internal_host(host: &str) -> bool {
     h.is_empty() || !h.contains('.') || [".localhost", ".local", ".localdomain", ".internal", ".lan", ".home.arpa"].iter().any(|s| h.ends_with(s))
 }
 
+/// 主机名写明了是内网的：不许
+fn check_host(host: &str) -> Result<(), Blocked> {
+    if is_internal_host(host) {
+        return Err(Blocked { host: host.to_string() });
+    }
+    Ok(())
+}
+
 /// 解析域名（走系统的解析）。第二个值：测试里当成外网替身的名字（`test_dns`），正式版永远是 false
 async fn lookup(host: &str) -> std::io::Result<(Vec<std::net::IpAddr>, bool)> {
     #[cfg(any(test, debug_assertions))]
@@ -655,7 +678,7 @@ pub async fn check_url(url: &str, eff: &Effective) -> Result<(), crate::errors::
 
 /// 交给外部程序（aria2c、yt-dlp、ffmpeg）或者不是 `Core::http` 的客户端之前查一次：这个工具箱要拦内网地址（`Toolbox::block_internal`，
 /// 服务器模式、设置里打开了、或者这次的地址是网页给的）时照 `check_url` 查，不拦时直接放行。
-/// 外部程序自己跟着跳转走、自己再解析一次域名，这两样这里管不到（见 docs/DESIGN.md 4.4）
+/// 外部程序自己跟着跳转走、自己再解析一次域名，这两样这里管不到，由过滤代理管（[`gate`]，`Toolbox::prepare` 设上）
 pub async fn guard_url(tools: &crate::tools::Toolbox, url: &str) -> anyhow::Result<()> {
     if tools.block_internal {
         check_url(url, &tools.proxy()).await?;
@@ -690,13 +713,7 @@ pub fn blocked_in(e: &(dyn std::error::Error + 'static)) -> bool {
 /// - 本机解析域名时，解析出来有内网地址的不连（解析和连接用的是同一份结果，中途换不了）。
 pub fn build_guarded(eff: &Effective) -> reqwest::Client {
     // 系统代理读不出来时 `build_with` 交给 reqwest 自己读；这里要自己排代理的先后，改成读环境变量（reqwest 自己读的主要也是它）
-    let env;
-    let eff = if eff.unknown {
-        env = from_system(&from_env(|k| std::env::var(k).ok()));
-        &env
-    } else {
-        eff
-    };
+    let eff = &eff.known();
     let mut b = reqwest::Client::builder().user_agent(UA).connect_timeout(Duration::from_secs(15)).no_proxy();
     // 写明内网 IP、内网名字的地址：排在最前面的一条「代理」规则把它们指到一个不存在的代理上，解析这个代理的名字时报 `Blocked`，连接不会发生。
     // reqwest 每建一条连接都按顺序问一遍代理规则，跳转以后的、列表里写的地址也都过这一条
@@ -810,12 +827,15 @@ fn platform_tls() -> Option<rustls::ClientConfig> {
     }
 }
 
+/// 和代理有关的环境变量
+const PROXY_ENV: [&str; 8] = ["http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY"];
+
 /// 子进程（yt-dlp、ffmpeg、ffprobe、aria2c）的代理环境变量。「不用代理」时清掉继承来的。
 pub fn apply_env(c: &mut tokio::process::Command, eff: &Effective) {
     if eff.unknown {
         return;
     }
-    for k in ["http_proxy", "HTTP_PROXY", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY"] {
+    for k in PROXY_ENV {
         c.env_remove(k);
     }
     if let Some(h) = &eff.http {

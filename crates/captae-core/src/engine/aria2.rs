@@ -227,7 +227,7 @@ pub async fn download(ctx: &Ctx, url: &str, out_dir: &Path, name: &str, own: boo
     // 没有 aria2c（手机上，按 Runner 判断，不看编译开关）：交给 Rust 自己的下载器，同样用 `<文件>.aria2` 标记没下完的文件（direct.rs）。
     // 桌面端的 Runner 一律说有，找不到 aria2c 时照旧报 tool。
     // 有 aria2c 也不交给它的两种情况（`avoid`）：这个地址要走 socks 代理（aria2 不支持 socks，交给它就是悄悄直连）；
-    // 这个 Core 对所有任务都拦内网地址（服务器模式：aria2c 自己跟着跳转走，跳到内网拦不住）
+    // 这个任务要拦内网地址（服务器模式的全部任务、插件交来的任务：aria2c 自己跟着跳转走，跳到内网拦不住）
     let builtin = match (ctx.tools.has(Tool::Aria2), avoid(ctx, url)) {
         (false, _) => true,
         (true, Some(why)) => {
@@ -259,7 +259,8 @@ fn avoid(ctx: &Ctx, url: &str) -> Option<String> {
     if ctx.tools.proxy().socks_for(url) {
         return Some(tr!("代理是 socks，aria2 不支持，这个文件用 Captae 自己的下载器经代理下"));
     }
-    if ctx.h.blocks_internal_everywhere() {
+    // 看这个任务自己的开关：桌面端默认不拦，插件交来的任务要拦（2026-12-08 安全扫描 F14，原来只看整个 Core 的）
+    if ctx.tools.block_internal {
         return Some(tr!("用 Captae 自己的下载器下：它跟着跳转走的每一步都查内网地址"));
     }
     None
