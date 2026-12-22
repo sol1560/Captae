@@ -74,6 +74,7 @@ impl Paths {
         for d in [&self.data, &self.work, &self.movies, &self.music, &self.pictures, &self.thumbs, &self.shares] {
             std::fs::create_dir_all(d)?;
         }
+        only_mine(&self.data);
         Ok(())
     }
 
@@ -298,10 +299,8 @@ impl Settings {
             o.remove("llmKeyHint");
         }
         write_private(&Self::secrets_path(p), &serde_json::to_vec_pretty(&serde_json::json!({"llmApiKey": self.llm_api_key.trim()}))?)?;
-        let tmp = p.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(&v)?)?;
-        std::fs::rename(tmp, p)?;
-        Ok(())
+        // 代理地址里可能有密码，和密钥一样只给自己读
+        write_private(p, &serde_json::to_vec_pretty(&v)?)
     }
 
     /// 服务器模式下设置和密钥存在素材库里（`state.rs`），两条的内容就是 `settings.json`、`secrets.json` 的内容。
@@ -326,8 +325,26 @@ impl Settings {
     }
 }
 
-/// 只有自己能读写的文件（unix 600；Windows 上数据目录在 %LOCALAPPDATA%，本来只有这个用户能读）。先写临时文件再换过去
-fn write_private(p: &Path, bytes: &[u8]) -> Result<()> {
+/// 别的用户能进、能读的权限去掉（unix）。数据目录里有素材库（服务器模式下还有各网站的登录状态、密钥）、控制接口的口令、代理密码，
+/// 原来照系统默认建成谁都能读（2026-12-08 安全扫描 F8）。改不了（挂进来的目录是别的用户的）就算了，不挡着启动
+pub(crate) fn only_mine(p: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let Ok(m) = std::fs::metadata(p) else { return };
+        let mode = m.permissions().mode() & 0o7777;
+        if mode & 0o077 != 0 {
+            if let Err(e) = std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode & 0o700)) {
+                tracing::debug!("{} 的权限没改成只给自己：{e}", p.display());
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = p;
+}
+
+/// 只有自己能读写的文件（unix 600，一建出来就是；Windows 上数据目录在 %LOCALAPPDATA%，本来只有这个用户能读）。先写临时文件再换过去
+pub(crate) fn write_private(p: &Path, bytes: &[u8]) -> Result<()> {
     use std::io::Write;
     let tmp = p.with_extension("json.tmp");
     let _ = std::fs::remove_file(&tmp);
@@ -362,6 +379,31 @@ mod tests {
         assert_eq!(p.human_dir(Path::new("/nonexistent/x/a.mp4")), "/nonexistent/x");
     }
 
+    /// 数据目录、素材库（连同 -wal、-shm）只给自己；旧版建的、权限放开的，打开时收回来；保存位置不动（安全扫描 F8）
+    #[cfg(unix)]
+    #[test]
+    fn data_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let dir = tempfile::tempdir().unwrap();
+        let p = Paths::portable(dir.path());
+        std::fs::create_dir_all(&p.data).unwrap();
+        std::fs::set_permissions(&p.data, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(p.db(), b"").unwrap();
+        std::fs::set_permissions(p.db(), std::fs::Permissions::from_mode(0o644)).unwrap();
+        p.ensure().unwrap();
+        assert_eq!(mode(&p.data), 0o700);
+        assert_ne!(mode(&p.movies) & 0o055, 0, "影片目录照系统默认");
+        let lib = crate::library::Library::open(&p.db()).unwrap();
+        lib.call_start("t", "captae.x", &serde_json::json!({}), crate::library::CallKind::Write).unwrap();
+        let mut seen = 0;
+        for f in std::fs::read_dir(&p.data).unwrap().flatten().filter(|f| f.file_name().to_string_lossy().starts_with("library.sqlite")) {
+            assert_eq!(mode(&f.path()), 0o600, "{:?}", f.file_name());
+            seen += 1;
+        }
+        assert!(seen >= 1);
+    }
+
     /// 密钥不进 settings.json：存在 secrets.json（600），读回来照样有；旧版写在 settings.json 里的打开时挪过去
     #[test]
     fn api_key_lives_in_secrets_file() {
@@ -376,6 +418,7 @@ mod tests {
         {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(std::fs::metadata(Settings::secrets_path(&p)).unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
         }
         let back = Settings::load(&p);
         assert_eq!((back.llm_api_key.as_str(), back.llm_key_hint.as_str()), ("sk-test-1234abcd", "…abcd"));

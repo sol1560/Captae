@@ -163,7 +163,11 @@ function apply(ev: CaptaeEvent) {
       // 同一次调用的后续（进行中 → 完成）原地更新、时间留开始的那一刻（后端每次推送都带当时的时间；和旧界面一样）
       setState((s) => {
         const k = s.calls.findIndex((c) => c.id === ev.call.id);
-        if (k < 0) return { calls: [ev.call, ...s.calls].slice(0, 200) };
+        if (k < 0) {
+          // 会改东西的和别的（只读的、没让做的）各留最近 200 条：后面查得再多，前面做过的事还在列表里
+          const n = { did: 0, other: 0 };
+          return { calls: [ev.call, ...s.calls].filter((c) => ++n[c.wrote ? "did" : "other"] <= 200) };
+        }
         const calls = s.calls.slice();
         calls[k] = { ...ev.call, at: s.calls[k].at };
         return { calls };

@@ -671,12 +671,12 @@ async fn sign_in_is_rate_limited_per_source_and_globally() {
     }
     assert_eq!(locked, Some(60));
     assert_eq!(a.recovery_login("AAAAA-AAAAA", ip(5000), "", false).unwrap_err().code, "LOCKED");
-    // 通行密钥登录不进全局这一道（它猜不了）：别人把恢复码、密码两个入口顶住，有通行密钥的主人照样能登录
-    assert!(a.limiter.check(Gate::Passkey, ip(5000)).is_ok());
-    for i in 0..(GLOBAL_FAILS + 5) {
-        a.limiter.fail(Gate::Passkey, ip(2000 + i));
+    // 通行密钥登录不进限速：别人把恢复码、密码两个入口顶住，同一个来源交再多次假的，都不会回「锁着」
+    let c = t.client();
+    for _ in 0..(IP_FAILS * 3) {
+        assert_eq!(c.post("/auth/passkey/login/finish", json!({"ticket": "x", "credential": {}})).await.code(), "EXPIRED");
+        assert_eq!(c.post("/auth/passkey/login/start", json!({})).await.code(), "NO_PASSKEYS");
     }
-    assert!(a.limiter.check(Gate::Passkey, ip(5000)).is_ok());
 
     // 在反向代理后面：默认不信 X-Forwarded-For（随手带一个就能换来源），开了 CAPTAE_TRUST_PROXY 才按它分
     let t = start(PW).await;
@@ -1411,6 +1411,15 @@ async fn server_commands_status_update_proxy_settings() {
     assert_eq!(t.srv.core.settings().proxy_url, "socks5://sol:***@203.0.113.9:10", "换了机器：不把原来的密码配给它");
     assert_eq!(captae_api::keep_proxy_password("http://sol:***@[2001:db8::1]:8080", "http://sol:pw123456@[2001:db8::1]:3128"), "http://sol:pw123456@[2001:db8::1]:8080");
     assert_eq!(captae_api::keep_proxy_password("http://sol:***@[2001:db8::2]:3128", "http://sol:pw123456@[2001:db8::1]:3128"), "http://sol:***@[2001:db8::2]:3128");
+    // 看着像原来那台、真连的是别的机器的写法（安全扫描 F9）：一律不换回
+    let kept = "http://sol:pw123456@proxy.example:3128";
+    for u in ["http://sol:***@proxy.example:@evil.example", "http://sol:***@proxy.example@evil.example:3128", "http://sol:***@proxy.example\\@evil.example", "http://sol:***@evil.example\\@proxy.example:3128", "http://sol:***@proxy.example/@evil.example", "http://sol:***@proxy.exa\tmple:3128", "http://sol:***@proxy.example.evil.example:3128", "http://sol:***@evil.example#proxy.example"] {
+        assert_eq!(captae_api::keep_proxy_password(u, kept), u);
+    }
+    assert_eq!(captae_api::keep_proxy_password("http://sol:***@[2001:db8::1]@evil.example:9999", "http://sol:pw123456@[2001:db8::1]:3128"), "http://sol:***@[2001:db8::1]@evil.example:9999");
+    assert_eq!(captae_api::keep_proxy_password("http://sol:***@PROXY.example:8080/", kept), "http://sol:pw123456@PROXY.example:8080/");
+    // 密码里自己带着 @ 的（没转义）：打码以后只剩一个，照样换得回
+    assert_eq!(captae_api::keep_proxy_password("socks5h://sol:***@proxy.example:1080", "socks5h://sol:p@ss@proxy.example:1080"), "socks5h://sol:p@ss@proxy.example:1080");
     c.cmd("set_settings", json!({"patch": {"proxyUrl": "socks5://sol:hunter2secret@127.0.0.1:10"}})).await.ok();
     c.cmd("set_settings", json!({"patch": {"proxyUrl": "socks5://other:***@127.0.0.1:10"}})).await.ok();
     assert_eq!(t.srv.core.settings().proxy_url, "socks5://other:***@127.0.0.1:10", "换了用户名：不把原来的密码配给它");

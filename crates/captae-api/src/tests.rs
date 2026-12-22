@@ -332,6 +332,10 @@ async fn every_command_is_called() {
     };
     // 网页版只认保存位置下面的文件
     t.call("library_import", json!({"paths": ["/etc/hosts"]})).await.bad_request();
+    // 剪辑换上的声音也一样：只认素材库里的、保存位置下面的（安全扫描 F12）
+    for p in [json!("/etc/hosts"), json!(t.core.paths.settings()), json!("clip.mp4"), json!(""), json!(1)] {
+        t.call("task_trim", json!({"id": a, "opts": {"start": 0, "end": 1, "replace_audio": p}})).await.bad_request();
+    }
     assert_eq!(t.call("library_count", json!({})).await.ok(), json!(2));
     let page = t.call("library_query", json!({"q": {"limit": 10}})).await.ok();
     assert_eq!((page["total"].as_u64(), page["all"].as_u64(), page["items"].as_array().map(Vec::len)), (Some(2), Some(2), Some(2)));

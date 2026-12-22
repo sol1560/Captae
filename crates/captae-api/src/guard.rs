@@ -67,45 +67,56 @@ pub(crate) fn check(api: &Api, cmd: &str, mut args: Value, caller: Option<&Calle
                 return Err(Fail::BadRequest(tr!("只能放进 Captae 保存位置里的文件")));
             }
         }
+        // 网页版剪辑换上的声音也是一条路径：只认素材库里的，或者保存位置下面已有的文件（2026-12-08 安全扫描 F12）。
+        // 素材库里的单独认：转存到对象存储的，本地已经没有这个文件了
+        (Entry::Web, "task_trim") => {
+            if let Some(v) = args.get("opts").and_then(|o| o.get("replace_audio")).filter(|v| !v.is_null()) {
+                let p = Path::new(v.as_str().ok_or_else(bad)?);
+                if files::resolve(api.core(), p).is_none() && !matches!(api.core().lib.by_path(p), Ok(Some(_))) {
+                    tracing::debug!("网页版剪辑要换上的声音不在素材库和保存位置里");
+                    return Err(bad());
+                }
+            }
+        }
         _ => {}
     }
     Ok(args)
 }
 
-/// 代理地址里密码的位置（`协议://用户名:密码@地址`）：用户名和密码各自的范围
-fn proxy_userinfo(u: &str) -> Option<(std::ops::Range<usize>, std::ops::Range<usize>)> {
+/// 代理地址里密码那一段的位置（`协议://用户名:密码@地址`）：以最后一个 `@` 为界，和 `url` 库、curl、yt-dlp 的拆法一样
+fn password_at(u: &str) -> Option<std::ops::Range<usize>> {
     let start = u.find("://")? + 3;
-    let at = start + u[start..].find('@')?;
-    if u[start..at].contains('/') {
-        return None;
-    }
+    let end = start + u[start..].find(['/', '?', '#']).unwrap_or(u.len() - start);
+    let at = start + u[start..end].rfind('@')?;
     let colon = start + u[start..at].find(':')?;
-    Some((start..colon, colon + 1..at))
-}
-
-/// `@` 后面那台代理的地址（不带端口；IPv6 带着方括号）。`at` 是 `@` 的位置
-fn proxy_host(u: &str, at: usize) -> &str {
-    let rest = &u[at + 1..];
-    let auth = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
-    match (auth.starts_with('['), auth.find(']'), auth.rfind(':')) {
-        (true, Some(end), _) => &auth[..=end],
-        (false, _, Some(colon)) => &auth[..colon],
-        _ => auth,
-    }
+    Some(colon + 1..at)
 }
 
 /// 页面发回来的代理地址里密码还是抹掉的样子（`***`），用户名没变、**还是原来那台机器**（端口可以改）：换回存着的那个密码。
 /// 别的情况原样用页面给的。
 /// 换了机器就不换回：不然只要知道用户名（页面上本来就看得到），把地址改成别的机器、密码照写 `***`，
-/// 服务器就会带着真密码去连那台机器（「测试代理」当场就连），密码打码就白打了
+/// 服务器就会带着真密码去连那台机器（「测试代理」当场就连），密码打码就白打了。
+///
+/// 是不是同一台机器，用真去连的时候那个 `url` 库来拆（2026-12-08 安全扫描 F9）：原来自己找第一个 `@`，
+/// `http://用户:***@原来的代理:@别的机器` 看着还是原来那台，真连的却是最后那个 `@` 后面的。
+/// 各家拆法可能不一样的写法（不止一个 `@`、反斜杠、空白和控制字符）一律不换回
 pub fn keep_proxy_password(new: &str, stored: &str) -> String {
-    if let (Some((nu, np)), Some((su, sp))) = (proxy_userinfo(new), proxy_userinfo(stored)) {
-        let same_host = proxy_host(new, np.end).eq_ignore_ascii_case(proxy_host(stored, sp.end));
-        if &new[np.clone()] == "***" && new[nu] == stored[su] && same_host {
-            return format!("{}{}{}", &new[..np.start], &stored[sp], &new[np.end..]);
+    let swap = || -> Option<String> {
+        if new.matches('@').count() != 1 || new.contains(|c: char| c == '\\' || c.is_whitespace() || c.is_control()) {
+            return None;
         }
-    }
-    new.to_string()
+        let (np, sp) = (password_at(new)?, password_at(stored)?);
+        if &new[np.clone()] != "***" {
+            return None;
+        }
+        let same = |a: &url::Url, b: &url::Url| a.username() == b.username() && a.host_str().is_some_and(|h| b.host_str().is_some_and(|x| h.eq_ignore_ascii_case(x)));
+        let (nu, su) = (url::Url::parse(new).ok()?, url::Url::parse(stored).ok()?);
+        let full = format!("{}{}{}", &new[..np.start], &stored[sp], &new[np.end..]);
+        // 换回以后再拆一遍：连的还是页面写的那台（端口也没变）才算数
+        let fu = url::Url::parse(&full).ok()?;
+        (same(&nu, &su) && same(&fu, &nu) && fu.port_or_known_default() == nu.port_or_known_default()).then_some(full)
+    };
+    swap().unwrap_or_else(|| new.to_string())
 }
 
 /// 网页版：设置里代理地址的密码不原样给页面（`socks5://user:***@host:1080`）。设置本身里密码是原样的，要用它登录代理；

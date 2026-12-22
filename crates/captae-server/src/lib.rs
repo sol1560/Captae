@@ -585,7 +585,7 @@ async fn auth_login_start(State(s): State<Srv>, axum::Extension(ctx): axum::Exte
 
 async fn auth_login_finish(State(s): State<Srv>, axum::Extension(ctx): axum::Extension<Ctx>, Json(b): Json<Value>) -> Response {
     let s2 = s.clone();
-    match blocking(move || s2.auth.login_finish(&ctx.origin, &field(&b, "ticket"), b.get("credential").unwrap_or(&Value::Null), ctx.ip, &ctx.agent, ctx.secure)).await {
+    match blocking(move || s2.auth.login_finish(&ctx.origin, &field(&b, "ticket"), b.get("credential").unwrap_or(&Value::Null), &ctx.agent, ctx.secure)).await {
         Ok(c) => with_cookies(&[c], json!({"ok": true})),
         Err(d) => deny(d),
     }

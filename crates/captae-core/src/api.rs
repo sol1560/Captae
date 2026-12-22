@@ -438,18 +438,9 @@ pub async fn serve(core: Core, on_focus: OnFocus) -> Result<ControlInfo> {
         let _ = axum::serve(listener, app).await;
     });
     let info = ControlInfo { port, token, pid: std::process::id() };
-    write_private(&core.paths.control(), &serde_json::to_vec(&info)?)?;
+    // 口令写进文件那一刻起就只有自己能读（先写好再改权限的话，中间有一下别的用户读得到）
+    crate::config::write_private(&core.paths.control(), &serde_json::to_vec(&info)?)?;
     Ok(info)
-}
-
-fn write_private(p: &Path, b: &[u8]) -> Result<()> {
-    std::fs::write(p, b)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o600))?;
-    }
-    Ok(())
 }
 
 pub fn clear(core: &Core) {

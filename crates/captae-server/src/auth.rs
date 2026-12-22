@@ -158,7 +158,8 @@ struct Inner {
     /// 「正在设置」的票：哈希 → 过期时间（秒）
     setups: HashMap<String, i64>,
     reg: HashMap<String, Reg>,
-    login: HashMap<String, (PasskeyAuthentication, Instant, String)>,
+    /// 正在用通行密钥登录的：票 → 状态和域名
+    login: HashMap<String, Ticket<(PasskeyAuthentication, String)>>,
     /// 对外地址 → 这个地址的通行密钥配置（IP 这类建不了的是 None）
     webauthn: HashMap<String, Option<Arc<Webauthn>>>,
     /// 等插件来取令牌的许可：挑战值（验证值的 SHA-256）→ 是哪个浏览器
@@ -168,6 +169,46 @@ struct Inner {
     issued: HashMap<String, (Value, Instant)>,
     /// 主人点了「不允许」的挑战值 → 什么时候点的。插件来取令牌时告诉它一声，它就不用等到超时
     denied: HashMap<String, Instant>,
+}
+
+/// 不登录就能要到的票，记着是哪个来源要的
+struct Ticket<T> {
+    what: T,
+    at: Instant,
+    ip: IpAddr,
+}
+
+/// 一个来源（IPv6 按前 64 位）最多同时有几张没用掉的登录票；所有来源一共几张
+const TICKETS_PER_SOURCE: usize = 300;
+const TICKETS: usize = 5000;
+
+/// 来源所在的网段：IPv4 就是它自己，IPv6 取前 48 位（分给一个用户的最多常常是这么一段）
+fn net_of(ip: IpAddr) -> u128 {
+    match ip.to_canonical() {
+        IpAddr::V4(v) => u32::from(v) as u128,
+        IpAddr::V6(v) => u128::from(v) >> 80 << 80,
+    }
+}
+
+/// 放一张新票之前腾地方：过期的丢掉；这个来源的到顶了丢**它自己**最早的；总数到顶了丢占得最多的那个网段里最早的。
+/// 原来不分来源、满了就丢最早的一半：不登录的人一直要票，主人点了指纹那几秒里票就没了，怎么都登录不上（2026-12-08 安全扫描 F2）
+fn make_room<T>(all: &mut HashMap<String, Ticket<T>>, ip: IpAddr) {
+    all.retain(|_, t| t.at.elapsed() < CEREMONY);
+    let drop_oldest = |all: &mut HashMap<String, Ticket<T>>, of: &dyn Fn(IpAddr) -> bool| {
+        let k = all.iter().filter(|(_, t)| of(t.ip)).min_by_key(|(_, t)| t.at).map(|(k, _)| k.clone());
+        k.is_some_and(|k| all.remove(&k).is_some())
+    };
+    let me = crate::limit::ip_key(ip);
+    if all.values().filter(|t| crate::limit::ip_key(t.ip) == me).count() >= TICKETS_PER_SOURCE {
+        drop_oldest(all, &|x| crate::limit::ip_key(x) == me);
+    }
+    if all.len() >= TICKETS {
+        let mut n: HashMap<u128, usize> = HashMap::new();
+        all.values().for_each(|t| *n.entry(net_of(t.ip)).or_default() += 1);
+        if let Some((most, _)) = n.into_iter().max_by_key(|x| x.1) {
+            drop_oldest(all, &|x| net_of(x) == most);
+        }
+    }
 }
 
 pub struct Auth {
@@ -584,9 +625,8 @@ impl Auth {
         Ok(id)
     }
 
-    /// 开始用通行密钥登录：回 `{ticket, options}`
+    /// 开始用通行密钥登录：回 `{ticket, options}`。通行密钥猜不出来，失败了不锁来源（见 `limit.rs`），只限没用掉的票有几张
     pub fn login_start(&self, origin: &str, ip: IpAddr) -> Res<Value> {
-        self.limiter.check(Gate::Passkey, ip).map_err(Deny::locked)?;
         let (w, rp_id) = self.webauthn_for(origin).ok_or_else(Deny::no_passkeys)?;
         let keys: Vec<Passkey> = self.load_passkeys(Some(&rp_id))?.into_iter().map(|(_, p)| p).collect();
         if keys.is_empty() {
@@ -595,23 +635,14 @@ impl Auth {
         let (options, st) = w.start_passkey_authentication(&keys).map_err(Deny::internal)?;
         let ticket = hex::encode(random_bytes::<16>());
         let mut g = self.inner.lock().unwrap();
-        g.login.retain(|_, v| v.1.elapsed() < CEREMONY);
-        // 不登录就能调：票攒得太多（有人一直敲）就把最早的一半丢掉
-        if g.login.len() > 2000 {
-            let mut all: Vec<(String, Instant)> = g.login.iter().map(|(k, v)| (k.clone(), v.1)).collect();
-            all.sort_by_key(|x| x.1);
-            for (k, _) in all.into_iter().take(1000) {
-                g.login.remove(&k);
-            }
-        }
-        g.login.insert(ticket.clone(), (st, Instant::now(), rp_id));
+        make_room(&mut g.login, ip);
+        g.login.insert(ticket.clone(), Ticket { what: (st, rp_id), at: Instant::now(), ip });
         Ok(json!({"ticket": ticket, "options": options}))
     }
 
     /// 登录：核对通过就建会话，回 Set-Cookie
-    pub fn login_finish(&self, origin: &str, ticket: &str, credential: &Value, ip: IpAddr, agent: &str, secure: bool) -> Res<String> {
-        self.limiter.check(Gate::Passkey, ip).map_err(Deny::locked)?;
-        let (st, _, rp_id) = self.inner.lock().unwrap().login.remove(ticket).filter(|v| v.1.elapsed() < CEREMONY).ok_or_else(Deny::expired)?;
+    pub fn login_finish(&self, origin: &str, ticket: &str, credential: &Value, agent: &str, secure: bool) -> Res<String> {
+        let (st, rp_id) = self.inner.lock().unwrap().login.remove(ticket).filter(|v| v.at.elapsed() < CEREMONY).ok_or_else(Deny::expired)?.what;
         let (w, rp_now) = self.webauthn_for(origin).ok_or_else(Deny::no_passkeys)?;
         let cred: PublicKeyCredential = serde_json::from_value(credential.clone()).map_err(|_| Deny::new(400, "BAD_REQUEST", tr!("请求的格式不对")))?;
         let res = match (rp_id == rp_now).then(|| w.finish_passkey_authentication(&cred, &st)) {
@@ -620,8 +651,7 @@ impl Auth {
                 if let Some(Err(e)) = other {
                     tracing::warn!("通行密钥登录没有通过：{e:?}");
                 }
-                let wait = self.limiter.fail(Gate::Passkey, ip);
-                return Err(Deny { wait, ..Deny::new(401, "WRONG", tr!("通行密钥没有通过")) });
+                return Err(Deny::new(401, "WRONG", tr!("通行密钥没有通过")));
             }
         };
         // 计数器、备份状态变了就存下来；记下上次使用
@@ -637,7 +667,6 @@ impl Auth {
                 used = Some(id);
             }
         }
-        self.limiter.pass(Gate::Passkey, ip);
         self.new_session("passkey", used, agent, secure).map_err(Deny::from)
     }
 
@@ -1012,4 +1041,44 @@ impl Auth {
 
 pub fn clear_cookie(secure: bool) -> String {
     format!("{COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict{}", if secure { "; Secure" } else { "" })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 登录票按来源限：别人要再多张，丢的都是他自己的，主人那张一直在（安全扫描 F2）
+    #[test]
+    fn tickets_are_capped_per_source() {
+        let mut all: HashMap<String, Ticket<()>> = HashMap::new();
+        let mut n = 0u32;
+        let mut take = |all: &mut HashMap<String, Ticket<()>>, ip: IpAddr| {
+            make_room(all, ip);
+            n += 1;
+            all.insert(format!("t{n}"), Ticket { what: (), at: Instant::now(), ip });
+            format!("t{n}")
+        };
+        let owner = take(&mut all, "192.0.2.1".parse().unwrap());
+        for _ in 0..3000 {
+            take(&mut all, "198.51.100.7".parse().unwrap());
+        }
+        assert_eq!(all.len(), TICKETS_PER_SOURCE + 1);
+        // IPv6：同一个 /64 换着地址要，算一个来源
+        for i in 0..1000u32 {
+            take(&mut all, format!("2001:db8:1:1::{i:x}").parse().unwrap());
+        }
+        assert_eq!(all.len(), TICKETS_PER_SOURCE * 2 + 1);
+        // 手里有一整个 /48：每个 /64 各要一张，总数到顶以后丢的也是这个 /48 里的
+        for i in 0..(TICKETS as u32 + 500) {
+            take(&mut all, format!("2001:db8:2:{i:x}::1").parse().unwrap());
+        }
+        assert_eq!(all.len(), TICKETS);
+        assert!(all.contains_key(&owner));
+        // 过期的不占地方
+        if let Some(old) = Instant::now().checked_sub(CEREMONY) {
+            all.values_mut().for_each(|t| t.at = old);
+            make_room(&mut all, "192.0.2.1".parse().unwrap());
+            assert!(all.is_empty());
+        }
+    }
 }

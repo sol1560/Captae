@@ -19,6 +19,8 @@ tracing.workspace = true
 axum = { version = "0.8", default-features = false, features = ["ws", "json", "query", "tokio", "http1"] }
 # 文件接口按块读文件（ReaderStream），核心库、captae-remote 已经在用
 tokio-util = { version = "0.7", features = ["io"] }
+# 代理地址是不是同一台机器，和真去连的时候用同一个库拆（guard.rs）；核心库、服务器已经在用
+url = "2"
 
 [dev-dependencies]
 tempfile = "3"

@@ -217,7 +217,7 @@ export type TaskStatus = {
 };
 
 /** AI 助手调用记录 */
-export type CallRecord = { id: number; at: number; who: string; tool: string; args: unknown; st: "run" | "ok" | "err"; res?: unknown; ms?: number | null };
+export type CallRecord = { id: number; at: number; who: string; tool: string; args: unknown; st: "run" | "ok" | "err"; res?: unknown; ms?: number | null; /** 会改东西的那一类（后端 library.rs 的 CallKind）；旧后端没有这一项 */ wrote?: boolean };
 
 /** 素材库的一个分类和它下面有几条（core library.rs 的 Category） */
 export type Category = { id: number; name: string; desc: string; sort: number; by: "ai" | "user" | string; count: number };

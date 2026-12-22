@@ -305,6 +305,38 @@ pub fn human_size(b: u64) -> String {
     }
 }
 
+/// AI 助手的一次调用是哪一类：记录按类删旧的（`Library::call_start`）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallKind {
+    /// 会改东西的（下载、转换、改标签……）
+    Write,
+    /// 只读的
+    Read,
+    /// 没让做的（关了 AI 访问、关了这个功能、没开高级模式）
+    Refused,
+}
+
+impl CallKind {
+    fn code(self) -> &'static str {
+        match self {
+            CallKind::Write => "w",
+            CallKind::Read => "r",
+            CallKind::Refused => "x",
+        }
+    }
+}
+
+/// 参数记进调用记录之前把特别长的截短（一段文字最多 2000 字节、一个列表最多 200 项）：记录留得久，不让它把素材库撑大
+fn brief(v: &serde_json::Value) -> serde_json::Value {
+    use serde_json::Value as V;
+    match v {
+        V::String(s) if s.len() > 2000 => V::String(format!("{}…", crate::util::cut_bytes(s, 2000))),
+        V::Array(a) => V::Array(a.iter().take(200).map(brief).collect()),
+        V::Object(o) => V::Object(o.iter().take(200).map(|(k, v)| (crate::util::cut_bytes(k, 200).to_string(), brief(v))).collect()),
+        x => x.clone(),
+    }
+}
+
 pub struct Library {
     db: Mutex<Connection>,
 }
@@ -317,6 +349,17 @@ impl Library {
     }
 
     pub fn open(path: &Path) -> Result<Self> {
+        // 先按「只给自己」建好再交给 SQLite：-wal、-shm 的权限它照着库文件来（2026-12-08 安全扫描 F8）
+        let mut o = std::fs::OpenOptions::new();
+        o.append(true).create(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+        let _ = o.open(path);
+        for tail in ["", "-wal", "-shm"] {
+            let mut p = path.as_os_str().to_owned();
+            p.push(tail);
+            crate::config::only_mine(Path::new(&p));
+        }
         let db = Connection::open(path).with_context(|| crate::tr!("打开素材库失败：{path}", path = path.display()))?;
         db.busy_timeout(std::time::Duration::from_secs(5))?;
         db.execute_batch(SCHEMA)?;
@@ -367,6 +410,8 @@ impl Library {
         add("assets", "category_id", "category_id INTEGER")?;
         add("assets", "category_by", "category_by TEXT NOT NULL DEFAULT ''")?;
         add("tags", "by", "by TEXT NOT NULL DEFAULT 'user'")?;
+        // 这次调用改没改东西（2026-12-22，CallKind）：旧的记录都当改过的留着
+        add("agent_calls", "kind", "kind TEXT NOT NULL DEFAULT 'w'")?;
         db.execute_batch("CREATE INDEX IF NOT EXISTS assets_category ON assets(category_id)")?;
         // 搜画面的三张表（帧的向量、每条素材看过没有、开关），见 vision/store.rs
         db.execute_batch(crate::vision::store::SCHEMA)?;
@@ -921,15 +966,30 @@ impl Library {
     }
 
     // ---- Agent 调用记录 ----
-    pub fn call_start(&self, client: &str, tool: &str, args: &serde_json::Value) -> Result<i64> {
+    /// 三类各删各的，一类再多也挤不掉另一类（2026-12-08 安全扫描 F23：原来一起只留最近 500 条，AI 助手做完一件事再查 500 次素材库，
+    /// 或者用户关了访问以后接着敲，那件事就从「最近做了什么」里消失了）：
+    /// 会改东西的 30 天以内都留、再早的留最近 500 条，一共不超过 5000 条；只读的留最近 500 条；没让做的留最近 200 条
+    pub fn call_start(&self, client: &str, tool: &str, args: &serde_json::Value, kind: CallKind) -> Result<i64> {
         let db = self.db.lock().unwrap();
         db.execute(
-            "INSERT INTO agent_calls(at, client, tool, args, status) VALUES (?1, ?2, ?3, ?4, 'run')",
-            params![crate::util::now_ms(), client, tool, args.to_string()],
+            "INSERT INTO agent_calls(at, client, tool, args, status, kind) VALUES (?1, ?2, ?3, ?4, 'run', ?5)",
+            params![crate::util::now_ms(), client, tool, brief(args).to_string(), kind.code()],
         )?;
         let id = db.last_insert_rowid();
-        // 只保留最近 500 条
-        db.execute("DELETE FROM agent_calls WHERE id <= ?1 - 500", [id])?;
+        let trim = |keep: i64, before: i64| {
+            db.execute(
+                "DELETE FROM agent_calls WHERE kind = ?1 AND at < ?3 AND id <= (SELECT id FROM agent_calls WHERE kind = ?1 ORDER BY id DESC LIMIT 1 OFFSET ?2)",
+                params![kind.code(), keep, before],
+            )
+        };
+        match kind {
+            CallKind::Write => {
+                trim(500, crate::util::now_ms() - 30 * 86_400_000)?;
+                trim(5000, i64::MAX)?;
+            }
+            CallKind::Read => _ = trim(500, i64::MAX)?,
+            CallKind::Refused => _ = trim(200, i64::MAX)?,
+        }
         Ok(id)
     }
 
@@ -949,9 +1009,14 @@ impl Library {
         Ok(())
     }
 
+    /// 最近 `limit` 条，另外带上会改东西的最近 `limit` 条（后面查了很多次也看得到前面改过什么）
     pub fn calls(&self, limit: u32) -> Result<Vec<crate::agent::CallRecord>> {
         let db = self.db.lock().unwrap();
-        let mut st = db.prepare("SELECT id, at, client, tool, args, status, result, ms FROM agent_calls ORDER BY id DESC LIMIT ?1")?;
+        let mut st = db.prepare(
+            "SELECT id, at, client, tool, args, status, result, ms, kind FROM agent_calls
+             WHERE id IN (SELECT id FROM agent_calls ORDER BY id DESC LIMIT ?1) OR id IN (SELECT id FROM agent_calls WHERE kind = 'w' ORDER BY id DESC LIMIT ?1)
+             ORDER BY id DESC",
+        )?;
         let v = st
             .query_map([limit], |r| {
                 Ok(crate::agent::CallRecord {
@@ -963,6 +1028,7 @@ impl Library {
                     st: r.get(5)?,
                     res: r.get::<_, Option<String>>(6)?.and_then(|s| serde_json::from_str(&s).ok()),
                     ms: r.get(7)?,
+                    wrote: r.get::<_, String>(8)? == "w",
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1153,7 +1219,33 @@ mod tests {
         l.add(&a("Sintel 原声", "audio", "YouTube", "/m/Sintel.mp3", &["配乐"])).unwrap();
         l
     }
+
+
+    /// 调用记录：只读的、没让做的再多，也挤不掉做过的事（安全扫描 F23）
     #[test]
+    fn calls_rotate_by_kind() {
+        let l = Library::memory().unwrap();
+        let args = serde_json::json!({"url": "https://a.com/v", "text": "长".repeat(5000)});
+        let did = l.call_start("agent", "captae.download", &args, CallKind::Write).unwrap();
+        for _ in 0..700 {
+            l.call_start("agent", "captae.library.query", &serde_json::json!({}), CallKind::Read).unwrap();
+            l.call_start("agent", "captae.download", &serde_json::json!({}), CallKind::Refused).unwrap();
+        }
+        let count = |k: &str| l.with_db(|db| Ok(db.query_row("SELECT COUNT(*) FROM agent_calls WHERE kind = ?1", [k], |r| r.get::<_, i64>(0))?)).unwrap();
+        assert_eq!((count("w"), count("r"), count("x")), (1, 500, 200));
+        let v = l.calls(100).unwrap();
+        assert_eq!((v.len(), v.last().unwrap().id, v.last().unwrap().wrote), (101, did, true));
+        assert_eq!(v.last().unwrap().args["url"], "https://a.com/v");
+        assert!(v.last().unwrap().args["text"].as_str().unwrap().len() < 2100);
+        // 会改东西的：30 天以内的都留，再早的只留最近 500 条
+        for _ in 0..600 {
+            l.call_start("agent", "captae.library.add_tag", &serde_json::json!({}), CallKind::Write).unwrap();
+        }
+        assert_eq!(count("w"), 601);
+        l.with_db(|db| Ok(db.execute("UPDATE agent_calls SET at = at - 31 * 86400000 WHERE kind = 'w'", [])?)).unwrap();
+        l.call_start("agent", "captae.library.add_tag", &serde_json::json!({}), CallKind::Write).unwrap();
+        assert_eq!(count("w"), 500);
+    }    #[test]
     fn cues_search_and_sync() {
         use crate::subtitle::Cue;
         let l = lib();

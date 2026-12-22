@@ -10,6 +10,7 @@
 //! 每次调用都记进素材库的 agent_calls 表，界面上「AI 最近做了什么」读的就是它。
 
 use crate::ffmpeg::TrimOpts;
+use crate::library::CallKind;
 use crate::model::{AddRequest, Event, JobState};
 use crate::queue::Core;
 use crate::subtitle::{Source, SubOpts};
@@ -30,6 +31,8 @@ pub struct CallRecord {
     pub st: String,
     pub res: Option<Value>,
     pub ms: Option<i64>,
+    /// 会改东西的那一类（不是只读的，也不是没让做的）：界面上的列表满了先丢别的
+    pub wrote: bool,
 }
 
 pub struct ToolDef {
@@ -384,22 +387,32 @@ pub async fn call(core: &Core, client: &str, name: &str, args: Value) -> Result<
     let st = core.settings();
     let def = tool(name).ok_or_else(|| anyhow!(tr!("没有这个工具：{name}", name = name)))?;
     let disp = display_name(def.name);
-    let rid = core.lib.call_start(client, &disp, &args)?;
+    let adv_keys = ["ffmpeg_args", "ytdlp_args", "aria2_args", "aria2_threads"];
+    // 没让做的先看出来，再记：记录按类删旧的，没让做的挤不掉做过的（library.rs 的 call_start）。
+    // 大写的错误代码不翻（AI 和界面按它判断，split_error 拆得开）；冒号后面给人看的一句话跟着界面语言
+    let refused = if !st.mcp_on {
+        Some(anyhow!("ACCESS_OFF: {}", tr!("用户在 Captae 里关闭了 AI 助手访问")))
+    } else if tool_off(&st, def.name) {
+        Some(anyhow!("TOOL_OFF: {}", tr!("用户关闭了「{tool}」这个功能", tool = crate::i18n::dynamic(def.label))))
+    } else if !st.adv && (adv_keys.iter().any(|k| args.get(*k).is_some()) || flag(&args, "overwrite")) {
+        Some(anyhow!("ADVANCED_MODE_OFF: {}", tr!("这些参数需要用户在 Captae 的「AI 助手」页里打开「高级模式」")))
+    } else {
+        None
+    };
+    let kind = match (&refused, def.read_only) {
+        (Some(_), _) => CallKind::Refused,
+        (None, true) => CallKind::Read,
+        (None, false) => CallKind::Write,
+    };
+    let rid = core.lib.call_start(client, &disp, &args, kind)?;
     let started = std::time::Instant::now();
     let emit_rec = |st: &str, res: Option<Value>, ms: Option<i64>| {
-        core.emit(Event::AgentCall { call: CallRecord { id: rid, at: crate::util::now_ms(), who: client.to_string(), tool: disp.clone(), args: args.clone(), st: st.into(), res, ms } });
+        core.emit(Event::AgentCall { call: CallRecord { id: rid, at: crate::util::now_ms(), who: client.to_string(), tool: disp.clone(), args: args.clone(), st: st.into(), res, ms, wrote: kind == CallKind::Write } });
     };
     emit_rec("run", None, None);
-    let adv_keys = ["ffmpeg_args", "ytdlp_args", "aria2_args", "aria2_threads"];
-    // 大写的错误代码不翻（AI 和界面按它判断，split_error 拆得开）；冒号后面给人看的一句话跟着界面语言
-    let r = if !st.mcp_on {
-        Err(anyhow!("ACCESS_OFF: {}", tr!("用户在 Captae 里关闭了 AI 助手访问")))
-    } else if tool_off(&st, def.name) {
-        Err(anyhow!("TOOL_OFF: {}", tr!("用户关闭了「{tool}」这个功能", tool = crate::i18n::dynamic(def.label))))
-    } else if !st.adv && (adv_keys.iter().any(|k| args.get(*k).is_some()) || flag(&args, "overwrite")) {
-        Err(anyhow!("ADVANCED_MODE_OFF: {}", tr!("这些参数需要用户在 Captae 的「AI 助手」页里打开「高级模式」")))
-    } else {
-        dispatch(core, client, def.name, &args, st.adv).await
+    let r = match refused {
+        Some(e) => Err(e),
+        None => dispatch(core, client, def.name, &args, st.adv).await,
     };
     let ms = started.elapsed().as_millis() as i64;
     match &r {

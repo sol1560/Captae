@@ -137,10 +137,13 @@ pub async fn playable(core: &Core, id: i64) -> Result<Playable> {
     if let Some(hit) = JUDGED.lock().unwrap().as_ref().and_then(|m| m.get(&key).cloned()) {
         return Ok(hit);
     }
-    let mut c = core.toolbox().command(Tool::Ffprobe)?;
+    // 文件在对象存储里、本地没有：让 ffprobe 直接读那边（它只读文件头那几段），不为了看一眼编码把整个文件取回来。
+    // 这个地址是服务器自己配的对象存储（常常就在内网），不是别人给的链接：不过内网地址那一道检查
+    let remote = core.tool_url(&p).filter(|_| !p.is_file());
+    let tools = if remote.is_some() { core.toolbox_for(false) } else { core.toolbox() };
+    let mut c = tools.command(Tool::Ffprobe)?;
     c.args(["-v", "error", "-print_format", "json", "-show_entries", "format=format_name:stream=codec_type,codec_name,codec_tag_string,pix_fmt:stream_disposition=attached_pic"]);
-    // 文件在对象存储里、本地没有：让 ffprobe 直接读那边（它只读文件头那几段），不为了看一眼编码把整个文件取回来
-    match core.tool_url(&p).filter(|_| !p.is_file()) {
+    match remote {
         Some(url) => c.arg(url),
         None => c.arg(&p),
     };

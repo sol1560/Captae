@@ -1,4 +1,4 @@
-//! 登录、认领、恢复码、访问密码这几个入口的限速：按来源地址一道、全局一道，只数失败的。
+//! 认领、恢复码、访问密码、手机配对这几个入口的限速：按来源地址一道、全局一道，只数失败的。
 //!
 //! 数值和理由：
 //! - **按来源地址**：15 分钟里失败 5 次就锁，第一次锁 60 秒，之后每次翻倍，最长 1 小时；成功一次清零。
@@ -7,8 +7,9 @@
 //! - **全局**（不分来源，每个入口各算各的）：15 分钟里失败 30 次就整个入口锁 60 秒，这 15 分钟里之后每再失败一次再锁 60 秒
 //!   （次数不清零，等这个时间窗过去才从头算）。挡的是换着 IP 试的：
 //!   恢复码是 50 位随机，全局每 15 分钟最多 40 多次，一天四千次左右，猜中一个要几亿年；访问密码至少 12 位。
-//!   代价是有人能故意把恢复码、访问密码这两个入口顶住（每分钟失败 30 次），所以通行密钥登录不进全局这一道
-//!   （它猜不了，按来源那一道只是不让人一直敲）：有通行密钥的主人不会被别人锁在外面。
+//!   代价是有人能故意把恢复码、访问密码这两个入口顶住（每分钟失败 30 次）。
+//! - **通行密钥登录两道都不进**：它猜不出来，锁了只会锁住主人（同一个办公室、同一个运营商出口的别人交 5 次假的，
+//!   主人在那个网络里就登录不了，2026-12-08 安全扫描 F22）。只限一个来源同时有几张没用掉的登录票（`auth.rs` 的 `make_room`）。
 //! - 锁着的时候直接回「等多少秒」，不去验（不给计时的机会，也不白算 argon2）。
 //!
 //! 记在素材库的 `server_limits` 表里（重启不清零），内存里留一份。来源地址怎么认见 `lib.rs` 的 `client_ip`。
@@ -32,7 +33,6 @@ const MAX_BUCKETS: usize = 20_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Gate {
     Claim,
-    Passkey,
     Recovery,
     Password,
     /// 手机拿配对值来换令牌（`phone.rs`）
@@ -43,15 +43,10 @@ impl Gate {
     fn name(self) -> &'static str {
         match self {
             Gate::Claim => "claim",
-            Gate::Passkey => "passkey",
             Gate::Recovery => "recovery",
             Gate::Password => "password",
             Gate::Pair => "pair",
         }
-    }
-    /// 进不进全局那一道
-    fn global(self) -> bool {
-        self != Gate::Passkey
     }
 }
 
@@ -124,7 +119,7 @@ impl Limiter {
         let now = self.now();
         let g = self.mem.lock().unwrap();
         let mut wait = 0;
-        for key in [Some(format!("{}|{}", gate.name(), ip_key(ip))), gate.global().then(|| format!("{}|*", gate.name()))].into_iter().flatten() {
+        for key in [format!("{}|{}", gate.name(), ip_key(ip)), format!("{}|*", gate.name())] {
             if let Some(b) = g.get(&key) {
                 wait = wait.max(b.locked_until - now);
             }
@@ -171,9 +166,7 @@ impl Limiter {
             self.save(&key, &snap);
         };
         hit(format!("{}|{}", gate.name(), ip_key(ip)), IP_FAILS, true, &mut g);
-        if gate.global() {
-            hit(format!("{}|*", gate.name()), GLOBAL_FAILS, false, &mut g);
-        }
+        hit(format!("{}|*", gate.name()), GLOBAL_FAILS, false, &mut g);
         (wait > 0).then_some(wait as u64)
     }
 
