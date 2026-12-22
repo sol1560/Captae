@@ -341,6 +341,9 @@ pub struct Library {
     db: Mutex<Connection>,
 }
 
+/// 库正被别的进程用着时最多等多久
+const BUSY: std::time::Duration = std::time::Duration::from_secs(5);
+
 impl Library {
     /// 同一个 SQLite 里别的表（订阅 subs.rs）用：拿着连接做一件事
     pub(crate) fn with_db<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
@@ -361,10 +364,23 @@ impl Library {
             crate::config::only_mine(Path::new(&p));
         }
         let db = Connection::open(path).with_context(|| crate::tr!("打开素材库失败：{path}", path = path.display()))?;
-        db.busy_timeout(std::time::Duration::from_secs(5))?;
-        db.execute_batch(SCHEMA)?;
-        Self::migrate(&db)?;
+        db.busy_timeout(BUSY)?;
+        Self::set_up(&db)?;
         Ok(Library { db: Mutex::new(db) })
+    }
+
+    /// 建表、补列。新库切到 WAL 要独占一下，这时撞上别的进程，SQLite 当场报「database is locked」、不按 busy_timeout 等
+    /// （刚装好时桌面端和插件宿主、命令行同时第一次打开就会碰上），所以自己等一会儿再来。这几句都能重复执行
+    fn set_up(db: &Connection) -> Result<()> {
+        let t0 = std::time::Instant::now();
+        loop {
+            let r = db.execute_batch(SCHEMA).map_err(anyhow::Error::from).and_then(|_| Self::migrate(db));
+            let busy = r.as_ref().err().and_then(|e| e.downcast_ref::<rusqlite::Error>()).and_then(|e| e.sqlite_error_code());
+            match busy {
+                Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked) if t0.elapsed() < BUSY => std::thread::sleep(std::time::Duration::from_millis(20)),
+                _ => return r,
+            }
+        }
     }
 
     pub fn memory() -> Result<Self> {
@@ -1220,6 +1236,24 @@ mod tests {
         l
     }
 
+
+    /// 刚装好时几个进程（桌面端、插件宿主、命令行）同时第一次打开同一个新库：都要打得开
+    #[test]
+    fn many_open_a_new_library_at_once() {
+        for round in 0..15 {
+            let dir = std::env::temp_dir().join(format!("captae-lib-open-{}-{round}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let (path, gate) = (dir.join("library.sqlite"), std::sync::Barrier::new(8));
+            std::thread::scope(|s| {
+                let all: Vec<_> = (0..8).map(|_| s.spawn(|| { gate.wait(); Library::open(&path).map(|_| ()) })).collect();
+                for t in all {
+                    t.join().unwrap().unwrap_or_else(|e| panic!("第 {round} 轮：{e:#}"));
+                }
+            });
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
 
     /// 调用记录：只读的、没让做的再多，也挤不掉做过的事（安全扫描 F23）
     #[test]
