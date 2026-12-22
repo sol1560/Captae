@@ -842,3 +842,72 @@ test('保险箱（lib/vault.js）：存、取、删；连接被浏览器关掉�
   await assert.rejects(v.get('server'), { name: 'InvalidStateError' });
   assert.equal(await v.get('serverMoved'), 123, '坏过以后还能再用');
 });
+
+/* ---------------- 安全扫描（2026-12-08）的几条 ---------------- */
+
+const { createSaves, sizeOf } = await import('../extension/lib/saves.js');
+const { readable, createCloner } = await import('../extension/lib/clone.js');
+
+test('存网页的编号由后台发（F11）：只收这个标签页自己那一份、只收两个文件，大小和次数有上限；服务进程重启以后还认', async () => {
+  let mem = {}, t = 1e6, n = 0;
+  const store = { get: async k => ({ [k]: structuredClone(mem[k]) }), set: async o => { mem = { ...mem, ...structuredClone(o) }; } };
+  const opt = { now: () => t, uuid: () => `s${++n}` };
+  let S = createSaves(store, opt);
+  assert.deepEqual(await S.begin(1), { session: 's1', old: '' });
+  await S.put(1, 's1', 'page.html', 10);
+  S = createSaves(store, opt); // 服务进程被停掉又起来
+  await S.put(1, 's1', 'thumb.jpg', 10);
+  const no = (p, why) => assert.rejects(p, new RegExp(why));
+  await no(S.put(2, 's1', 'page.html', 1), 'unknown save'); // 别的标签页
+  await no(S.put(1, 'made-up', 'page.html', 1), 'unknown save');
+  await no(S.put(1, 's1', 'captae-site.json', 1), 'bad path');
+  await no(S.put(1, 's1', '../x', 1), 'bad path');
+  await no(S.put(1, 's1', 'page.html', 600 * 1024 * 1024), 'too big');
+  // 几块同时到，一块都不少算
+  await Promise.all(Array.from({ length: 5 }, () => S.put(1, 's1', 'page.html', 100 * 1024 * 1024)));
+  await no(S.put(1, 's1', 'page.html', 100 * 1024 * 1024), 'too big');
+  // 再存一次：旧的不能用了，编号交出来好删掉暂存
+  assert.deepEqual(await S.begin(1), { session: 's2', old: 's1' });
+  await no(S.put(1, 's1', 'page.html', 1), 'unknown save');
+  await S.check(1, 's2');
+  await S.end(1, 's2');
+  await no(S.check(1, 's2'), 'unknown save');
+  await no(S.check(1, ''), 'unknown save');
+  for (let i = 0; i < 28; i++) await S.begin(1);
+  await no(S.begin(1), 'too many');
+  t += 11 * 60e3;
+  await S.begin(1);
+  await S.forget(1);
+  assert.deepEqual(mem.saves, {});
+  assert.equal(sizeOf({ text: '汉字' }), 6);
+  assert.equal(sizeOf({ b64: 'AAAA' }), 3);
+});
+
+test('复刻整站：别的域名的响应，录的时候网页读不读得到（F5）', () => {
+  const M = 'https://evil.example', V = 'https://victim.example/me';
+  assert.equal(readable(M, 'https://evil.example/a', {}, true), ''); // 自己域名的不用记
+  assert.equal(readable(M, V, {}, false), '0');
+  assert.equal(readable(M, V, { 'Access-Control-Allow-Origin': '*' }, false), '1');
+  assert.equal(readable(M, V, { 'Access-Control-Allow-Origin': '*' }, true), '0', '带着登录状态取的那一份，网页自己读不到');
+  assert.equal(readable(M, V, { 'access-control-allow-origin': M }, true), '0');
+  assert.equal(readable(M, V, { 'access-control-allow-origin': M, 'Access-Control-Allow-Credentials': 'true' }, true), '1');
+  assert.equal(readable(M, V, { 'access-control-allow-origin': 'https://victim.example' }, false), '0');
+  assert.equal(readable(M, 'https://sub.evil.example/a', {}, false), '0');
+  assert.equal(readable(M, 'not a url', { 'access-control-allow-origin': '*' }, false), '0');
+});
+
+test('复刻整站：没在录的时候，网页部件写什么都不收（F11）', () => {
+  const had = globalThis.chrome;
+  const on = { addListener() {} };
+  globalThis.chrome = { debugger: { onEvent: on, onDetach: on } };
+  try {
+    const c = createCloner({ native: async () => ({}), webImport: async () => ({}) });
+    assert.equal(c.accepts(1, 's', 'snapshots/p01.html', 1), false);
+  } finally { globalThis.chrome = had; }
+});
+
+test('定格版里那一小段脚本的哈希和脚本对得上（写死的，http:// 的网页里没有 crypto.subtle 可以现算）', async () => {
+  const { boot } = await import('../extension/lib/snapshot.js');
+  const d = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(boot.code))).toString('base64');
+  assert.equal(boot.hash, `'sha256-${d}'`);
+});

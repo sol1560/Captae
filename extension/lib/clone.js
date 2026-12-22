@@ -107,6 +107,23 @@ const SCROLL = `(async () => {
   return se.scrollHeight;
 })()`;
 
+/** 响应头按名字找，不分大小写 */
+const header = (h, name) => { const k = Object.keys(h || {}).find(k => k.toLowerCase() === name); return k ? String(h[k]) : ''; };
+const extra = (r, id) => { if (!r.extra.has(id)) r.extra.set(id, {}); return r.extra.get(id); };
+
+/** 别的域名的响应，网页自己的脚本读不读得到：照浏览器的跨域规矩（Access-Control-Allow-Origin）。'1' 读得到，'0' 读不到，自己域名的是 ''。
+ *  调试接口连浏览器替网页加载的（图片、脚本、no-cors 的请求）、网页读不到的内容也给，回放时要照这个来，不然复刻的网站里的脚本能读到用户在别的网站的东西
+ *  （2026-12-08 安全扫描 F5，site.rs 的 readable）。main：第一页的源；creds：这个请求带了登录状态，
+ *  这时写 * 的不算：那一份是按登录的人给的，网页自己读只能读到没登录的 */
+export function readable(main, url, headers, creds) {
+  let o = '';
+  try { o = new URL(url).origin; } catch { return '0'; }
+  if (o === main) return '';
+  const ao = header(headers, 'access-control-allow-origin').trim();
+  if (ao === '*') return creds ? '0' : '1';
+  return ao === main && (!creds || header(headers, 'access-control-allow-credentials').trim() === 'true') ? '1' : '0';
+}
+
 /**
  * native(type, payload, timeout)：background.js 里和插件宿主说话的那个函数；webImport(session, kind, meta, launch)：放进素材库（等后台挪完）。
  * 返回 { start, stop, busy }。start 立刻返回，进度和结果用 notify(msg) 发给原来的标签页（content.js 的卡片）：
@@ -145,10 +162,17 @@ export function createCloner({ native, webImport }) {
       if (!r.recording || !/^https?:/i.test(request.url)) { r.pending.delete(requestId); return; }
       r.pending.set(requestId, { m: request.method, u: stripHash(request.url), post: request.postData, parts: request.postDataEntries, hasPost: !!request.hasPostData, at: Date.now() });
       r.lastNet = Date.now();
+    } else if (method === 'Network.requestWillBeSentExtraInfo') {
+      // 真发出去的请求带没带登录状态（cookie、Authorization）；从缓存里拿的没有这个事件
+      const x = extra(r, p.requestId);
+      x.creds = x.creds || (p.associatedCookies || []).some(c => !(c.blockedReasons || []).length) || !!header(p.headers, 'authorization');
+    } else if (method === 'Network.responseReceivedExtraInfo') {
+      extra(r, p.requestId).head = p.headers;
     } else if (method === 'Network.responseReceived') {
       const q = r.pending.get(p.requestId);
       if (!q) return;
       const h = p.response.headers || {};
+      q.h = h;
       const ct = Object.keys(h).find(k => k.toLowerCase() === 'content-type');
       q.s = p.response.status;
       q.t = (ct && h[ct]) || p.response.mimeType || '';
@@ -160,13 +184,17 @@ export function createCloner({ native, webImport }) {
       const q = r.pending.get(p.requestId);
       r.pending.delete(p.requestId);
       r.lastNet = Date.now();
+      const x = r.extra.get(p.requestId);
+      r.extra.delete(p.requestId);
       if (!q || !q.s) return;
       if (p.encodedDataLength > MAX_BODY) { r.skipped.push({ u: q.u, why: 'too large' }); return; }
+      q.cx = readable(new URL(r.start).origin, q.u, { ...q.h, ...(x && x.head) }, !!(x && x.creds));
       const g = grab(r, q, p.requestId).catch(() => {});
       r.grabs.add(g);
       g.finally(() => r.grabs.delete(g));
     } else if (method === 'Network.loadingFailed') {
       r.pending.delete(p.requestId);
+      r.extra.delete(p.requestId);
       r.lastNet = Date.now();
     }
   }
@@ -189,8 +217,10 @@ export function createCloner({ native, webImport }) {
     } else if (post) b = await sha256(new TextEncoder().encode(post));
     const e = { m: q.m, u: q.u, b, s: q.s, t: q.t, loc: '', f: '' };
     if (q.cr) e.cr = q.cr;
-    // 同一个请求（几页共用的脚本、样式、图片）只存第一次的那一份：回放时也是按第一份回
-    const key = `${q.m} ${q.u} ${b}`;
+    if (q.cx) e.cx = q.cx;
+    // 同一个请求（几页共用的脚本、样式、图片）只存第一次的那一份：回放时也是按第一份回。
+    // 别的域名的，网页读得到和读不到的各存一份：先当图片加载、后来又用 fetch 读的，回放时都给得出
+    const key = `${q.m} ${q.u} ${b} ${q.cx || ''}`;
     if (r.keys.has(key)) return;
     r.keys.add(key);
     if (body && (body.body || '').length && !r.stop) {
@@ -325,7 +355,7 @@ export function createCloner({ native, webImport }) {
         throw Object.assign(new Error(tr('网站要人机验证，两分钟内没有完成，所以没有录下来。')), { code: 'CLONE_CHALLENGE' });
       }
       r.entries.length = mark;
-      r.keys = new Set(r.entries.map(e => `${e.m} ${e.u} ${e.b}`));
+      r.keys = new Set(r.entries.map(e => `${e.m} ${e.u} ${e.b} ${e.cx || ''}`));
       return recordPage(r, url, n, true);
     }
     await cdp('Runtime.evaluate', { expression: SCROLL, awaitPromise: true, returnByValue: true, timeout: 25000 }).catch(() => {});
@@ -443,10 +473,18 @@ export function createCloner({ native, webImport }) {
 
   return {
     busy: () => !!run,
+    /** 录制窗口里的网页部件交来的定格版、大纲收不收：正在录的这一次、录制的那个标签页、这两种文件，加起来不超过上限 */
+    accepts(tabId, session, path, size) {
+      const r = run;
+      if (!r || r.recTab == null || tabId !== r.recTab || session !== r.session || !/^(snapshots\/p\d+\.html|outline\/p\d+\.json)$/.test(path)) return false;
+      r.aside = (r.aside || 0) + size;
+      if (r.aside > MAX_TOTAL) throw new Error('too big');
+      return true;
+    },
     /** 开始复刻 srcTab 正在看的网页。scope：'page' 只这一页，'site' 也录链接到的同站网页 */
     start({ srcTab, scope, notify }) {
       if (run) throw Object.assign(new Error(tr('已经在复刻一个网站了，等它录完再开始新的。')), { code: 'CLONE_BUSY' });
-      const r = run = { session: crypto.randomUUID(), srcTab, scope, stop: null, recording: false, attached: false, pending: new Map(), grabs: new Set(),
+      const r = run = { session: crypto.randomUUID(), srcTab, scope, stop: null, recording: false, attached: false, pending: new Map(), extra: new Map(), grabs: new Set(),
         entries: [], skipped: [], used: new Set(), keys: new Set(), pages: [], list: [], page: 0, files: 0, bytes: 0, lastNet: 0, info: null };
       main(r, notify).then(
         v => notify(v ? { t: 'clone-done', ...v } : { t: 'clone-cancelled' }),

@@ -514,12 +514,10 @@ function sheetIndex(job, css, ctx) {
  * 这段脚本是文件里唯一能运行的脚本：CSP 只放行它的 sha256，网页自己的脚本照样一条都没有。用得少的照旧写成 <style> 放进各自的 Shadow DOM。 */
 const BOOT = "(()=>{const e=document.getElementById('captae-sheets');if(!e)return;const S=JSON.parse(e.textContent).map(t=>{if(!t)return null;const s=new CSSStyleSheet();s.replaceSync(t);return s});const go=r=>{for(const h of r.querySelectorAll('[data-captae-sheets]')){const sr=h.shadowRoot;if(sr)sr.adoptedStyleSheets=[...sr.adoptedStyleSheets,...h.dataset.captaeSheets.split(',').map(i=>S[+i]).filter(Boolean)]}for(const h of r.querySelectorAll('*'))if(h.shadowRoot)go(h.shadowRoot)};go(document)})()";
 const SHARED_MIN = 3;
-async function bootHash() {
-  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(BOOT)));
-  let b = '';
-  for (const x of d) b += String.fromCharCode(x);
-  return `'sha256-${btoa(b)}'`;
-}
+// BOOT 的哈希，写死：http:// 的网页里没有 crypto.subtle，现算的话在这种网页上存不了、复刻也没有定格版（2026-12-22 实测）。
+// 改了 BOOT 要跟着改，scripts/test-extension.mjs 会核对
+const BOOT_HASH = "'sha256-Q2EXgOEZEDNZT1crFRVm0z60OfFbVYwlsqffJhZDeeE='";
+export const boot = { code: BOOT, hash: BOOT_HASH };
 /** 写出前：共用样式表放进 body 最后的数据块，返回用没用到脚本 */
 function finishSheets(job, ctx, map) {
   const get = v => (v && map.has(v) ? map.get(v) : null);
@@ -802,7 +800,7 @@ export async function snapshot({ fetchData, fetchText, shot, onProgress, signal,
     videos: [], canvases: [], uses: [], xframes: [], seen: new Map(), seenCanvas: new Map(),
     canvasesInView: () => [...document.querySelectorAll('canvas')].filter(l => { const r = l.getBoundingClientRect(); return r.width > 20 && r.height > 20 && r.bottom > 0 && r.top < innerHeight; }),
     fetchData, fetchText, shot, onProgress, signal,
-    stats: { fonts: 0, fontsSkipped: 0, shared: 0, frames: 0, canvases: 0, refetched: 0, reencoded: 0, icons: 0, frameShots: 0 }, bootHash: await bootHash() };
+    stats: { fonts: 0, fontsSkipped: 0, shared: 0, frames: 0, canvases: 0, refetched: 0, reencoded: 0, icons: 0, frameShots: 0 }, bootHash: BOOT_HASH };
   if (warm) { ctx.pre = viewState(); onProgress?.({ step: 'warm' }); await warmUp(ctx); }
   await settle();
   if (signal?.aborted) return null;

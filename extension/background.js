@@ -10,6 +10,7 @@
  * 失败的回复：{ok:false, e:一句话, code, fail?, reason?, login?}
  *   code 是宿主层面的（HOST_MISSING 没装 / HOST_BROKEN 装了但宿主起不来 / APP_NOT_RUNNING 没开 / HOST_GONE / TIMEOUT），
  *   或者桌面端分类过的错误码（need_login、drm……，这时 fail 里有 {code, message, raw, action}）。 */
+import { createSaves, sizeOf } from './lib/saves.js';
 import { classify, parseM3U8, pageSite, canonicalPage, fileName, mediaLinkIn, clock, estBytes, listCreds, variantCreds, isInternalHost, refererFor, scrambledHls, MAX_LIST_BYTES } from './lib/sniff.js';
 import { tr, tAny, setLang, lang, parseLang, browserLang } from './lib/i18n.js';
 import { synToken, normalize, imageUrls, bigUrl } from './lib/xcard.js';
@@ -357,6 +358,30 @@ async function webImport(session, kind, meta, launch = false) {
 
 /* 复刻整站：录制在后台跑（lib/clone.js），和插件宿主说话用上面的 native */
 const cloner = createCloner({ native, webImport });
+
+/* 存网页：网页部件能写什么由后台管（lib/saves.js） */
+const saves = createSaves(chrome.storage.session);
+chrome.tabs.onRemoved.addListener(tabId => { saves.forget(tabId).catch(() => {}); chrome.storage.session.remove('cloned:' + tabId).catch(() => {}); });
+/* 每个标签页刚复刻好的（素材编号）：卡片上的「打开」「用 AI 复刻」只能打开这几个，不能打开素材库里别的（2026-12-08 安全扫描 F11） */
+async function cloned(tabId, id) {
+  if (tabId == null || !id) return;
+  const k = 'cloned:' + tabId, v = (await chrome.storage.session.get(k))[k] || [];
+  await chrome.storage.session.set({ [k]: [...v, id].slice(-20) });
+}
+async function isCloned(tabId, id) {
+  const k = 'cloned:' + tabId;
+  return tabId != null && ((await chrome.storage.session.get(k))[k] || []).includes(id);
+}
+
+/* 当前画面：只截发消息的那个标签页自己。它不在前面时截到的是用户正在看的别的网页（2026-12-08 安全扫描 F26），截之前、截之后都看一眼 */
+async function shotOf(tabId) {
+  const front = async () => { const t = await chrome.tabs.get(tabId); return t.active ? t.windowId : null; };
+  const win = await front();
+  if (win == null) throw new Error('not the active tab');
+  const img = await chrome.tabs.captureVisibleTab(win, { format: 'jpeg', quality: 82 });
+  if ((await front()) !== win) throw new Error('not the active tab');
+  return img;
+}
 
 /* 告诉桌面端是哪个浏览器连上来的（「浏览器插件」页显示用）；认不出的按 Chrome 算 */
 function browserName() {
@@ -958,9 +983,12 @@ function addCover(t, image) {
 
 /* ---------------- 消息 ---------------- */
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
-  const tabId = m.tabId ?? sender.tab?.id;
   // 是不是工具栏面板发来的（插件自己的 popup/ 下面的页面；网页里的部件发来的 sender.url 是那个网页的地址）
   const fromPanel = String(sender.url || '').startsWith(chrome.runtime.getURL('popup/'));
+  const panelOnly = () => { if (!fromPanel) throw new Error(m.t + ': not from the panel'); };
+  // 说的是哪个标签页：面板自己写明，网页里的部件只能是它自己那一页
+  const own = sender.tab?.id;
+  const tabId = fromPanel ? m.tabId ?? own : own;
   (async () => {
     // 回复里的文字（报错、清晰度的名字、封面条目的名字）跟界面语言：服务进程刚醒来时先等词表读好
     await langReady;
@@ -1043,44 +1071,62 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       // X 帖子做成图片：帖子数据和卡片里的图片（lib/xcard.js）
       case 'x-post': return xPost(m.id);
       // 文章存成 Markdown 时下载配图：后台取不受网页跨域的限制
-      case 'fetch-data': if (!pageMayFetch(m.url, sender)) throw new Error('bad url'); return fetchData(m.url);
+      case 'fetch-data': if (!pageMayFetch(m.url, sender)) throw new Error('bad url'); return fetchData(m.url, sender);
       // 存网页：读不了 cssRules 的跨域样式表取原文（lib/snapshot.js）
-      case 'fetch-text': if (!pageMayFetch(m.url, sender)) throw new Error('bad url'); return fetchText(m.url);
+      case 'fetch-text': if (!pageMayFetch(m.url, sender)) throw new Error('bad url'); return fetchText(m.url, sender);
       case 'conn': return connState();
       // 存网页的素材库缩略图：当前画面（网页部件先把自己藏起来再要）
-      case 'shot': return chrome.tabs.captureVisibleTab(sender.tab.windowId, { format: 'jpeg', quality: 82 });
+      case 'shot': return shotOf(own);
       // 存网页、复刻整站的文件交给 Captae：经宿主一块一块地写进暂存文件夹，最后一次 import 交给桌面端放进素材库（宿主一条消息最多 8 MB）
-      case 'web-put': return native('web-put', { session: m.session, path: m.path, text: m.text, b64: m.b64, append: !!m.append }, 60000);
-      case 'web-import': return webImport(m.session, m.kind, m.meta || {});
+      // 编号、能写哪些文件、写多少由后台管（lib/saves.js）；录制窗口里的定格版和大纲按录制那边说的收
+      case 'web-begin': {
+        if (own == null || !(await chrome.tabs.get(own)).active) throw new Error('not the active tab');
+        const { session, old } = await saves.begin(own);
+        if (old) native('web-cancel', { session: old }, 15000).catch(() => {});
+        return { session };
+      }
+      case 'web-put':
+        if (!cloner.accepts(own, m.session, m.path, sizeOf(m))) await saves.put(own, m.session, m.path, sizeOf(m));
+        return native('web-put', { session: m.session, path: m.path, text: m.text, b64: m.b64, append: !!m.append }, 60000);
+      case 'web-import': {
+        await saves.check(own, m.session);
+        const r = await webImport(m.session, 'page', m.meta || {});
+        await saves.end(own, m.session);
+        return { id: r.id };
+      }
       // 存网页交给 Captae 没成、改存到下载文件夹：暂存的也删掉
-      case 'web-cancel': return native('web-cancel', { session: m.session }, 15000);
+      case 'web-cancel': await saves.end(own, m.session); return native('web-cancel', { session: m.session }, 15000);
       // 复刻整站（lib/clone.js）：在录制窗口里录，进度和结果发回点开始的那个标签页的卡片
       case 'clone-start': {
         if (!sender.tab) throw new Error('no tab');
         const src = sender.tab.id;
-        cloner.start({ srcTab: src, scope: m.scope === 'site' ? 'site' : 'page', notify: msg => chrome.tabs.sendMessage(src, msg).catch(() => {}) });
+        cloner.start({ srcTab: src, scope: m.scope === 'site' ? 'site' : 'page', notify: async msg => { if (msg.t === 'clone-done') await cloned(src, msg.id); chrome.tabs.sendMessage(src, msg).catch(() => {}); } });
         return true;
       }
       case 'clone-stop': cloner.stop(m.how); return true;
       // 录完了、放进素材库没成（Captae 中途退出了……）：卡片上的「打开 Captae 并放进素材库」「不要了」
-      case 'clone-retry': return cloner.retry(m.session);
+      case 'clone-retry': { const r = await cloner.retry(m.session); await cloned(own, r.id); return r; }
       case 'clone-discard': return cloner.discard(m.session);
       // 用 AI 复刻成可改的工程（popup/ai.html）：magpie 网关在哪、复刻过的网站、回放服务的地址、写工程、截工程的图
-      case 'magpie': return native('magpie', {}, 5000);
-      case 'web-sites': return native('web-sites', {}, 15000);
-      case 'site-base': return native('web-open', { asset: m.id }, 30000);
-      case 'site-project': return native('site-project', { asset: m.id, fresh: !!m.fresh, clear: !!m.clear, files: m.files || [], copies: m.copies || [] }, 60000);
-      case 'ai-shot': return aiShot(m.url, m.width, sender.tab);
+      // 除了问一句「有没有 magpie」、打开这一页刚复刻好的，都只给插件自己的页面用
+      case 'magpie': { const r = await native('magpie', {}, 5000); return fromPanel ? r : {}; }
+      case 'web-sites': panelOnly(); return native('web-sites', {}, 15000);
+      case 'site-base': panelOnly(); return native('web-open', { asset: m.id }, 30000);
+      case 'site-project': panelOnly(); return native('site-project', { asset: m.id, fresh: !!m.fresh, clear: !!m.clear, files: m.files || [], copies: m.copies || [] }, 60000);
+      case 'ai-shot': panelOnly(); return aiShot(m.url, m.width, sender.tab);
       case 'ai-open': {
+        if (!fromPanel && !(await isCloned(own, m.id))) throw new Error('unknown site');
         await chrome.tabs.create({ url: chrome.runtime.getURL('popup/ai.html') + (m.id ? `?asset=${encodeURIComponent(m.id)}` : ''), index: sender.tab ? sender.tab.index + 1 : undefined });
         return true;
       }
       // 打开复刻的整站：Captae 起回放服务，在这个浏览器里开一个新标签页
       case 'web-open': {
+        if (!fromPanel && !(await isCloned(own, m.id))) throw new Error('unknown site');
         // 字段不能叫 id：native() 自己的消息编号就叫 id，会被盖掉、回话对不上
         const r = await native('web-open', { asset: m.id }, 30000);
         await chrome.tabs.create({ url: r.url, index: sender.tab ? sender.tab.index + 1 : undefined, openerTabId: sender.tab ? sender.tab.id : undefined });
-        return r;
+        // 地址里有访问令牌，不给网页里的部件
+        return true;
       }
       case 'copied': { const u = mediaLinkIn(m.text); if (u) await native('copied', { url: u }, 5000).catch(() => {}); return {}; }
       default: throw new Error('unknown ' + m.t);
@@ -1131,26 +1177,68 @@ async function aiShot(url, width, back) {
 }
 
 /* ---------------- X 帖子图片、文章里的图片 ---------------- */
-/** 网址 → data URL。网页部件做帖子图片、打包 Markdown 用；不带 cookie、不带来源（微信的图片带了别的网站的来源会被换成「此图片来自微信公众平台」） */
-async function fetchData(url) {
-  if (!/^https?:\/\//.test(url || '')) throw new Error('bad url');
-  const r = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer' });
+/** 代网页去取一个地址：不带 cookie、不带来源，跳转一步一步自己跟，每一步都过 pageMayFetch（2026-12-08 安全扫描 F18：
+ *  原来只查第一个地址，外网的地址跳到路由器、本机的服务上照样跟过去了）。
+ *  fetch 不说跳到哪，去哪从 webRequest 看到的响应头里拿（下面的监听） */
+async function fetchFor(url, sender) {
+  for (let hop = 0; hop < 8; hop++) {
+    if (!/^https?:\/\//.test(url || '') || !pageMayFetch(url, sender)) throw new Error('bad url');
+    const x = new URL(url);
+    x.hash = '';
+    url = x.href;
+    let to = '';
+    // 浏览器从缓存里回的跳转没有响应头事件：等不到就跳过缓存再问一次
+    for (const cache of ['default', 'reload']) {
+      let got;
+      const where = new Promise(ok => { got = ok; });
+      hops.set(url, [...(hops.get(url) || []), got]);
+      try {
+        const r = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'manual', cache });
+        if (r.type !== 'opaqueredirect') return r;
+        // 响应头事件可能比 fetch 晚到一点
+        to = await Promise.race([where, new Promise(ok => setTimeout(ok, cache === 'default' ? 300 : 2000, ''))]);
+      } finally {
+        const rest = (hops.get(url) || []).filter(x => x !== got);
+        if (rest.length) hops.set(url, rest); else hops.delete(url);
+      }
+      if (to) break;
+    }
+    if (!to) throw new Error('redirect');
+    url = new URL(to, url).href;
+  }
+  throw new Error('too many redirects');
+}
+const hops = new Map(); // 正在取的地址 → 在等它跳去哪的几次
+chrome.webRequest.onHeadersReceived.addListener(d => {
+  if (d.tabId >= 0 || d.statusCode < 300 || d.statusCode >= 400) return;
+  const to = (d.responseHeaders || []).find(x => x.name.toLowerCase() === 'location');
+  if (to && to.value) for (const got of hops.get(d.url) || []) got(to.value);
+}, { urls: ['<all_urls>'], types: ['xmlhttprequest', 'other'] }, ['responseHeaders']);
+
+/** 正文最多读 max 字节，再多就停：不等它整个发完再看多大 */
+async function readBytes(r, max) {
   if (!r.ok) throw new Error('HTTP ' + r.status);
-  const b = new Uint8Array(await r.arrayBuffer());
-  if (b.length > 30e6) throw new Error('too big');
+  if (+r.headers.get('content-length') > max) throw new Error('too big');
+  const reader = r.body.getReader(), parts = [];
+  for (let n = 0; ;) {
+    const { done, value } = await reader.read();
+    if (done) return new Blob(parts);
+    n += value.length;
+    if (n > max) { reader.cancel().catch(() => {}); throw new Error('too big'); }
+    parts.push(value);
+  }
+}
+
+/** 网址 → data URL。网页部件做帖子图片、打包 Markdown 用；不带 cookie、不带来源（微信的图片带了别的网站的来源会被换成「此图片来自微信公众平台」） */
+async function fetchData(url, sender) {
+  const r = await fetchFor(url, sender);
+  const b = new Uint8Array(await (await readBytes(r, 30e6)).arrayBuffer());
   let s = '';
   for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
   return `data:${(r.headers.get('content-type') || 'application/octet-stream').split(';')[0]};base64,${btoa(s)}`;
 }
 /** 网址 → 文字（存网页取跨域样式表用）。不带 cookie、不带来源，和 fetchData 一样 */
-async function fetchText(url) {
-  if (!/^https?:\/\//.test(url || '')) throw new Error('bad url');
-  const r = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer' });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  const t = await r.text();
-  if (t.length > 20e6) throw new Error('too big');
-  return t;
-}
+const fetchText = async (url, sender) => (await readBytes(await fetchFor(url, sender), 20e6)).text();
 /** 一条帖子：X 给网页嵌入帖子用的公开接口（不用登录），图片一起取成 data URL。
  *  读不到（删了、私密账号、被限制）时 code 是 X_UNAVAILABLE */
 async function xPost(id) {

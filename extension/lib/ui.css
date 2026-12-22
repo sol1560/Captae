@@ -185,6 +185,17 @@
     background-color var(--t-hover) ease,
     transform var(--t-press) var(--ease-out-quad);
 }
+/* 几种写法叠在一起、只显示一种：按钮的宽度不随「下载 / 下载过了」变（content.js 的 sameWidth） */
+.cx-same {
+  display: inline-grid;
+  justify-items: center;
+}
+.cx-same > span {
+  grid-area: 1 / 1;
+}
+.cx-same > span:not([data-on]) {
+  visibility: hidden;
+}
 .cx-pill.plain {
   padding-left: 11px;
 }

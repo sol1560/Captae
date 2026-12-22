@@ -11,9 +11,13 @@
 //! - 访问令牌：每次起服务生成一个随机令牌，`open()` 给的入口地址 `/__captae/enter?t=<令牌>&to=<第一页>` 换成 HttpOnly、SameSite=Strict 的 cookie
 //!   再跳到第一页，之后每个请求都核对 cookie（或者 `x-captae-token` 头，插件的 AI 复刻页用）。这台电脑上别的程序、别的账号连得上端口也读不到录下的东西
 //!   （复刻时带着登录状态，私密页面也录下来了）；
+//! - 别的域名的东西照浏览器原来的规矩给（2026-12-08 安全扫描 F5）：录的时候是浏览器替网页加载的（图片、脚本、样式）、网页自己读不到内容的，
+//!   回放时也读不到。Service Worker 自己造的回应没有跨域检查，网页一读就读到了，所以这种从另一个端口（另一个源）取，浏览器给网页的是读不了的「不透明」回应；
+//!   录的时候网页读得到的（清单里 `cx` 是 1）才直接给。网页也不能绕过 Service Worker 自己问 `/__captae/r`、自己读清单和定格版（要 Service Worker 才有的钥匙、`Sec-Fetch-Dest`）；
 //! - 视频这类分段读的（`Range`）：录下的是完整文件就按要的那一段回 206 + Content-Range（Chrome 放 `<video>` 先要 `bytes=0-`，回 206 却没有 Content-Range 当成放不了）。
 //!
-//! 已知做不到：WebSocket、跨域 iframe 里的网页不经过 Service Worker；依赖当前时间、随机数的内容回放时可能不一样；
+//! 已知做不到：WebSocket、跨域 iframe 里的网页不经过 Service Worker（用 CSP 拦掉，不联网）；网页里的脚本让整个标签页跳去别的网站拦不住
+//!（和点了外面的链接一样，这时会联网），它能带走的只有它本来就读得到的东西；依赖当前时间、随机数的内容回放时可能不一样；
 //! 检查 `location.hostname` 的网页（只许在自己域名上运行）会不工作；没录到的交互没有数据；录的时候没读完的视频（只录到前面一截）放不全。
 
 use anyhow::{bail, Context, Result};
@@ -78,6 +82,10 @@ pub struct Entry {
     /// 录的时候响应的 Content-Range（206 才有，`bytes 0-26287/26288`）；旧版录的没有
     #[serde(skip_serializing_if = "String::is_empty")]
     pub cr: String,
+    /// 别的域名的响应，录的时候网页自己的脚本读不读得到（看 Access-Control-Allow-Origin 和有没有带登录状态，extension/lib/clone.js 的 readable）：
+    /// "1" 读得到，"0" 读不到；自己域名的、1.0 以前录的是空的
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub cx: String,
 }
 
 impl Manifest {
@@ -133,6 +141,10 @@ struct Site {
     by_path: HashMap<(String, String), Vec<usize>>,
     /// 只认这个 Host
     host: String,
+    /// 另一个端口（另一个源）：网页读不到内容的响应从这里给，见文件头
+    side: String,
+    /// 只有 Service Worker 知道的钥匙：`/__captae/r` 和另一个端口都要它
+    key: String,
     sw: String,
     /// 这次起服务生成的访问令牌
     token: String,
@@ -141,7 +153,7 @@ struct Site {
 }
 
 impl Site {
-    fn new(dir: PathBuf, m: Manifest, port: u16, token: String) -> Site {
+    fn new(dir: PathBuf, m: Manifest, port: u16, side: u16, token: String) -> Site {
         let origin = Url::parse(&m.start).map(|u| u.origin().ascii_serialization()).unwrap_or_else(|_| m.origin.clone());
         let mut exact: HashMap<(String, String), Vec<usize>> = HashMap::new();
         let mut by_path: HashMap<(String, String), Vec<usize>> = HashMap::new();
@@ -152,13 +164,31 @@ impl Site {
                 by_path.entry((method, k)).or_default().push(i);
             }
         }
-        let sw = SW.replace("%MAIN%", &serde_json::to_string(&origin).unwrap_or_default());
-        Site { dir, m, origin, exact, by_path, host: format!("127.0.0.1:{port}"), sw, token, cookie: format!("captae_site_{port}") }
+        let (side, key) = (format!("127.0.0.1:{side}"), random_hex(16));
+        let sw = SW.replace("%MAIN%", &serde_json::to_string(&origin).unwrap_or_default()).replace("%SIDE%", &side).replace("%KEY%", &key);
+        Site { dir, m, origin, exact, by_path, host: format!("127.0.0.1:{port}"), side, key, sw, token, cookie: format!("captae_site_{port}") }
+    }
+
+    /// 网页自己的脚本读不读得到这一条的内容。`dest`：网页拿它干什么（`Request.destination`），空的是 fetch / XHR
+    fn readable(&self, e: &Entry, dest: &str) -> bool {
+        if Url::parse(&e.u).is_ok_and(|u| u.origin().ascii_serialization() == self.origin) || is_redirect(e) {
+            return true;
+        }
+        match e.cx.as_str() {
+            "1" => true,
+            "0" => false,
+            // 1.0 以前录的没记：fetch 只给 JSON、HTML、XML（浏览器不把这几种交给不许读的网页，录得到就是读得到），
+            // 图片、脚本、样式这些可能是浏览器替网页加载的，不给；`<img crossorigin>`、字体这类照旧给
+            _ => {
+                let t = e.t.to_ascii_lowercase();
+                !dest.is_empty() || (["json", "html", "xml"].iter().any(|k| t.contains(k)) && !t.starts_with("image/"))
+            }
+        }
     }
 
     /// 请求带的令牌对不对：cookie（浏览器里打开的网页、Service Worker）或者 `x-captae-token` 头（插件的 AI 复刻页）
     fn authed(&self, h: &HeaderMap) -> bool {
-        if h.get("x-captae-token").and_then(|v| v.to_str().ok()).is_some_and(|t| same(t, &self.token)) {
+        if self.by_header(h) {
             return true;
         }
         h.get_all(header::COOKIE)
@@ -169,9 +199,14 @@ impl Site {
             .any(|(k, v)| k == self.cookie && same(v, &self.token))
     }
 
+    fn by_header(&self, h: &HeaderMap) -> bool {
+        h.get("x-captae-token").and_then(|v| v.to_str().ok()).is_some_and(|t| same(t, &self.token))
+    }
+
     /// 找录下的那一份：同方法同网址（请求体一样的优先）→ 结尾斜杠的另一种写法 → HEAD 当 GET →
-    /// 同路径、参数最接近的（时间戳之类的参数每次都不一样；只给网页里的请求用，打开网页要网址对得上，免得给错页面）
-    fn find(&self, m: &str, u: &str, b: &str, nav: bool) -> Option<&Entry> {
+    /// 同路径、参数最接近的（时间戳之类的参数每次都不一样；只给网页里的请求用，打开网页要网址对得上，免得给错页面）。
+    /// `may`：这一条能不能给（见 [`Site::readable`]）
+    fn find(&self, m: &str, u: &str, b: &str, nav: bool, may: &dyn Fn(&Entry) -> bool) -> Option<&Entry> {
         let u = norm(u);
         let mut methods = vec![m.to_ascii_uppercase()];
         if methods[0] == "HEAD" {
@@ -183,7 +218,7 @@ impl Site {
             for x in &urls {
                 if let Some(v) = self.exact.get(&(method.clone(), x.clone())) {
                     // 跳回自己的（Chrome 内部的 307、HSTS）不算；请求体一样的优先，有内容的比跳转优先
-                    let v: Vec<usize> = v.iter().copied().filter(|&i| !self.self_redirect(&self.m.entries[i])).collect();
+                    let v: Vec<usize> = v.iter().copied().filter(|&i| !self.self_redirect(&self.m.entries[i]) && may(&self.m.entries[i])).collect();
                     let pick = |ok: &dyn Fn(&Entry) -> bool| v.iter().copied().find(|&i| ok(&self.m.entries[i]));
                     let i = pick(&|e| e.b == b && !is_redirect(e)).or_else(|| pick(&|e| e.b == b)).or_else(|| pick(&|e| !is_redirect(e))).or_else(|| v.first().copied());
                     if let Some(i) = i {
@@ -199,6 +234,7 @@ impl Site {
         let pairs: Vec<(String, String)> = want.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
         let v = self.by_path.get(&(methods[0].clone(), path_key(&u)?))?;
         v.iter()
+            .filter(|&&i| may(&self.m.entries[i]))
             .map(|&i| {
                 let e = &self.m.entries[i];
                 let theirs: Vec<(String, String)> = Url::parse(&e.u).map(|x| x.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect()).unwrap_or_default();
@@ -385,7 +421,21 @@ fn bootstrap(site: &Site) -> Response {
 <body><p id="m">{wait}</p><script>
 const m = document.getElementById('m');
 if (!('serviceWorker' in navigator)) m.innerHTML = {no_sw};
-else navigator.serviceWorker.register('/__captae_sw.js', {{ scope: '/' }}).then(() => navigator.serviceWorker.ready).then(() => location.reload()).catch(() => {{ m.innerHTML = {failed}; }});
+else (async () => {{
+  const old = navigator.serviceWorker.controller;
+  const n = old ? +sessionStorage.captaeSw || 0 : 0;
+  if (n > 2) throw 0;
+  const r = await navigator.serviceWorker.register('/__captae_sw.js', {{ scope: '/' }});
+  // 这个端口以前给另一次回放用过，浏览器还留着那时的 Service Worker（钥匙对不上）：换成新的再刷新
+  if (old) {{
+    sessionStorage.captaeSw = n + 1;
+    await r.update();
+    const w = r.installing || r.waiting;
+    if (w) await new Promise(ok => {{ w.onstatechange = () => {{ if (w.state === 'activated') ok(); }}; setTimeout(ok, 5000); }});
+  }}
+  await navigator.serviceWorker.ready;
+  location.reload();
+}})().catch(() => {{ m.innerHTML = {failed}; }});
 </script></body></html>"#,
         title = esc(&site.m.title),
         wait = esc(&crate::tr!("正在打开复刻的网站…")),
@@ -411,14 +461,19 @@ fn missing_page(site: &Site, url: &str) -> Response {
     resp(StatusCode::NOT_FOUND, "text/html; charset=utf-8", html)
 }
 
-/// 回放的网页里不许加载别的域名的 iframe：iframe 里的网页不经过 Service Worker，会直接联网（统计、嵌入的视频）。
-/// 回放服务把它放在 `x-captae-csp` 里，Service Worker 照它给网页加上 CSP
-const FRAME_CSP: &str = "frame-src 'self' data: blob:";
+/// 回放的网页里不许加载别的域名的 iframe：iframe 里的网页不经过 Service Worker，会直接联网（统计、嵌入的视频）；WebSocket 也一样，不许连。
+/// 回放服务把它放在 `x-captae-csp` 里，Service Worker 照它给网页加上 CSP。
+/// http(s) 的请求不在这里拦：CSP 按网页写的地址判断，在 Service Worker 前面，拦了录下来的也出不来
+const PAGE_CSP: &str = "frame-src 'self' data: blob:; connect-src 'self' http: https: data: blob:";
+/// 定格版、截图、大纲：当成另一个来源的网页打开，复刻的网站里的脚本（同一个端口）开着它也读不到里面
+const ASIDE_CSP: &str = "sandbox allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation";
 
-/// Service Worker：拦下网页发出的所有请求，问回放服务要录下的那一份。`%MAIN%` 换成主站的源
+/// Service Worker：拦下网页发出的所有请求，问回放服务要录下的那一份。`%MAIN%` 换成主站的源，`%SIDE%` 是另一个端口，`%KEY%` 是只有它知道的钥匙
 const SW: &str = r#"// Captae：回放复刻的网站（crates/captae-core/src/site.rs）
 const MAIN = %MAIN%;
 const HERE = self.location.origin;
+const SIDE = 'http://%SIDE%';
+const KEY = '%KEY%';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
@@ -429,6 +484,9 @@ self.addEventListener('fetch', e => {
 });
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 const toLocal = s => (s === MAIN || s.startsWith(MAIN + '/') || s.startsWith(MAIN + '?')) ? HERE + (s.slice(MAIN.length) || '/') : s;
+// Safari、Firefox 放不了读不了的分段视频（2026-12 试过 WebKit 27、Firefox 162）：<video>、<audio> 要的照直接给的办法，网页最多从画布上抄到画面
+const SEE_THROUGH = !navigator.userAgentData;
+const foreign = s => { try { return new URL(s).origin !== MAIN; } catch (e) { return true; } };
 async function replay(req) {
   const u = new URL(req.url);
   let orig = u.origin === HERE ? MAIN + u.pathname + u.search : req.url;
@@ -439,8 +497,14 @@ async function replay(req) {
   const nav = req.mode === 'navigate' ? '1' : '';
   // 视频这类分段读的：Range 转过去，回 206 时带上 Content-Range（没有它 Chrome 当成放不了）
   const range = req.headers.get('range');
+  let far = false;
   for (let hop = 0; hop < 6; hop++) {
-    const r = await fetch('/__captae/r?' + new URLSearchParams({ u: orig, m, b, nav }), { cache: 'no-store', headers: range ? { 'x-captae-range': range } : {} });
+    // 别的域名的（中途跳到过别的域名也算）：网页自己读不了内容的从另一个端口取，浏览器给网页的就是读不了的回应；要读内容的，录的时候读得到才给
+    far = far || foreign(orig);
+    if (SEE_THROUGH && (req.destination === 'video' || req.destination === 'audio')) far = false;
+    if (far && req.mode === 'no-cors') return fetch(SIDE + '/__captae/o?' + new URLSearchParams({ k: KEY, u: orig, m, b, rg: range || '' }), { mode: 'no-cors', credentials: 'omit', cache: 'no-store' });
+    const r = await fetch('/__captae/r?' + new URLSearchParams({ u: orig, m, b, nav, far: far ? '1' : '', dest: req.destination }), { cache: 'no-store', headers: { 'x-captae-key': KEY, ...(range ? { 'x-captae-range': range } : {}) } });
+    if (r.headers.get('x-captae-blocked')) return Response.error();
     const loc = r.headers.get('x-captae-redirect');
     if (loc) {
       if (nav) return Response.redirect(toLocal(loc), 302);
@@ -496,6 +560,52 @@ fn enter(site: &Site, uri: &Uri) -> Response {
         .unwrap()
 }
 
+/// 跳转去哪（清单里可能写的是相对地址）
+fn target(e: &Entry) -> String {
+    Url::parse(&e.u).and_then(|b| b.join(&e.loc)).map(|x| x.to_string()).unwrap_or_else(|_| e.loc.clone())
+}
+
+/// 录下的一条 → 回应。`range`：网页要的那一段
+async fn recorded(site: &Site, e: &Entry, range: Option<&str>) -> Response {
+    let status = match e.s {
+        0 | 304 => StatusCode::OK,
+        s => StatusCode::from_u16(s).unwrap_or(StatusCode::OK),
+    };
+    let ct = if e.t.is_empty() { "application/octet-stream" } else { e.t.as_str() };
+    let body = match site.file(&e.f) {
+        Some(f) => tokio::fs::read(&f).await.unwrap_or_default(),
+        None => Vec::new(),
+    };
+    if is_html(ct) && e.u.starts_with(&site.origin) {
+        let mut r = resp(status, ct, site.rewrite_html(&String::from_utf8_lossy(&body)));
+        r.headers_mut().insert("x-captae-csp", PAGE_CSP.parse().unwrap());
+        return r;
+    }
+    // 分段读的（视频）、录的时候就是 206 的：按 Range 回
+    if range.is_some() || status == StatusCode::PARTIAL_CONTENT {
+        return ranged(status, ct, body, &e.cr, range);
+    }
+    resp(status, ct, body)
+}
+
+/// 另一个端口：网页读不到内容的那些（图片、脚本、样式），见文件头。只有 Service Worker 来取（地址里带着钥匙），录下的跳转在这里跟完
+async fn aside(State(site): State<Arc<Site>>, uri: Uri, headers: HeaderMap) -> Response {
+    let q: HashMap<String, String> = url::form_urlencoded::parse(uri.query().unwrap_or("").as_bytes()).into_owned().collect();
+    let get = |k: &str| q.get(k).map(String::as_str).unwrap_or("");
+    if headers.get(header::HOST).and_then(|h| h.to_str().ok()) != Some(site.side.as_str()) || uri.path() != "/__captae/o" || !same(get("k"), &site.key) {
+        return resp(StatusCode::FORBIDDEN, "text/plain", "");
+    }
+    let (mut u, mut m, mut b) = (get("u").to_string(), get("m").to_string(), get("b").to_string());
+    for _ in 0..6 {
+        match site.find(&m, &u, &b, false, &|_| true) {
+            Some(e) if is_redirect(e) => (u, m, b) = (target(e), "GET".into(), String::new()),
+            Some(e) => return recorded(&site, e, Some(get("rg")).filter(|r| !r.is_empty())).await,
+            None => break,
+        }
+    }
+    resp(StatusCode::NOT_FOUND, "text/plain", "")
+}
+
 async fn handle(State(site): State<Arc<Site>>, method: Method, uri: Uri, headers: HeaderMap) -> Response {
     // 只认自己的 Host：别的网页把自己的域名解析到 127.0.0.1 来读（DNS 重绑定）时 Host 对不上
     if headers.get(header::HOST).and_then(|h| h.to_str().ok()) != Some(site.host.as_str()) {
@@ -509,8 +619,14 @@ async fn handle(State(site): State<Arc<Site>>, method: Method, uri: Uri, headers
     if !site.authed(&headers) {
         return locked(&headers);
     }
+    // 谁来要的（浏览器自己加的头，网页改不了）；旧浏览器没有
+    let dest = headers.get("sec-fetch-dest").and_then(|v| v.to_str().ok());
     // 网页注册自己的 Service Worker 时也给它我们的（同一个作用域下后注册的会顶掉先注册的）
     if path == "/__captae_sw.js" || headers.get("service-worker").and_then(|v| v.to_str().ok()) == Some("script") {
+        // 里面有钥匙：只给浏览器装 Service Worker，不给网页当普通文件读
+        if dest.is_some_and(|d| d != "serviceworker") {
+            return resp(StatusCode::FORBIDDEN, "text/plain", "");
+        }
         return Response::builder()
             .header(header::CONTENT_TYPE, "text/javascript; charset=utf-8")
             .header(header::CACHE_CONTROL, "no-store")
@@ -522,7 +638,18 @@ async fn handle(State(site): State<Arc<Site>>, method: Method, uri: Uri, headers
         let q: HashMap<String, String> = url::form_urlencoded::parse(uri.query().unwrap_or("").as_bytes()).into_owned().collect();
         let get = |k: &str| q.get(k).map(String::as_str).unwrap_or("");
         let (u, nav) = (get("u"), get("nav") == "1");
-        let Some(e) = site.find(if get("m").is_empty() { "GET" } else { get("m") }, u, get("b"), nav) else {
+        // 只有 Service Worker 能问（网页自己来问的话，别的域名的内容就读到了）
+        if !headers.get("x-captae-key").and_then(|v| v.to_str().ok()).is_some_and(|k| same(k, &site.key)) {
+            return if nav { bootstrap(&site) } else { resp(StatusCode::FORBIDDEN, "text/plain", "") };
+        }
+        let method = if get("m").is_empty() { "GET" } else { get("m") };
+        let far = get("far") == "1";
+        let Some(e) = site.find(method, u, get("b"), nav, &|e| !far || site.readable(e, get("dest"))) else {
+            if far && site.find(method, u, get("b"), nav, &|_| true).is_some() {
+                let mut r = resp(StatusCode::OK, "text/plain", "");
+                r.headers_mut().insert("x-captae-blocked", "1".parse().unwrap());
+                return r;
+            }
             if nav {
                 return missing_page(&site, u);
             }
@@ -531,36 +658,23 @@ async fn handle(State(site): State<Arc<Site>>, method: Method, uri: Uri, headers
             return r;
         };
         if (300..400).contains(&e.s) && !e.loc.is_empty() {
-            let to = Url::parse(&e.u).and_then(|b| b.join(&e.loc)).map(|x| x.to_string()).unwrap_or_else(|_| e.loc.clone());
             let mut r = resp(StatusCode::OK, "text/plain", "");
-            if let Ok(v) = to.parse() {
+            if let Ok(v) = target(e).parse() {
                 r.headers_mut().insert("x-captae-redirect", v);
             }
             return r;
         }
-        let status = match e.s {
-            0 | 304 => StatusCode::OK,
-            s => StatusCode::from_u16(s).unwrap_or(StatusCode::OK),
-        };
-        let ct = if e.t.is_empty() { "application/octet-stream" } else { e.t.as_str() };
-        let body = match site.file(&e.f) {
-            Some(f) => tokio::fs::read(&f).await.unwrap_or_default(),
-            None => Vec::new(),
-        };
-        if is_html(ct) && e.u.starts_with(&site.origin) {
-            let mut r = resp(status, ct, site.rewrite_html(&String::from_utf8_lossy(&body)));
-            r.headers_mut().insert("x-captae-csp", FRAME_CSP.parse().unwrap());
-            return r;
-        }
-        // 分段读的（视频）、录的时候就是 206 的：按 Range 回（Service Worker 把网页请求的 Range 放在 x-captae-range 里）
-        let want = headers.get("x-captae-range").and_then(|v| v.to_str().ok());
-        if want.is_some() || status == StatusCode::PARTIAL_CONTENT {
-            return ranged(status, ct, body, &e.cr, want);
-        }
-        return resp(status, ct, body);
+        // Service Worker 把网页请求的 Range 放在 x-captae-range 里
+        return recorded(&site, e, headers.get("x-captae-range").and_then(|v| v.to_str().ok())).await;
     }
     // 复刻文件夹里的东西：清单、定格版、整页截图、网页大纲（AI 复刻读这些），AI 写出来的工程（/__captae/project/，按普通网站给）
     if let Some(rest) = path.strip_prefix("/__captae/") {
+        let project = rest == "project" || rest.starts_with("project/");
+        // 清单、定格版、截图、大纲里也有别的域名的东西：只给带着令牌头来的（插件的 AI 复刻页），定格版和截图还能在标签页里打开看。
+        // 复刻的网站里的脚本（同一个端口，带着 cookie）读不到
+        if !project && !site.by_header(&headers) && dest.is_some_and(|d| d != "document" || !(rest.starts_with("snapshots/") || rest.starts_with("shots/"))) {
+            return resp(StatusCode::FORBIDDEN, "text/plain", "");
+        }
         if rest == "manifest" {
             return resp(StatusCode::OK, "application/json", serde_json::to_vec(&site.m).unwrap_or_default());
         }
@@ -571,7 +685,11 @@ async fn handle(State(site): State<Arc<Site>>, method: Method, uri: Uri, headers
         }
         if let (true, Some(f)) = (ok, site.file(&rest)) {
             if let Ok(b) = tokio::fs::read(&f).await {
-                return resp(StatusCode::OK, mime_of(&rest), b);
+                let mut r = resp(StatusCode::OK, mime_of(&rest), b);
+                if !project {
+                    r.headers_mut().insert(header::CONTENT_SECURITY_POLICY, ASIDE_CSP.parse().unwrap());
+                }
+                return r;
             }
         }
         return resp(StatusCode::NOT_FOUND, "text/plain", "");
@@ -660,11 +778,15 @@ pub async fn serve(dir: &Path) -> Result<Opened> {
     }
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
+    let side = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let token = random_hex(16);
-    let site = Arc::new(Site::new(key.clone(), m, port, token.clone()));
-    let app = Router::new().fallback(handle).with_state(site);
+    let site = Arc::new(Site::new(key.clone(), m, port, side.local_addr()?.port(), token.clone()));
+    let app = Router::new().fallback(handle).with_state(site.clone());
     tokio::spawn(async move {
         let _ = axum::serve(listener, app).await;
+    });
+    tokio::spawn(async move {
+        let _ = axum::serve(side, Router::new().fallback(aside).with_state(site)).await;
     });
     let base = format!("http://127.0.0.1:{port}");
     sites().lock().unwrap().insert(key, (base.clone(), token.clone()));
@@ -682,7 +804,7 @@ mod tests {
     use sha2::Digest;
 
     fn entry(m: &str, u: &str, b: &str, s: u16, t: &str, loc: &str, f: &str) -> Entry {
-        Entry { m: m.into(), u: u.into(), b: b.into(), s, t: t.into(), loc: loc.into(), f: f.into(), cr: String::new() }
+        Entry { m: m.into(), u: u.into(), b: b.into(), s, t: t.into(), loc: loc.into(), f: f.into(), ..Default::default() }
     }
 
     #[test]
@@ -737,6 +859,10 @@ mod tests {
                 entry("GET", "https://ex.com/old", "", 301, "", "/about", ""),
                 entry("GET", "https://ex.com/data.json?x=1&t=111", "", 200, "application/json", "", "files/ex.com/data.json"),
                 entry("GET", "https://ex.com/../../etc/passwd", "", 200, "text/plain", "", "../../etc/passwd"),
+                Entry { cx: "1".into(), ..entry("GET", "https://api.other.net/open", "", 200, "application/json", "", "files/ex.com/api/one.json") },
+                Entry { cx: "0".into(), ..entry("GET", "https://victim.example/me.js", "", 200, "text/javascript", "", "files/cdn.ex.net/a.js") },
+                entry("GET", "https://old.example/data", "", 200, "application/json", "", "files/ex.com/api/two.json"),
+                entry("GET", "https://pic.example/go", "", 302, "", "https://victim.example/me.js", ""),
                 Entry { cr: "bytes 0-99/100".into(), ..entry("GET", "https://ex.com/v.mp4", "", 206, "video/mp4", "", "files/ex.com/v.mp4") },
                 Entry { cr: "bytes 10-49/1000".into(), ..entry("GET", "https://ex.com/part.mp4", "", 206, "video/mp4", "", "files/ex.com/part.mp4") },
             ],
@@ -753,10 +879,47 @@ mod tests {
         let cookie = format!("captae_site_{port}={}", o.token);
         let c = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
         let get = |p: &str| c.get(format!("{base}{p}")).header(header::COOKIE, cookie.clone()).send();
+        // Service Worker 里的钥匙和另一个端口
+        let sw = get("/__captae_sw.js").await.unwrap().text().await.unwrap();
+        let part = |a: &str| sw.split(a).nth(1).unwrap().split('\'').next().unwrap().to_string();
+        let (key, side) = (part("const KEY = '"), part("const SIDE = '"));
         let r = |q: &[(&str, &str)]| {
             let qs: String = url::form_urlencoded::Serializer::new(String::new()).extend_pairs(q).finish();
-            c.get(format!("{base}/__captae/r?{qs}")).header(header::COOKIE, format!("other=1; {cookie}")).send()
+            c.get(format!("{base}/__captae/r?{qs}")).header("x-captae-key", &key).header(header::COOKIE, format!("other=1; {cookie}")).send()
         };
+
+        // 安全扫描 F5：复刻的网站里的脚本（带着 cookie、没有钥匙）自己来问，一律不给；Service Worker 的源码、清单、定格版也读不到
+        let as_page = |p: &str, dest: &str| c.get(format!("{base}{p}")).header(header::COOKIE, cookie.clone()).header("sec-fetch-dest", dest).send();
+        for p in ["/__captae/r?u=https%3A%2F%2Fvictim.example%2Fme.js&m=GET", "/__captae_sw.js", "/__captae/manifest", "/__captae/snapshots/p01.html"] {
+            let got = as_page(p, "empty").await.unwrap();
+            assert_eq!((got.status().as_u16(), got.text().await.unwrap().as_str()), (403, ""), "{p}");
+        }
+        assert_eq!(as_page("/__captae/snapshots/p01.html", "iframe").await.unwrap().status(), 403);
+        assert_eq!(as_page("/__captae/manifest", "document").await.unwrap().status(), 403);
+        assert_eq!(as_page("/__captae_sw.js", "serviceworker").await.unwrap().status(), 200);
+        // 定格版在标签页里打开看：当成另一个来源的网页
+        let snap = as_page("/__captae/snapshots/p01.html", "document").await.unwrap();
+        assert_eq!((snap.status().as_u16(), snap.headers()["content-security-policy"].to_str().unwrap()), (200, ASIDE_CSP));
+        // 别的域名的：录的时候读得到的才给内容；读不到的告诉 Service Worker 不能给
+        let far = |u: &'static str, dest: &'static str| r(&[("u", u), ("m", "GET"), ("far", "1"), ("dest", dest)]);
+        assert_eq!(far("https://api.other.net/open", "").await.unwrap().text().await.unwrap(), r#"{"q":1}"#);
+        let no = far("https://victim.example/me.js", "").await.unwrap();
+        assert_eq!((no.headers()["x-captae-blocked"].to_str().unwrap().to_string(), no.text().await.unwrap()), ("1".into(), String::new()));
+        // 旧版录的：JSON 照旧给，脚本只给 `<script>` 这类用
+        assert_eq!(far("https://old.example/data", "").await.unwrap().text().await.unwrap(), r#"{"q":2}"#);
+        assert!(far("https://cdn.ex.net/a.js", "").await.unwrap().headers().contains_key("x-captae-blocked"));
+        assert_eq!(far("https://cdn.ex.net/a.js", "script").await.unwrap().text().await.unwrap(), "console.log(1)");
+        assert_eq!(far("https://nowhere.example/x", "").await.unwrap().status(), 404);
+        // 另一个端口：要钥匙，Host 要对；跳转在里面跟完
+        let o2 = |k: &str, u: &str, rg: &str| c.get(format!("{side}/__captae/o?{}", url::form_urlencoded::Serializer::new(String::new()).extend_pairs([("k", k), ("u", u), ("m", "GET"), ("rg", rg)]).finish())).send();
+        assert_eq!(o2("", "https://victim.example/me.js", "").await.unwrap().status(), 403);
+        assert_eq!(o2(&key, "https://pic.example/go", "").await.unwrap().text().await.unwrap(), "console.log(1)");
+        assert_eq!(o2(&key, "https://victim.example/me.js", "bytes=0-6").await.unwrap().text().await.unwrap(), "console");
+        assert_eq!(o2(&key, "https://nowhere.example/x", "").await.unwrap().status(), 404);
+        assert_eq!(c.get(format!("{side}/")).header(header::COOKIE, cookie.clone()).send().await.unwrap().status(), 403);
+        // 端口以前给别的回放用过、浏览器还留着旧的 Service Worker（钥匙不对）：打开网页时给引导页换新的
+        let stale = c.get(format!("{base}/__captae/r?u=https%3A%2F%2Fex.com%2F&m=GET&nav=1")).header(header::COOKIE, cookie.clone()).header("x-captae-key", "0").send().await.unwrap();
+        assert!(stale.text().await.unwrap().contains("r.update()"));
 
         // 令牌：入口换 cookie 再跳到第一页；令牌不对、没带 cookie 一律 403（别的程序、别的账号连得上端口也读不到）
         let ent = c.get(&start).send().await.unwrap();
@@ -784,6 +947,7 @@ mod tests {
         // 第一次打开：引导页注册 Service Worker
         let t = get("/some/page").await.unwrap().text().await.unwrap();
         assert!(t.contains("serviceWorker.register('/__captae_sw.js'"), "{t}");
+        assert!(!t.contains(&key), "引导页网页读得到，不能带钥匙");
         let sw = get("/__captae_sw.js").await.unwrap();
         assert_eq!(sw.headers()["service-worker-allowed"], "/");
         assert!(sw.text().await.unwrap().contains(r#"const MAIN = "https://ex.com";"#));
@@ -797,7 +961,7 @@ mod tests {
         assert!(home.headers()["content-type"].to_str().unwrap().starts_with("text/html"));
         // 跳回自己的 307 不算；主站 HTML 带着挡 iframe 的 CSP
         assert!(home.headers().get("x-captae-redirect").is_none());
-        assert_eq!(home.headers()["x-captae-csp"], FRAME_CSP);
+        assert_eq!(home.headers()["x-captae-csp"], PAGE_CSP);
         let home = home.text().await.unwrap();
         assert!(home.contains(r#"href="/about""#) && !home.contains("integrity"), "{home}");
         // 别的域名的原样
@@ -840,7 +1004,7 @@ mod tests {
         // 视频：录下的是完整文件（206，Content-Range 从头到尾）按 Range 回 206 + Content-Range，没要 Range 回 200；只录到一截的只回这一截里的
         let rr = |u: &str, range: Option<&str>| {
             let qs: String = url::form_urlencoded::Serializer::new(String::new()).extend_pairs([("u", u), ("m", "GET")]).finish();
-            let q = c.get(format!("{base}/__captae/r?{qs}")).header(header::COOKIE, cookie.clone());
+            let q = c.get(format!("{base}/__captae/r?{qs}")).header("x-captae-key", &key).header(header::COOKIE, cookie.clone());
             match range {
                 Some(x) => q.header("x-captae-range", x),
                 None => q,
@@ -864,6 +1028,20 @@ mod tests {
         assert_eq!((part.status().as_u16(), part.headers()["content-range"].to_str().unwrap()), (206, "bytes 10-49/1000"));
         assert_eq!(part.bytes().await.unwrap().len(), 40);
         assert_eq!(rr("https://ex.com/part.mp4", Some("bytes=500-")).await.unwrap().status(), 416);
+    }
+
+    /// 给真浏览器试用：回放 `CAPTAE_TEST_SITE` 这个文件夹，入口地址写进里面的 `url.txt`，文件夹里出现 `stop` 就结束（最多 10 分钟）
+    #[tokio::test]
+    #[ignore = "要用真浏览器打开，手动跑"]
+    async fn serve_for_browser() {
+        let dir = PathBuf::from(std::env::var("CAPTAE_TEST_SITE").expect("CAPTAE_TEST_SITE"));
+        std::fs::write(dir.join("url.txt"), open(&dir).await.unwrap()).unwrap();
+        for _ in 0..1200 {
+            if dir.join("stop").exists() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        }
     }
 
     /// 旧版插件写的清单里有孤立的代理项转义（标题截在 emoji 中间）：照样读得出来

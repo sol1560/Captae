@@ -75,8 +75,8 @@
     : tr('装好 Captae：安装 .deb 包或 AppImage。');
   /* 最近一次操作是不是键盘：只有用键盘时，新出现的卡片才把焦点接过去（鼠标用户不需要，也别从网页里抢焦点） */
   let byKey = false;
-  addEventListener('keydown', e => { if (!e.metaKey && !e.ctrlKey) byKey = true; }, true);
-  addEventListener('pointerdown', () => { byKey = false; }, true);
+  addEventListener('keydown', e => { if (e.isTrusted && !e.metaKey && !e.ctrlKey) byKey = true; }, true);
+  addEventListener('pointerdown', e => { if (e.isTrusted) byKey = false; }, true);
   const focusIfKey = el => { if (byKey && el) el.focus({ preventScroll: true }); };
   /* dest：连着「我的 Captae 服务器」时，下载现在会交给谁（{to: 'server' | 'local', host}；没连过、后台还不知道服务器连不连得上是 null），清晰度菜单最下面一行写它 */
   let S = { inj: true, intro: false, qpref: '', xorig: false, xtheme: '', dest: null };
@@ -1134,7 +1134,7 @@
     return r.width >= 240 && r.height >= 135 && getComputedStyle(v).visibility !== 'hidden';
   }
   function makeOverlay(v) {
-    const label = h('span', { class: 't', text: tr('下载') });
+    const label = sameWidth([tr('下载'), tr('下载过了')]);
     const dl = h('button', { class: 'cx-pill', attrs: { type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false' } }, logo(20), label, h('span', { class: 'chev' }, icon('chevron', 13)));
     const ai = h('button', { class: 'cx-pill plain', attrs: { type: 'button' } }, icon('ai', 15), tr('发给 AI'));
     const box = h('div', { class: 'cx cx-inj' }, dl, ai);
@@ -1229,6 +1229,21 @@
     return w && h ? Math.min(w, h) : h;
   }
 
+  /** 按钮上的字：几种写法叠在一起、只显示一种，宽度一直是最宽的那一种。
+   *  「下载过了」比「下载」宽，按钮跟着变宽的话，网页量一下按钮就知道它给的链接在不在素材库里（2026-12-08 安全扫描 F6） */
+  function sameWidth(texts) {
+    const el = h('span', { class: 't cx-same' }, ...texts.map(x => h('span', { text: x })));
+    el.say = t => {
+      const i = texts.indexOf(t);
+      [...el.children].forEach((c, k) => {
+        c.toggleAttribute('data-on', i < 0 ? k === 0 : k === i);
+        // 百分比这类会变的写在第一格里（比「下载过了」窄）
+        if (k === 0) c.textContent = i < 0 ? t : texts[0];
+      });
+    };
+    el.say(texts[0]);
+    return el;
+  }
   /** 下载过没有：按钮上写「下载过了」，菜单最上面给「打开」 */
   async function checkGot(o) {
     if (!o.v) return;
@@ -1246,8 +1261,6 @@
     if (o.key !== key || !d || !d.found) return;
     o.got = d;
     gotPaint(o);
-    // 字多了按钮变宽：重新贴到视频右上角，不往右边长出去
-    place();
   }
 
   /** 把网页上的这个视频发给 AI：先认出是哪条帖子、交出去之前比一次（对不上不发，见 verify）。
@@ -1863,6 +1876,9 @@
 @media (hover: hover) and (pointer: fine) {
   .b.col:hover, .b.row:hover { opacity: 0.75; }
 }
+.cx-same { display: inline-grid; justify-items: center; }
+.cx-same > span { grid-area: 1 / 1; }
+.cx-same > span:not([data-on]) { visibility: hidden; }
 .ico { display: inline-flex; align-items: center; justify-content: center; flex: none; }
 svg { display: block; flex: none; }
 .ico svg.cx-ring { transform: scale(0.8); }
@@ -1890,7 +1906,7 @@ svg { display: block; flex: none; }
     const st = document.createElement('style');
     st.textContent = NB_BASE + (site.CSS || '');
     const ico = h('span', { class: 'ico' });
-    const label = ['yt', 'shorts', 'bili', 'col', 'row'].includes(s.style) ? h('span', { class: 't' }) : null;
+    const label = ['yt', 'shorts', 'bili', 'col', 'row'].includes(s.style) ? sameWidth([tr('下载'), tr('下载过了')]) : null;
     const kids = s.style === 'yt' ? [ico, label, h('span', { class: 'chev' }, icon('chevron', 16))]
       : s.style === 'shorts' || s.style === 'col' || s.style === 'row' ? [h('span', { class: 'c' }, ico), label]
       : label ? [ico, label] : [ico];
@@ -1985,7 +2001,7 @@ svg { display: block; flex: none; }
       }
       nb.st = st;
     } else if (st === 'dl') setRing(nb.ico.firstChild, job.p, job.busy);
-    if (nb.label) nb.label.textContent = st === 'dl' && !job.busy ? Math.round(job.p * 100) + '%' : st === 'got' ? tr('下载过了') : tr('下载');
+    if (nb.label) nb.label.say(st === 'dl' && !job.busy ? Math.round(job.p * 100) + '%' : st === 'got' ? tr('下载过了') : tr('下载'));
     const say = st === 'dl' ? tr('正在用 Captae 下载') : st === 'got' ? tr('下载过了 · 用 Captae 再下一次') : nb.image ? tr('用 Captae 下载图片') : tr('用 Captae 下载');
     nb.dl.setAttribute('aria-label', say);
     // 只有图标的（X、小红书、Instagram 帖子下面那一排）鼠标停上去有个提示，和网站自己的按钮一样
@@ -2079,7 +2095,7 @@ svg { display: block; flex: none; }
   /** 浮动按钮组和原生按钮的「下载过了」 */
   function gotPaint(o) {
     if (o.native) nbPaint(o);
-    else o.label.textContent = o.got ? tr('下载过了') : tr('下载');
+    else o.label.say(o.got ? tr('下载过了') : tr('下载'));
   }
 
   /* ---------------- 位置 ---------------- */
@@ -2197,6 +2213,8 @@ svg { display: block; flex: none; }
     hoverTool();
   }
   addEventListener('mousemove', e => {
+    // 只认真的鼠标：网页自己造的移动能让按钮组在它想要的地方出来
+    if (!e.isTrusted) return;
     pt = { x: e.clientX, y: e.clientY };
     if (!hoverT) hoverT = requestAnimationFrame(() => { hoverT = 0; hover(); });
   }, { passive: true });
@@ -2204,7 +2222,7 @@ svg { display: block; flex: none; }
 
   /* 点菜单和「下载」按钮以外的地方：关菜单（「下载」按钮自己负责开关）。
    * 封闭的 Shadow DOM 里的事件，外面只看得到宿主元素：网页上的点击在 window 上判断，我们自己界面里的点击在 Shadow 根上判断 */
-  addEventListener('pointerdown', e => { if (menu && e.target !== hostEl && e.target !== menu.o.host) closeMenu(); }, true);
+  addEventListener('pointerdown', e => { if (e.isTrusted && menu && e.target !== hostEl && e.target !== menu.o.host) closeMenu(); }, true);
   root.addEventListener('pointerdown', e => {
     if (!menu) return;
     const path = e.composedPath();
@@ -2214,21 +2232,21 @@ svg { display: block; flex: none; }
    * 小红书是松开 Esc 时关弹窗（2026-11-28 实测），所以紧跟着的那次松开也拦下 */
   let escUp = false;
   addEventListener('keydown', e => {
-    if (e.key !== 'Escape' || !menu) return;
+    if (!e.isTrusted || e.key !== 'Escape' || !menu) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     escUp = true;
     closeMenu(true);
   }, true);
   addEventListener('keyup', e => {
-    if (e.key !== 'Escape' || !escUp) return;
+    if (!e.isTrusted || e.key !== 'Escape' || !escUp) return;
     escUp = false;
     e.preventDefault();
     e.stopImmediatePropagation();
   }, true);
   /* Esc：再关最新的一张卡片（在输入框里打字时不抢） */
   addEventListener('keydown', e => {
-    if (e.key !== 'Escape') return;
+    if (!e.isTrusted || e.key !== 'Escape') return;
     if (menu) { closeMenu(true); return; }
     const t = e.composedPath()[0];
     if (t && t !== hostEl && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''))) return;
@@ -2243,7 +2261,7 @@ svg { display: block; flex: none; }
     if (location.href === href) return;
     href = location.href;
     closeMenu(false, true);
-    for (const o of overlays.values()) { o.key = ''; o.got = null; o.label.textContent = tr('下载'); }
+    for (const o of overlays.values()) { o.key = ''; o.got = null; o.label.say(tr('下载')); }
     for (const nb of natives.values()) { nb.key = ''; nb.got = null; nbPaint(nb); }
     setTimeout(reportPage, 1500);
     scan();
@@ -2684,11 +2702,10 @@ svg { display: block; flex: none; }
   }
   /** 文件交给 Captae：经插件宿主一块一块地写进暂存文件夹（宿主一条消息最多 8 MB），最后让桌面端放进素材库（后台等它挪完）。
    *  parts：[{ path, text } | { path, dataUrl }]，返回 { id }（素材库里的编号）。没交成（调用方改存到下载文件夹）时暂存的也删掉 */
-  async function toCaptae(kind, meta, parts) {
-    const session = crypto.randomUUID();
+  async function toCaptae(session, meta, parts) {
     try {
       await putParts(session, parts);
-      return await send({ t: 'web-import', session, kind, meta });
+      return await send({ t: 'web-import', session, meta });
     } catch (e) {
       send({ t: 'web-cancel', session }).catch(() => {});
       throw e;
@@ -2722,6 +2739,8 @@ svg { display: block; flex: none; }
     const conn = await send({ t: 'conn' }).catch(() => null);
     const toLib = conn && conn.conn === 'ok';
     const thumb = toLib ? await shotNow() : '';
+    // 编号由后台发（lib/saves.js），只收存网页的那两个文件。一开始就要：只发给用户正看着的标签页，存的过程中用户可以切走
+    const begun = toLib ? await send({ t: 'web-begin' }).catch(() => null) : null;
     const ac = new AbortController();
     const el = card();
     const status = h('span', { text: tr('正在整理网页…') });
@@ -2748,11 +2767,11 @@ svg { display: block; flex: none; }
       if (!r || ac.signal.aborted) return;
       const name = (await lib('article')).safeName(title);
       let saved = null;
-      if (toLib) {
+      if (begun) {
         status.textContent = tr('正在放进素材库…');
         const parts = [{ path: 'page.html', text: r.html }];
         if (thumb) parts.push({ path: 'thumb.jpg', dataUrl: thumb });
-        saved = await toCaptae('page', { title, url: location.href, desc: S2.excerpt(), image: pageImg(), name }, parts).catch(() => null);
+        saved = await toCaptae(begun.session, { title, url: location.href, desc: S2.excerpt(), image: pageImg(), name }, parts).catch(() => null);
       }
       if (ac.signal.aborted) return;
       if (!saved) saveFile(new Blob([r.html], { type: 'text/html;charset=utf-8' }), `${name}.html`);
