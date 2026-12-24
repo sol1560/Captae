@@ -455,6 +455,10 @@ macOS、Windows、Linux 上的开源下载器（AGPL-3.0-or-later），四块共
   `p3/d/scripts/`（`walk.mjs` 每页点一遍看有没有被拒的命令、插件连接全过程）、`p3/merge/tools/`（Ubuntu 里的测试 `linux-test.sh`、预设搬文件、对象存储下搜画面、恢复任务的语言）。
 - 手机端：合并以后重编两边的脚本 `p4/merge/tools/rebuild-mobile.sh`；发布准备的验收和归档核对 `p4/d/tools/`（`final-checks.sh`、`archive-check.sh`）；真机步骤 `p4/d/HANDS-ON.md`。
 - 文档里引用的路径、节号、命令核对：`p5/c/tools/check_docs.py`。
+- 整套检查放后台跑时：从脚本或 zsh 里用 `( … &)` 起的程序会忽略 SIGINT，录直播的四条测试（`stop_and_save_recording` 这一组）停不下来、超时报失败，不是产品的问题。
+  本机的并行脚本 `work/release-1.0/checks/run-par.sh` 开头先把 SIGINT 恢复再跑。
+- 没有 Windows、Linux 真机时用 GitHub Actions 测打好的包（公开仓库免费，2026-12-24 的做法）：临时分支只放脚本，从打包那次运行里取安装包，真的鼠标键盘点一遍，测完把分支、运行记录、结果包都删掉。
+  脚本留在本机 `work/release-1.0/actions/`。那种机器没有显卡加速，抖音常要验证，声音没有输出设备。
 - 上外面的平台测试出过一次事（Railway 的测试项目留了 26 小时，子任务断在删之前）：之后的规矩是部署前先把删除写成脚本、在本机起一个到点自己删的后台保险，写进了 `AGENTS.md`。
 
 ## 加入 Apple Music，和 1.0 候选版发版前的审查（2026-12-06 — 12-08，本地分支 `apple-music`，还没发版）
@@ -561,7 +565,7 @@ macOS、Windows、Linux 上的开源下载器（AGPL-3.0-or-later），四块共
 - `pack-rehearsal.sh`：打包演练（只本地签名、不公证、不打更新包）。`tools/cargo/bin/cargo-tauri` 是 2.13.0：**这台电脑全局的 tauri-cli 还是 2.11.5，正式打包前要照「打包」一节升到 2.12 以上**（或者把这个目录放进 PATH）。
 - 译文：`fix/i18n/`（`tr/` 是译文的原表，改表、重新生成、重新导入；`shots.py` 拍版式）、`fix/i18n2/`（改那几句文字的脚本和再拍一遍的脚本）。
 
-## 修 issue、推迟手机版、准备发 1.0（2026-12-17 — 12-22，本地分支 `release-1.0`，还没发版）
+## 修 issue、推迟手机版、准备发 1.0（2026-12-17 — 12-24，本地分支 `release-1.0`，还没发版）
 
 用户 2026-12-17：「看一下现在的 issue，给它修一下，之后看看把这个手机版推迟一下，把其他 OK 的功能和这个版本一起端上桌」，中途加了「把 YouTube 的双语字幕嵌进视频里面，用优雅一点的方法，像 Apple 那种」。
 计划、每条 issue 的原因、回复草稿、样子的草图和实测都在维护者本机 `work/issues-1217/`（`PLAN.md`、`replies.md`、`subs-design/`、`yt-real/`、`scripts/`、`logs/`），发版的检查和 Devin 的材料在 `work/release-1.0/`。
@@ -697,6 +701,10 @@ Linux r1 做完了：U8、V2、V4 没过，S1 做不了，其余必测都过（K
 - 查出、修了的：X 的新版网页接管整份网页时把插件的外壳 `<captae-ui>` 删掉，帖子里的下载按钮点了没反应（41496af，DESIGN 插件那一节的「网页部件」）。
   两条下载在同一毫秒做封面会共用一个文件，一条显示成另一条的画面（816f645）：给文件、临时文件夹起名一律用 `util::stamp()`，不要直接拿 `now_ms()`。
   同一个视频换一档清晰度再下，拿到的还是以前那个文件；两档同时下，有一个会失败（DESIGN 4.1「以前下过的直接用」）。
+  Linux 上有的 MP4 一放就停在 0.17 秒，停着拖完进度画面有时是黑的（5d58e0c）：都是 WebKitGTK 自己的毛病，绕法在 DESIGN 9.4。
+- **最后一轮（5d58e0c 打的包，2026-12-24）**：Windows 播放器 37 条、下载 14 条、搜画面 7 条、插件 10 条都没有不过的（各有 1 条做不了：抖音一条被要求验证；VC++ 那条是机器的环境）；
+  Linux 播放器 37 条、AppImage 8 条都过，下载 19 条里只有抖音 3 条被要求验证；停着拖进度 46 次没黑过，会停住的那个 MP4 放 12 次都在走。
+  没有显卡加速，真显卡上的 Linux、Windows 11 没测过。临时分支、它的 14 次运行和结果包都删了。
 - 看着像毛病、其实不是的：Windows、Linux 右栏的小预览是系统的播放器（`Detail.tsx` 的 `LegacyPreview`），放大以后才是 Captae 自己的；「保存成」菜单里的「其他格式」停上去就展开、再点一下会收起（组件库原样）；
   抖音在 GitHub 的机器上时好时坏，是它拦机房的网络：Windows 上下成了一条视频、一条图文，Linux 上三条都被拦，同样的三条在维护者的 Mac 上都读得到。
 
@@ -718,15 +726,16 @@ Linux r1 做完了：U8、V2、V4 没过，S1 做不了，其余必测都过（K
 
 ### 用户在场的检查
 
-- 清单在 `work/release-1.0/hands-on/README.md`，用的是换了标识的验证版 `hands-on/CaptaeR10.app`（12-18 19:33 用 5f4e2e8 编的；做之前要用最终代码重编）。
+- 清单在 `work/release-1.0/hands-on/README.md`，用的是换了标识的验证版 `hands-on/CaptaeR10.app`（12-24 用最终代码 5d58e0c 重编过）。
   - 有菜单栏，⌘Z 走的是和正式版一样的「编辑」菜单。
   - 数据在 `hands-on/home/`，测试素材在 `hands-on/t/`。
 - 本机测试网站（18834）和假 AI 模型（18835）由 `devin/kit/e2e100.py` 起。
 
 ### 还欠的、要人做的
 
-- 用最终代码重打四个候选包、Devin 补测改过的地方；用户在场约一小时（清单见上）。
-- 对外材料：GitHub Release 说明（中英）、mpv 0.42.0 和 PyAV 自带 FFmpeg（含 x264、x265）的源码包、issue 回复（`work/issues-1217/replies.md`，另加 #28 抖音、#29 插件下抖音图文）。
+- 用户在场约一小时（清单见上）。四个候选包已经用 5d58e0c 重打：都在 `work/release-1.0/rc/`（带 `SHA256SUMS.txt`）。Windows、Linux 的是打包 run 51515921711 的，装上测过；Mac 的签名、公证、自检都过。
+  Mac 的补测和本机整套检查是在前一份代码（650b7c2）上做的，之后只改了 Linux 播放那两处，前端的检查重跑过。
+- 对外材料都备好了，还没发：GitHub Release 说明（`work/release-1.0/NOTES.md`，中英）、GPL 源码包（`work/release-1.0/release-assets/`）、issue 回复（`work/issues-1217/replies.md`）。
 - **发版顺序改一处**：上面「1.0 发版的顺序」第 5 步（发镜像）排在推 `main` 之前做不到，`server-image.yml` 还不在 `main` 上，GitHub 只能手动运行默认分支上有的工作流。
   先推 `main`、打标签、建草稿 Release，再发镜像，再打 Windows / Linux 包和签更新，最后点「发布」。全文在维护者本机 `work/release-1.0/PLAN.md` 第二节。
 - 推 `main` 会第一次跑 1.0 的 CI（Ubuntu 测试、依赖审计从没在 GitHub 上跑过），要盯着。
