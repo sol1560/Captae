@@ -17,7 +17,7 @@
       "**Captae Engine**：下载引擎有了名字，设置里能看到它由哪几样组成、各自的版本和许可证；命令行和 AI 助手不打开 Captae 也能读抖音，抖音图集读不到的问题也修了",
       "**代理**：填了 socks 代理时，直链下载也走代理了（以前会悄悄直连）；走不了代理的步骤会直接说明",
       "**更安全**：网页和浏览器插件交来的链接不能再让 Captae 去读这台电脑和内网里的地址；AI 助手只能用你允许它用的预设",
-      "**修好的问题**：选 4K 下成 1080p；装不进 MP4 的视频要整个重新编码、很慢；开着插件时 B 站的页头不见了、插件按钮挡住卡片上的「稍后观看」；小红书验证过了还一直要验证；OpenAI 预设的模型停用了（换成 gpt-6.1-terra）；Python 太旧时装不上语音识别；Windows 上 N 卡缺 CUDA 运行库时识别失败（现在自动换 CPU）",
+      "**修好的问题**：选 4K 下成 1080p；装不进 MP4 的视频要整个重新编码、很慢；开着插件时 B 站的页头不见了、插件按钮挡住卡片上的「稍后观看」；X 新版网页上点下载按钮没反应；小红书验证过了还一直要验证；OpenAI 预设的模型停用了（换成 gpt-6.1-terra）；Python 太旧时装不上语音识别；Windows 上 N 卡缺 CUDA 运行库时识别失败（现在自动换 CPU）",
       "**系统要求**：macOS 版现在需要 macOS 12.3 或更高版本，更老的 Mac 先别更新（更新以后会打不开）"
     ],
     "en": [
@@ -36,7 +36,7 @@
       "**Captae Engine**: the download engine has a name, and Settings lists what it's made of with each part's version and license. The command line and AI assistants can read Douyin without Captae open, and Douyin photo posts that couldn't be read are fixed",
       "**Proxy**: with a SOCKS proxy set, direct-link downloads now go through it too (they used to connect directly without saying so); steps that can't use the proxy tell you",
       "**Safer**: links handed over by web pages and the browser extension can no longer make Captae read addresses on this computer or your local network, and AI assistants can only use the presets you allow",
-      "**Fixed**: picking 4K downloaded 1080p; videos that don't fit in MP4 were fully re-encoded, which was slow; with the extension on, Bilibili lost its header and the extension's buttons covered “Watch later” on cards; RedNote kept asking for verification after you verified; the OpenAI preset's model was retired (now gpt-6.1-terra); speech recognition wouldn't install with an old Python; recognition failed on Windows with an NVIDIA card but no CUDA runtime (it now falls back to the CPU)",
+      "**Fixed**: picking 4K downloaded 1080p; videos that don't fit in MP4 were fully re-encoded, which was slow; with the extension on, Bilibili lost its header and the extension's buttons covered “Watch later” on cards; on the new X site, clicking the download button did nothing; RedNote kept asking for verification after you verified; the OpenAI preset's model was retired (now gpt-6.1-terra); speech recognition wouldn't install with an old Python; recognition failed on Windows with an NVIDIA card but no CUDA runtime (it now falls back to the CPU)",
       "**System requirements**: the macOS version now needs macOS 12.3 or later. On older Macs, don't update yet (Captae won't open after the update)"
     ],
     "zh-TW": [
@@ -55,7 +55,7 @@
       "**Captae Engine**：下載引擎有了名字，設定裡能看到它由哪幾樣組成、各自的版本和授權；命令列和 AI 助理不開啟 Captae 也能讀取抖音，抖音圖集讀不到的問題也修正了",
       "**代理伺服器**：填了 socks 代理伺服器時，直接連結的下載也會經過它（以前會悄悄直接連線）；不能經過代理伺服器的步驟會直接說明",
       "**更安全**：網頁和瀏覽器擴充功能交來的連結不能再讓 Captae 去讀這台電腦和內部網路裡的位址；AI 助理只能用你允許它用的預設",
-      "**修正的問題**：選 4K 卻下載成 1080p；放不進 MP4 的影片要整個重新編碼、很慢；開著擴充功能時 B 站的頁首不見了、擴充功能的按鈕擋住卡片上的「稍後觀看」；小紅書驗證過了還一直要驗證；OpenAI 預設的模型停用了（換成 gpt-6.1-terra）；Python 太舊時裝不上語音辨識；Windows 上 NVIDIA 顯示卡缺 CUDA 執行環境時辨識失敗（現在會自動改用 CPU）",
+      "**修正的問題**：選 4K 卻下載成 1080p；放不進 MP4 的影片要整個重新編碼、很慢；開著擴充功能時 B 站的頁首不見了、擴充功能的按鈕擋住卡片上的「稍後觀看」；X 新版網頁上點下載按鈕沒反應；小紅書驗證過了還一直要驗證；OpenAI 預設的模型停用了（換成 gpt-6.1-terra）；Python 太舊時裝不上語音辨識；Windows 上 NVIDIA 顯示卡缺 CUDA 執行環境時辨識失敗（現在會自動改用 CPU）",
       "**系統需求**：macOS 版現在需要 macOS 12.3 或以上版本，更舊的 Mac 先別更新（更新以後會打不開）"
     ],
     "ja": [
@@ -74,7 +74,7 @@
       "**Captae Engine**：ダウンロードエンジンに名前が付き、設定で構成要素とそれぞれのバージョン、ライセンスを確認できます。コマンドラインと AI アシスタントは Captae を開かなくても Douyin を読み込めるようになり、Douyin の画像投稿が読み込めない問題も修正しました",
       "**プロキシ**：SOCKS プロキシを設定している場合、直接リンクのダウンロードもプロキシを通るようになりました（以前は知らせずに直接接続していました）。プロキシを使えない手順はその旨を表示します",
       "**より安全に**：Web ページやブラウザ拡張機能から渡されたリンクで、Captae がこのコンピュータやローカルネットワークのアドレスを読むことはなくなりました。AI アシスタントは許可したプリセットだけを使えます",
-      "**修正した問題**：4K を選んでも 1080p でダウンロードされていました。MP4 に収まらない動画を丸ごと再エンコードしていて時間がかかっていました。拡張機能をオンにすると Bilibili のページ上部が消え、拡張機能のボタンがカードの「あとで見る」を隠していました。RedNote で認証したあとも認証を求められ続けていました。OpenAI のプリセットのモデルが提供終了になりました（gpt-6.1-terra に変更）。Python が古いと音声認識をインストールできませんでした。Windows で NVIDIA のグラフィックカードに CUDA ランタイムがないと認識に失敗していました（現在は自動で CPU に切り替えます）",
+      "**修正した問題**：4K を選んでも 1080p でダウンロードされていました。MP4 に収まらない動画を丸ごと再エンコードしていて時間がかかっていました。拡張機能をオンにすると Bilibili のページ上部が消え、拡張機能のボタンがカードの「あとで見る」を隠していました。新しい X のサイトでダウンロードボタンを押しても反応しませんでした。RedNote で認証したあとも認証を求められ続けていました。OpenAI のプリセットのモデルが提供終了になりました（gpt-6.1-terra に変更）。Python が古いと音声認識をインストールできませんでした。Windows で NVIDIA のグラフィックカードに CUDA ランタイムがないと認識に失敗していました（現在は自動で CPU に切り替えます）",
       "**システム要件**：macOS 版は macOS 12.3 以降が必要になりました。それより古い Mac ではまだアップデートしないでください（アップデートすると開けなくなります）"
     ],
     "ko": [
@@ -93,7 +93,7 @@
       "**Captae Engine**: 다운로드 엔진에 이름이 생겼고, 설정에서 구성 요소와 각 버전, 라이선스를 볼 수 있습니다. 명령줄과 AI 어시스턴트는 Captae를 열지 않아도 Douyin을 읽을 수 있고, Douyin 이미지 게시물을 읽지 못하던 문제도 고쳤습니다",
       "**프록시**: SOCKS 프록시를 설정하면 직접 링크 다운로드도 프록시를 거칩니다(이전에는 알리지 않고 직접 연결했습니다). 프록시를 쓸 수 없는 단계는 바로 알려 줍니다",
       "**더 안전하게**: 웹 페이지와 브라우저 확장 프로그램이 넘긴 링크로는 Captae가 이 컴퓨터나 내부 네트워크의 주소를 읽지 않습니다. AI 어시스턴트는 허용한 프리셋만 쓸 수 있습니다",
-      "**고친 문제**: 4K를 골라도 1080p로 다운로드되던 문제; MP4에 넣을 수 없는 동영상을 통째로 다시 인코딩해서 느리던 문제; 확장 프로그램을 켜면 Bilibili의 페이지 상단이 사라지고 확장 프로그램 버튼이 카드의 ‘나중에 보기’를 가리던 문제; RedNote에서 인증한 뒤에도 계속 인증을 요구하던 문제; OpenAI 프리셋의 모델이 지원 종료된 문제(gpt-6.1-terra로 변경); Python이 오래되면 음성 인식을 설치하지 못하던 문제; Windows에서 NVIDIA 그래픽 카드에 CUDA 런타임이 없으면 인식에 실패하던 문제(이제 자동으로 CPU로 전환)",
+      "**고친 문제**: 4K를 골라도 1080p로 다운로드되던 문제; MP4에 넣을 수 없는 동영상을 통째로 다시 인코딩해서 느리던 문제; 확장 프로그램을 켜면 Bilibili의 페이지 상단이 사라지고 확장 프로그램 버튼이 카드의 ‘나중에 보기’를 가리던 문제; 새 X 사이트에서 다운로드 버튼을 눌러도 반응이 없던 문제; RedNote에서 인증한 뒤에도 계속 인증을 요구하던 문제; OpenAI 프리셋의 모델이 지원 종료된 문제(gpt-6.1-terra로 변경); Python이 오래되면 음성 인식을 설치하지 못하던 문제; Windows에서 NVIDIA 그래픽 카드에 CUDA 런타임이 없으면 인식에 실패하던 문제(이제 자동으로 CPU로 전환)",
       "**시스템 요구 사항**: macOS 버전은 이제 macOS 12.3 이상이 필요합니다. 그보다 오래된 Mac에서는 아직 업데이트하지 마세요(업데이트하면 열리지 않습니다)"
     ],
     "de": [
@@ -112,7 +112,7 @@
       "**Captae Engine**: Die Download-Engine hat einen Namen, und die Einstellungen zeigen, woraus sie besteht, samt Version und Lizenz jedes Teils. Kommandozeile und KI-Assistenten lesen Douyin, ohne dass Captae offen ist, und Douyin-Bildbeiträge, die sich nicht lesen ließen, funktionieren wieder",
       "**Proxy**: Mit einem SOCKS-Proxy laufen jetzt auch Downloads von Direktlinks über ihn (früher wurde stillschweigend direkt verbunden); Schritte, die den Proxy nicht nutzen können, sagen das",
       "**Sicherer**: Links von Webseiten und aus der Browsererweiterung können Captae nicht mehr dazu bringen, Adressen auf diesem Computer oder im lokalen Netz zu lesen, und KI-Assistenten nutzen nur die Voreinstellungen, die du erlaubst",
-      "**Behoben**: Bei Auswahl von 4K wurde 1080p heruntergeladen; Videos, die nicht in MP4 passen, wurden komplett neu kodiert, was langsam war; mit aktiver Erweiterung fehlte bei Bilibili die Kopfzeile, und die Schaltflächen der Erweiterung verdeckten „Später ansehen“ auf den Karten; RedNote verlangte nach der Bestätigung immer wieder eine neue; das Modell der OpenAI-Voreinstellung wurde eingestellt (jetzt gpt-6.1-terra); die Spracherkennung ließ sich mit einem alten Python nicht installieren; unter Windows schlug die Erkennung mit einer NVIDIA-Grafikkarte ohne CUDA-Laufzeit fehl (jetzt wird automatisch die CPU verwendet)",
+      "**Behoben**: Bei Auswahl von 4K wurde 1080p heruntergeladen; Videos, die nicht in MP4 passen, wurden komplett neu kodiert, was langsam war; mit aktiver Erweiterung fehlte bei Bilibili die Kopfzeile, und die Schaltflächen der Erweiterung verdeckten „Später ansehen“ auf den Karten; auf der neuen X-Website reagierte die Download-Schaltfläche nicht; RedNote verlangte nach der Bestätigung immer wieder eine neue; das Modell der OpenAI-Voreinstellung wurde eingestellt (jetzt gpt-6.1-terra); die Spracherkennung ließ sich mit einem alten Python nicht installieren; unter Windows schlug die Erkennung mit einer NVIDIA-Grafikkarte ohne CUDA-Laufzeit fehl (jetzt wird automatisch die CPU verwendet)",
       "**Systemanforderungen**: Die macOS-Version braucht jetzt macOS 12.3 oder neuer. Auf älteren Macs noch nicht updaten (nach dem Update lässt sich Captae nicht mehr öffnen)"
     ],
     "es": [
@@ -131,7 +131,7 @@
       "**Captae Engine**: el motor de descarga tiene nombre, y Ajustes muestra de qué se compone, con la versión y la licencia de cada parte. La línea de comandos y los asistentes de IA leen Douyin sin abrir Captae, y se corrigió que algunas publicaciones de imágenes de Douyin no se pudieran leer",
       "**Proxy**: con un proxy SOCKS configurado, las descargas de enlaces directos ahora también pasan por él (antes se conectaban directamente sin avisar); los pasos que no pueden usar el proxy lo indican",
       "**Más seguro**: los enlaces que entregan las páginas web y la extensión del navegador ya no pueden hacer que Captae lea direcciones de este equipo o de tu red local, y los asistentes de IA solo usan los preajustes que permites",
-      "**Corregido**: al elegir 4K se descargaba 1080p; los vídeos que no caben en MP4 se recodificaban por completo, lo que era lento; con la extensión activada, Bilibili perdía la cabecera y los botones de la extensión tapaban “Ver más tarde” en las tarjetas; RedNote seguía pidiendo verificación después de verificar; el modelo del preajuste de OpenAI se retiró (ahora gpt-6.1-terra); el reconocimiento de voz no se instalaba con un Python antiguo; en Windows, el reconocimiento fallaba con una tarjeta NVIDIA sin el runtime de CUDA (ahora usa la CPU automáticamente)",
+      "**Corregido**: al elegir 4K se descargaba 1080p; los vídeos que no caben en MP4 se recodificaban por completo, lo que era lento; con la extensión activada, Bilibili perdía la cabecera y los botones de la extensión tapaban “Ver más tarde” en las tarjetas; en el nuevo sitio de X, el botón de descarga no respondía; RedNote seguía pidiendo verificación después de verificar; el modelo del preajuste de OpenAI se retiró (ahora gpt-6.1-terra); el reconocimiento de voz no se instalaba con un Python antiguo; en Windows, el reconocimiento fallaba con una tarjeta NVIDIA sin el runtime de CUDA (ahora usa la CPU automáticamente)",
       "**Requisitos del sistema**: la versión para macOS ahora necesita macOS 12.3 o posterior. En Mac más antiguos, no actualices todavía (Captae no se abrirá después de actualizar)"
     ],
     "fr": [
@@ -150,7 +150,7 @@
       "**Captae Engine** : le moteur de téléchargement a un nom, et les Réglages indiquent de quoi il se compose, avec la version et la licence de chaque partie. La ligne de commande et les assistants IA lisent Douyin sans ouvrir Captae, et les publications d’images Douyin qui ne pouvaient pas être lues sont corrigées",
       "**Proxy** : avec un proxy SOCKS, les téléchargements par lien direct passent désormais aussi par lui (ils se connectaient directement sans le dire) ; les étapes qui ne peuvent pas utiliser le proxy le signalent",
       "**Plus sûr** : les liens transmis par des pages web et par l’extension de navigateur ne peuvent plus amener Captae à lire des adresses de cet ordinateur ou de votre réseau local, et les assistants IA n’utilisent que les préréglages que vous autorisez",
-      "**Corrigé** : choisir 4K téléchargeait du 1080p ; les vidéos qui ne tiennent pas dans un MP4 étaient entièrement réencodées, ce qui était lent ; avec l’extension activée, Bilibili perdait son en-tête et les boutons de l’extension masquaient « Regarder plus tard » sur les cartes ; RedNote redemandait sans cesse une vérification alors qu’elle avait déjà été faite ; le modèle du préréglage OpenAI a été retiré (désormais gpt-6.1-terra) ; la reconnaissance vocale ne s’installait pas avec un Python trop ancien ; sous Windows, la reconnaissance échouait avec une carte NVIDIA sans le runtime CUDA (elle passe maintenant automatiquement sur le CPU)",
+      "**Corrigé** : choisir 4K téléchargeait du 1080p ; les vidéos qui ne tiennent pas dans un MP4 étaient entièrement réencodées, ce qui était lent ; avec l’extension activée, Bilibili perdait son en-tête et les boutons de l’extension masquaient « Regarder plus tard » sur les cartes ; sur le nouveau site de X, le bouton de téléchargement ne réagissait pas ; RedNote redemandait sans cesse une vérification alors qu’elle avait déjà été faite ; le modèle du préréglage OpenAI a été retiré (désormais gpt-6.1-terra) ; la reconnaissance vocale ne s’installait pas avec un Python trop ancien ; sous Windows, la reconnaissance échouait avec une carte NVIDIA sans le runtime CUDA (elle passe maintenant automatiquement sur le CPU)",
       "**Configuration requise** : la version macOS nécessite désormais macOS 12.3 ou une version ultérieure. Sur les Mac plus anciens, ne faites pas encore la mise à jour (Captae ne s’ouvrirait plus après la mise à jour)"
     ]
   }
