@@ -90,6 +90,24 @@ pub fn format_selector(req: &AddRequest, no_watermark: bool, vertical: bool) -> 
     }
 }
 
+/// 选好的清晰度（`1080p` → 1080）。没选、选「最高可用」、只要声音时 None
+pub fn picked_side(req: &AddRequest) -> Option<u32> {
+    req.quality.as_deref().filter(|_| !req.audio_only).and_then(|q| q.trim_end_matches('p').parse().ok())
+}
+
+/// 照 `req` 选的清晰度，这次该拿到的画面短边是多少（和 [`format_selector`] 选的是同一档）：不超过选的那档里最大的，都超过就是最大的那个。
+/// `raw` 是 `-J` 的结果。一档都不知道多大时 None
+pub fn wanted_side(req: &AddRequest, raw: &Value, no_watermark: bool) -> Option<u32> {
+    let side = |f: &Value| {
+        let n = |k: &str| f.get(k).and_then(Value::as_u64).map(|x| x as u32);
+        n("height").map(|h| n("width").map_or(h, |w| w.min(h)))
+    };
+    let all: Vec<&Value> = raw.get("formats").and_then(Value::as_array).into_iter().flatten().filter(|f| f.get("vcodec").and_then(Value::as_str) != Some("none") && f.get("has_drm") != Some(&Value::Bool(true))).collect();
+    let clean = |f: &&Value| !f.get("format_note").and_then(Value::as_str).is_some_and(|n| n.contains("watermark"));
+    let pick = |v: Vec<u32>| v.iter().copied().filter(|x| picked_side(req).map_or(true, |q| *x <= q)).max().or_else(|| v.into_iter().max());
+    no_watermark.then(|| pick(all.iter().copied().filter(clean).filter_map(side).collect())).flatten().or_else(|| pick(all.iter().copied().filter_map(side).collect())).or_else(|| side(raw))
+}
+
 /// 每个任务自己的中间文件目录（`<保存位置>/.captae-tmp/<任务的链接算出来的名字>`）：暂停后继续还是同一个目录，能接着下；
 /// 失败、取消时能整个删掉，不会碰到别的任务的（FIXES 第 6 项：失败以后 .captae-tmp 里留下 dummy.unknown_video）
 pub fn temp_dir(out_dir: &Path, url: &str, item: Option<u32>) -> PathBuf {
@@ -1979,6 +1997,19 @@ mod tests {
         make(&["up/T.mp4"]);
         assert_eq!(place(&done, &out, &done.join("up/T.mp4"), None).await.unwrap(), out.join("up/T.mp4"));
         assert_eq!(place(&done, &out, Path::new("/elsewhere/T.mp4"), None).await.unwrap(), Path::new("/elsewhere/T.mp4"));
+    }
+
+    #[test]
+    fn wanted_side_matches_the_selector() {
+        let raw = serde_json::json!({"width": 1080, "height": 1920, "formats": [
+            {"vcodec": "none", "acodec": "aac"}, {"vcodec": "h264", "width": 480, "height": 854}, {"vcodec": "h264", "width": 720, "height": 1280, "format_note": "watermarked"},
+            {"vcodec": "h264", "width": 1080, "height": 1920}, {"vcodec": "h264", "width": 2160, "height": 3840, "has_drm": true}]});
+        let r = |q: Option<&str>| AddRequest { url: "https://a.example/v".into(), quality: q.map(str::to_string), ..Default::default() };
+        let w = |q: Option<&str>, clean: bool| wanted_side(&r(q), &raw, clean);
+        assert_eq!((w(None, false), w(Some("最高可用"), false), w(Some("1080p"), false), w(Some("720p"), false)), (Some(1080), Some(1080), Some(1080), Some(720)));
+        assert_eq!((w(Some("720p"), true), w(Some("360p"), false)), (Some(480), Some(1080)), "没有水印的里面挑；都超过选的就是最大的");
+        assert_eq!(wanted_side(&r(None), &serde_json::json!({"formats": [{"format_id": "0"}]}), false), None);
+        assert_eq!(wanted_side(&r(None), &serde_json::json!({"width": 640, "height": 360}), false), Some(360));
     }
 
     #[test]

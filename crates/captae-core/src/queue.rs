@@ -130,8 +130,6 @@ const CHANNELS: &str = "wechat_channels";
 /// 视频号存的解析结果用多久（视频地址带的 token 会过期，过了就重新解析）
 const CHANNELS_URL_FRESH_SECS: u64 = 1800;
 
-/// 视频号重新解析以后：和上次解析的是同一个文件（同一个视频、同一档）就留着上次没下完的，接着下；
-/// 不是（换了档位、上次的解析结果没了）就删掉上次下的（没下完的、下完还没解开的），清掉 path 换新名字。
 /// 素材库里的这条素材是不是这个任务要下的那条视频（见 `same_download`）：
 /// 来源是同一个链接，而且时长对得上（多视频帖子里的几条是同一个链接，时长两边都知道时差在 1.5 秒以内才算）
 fn same_video(a: &crate::library::Asset, job: &Job) -> bool {
@@ -142,6 +140,17 @@ fn same_video(a: &crate::library::Asset, job: &Job) -> bool {
     same_url && !matches!((a.duration, dur), (Some(x), Some(y)) if (x - y).abs() > 1.5)
 }
 
+/// 素材的清晰度是不是这个任务要的那一档。`side` 是这次该拿到的画面短边（`ytdlp::wanted_side`），两边有一边不知道就不比。
+/// 原来不比：先下了 1080p 再选 480p，拿到的还是 1080p；先下了 480p 再要最高清晰度，拿到的还是 480p（2026-12-24 发 1.0 前补测发现）。
+/// 没选清晰度时比这次能拿到的还清楚也行（上次带着登录状态下的）。网站报的宽高和文件里的会差几个像素
+fn same_quality(a: &crate::library::Asset, req: &AddRequest, side: Option<u32>) -> bool {
+    let (Some(w), Some(h), Some(want)) = (a.width, a.height, side.filter(|_| !req.audio_only)) else { return true };
+    let have = w.min(h) as i64;
+    have + 8 >= want as i64 && ytdlp::picked_side(req).map_or(true, |q| have <= q.max(want) as i64 + 8)
+}
+
+/// 视频号重新解析以后：和上次解析的是同一个文件（同一个视频、同一档）就留着上次没下完的，接着下；
+/// 不是（换了档位、上次的解析结果没了）就删掉上次下的（没下完的、下完还没解开的），清掉 path 换新名字。
 /// 任务没完成、没进素材库时 path 上的文件是这个任务自己建的（unique_path 取的新名字），和取消时一样可以删
 async fn channels_keep_or_drop(h: &JobHandle, info_json: &Path, new: &crate::channels::Video) {
     let old: Option<crate::channels::Video> = tokio::fs::read(info_json).await.ok().and_then(|b| serde_json::from_slice(&b).ok());
@@ -1007,6 +1016,9 @@ impl Core {
         let mut slots = conc;
         for j in order {
             let running = self.running.lock().unwrap().contains_key(&j.id);
+            if !running && self.twin_running(&j) {
+                continue;
+            }
             // 录着的直播不让位：停下来再接着录，中间会缺一段
             if j.boost || j.rec.is_some() {
                 if !running {
@@ -1033,6 +1045,16 @@ impl Core {
                 });
             }
         }
+    }
+
+    /// 同一个链接的另一个任务正在用 yt-dlp 下（比如两档清晰度都点了）：中间目录、信息文件都按链接算，一起下会互相拿走对方的成品，
+    /// 报「没有这个文件」（2026-12-24 实测）。这个先排着，那个下完再开始。在录直播的、停在等人选的不算，不让这个一直等
+    fn twin_running(&self, j: &Job) -> bool {
+        if j.eng != Engine::YtDlp || j.rec.is_some() {
+            return false;
+        }
+        let ids: Vec<JobId> = self.running.lock().unwrap().keys().copied().filter(|id| *id != j.id).collect();
+        ids.into_iter().filter_map(|id| self.job(id)).any(|o| o.eng == Engine::YtDlp && o.url == j.url && o.req.playlist_item == j.req.playlist_item && !o.live && o.rec.is_none() && o.phase != Phase::Pick)
     }
 
     fn start(&self, id: JobId) {
@@ -1560,8 +1582,19 @@ impl Core {
                 return Err(crate::net::no_socks(&step, &job.url).into());
             }
         }
-        // 同一条视频以前下过、文件还在保存位置里：直接用它，不重新下
-        let have = if eng == Engine::YtDlp { self.same_download(&h.snapshot(), &out_dir) } else { None };
+        // 同一条视频、同一档清晰度以前下过，文件还在保存位置里：直接用它，不重新下
+        let have = if eng == Engine::YtDlp {
+            let raw = std::fs::read(&info_json).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+            let snap = h.snapshot();
+            let side = raw.and_then(|v| ytdlp::wanted_side(&req, &v, no_watermark)).or_else(|| {
+                let m = snap.meta.as_ref()?;
+                let best = m.width?.min(m.height?);
+                Some(ytdlp::picked_side(&req).map_or(best, |q| q.min(best)))
+            });
+            self.same_download(&snap, &out_dir, side)
+        } else {
+            None
+        };
         let ready = match &have {
             Some(a) if a.path.is_file() => self.still_good(&h.snapshot(), &ctx.tools, &a.path).await,
             _ => false,
@@ -1997,10 +2030,10 @@ impl Core {
         }
     }
 
-    /// 保存位置里已经有这个任务要下的那条视频（素材库里记着：同一个链接、时长对得上、格式一样、还叫原来的名字）：以前下好的那条素材。
+    /// 保存位置里已经有这个任务要下的那条视频（素材库里记着：同一个链接、时长对得上、格式和清晰度一样、还叫原来的名字）：以前下好的那条素材。
     /// 只认素材库里有记录的：光是文件名一样的可能是另一条视频，也可能是用户自己的文件。
     /// 对象存储下文件可能不在本地。只下一段的、录直播、自己加了参数的不认，照常下
-    fn same_download(&self, job: &Job, out_dir: &Path) -> Option<crate::library::Asset> {
+    fn same_download(&self, job: &Job, out_dir: &Path, side: Option<u32>) -> Option<crate::library::Asset> {
         let req = &job.req;
         if job.live || req.record_live || req.section.is_some() || req.raw_args.as_ref().is_some_and(|a| !a.is_empty()) {
             return None;
@@ -2014,7 +2047,7 @@ impl Core {
             .into_iter()
             .filter(|(_, p)| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(&ext)) && p.file_stem().is_some_and(|s| ytdlp::named_after(&s.to_string_lossy(), title)))
             .filter_map(|(id, _)| self.lib.get(id).ok().flatten())
-            .find(|a| a.parent_id.is_none() && !a.live && !a.clip && same_video(a, job))
+            .find(|a| a.parent_id.is_none() && !a.live && !a.clip && same_video(a, job) && same_quality(a, req, side))
     }
 
     /// 以前下好的文件还能用：读得出来、不是只有试看的一小段（ffprobe 不在、启动不了时没法核对，当成能用）
@@ -3579,6 +3612,53 @@ mod tests {
     fn make_media(args: &[&str], out: &Path) -> bool {
         let Some(ff) = crate::tools::which("ffmpeg") else { return false };
         std::process::Command::new(ff).args(["-hide_banner", "-loglevel", "error", "-y"]).args(args).arg(out).status().is_ok_and(|s| s.success()) && out.exists()
+    }
+
+    /// 同一个链接选了不同的清晰度（2026-12-24 发 1.0 前补测发现）：各下各的，不拿以前下的另一档交差；同一档再下才直接用。
+    /// 中间目录按链接算、两个任务是同一个，所以同时加的也一个下完再下另一个
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn same_link_other_quality_is_downloaded() {
+        let dir = tempfile::tempdir().unwrap();
+        let (big, small, calls) = (dir.path().join("big.mp4"), dir.path().join("small.mp4"), dir.path().join("calls"));
+        let mk = |size: &str, p: &Path| make_media(&["-f", "lavfi", "-i", &format!("testsrc2=size={size}:rate=10"), "-t", "2", "-c:v", "libx264", "-pix_fmt", "yuv420p"], p);
+        if crate::tools::which("ffprobe").is_none() || !mk("320x180", &big) || !mk("160x90", &small) {
+            eprintln!("没有 ffmpeg / ffprobe，跳过");
+            return;
+        }
+        let info = r#"{"id":"v1","title":"Two sizes","duration":2,"ext":"mp4","extractor_key":"Generic","width":320,"height":180,"formats":[{"format_id":"a","vcodec":"none","acodec":"aac","ext":"m4a"},{"format_id":"s","width":160,"height":90,"vcodec":"h264","ext":"mp4"},{"format_id":"b","width":320,"height":180,"vcodec":"h264","ext":"mp4"}]}"#;
+        let fake = dir.path().join("yt-dlp");
+        crate::tools::testkit::write_script(
+            &fake,
+            &format!(
+                "#!/bin/sh\nfor a; do if [ \"$a\" = \"-J\" ]; then echo '{info}'; exit 0; fi; done\nhome=''; prev=''; src='{b}'\nfor a; do\n  if [ \"$prev\" = \"-P\" ]; then case \"$a\" in temp:*) ;; *) home=\"${{a#home:}}\";; esac; fi\n  if [ \"$prev\" = \"-f\" ]; then case \"$a\" in *'<=90'*) src='{s}';; esac; fi\n  prev=\"$a\"\ndone\n\
+                 echo start >> '{c}'; sleep 0.6; mkdir -p \"$home\"; cp \"$src\" \"$home/Two sizes.mp4\"; echo end >> '{c}'\necho 'CAPTAE|I|v1'; echo \"CAPTAE|F|$home/Two sizes.mp4\"\n",
+                b = big.display(),
+                s = small.display(),
+                c = calls.display()
+            ),
+        );
+        let paths = Paths::portable(&dir.path().join("home"));
+        paths.ensure().unwrap();
+        let core = Core::open(Options { paths, sidecar_dir: None, restore: false }).await.unwrap();
+        core.patch_settings(&serde_json::json!({"ytdlpPath": fake.display().to_string(), "proxyMode": "none", "ytdlpUseAria2": false, "concurrency": 3})).unwrap();
+        let out = dir.path().join("out");
+        let req = |q: Option<&str>| AddRequest { url: "https://1.1.1.1/watch/1".into(), quality: q.map(str::to_string), output_dir: Some(out.clone()), ..Default::default() };
+        // 同时加两档
+        let (a, b) = tokio::join!(run_job(&core, req(None)), run_job(&core, req(Some("90p"))));
+        let asset = |j: &Job| {
+            assert_eq!(j.state, JobState::Done, "{:?}", j.fail);
+            core.lib.get(j.asset_id.unwrap()).unwrap().unwrap()
+        };
+        let (aa, bb) = (asset(&a), asset(&b));
+        assert_eq!(((aa.width, aa.height), (bb.width, bb.height)), ((Some(320), Some(180)), (Some(160), Some(90))));
+        assert_ne!(aa.path, bb.path);
+        assert_eq!(std::fs::read_to_string(&calls).unwrap(), "start\nend\nstart\nend\n", "一个下完再下另一个");
+        // 各再下一次：直接用同一档的那个，不重新下
+        assert_eq!(asset(&run_job(&core, req(Some("90p"))).await).id, bb.id);
+        assert_eq!(asset(&run_job(&core, req(None)).await).id, aa.id);
+        assert_eq!(asset(&run_job(&core, req(Some("1080p"))).await).id, aa.id, "没有 1080p，最大的就是以前那个");
+        assert_eq!(std::fs::read_to_string(&calls).unwrap().lines().count(), 4);
     }
 
     #[cfg(unix)]
