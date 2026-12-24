@@ -1568,7 +1568,13 @@ assets/               字体（Geist）、上手引导的剧照、站点图标
 素材是带画面的视频、`<video>` 读出来却没有画面（`loadeddata` 时 `videoWidth` 是 0）算放不了（`engine.ts` 的 `wantPicture`）：解不了画面编码、解得了声音时浏览器不报错，
 只放声音、画面一直黑着（Devin 的 Windows：没装「HEVC 视频扩展」时 WebView2 放 HEVC；Chrome for Testing 放 MPEG-4 Part 2 + AAC 一样是 0×0、不报错，`work/release-1.0/nopic/`）。
 桌面端（本机文件）在播、时间却 8 秒一动不动，也算放不了（`engine.ts` 的 `STUCK_MS`）：Devin 的 Ubuntu 上缺 GStreamer 组件时 H.264 的 MP4 停在第一帧、MJPEG 的 MOV 停在 0.17 秒，不报错。
-拖进度、暂停、播完、窗口看不见的时候不算；网页版不判断（网络慢时等数据是正常的）。这一条只在 Devin 下一轮的 Linux 上验（藏着窗口的测试版里页面是「看不见」的，测不出来）。
+拖进度、暂停、播完、窗口看不见的时候不算；网页版不判断（网络慢时等数据是正常的）。藏着窗口的测试版里页面是「看不见」的，这一条测不出来。
+
+**Linux 桌面端**的 `<video>` 是 WebKitGTK 经 GStreamer 放的，有两处它自己的毛病要绕开（`engine.ts` 的 `WEBKIT_GTK`，2026-12-24 在 GitHub 的 Ubuntu 22.04、WebKitGTK 2.50.4 上查的）：
+- 有的 MP4（索引在末尾、几 MB 大，测试网站的 `clip.mp4` 就是）`preload="auto"` 或 `autoplay` 时一放就停在 0.17 秒，`waiting` 之后一直等不到数据，自带的 MiniBrowser 里也次次这样。
+  改成 `preload="metadata"`（`MEDIA_PRELOAD`；右栏的 `LegacyPreview` 读出第一帧再调 `play()`）就不停，第一帧照样出得来。万一还是停住，`watch` 每秒往后跳千分之一秒、最多三次，还不动才算放不了。
+- 停着拖进度，松手后的那一帧有时是黑的，时间是对的：`requestVideoFrameCallback` 收得到那一帧，是合成时丢了（没有显卡加速的机器上拖 24 次黑 2–10 次；逐帧走 60 次没黑过；和磨砂、动画、圆角都没关系）。
+  再跳一次照样可能黑，所以停着拖完以后静音放出一帧马上停（`refreshFrame`，24 次没黑过）。画面会往后多走一两帧，位置照旧是松手的那一秒；这一下的 play、pause、timeupdate 不算用户的。
 
 **网页版**（经 HTTP 连着自己部署的服务器，`bridge.ts` 的 `http`；1.0 第 3 阶段 D）用的是同一套 `<video>` 壳，右栏同样有「放大」，能进剪辑。和桌面端不一样的五处都在 `engine.ts`：
 - 打开之前先问服务器这台浏览器放不放得了（17.5），放不了的直接是 `cant`，不去试：HEVC、AC3 在浏览器里不报错，等不到 `<video>` 的 error。

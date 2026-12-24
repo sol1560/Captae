@@ -215,6 +215,11 @@ function close() {
 export function toggle() {
   if (live.status !== "ready") return;
   const play = !live.playing;
+  if (refreshing && media) {
+    // 正在补那一帧时按了播放：接着放就是了，只把声音还原
+    refreshing = null;
+    media.muted = live.muted;
+  }
   set({ playing: play });
   if (BACKEND === "native") void cmd({ op: "pause", on: !play });
   else if (media) play ? void media.play().catch(() => set({ playing: false })) : media.pause();
@@ -262,10 +267,40 @@ function flushSeek(): boolean {
   return true;
 }
 
+/* WebKitGTK（Linux 桌面端）：停着拖进度，松手后的那一帧有时不出来，画面是黑的，时间是对的（那一帧解出来了，是内核合成时丢了。没有显卡加速的机器上十次里黑一两次，
+ * 连着跳得越多越容易；逐帧、点一下不会）。再跳一次照样可能黑；静音放出一帧马上停，24 次一次没黑（2026-12-24，云端的 Ubuntu 22.04 上各种做法比过）。
+ * 只在停着拖完时做。画面会往后多走一两帧，位置（live.pos）照旧是松手的那一秒，逐帧、剪辑的点都按它算，不受影响。这一下的 play、pause 不算用户的 */
+let dragged = false;
+let settle = false;
+let settleTimer = 0;
+/** 正在补那一帧：调它就收尾（停下、声音还原）。空 = 没在补 */
+let refreshing: (() => void) | null = null;
+function refreshFrame(el: HTMLVideoElement) {
+  window.clearTimeout(settleTimer);
+  settleTimer = window.setTimeout(() => {
+    if (media !== el || !el.paused || el.seeking || live.playing || el.duration - el.currentTime < 0.5) return;
+    const end = () => {
+      if (refreshing !== end) return;
+      window.clearTimeout(settleTimer);
+      el.muted = live.muted;
+      if (el.paused) refreshing = null;
+      else el.pause(); // pause 事件到了再清 refreshing（bindMedia）
+    };
+    refreshing = end;
+    el.muted = true;
+    if ("requestVideoFrameCallback" in el) el.requestVideoFrameCallback(end);
+    settleTimer = window.setTimeout(end, 400);
+    void el.play().catch(end);
+  }, 120);
+}
+
 /** 跳到某一秒。scrub = 正在拖：按关键帧跳，一帧最多发一次；松手时调用方再不带 scrub 调一次，精确落到那一帧 */
 export function seek(to: number, scrub = false) {
   if (live.status !== "ready") return;
   const x = Math.max(0, live.dur > 0 ? Math.min(live.dur, to) : to);
+  refreshing?.();
+  settle = !scrub && dragged && WEBKIT_GTK;
+  dragged = scrub;
   if (scrub) {
     hold = { until: performance.now() + 400, restarts: -1 };
     set({ pos: x });
@@ -489,6 +524,12 @@ let stall = 0;
 const STALL_MS = 6000;
 /** 桌面端的 <video>：在播、时间却这么久一动不动，算放不了（见 bindMedia 里的 watch） */
 const STUCK_MS = 8000;
+/** Linux 桌面端：<video> 是 WebKitGTK（经 GStreamer）放的，它有几处自己的毛病要绕开（2026-12-24 用它自带的 MiniBrowser 也一样，不是 Captae 引起的）：
+ *  - 有的 MP4（索引在末尾、几 MB 大的）preload="auto" 时一放就停在 0.17 秒，一直等数据；preload="metadata" 不停。读到时长以后它照样把第一帧画出来
+ *  - 万一还是停住了：往后跳千分之一秒就接着放（bindMedia 的 watch） */
+export const WEBKIT_GTK: boolean = native && platform === "linux";
+export const MEDIA_PRELOAD: "auto" | "metadata" = WEBKIT_GTK ? "metadata" : "auto";
+const NUDGES = 3;
 /** iPhone、iPad 上的浏览器（不管哪一家，内核都是系统的 WebKit）：用户点播放之前不取媒体数据，只读到时长和大小（loadedmetadata），
  *  preload="auto" 也一样，所以等不到 loadeddata。这两种设备上读到时长就算准备好了，点了播放以后还读不出数据才算放不了。
  *  只认这两种设备、不放宽到所有浏览器：桌面上「放不了的文件」有一种正是读得到时长、读不出画面的（一直停着），放宽了它就会被当成放得了。
@@ -542,6 +583,9 @@ export function bindMedia(el: HTMLMediaElement | null) {
   media = el;
   nextSeek = null;
   window.clearTimeout(seekTimer);
+  window.clearTimeout(settleTimer);
+  settle = false;
+  refreshing = null;
   if (!el) return;
   const g = gen;
   const mine = () => g === gen && media === el;
@@ -579,16 +623,18 @@ export function bindMedia(el: HTMLMediaElement | null) {
       ready();
       if (live.playing) void el.play().catch(() => mine() && set({ playing: false }));
     }),
-    on("timeupdate", () => mine() && performance.now() >= hold.until && set({ pos: el.currentTime })),
+    on("timeupdate", () => mine() && !refreshing && performance.now() >= hold.until && set({ pos: el.currentTime })),
     on("seeked", () => {
       if (!mine()) return;
       // 跳的时候又来了新的：接着跳，这次的位置不算
       if (flushSeek()) return;
       hold.until = 0;
       set({ pos: el.currentTime, seeking: false, restarts: live.restarts + 1 });
+      if (settle && el instanceof HTMLVideoElement) refreshFrame(el);
+      settle = false;
     }),
     on("play", () => {
-      if (!mine()) return;
+      if (!mine() || refreshing) return;
       set({ playing: true, ended: false });
       // iPhone、iPad：这时才开始取数据。过了 STALL_MS 还一点都没读出来的，和别处一样算放不了（之后读出来了，loadeddata 会把它改回来）
       if (LAZY_MEDIA && el.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
@@ -598,7 +644,11 @@ export function bindMedia(el: HTMLMediaElement | null) {
         }, STALL_MS);
       }
     }),
-    on("pause", () => mine() && set({ playing: false })),
+    on("pause", () => {
+      if (!mine()) return;
+      if (refreshing) refreshing = null;
+      else set({ playing: false });
+    }),
     on("ended", () => mine() && set({ playing: false, ended: true })),
     on("ratechange", () => mine() && set({ speed: el.playbackRate })),
     on("error", () => {
@@ -609,19 +659,30 @@ export function bindMedia(el: HTMLMediaElement | null) {
   ];
   // 桌面端（本机文件）：在播、时间却 STUCK_MS 一动不动，算放不了：浏览器内核解不了的时候常常不报错，只是卡住
   // （2026-12-18 Devin 的 Ubuntu：缺 GStreamer 的组件时 H.264 的 MP4 停在第一帧、带条纹，MJPEG 的 MOV 停在 0.17 秒，原来一直不说）。
-  // 网页版不判断（网络慢时等数据是正常的）；在拖进度、暂停、播完、窗口看不见的时候不算
+  // 网页版不判断（网络慢时等数据是正常的）；在拖进度、暂停、播完、窗口看不见的时候不算。
+  // Linux 上先救一下：WebKitGTK 等数据时会一直等下去（见 WEBKIT_GTK），往后挪千分之一秒就接着放；挪了 NUDGES 次还不动才算放不了
   let lastT = -1;
   let lastMove = performance.now();
+  let nudges = 0;
   const moved = () => {
     lastT = el.currentTime;
     lastMove = performance.now();
+    nudges = 0;
   };
   const watch =
     http || LAZY_MEDIA
       ? 0
       : window.setInterval(() => {
-          if (!mine() || live.status !== "ready" || !live.playing || live.seeking || el.paused || el.ended || document.visibilityState !== "visible" || el.currentTime !== lastT) return moved();
-          if (performance.now() - lastMove < STUCK_MS) return;
+          // 0.05：自己挪的那一点不算在动（最慢的 0.25 倍速一秒也走 0.25 秒）
+          const still = Math.abs(el.currentTime - lastT) < 0.05;
+          if (!mine() || live.status !== "ready" || !live.playing || live.seeking || el.paused || el.ended || document.visibilityState !== "visible" || !still) return moved();
+          if (performance.now() - lastMove < STUCK_MS) {
+            if (WEBKIT_GTK && nudges < NUDGES) {
+              nudges++;
+              seekMedia(el.currentTime + 0.001, false);
+            }
+            return;
+          }
           el.pause();
           set({ status: "cant", playing: false, info: live.info ? { ...live.info, status: "cant" } : null });
         }, 1000);

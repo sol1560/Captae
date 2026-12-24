@@ -47,7 +47,7 @@ import { fullTime, isAudio, isImage, isMedia, isSite, isVideo, isWeb, placeOf, s
 import { Subtitle } from "./Subtitle";
 import { canMusic, openMusic } from "./music";
 import { Trim } from "./Trim";
-import { BACKEND, LAZY_MEDIA } from "./player/engine";
+import { BACKEND, LAZY_MEDIA, MEDIA_PRELOAD, WEBKIT_GTK } from "./player/engine";
 import { MiniPreview } from "./player/Mini";
 // 网页版：下载到这台设备、放不了的编码、位置写服务器上的（web/MainParts.tsx）
 import { WEB } from "@/web/env";
@@ -225,6 +225,10 @@ export function LegacyPreview({ a, seek, onSeeked, onConvert, onBig }: { a: Asse
       pending.current = null;
     }
   };
+  // Linux 桌面端不用 autoPlay（等于 preload="auto"，有的 MP4 一放就停住，见 engine.ts 的 WEBKIT_GTK）：读出第一帧再放
+  const auto = WEBKIT_GTK
+    ? { preload: MEDIA_PRELOAD, onLoadedData: (e: { currentTarget: HTMLMediaElement }) => void e.currentTarget.play().catch(() => undefined) }
+    : { autoPlay: true };
   // D2 网页版：服务器先看过编码，这台浏览器放不了的（HEVC、AC3）不给播放按钮，直接说明（浏览器自己不报错，等不到 onError）。
   // 列表里来的素材可能还没带着结论（服务器在后台看），这里补问一次；问到以前先不给播放按钮（一两百毫秒的事）
   const verdict = usePlayable(a);
@@ -246,11 +250,11 @@ export function LegacyPreview({ a, seek, onSeeked, onConvert, onBig }: { a: Asse
     <div className="cp-preview lib-preview" data-kind={a.type} data-gone={!a.exists || undefined} data-playing={(play && !bad) || undefined}>
       {play && isVideo(a) && !bad ? (
         // 系统自带的播放控件：键盘、全屏、画中画都有；放不了（MKV 这类 WebKit 不认的报错，WebM 停住不动）就退回「用默认程序打开」
-        <video ref={keep} src={src || undefined} controls autoPlay playsInline onLoadedMetadata={onMeta} onError={() => setBad(true)} />
+        <video ref={keep} src={src || undefined} controls {...auto} playsInline onLoadedMetadata={onMeta} onError={() => setBad(true)} />
       ) : (
         <Cover a={a} bars={44} />
       )}
-      {play && isAudio(a) && !bad && <audio ref={keep} className="lib-audio" src={src || undefined} controls autoPlay onLoadedMetadata={onMeta} onError={() => setBad(true)} />}
+      {play && isAudio(a) && !bad && <audio ref={keep} className="lib-audio" src={src || undefined} controls {...auto} onLoadedMetadata={onMeta} onError={() => setBad(true)} />}
       {canPlay && !play && (
         <button className="cp-play lib-play" aria-label={t("在这里播放")} title="" onClick={() => setPlay(true)}>
           <Icon icon={PlayIcon} size={15} />

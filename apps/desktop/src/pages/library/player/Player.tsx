@@ -33,7 +33,7 @@ import { usePlayable } from "@/web/playable";
 import { convert, openFile } from "../act";
 import { Wave } from "../Grid";
 import type { Asset } from "../model";
-import { bindMedia, setSubLift, VOL_STEP } from "./engine";
+import { bindMedia, MEDIA_PRELOAD, setSubLift, VOL_STEP } from "./engine";
 import { mountHole } from "./hole";
 import { mmss, speedLabel, SPEEDS, subLabel, type Cue } from "./model";
 import { stillAt, type Player } from "./state";
@@ -322,7 +322,7 @@ export function PlayerView({ a, p, size, cues, onExpand, onShrink, full = false,
           <>
             <Wave a={a} bars={size === "big" ? 120 : 56} className="lib-wave pl-wave" />
             {ready && <i className="pl-wave-at" style={{ left: `${8 + pct * 0.84}%` }} />}
-            {media && <audio ref={bindMedia} src={p.src} preload="auto" />}
+            {media && <audio ref={bindMedia} src={p.src} preload={MEDIA_PRELOAD} />}
           </>
         ) : still ? (
           // 演示构建：静态图顶替画面
@@ -331,7 +331,7 @@ export function PlayerView({ a, p, size, cues, onExpand, onShrink, full = false,
           <>
             {/* data-fill：全屏时原生层钉在整个窗口上（黑边由 mpv 自己画），不跟着这一块的位置走（hole.ts） */}
             {holed && <div className="pl-hole" ref={holeRef} data-fill={full || undefined} />}
-            {media && <video className="pl-still pl-video" ref={bindMedia} src={p.src} playsInline preload="auto" />}
+            {media && <video className="pl-still pl-video" ref={bindMedia} src={p.src} playsInline preload={MEDIA_PRELOAD} />}
             {/* 还没出第一帧、放不了、原生层还没摆到位：垫着封面 */}
             {poster && <img className="pl-still pl-poster" src={fileSrc(a.thumb)} alt="" draggable={false} />}
           </>
