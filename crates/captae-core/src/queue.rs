@@ -1898,7 +1898,7 @@ impl Core {
         let probe = crate::ffmpeg::probe(&tools, path).await.unwrap_or_default();
         let kind = if probe.kind.is_empty() { detect::media_kind_of_ext(&path.extension().unwrap_or_default().to_string_lossy()).to_string() } else { probe.kind.clone() };
         let thumb = if kind == "video" || kind == "image" {
-            let t = self.paths.thumbs.join(format!("{}.jpg", now_ms()));
+            let t = self.paths.thumbs.join(format!("{}.jpg", crate::util::stamp()));
             crate::ffmpeg::thumbnail(&tools, path, &kind, probe.duration, &t).await.ok().map(|_| t)
         } else {
             None
@@ -2227,7 +2227,7 @@ impl Core {
         let meta = job.meta.clone().unwrap_or_default();
         let kind = if probe.kind.is_empty() { detect::media_kind_of_ext(&path.extension().unwrap_or_default().to_string_lossy()).to_string() } else { probe.kind.clone() };
         let thumb = if kind == "video" || kind == "image" {
-            let t = self.paths.thumbs.join(format!("{}.jpg", now_ms()));
+            let t = self.paths.thumbs.join(format!("{}.jpg", crate::util::stamp()));
             crate::ffmpeg::thumbnail(&tools, path, &kind, probe.duration, &t).await.ok().map(|_| t)
         } else {
             None
@@ -2279,7 +2279,7 @@ impl Core {
         let probe = crate::ffmpeg::probe(&tools, path).await?;
         let parent_asset = parent.and_then(|p| self.lib.get(p).ok().flatten());
         let thumb = if probe.kind == "video" || probe.kind == "image" {
-            let t = self.paths.thumbs.join(format!("{}.jpg", now_ms()));
+            let t = self.paths.thumbs.join(format!("{}.jpg", crate::util::stamp()));
             crate::ffmpeg::thumbnail(&tools, path, &probe.kind, probe.duration, &t).await.ok().map(|_| t)
         } else {
             None

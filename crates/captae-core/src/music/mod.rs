@@ -292,7 +292,7 @@ pub async fn prepare(core: &Core, host: Option<&Arc<dyn MusicHost>>, asset_id: i
         bail!(tr!("这个文件没有声音"));
     }
     crate::tasks::sweep_scratch(&core.paths.work);
-    let work = core.paths.work.join(format!("music-{}", crate::util::now_ms()));
+    let work = core.paths.work.join(format!("music-{}", crate::util::stamp()));
     std::fs::create_dir_all(&work)?;
     let _work = Scratch::new(&work);
     let guess = title::guess(&a.title, &a.uploader);
@@ -595,7 +595,7 @@ pub async fn add(core: &Core, host: &Arc<dyn MusicHost>, asset_id: i64, opts: Mu
     let trim = if !video && opts.trim { trim_of(&p) } else { None };
     let tools = core.toolbox();
     crate::tasks::sweep_scratch(&core.paths.work);
-    let work = core.paths.work.join(format!("music-{}", crate::util::now_ms()));
+    let work = core.paths.work.join(format!("music-{}", crate::util::stamp()));
     std::fs::create_dir_all(&work)?;
     let _work = Scratch::new(&work);
 

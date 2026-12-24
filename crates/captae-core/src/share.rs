@@ -198,7 +198,7 @@ pub async fn share(core: &Core, o: ShareOpts, on: impl Fn(f64, &str)) -> Result<
     on(0.8, &tr!("正在提取关键帧"));
     // 截短以后结尾可能是空格或点（Windows 会悄悄去掉，目录名就对不上了），截完再理一次
     let slug = crate::util::safe_name(&crate::util::safe_name(&a.title).chars().take(40).collect::<String>());
-    let dir = core.paths.shares.join(format!("{}-{slug}", crate::util::now_ms()));
+    let dir = core.paths.shares.join(format!("{}-{slug}", crate::util::stamp()));
     let frames = crate::ffmpeg::keyframes(&core.toolbox(), &a.path, &dir.join("frames"), o.max_frames.map(|n| n.clamp(1, crate::ffmpeg::MAX_FRAMES)).unwrap_or_else(|| crate::ffmpeg::auto_frames(a.duration)), a.duration).await?;
 
     // 4. 打包

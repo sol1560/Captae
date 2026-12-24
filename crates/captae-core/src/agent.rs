@@ -613,7 +613,7 @@ where
     Fut: std::future::Future<Output = Result<PathBuf>>,
 {
     let parent = dst.parent().ok_or_else(|| anyhow!("BAD_OUTPUT: {}", tr!("output 路径不对")))?;
-    let tmp = parent.join(format!(".captae-{}-{}", std::process::id(), crate::util::now_ms()));
+    let tmp = parent.join(format!(".captae-{}-{}", std::process::id(), crate::util::stamp()));
     if std::fs::create_dir_all(&tmp).is_err() {
         bail!("OUTPUT_NOT_WRITABLE: {}", tr!("要保存到的位置「{path}」不能写入，可能是移动硬盘没有连接", path = parent.display()));
     }

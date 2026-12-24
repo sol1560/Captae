@@ -787,7 +787,7 @@ pub async fn concat(tools: &Toolbox, inputs: &[PathBuf], out_dir: Option<&Path>,
     if concat_compatible(&infos) {
         let ext = first.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_else(|| "mp4".into());
         let out = out_path(first, out_dir, &suffix, &ext);
-        let list = std::env::temp_dir().join(format!("captae-concat-{}.txt", crate::util::now_ms()));
+        let list = std::env::temp_dir().join(format!("captae-concat-{}.txt", crate::util::stamp()));
         let body: String = inputs.iter().map(|f| format!("file '{}'\n", f.display().to_string().replace('\'', "'\\''"))).collect();
         tokio::fs::write(&list, body).await?;
         let mut mid: Vec<String> = ["-map", "0", "-c", "copy"].map(String::from).to_vec();
@@ -957,7 +957,7 @@ pub async fn burn_subtitles(tools: &Toolbox, video: &Path, subs: &Path, on: impl
     let info = probe(tools, video).await?;
     let out = out_path(video, None, &format!(" {}", tr!("(字幕)§烧录了字幕的视频的文件名后缀：「Sintel (字幕).mp4」")), "mp4");
     // subtitles 滤镜的参数要转义，文件名里有引号、冒号时很容易出错：先复制到一个名字干净的临时文件
-    let tmp = std::env::temp_dir().join(format!("captae-burn-{}.{sext}", crate::util::now_ms()));
+    let tmp = std::env::temp_dir().join(format!("captae-burn-{}.{sext}", crate::util::stamp()));
     tokio::fs::copy(subs, &tmp).await.context(tr!("读取字幕文件失败"))?;
     let esc = tmp.display().to_string().replace('\\', "/").replace(':', "\\:").replace('\'', "\\'");
     // 有中日韩文字时直接指定字体（issue #5）。ASS 有自己的样式（双语字幕的 ASS 里已经按文字选好了字体），不动

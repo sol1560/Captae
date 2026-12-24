@@ -244,7 +244,7 @@ fn to_trash(p: &Path) -> Result<()> {
         Some(f) => f(p).map_err(|e| anyhow!(e)),
         None => {
             let name = p.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-            let to = unique_dir(p.with_file_name(format!("{name}-old-{}", crate::util::now_ms())));
+            let to = unique_dir(p.with_file_name(format!("{name}-old-{}", crate::util::stamp())));
             std::fs::rename(p, &to)?;
             Ok(())
         }
@@ -473,7 +473,7 @@ impl Core {
             _ => return Err(anyhow!("unknown kind {kind}")),
         };
         let thumb = if thumb_src.is_file() {
-            let t = self.paths.thumbs.join(format!("web-{}.jpg", crate::util::now_ms()));
+            let t = self.paths.thumbs.join(format!("web-{}.jpg", crate::util::stamp()));
             move_file(&thumb_src, &t).ok().map(|_| t)
         } else {
             None

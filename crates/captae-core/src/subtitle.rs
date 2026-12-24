@@ -368,7 +368,7 @@ pub async fn burn_styled(core: &Core, video: &Path, orig: Option<&[Cue]>, main: 
     };
     tokio::fs::create_dir_all(&core.paths.work).await?;
     crate::tasks::sweep_scratch(&core.paths.work);
-    let tmp = core.paths.work.join(format!("burn-{}.ass", crate::util::now_ms()));
+    let tmp = core.paths.work.join(format!("burn-{}.ass", crate::util::stamp()));
     let _tmp = crate::tasks::Scratch::new(&tmp);
     tokio::fs::write(&tmp, styled_ass(orig, main, w, h, style)).await?;
     crate::ffmpeg::burn_subtitles(&tools, video, &tmp, on).await
@@ -603,7 +603,7 @@ pub async fn burn(core: &Core, video: &Path, cues: &[Cue], on: impl FnMut(f64)) 
     }
     tokio::fs::create_dir_all(&core.paths.work).await?;
     crate::tasks::sweep_scratch(&core.paths.work);
-    let tmp = core.paths.work.join(format!("burn-{}.srt", crate::util::now_ms()));
+    let tmp = core.paths.work.join(format!("burn-{}.srt", crate::util::stamp()));
     // 做完、出错、被取消都删
     let _tmp = crate::tasks::Scratch::new(&tmp);
     tokio::fs::write(&tmp, to_srt(cues)).await?;
@@ -829,7 +829,7 @@ pub async fn from_url(core: &Core, o: UrlSubs, on: impl Fn(f64, &str)) -> Result
     let tools = core.toolbox_for(o.web || core.block_internal());
     crate::net::guard_url(&tools, &o.url).await?;
     crate::tasks::sweep_scratch(&core.paths.work);
-    let work = core.paths.work.join(format!("subs-url-{}", crate::util::now_ms()));
+    let work = core.paths.work.join(format!("subs-url-{}", crate::util::stamp()));
     on(0.05, &tr!("正在下载字幕…"));
     // YouTube 先不带登录状态，网站说要登录、要验证时再带上试一次（和下载时的规矩一样）；别的网站带着
     let auth = if o.cookies.is_empty() { None } else { Some(crate::login::extension_auth(o.cookies.clone(), o.user_agent.clone(), &core.toolbox(), crate::login::auth_dir(&core.paths)).await) };
@@ -896,7 +896,7 @@ pub async fn whisper(core: &Core, media: &Path, lang: Option<&str>, model: &str,
     }
     let mut on = move |x: f64| on(split + (1.0 - split) * x);
     let tools = core.toolbox();
-    let work = core.paths.work.join(format!("whisper-{}", crate::util::now_ms()));
+    let work = core.paths.work.join(format!("whisper-{}", crate::util::stamp()));
     tokio::fs::create_dir_all(&work).await?;
     // 转出来的音频（长视频有几百 MB）：识别完、出错、被取消都删
     let _work = crate::tasks::Scratch::new(&work);
@@ -1020,7 +1020,7 @@ pub async fn translate_with(http: &reqwest::Client, llm: &Llm, cues: &[Cue], to:
 /// 完整流程：取字幕 → 可选翻译 → 写文件 → 写回素材库。
 pub async fn run(core: &Core, asset_id: i64, url: &str, media: &Path, o: &SubOpts, mut on: impl FnMut(f64)) -> Result<SubResult> {
     crate::tasks::sweep_scratch(&core.paths.work);
-    let work = core.paths.work.join(format!("subs-{asset_id}-{}", crate::util::now_ms()));
+    let work = core.paths.work.join(format!("subs-{asset_id}-{}", crate::util::stamp()));
     let model = o.model.clone().unwrap_or_else(|| core.settings().whisper_model);
     let (cues, lang, source) = match o.source {
         Source::Platform => {
@@ -1148,7 +1148,7 @@ pub async fn cut_lines(core: &Core, lines: &[LineCut], mut on: impl FnMut(f64)) 
     if srcs.iter().any(|(a, _)| a.kind != "video") {
         bail!(tr!("拼成一段只支持视频；声音可以一句一句剪"));
     }
-    let work = core.paths.work.join(format!("cut-lines-{}", crate::util::now_ms()));
+    let work = core.paths.work.join(format!("cut-lines-{}", crate::util::stamp()));
     tokio::fs::create_dir_all(&work).await?;
     // 任务被取消（future 被丢掉）时下面的 remove_dir_all 走不到：守卫离开作用域时删
     let _g = crate::tasks::Scratch::new(&work);

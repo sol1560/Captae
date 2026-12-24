@@ -110,7 +110,7 @@ pub async fn export(core: &Core, src: &Path, segs: &[Segment], opts: &ExportOpts
     }
 
     crate::tasks::sweep_scratch(&core.paths.work);
-    let work = core.paths.work.join(format!("edl-{}", crate::util::now_ms()));
+    let work = core.paths.work.join(format!("edl-{}", crate::util::stamp()));
     tokio::fs::create_dir_all(&work).await?;
     let _g = Scratch::new(&work);
     let mut parts = vec![];

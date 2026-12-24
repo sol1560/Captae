@@ -369,7 +369,7 @@ struct Part {
 impl<'a> Session<'a> {
     fn new(core: &'a Core, audio: &Path, lang: &str) -> Result<Session<'a>> {
         crate::tasks::sweep_scratch(&core.paths.work);
-        let work = core.paths.work.join(format!("music-align-{}", crate::util::now_ms()));
+        let work = core.paths.work.join(format!("music-align-{}", crate::util::stamp()));
         std::fs::create_dir_all(&work)?;
         #[cfg(test)]
         let pack = testkit::fake(core).is_none() && !testkit::no_pack_set(core) && pack_status(core).ok;

@@ -72,7 +72,7 @@ pub async fn run(tools: &Toolbox, http: &reqwest::Client, o: &Opts) -> Result<Sa
 async fn run_inner(tools: &Toolbox, http: &reqwest::Client, o: &Opts) -> Result<Sampled, Failure> {
     let d = detect::detect(&o.url).ok_or_else(|| Failure::new(ErrorCode::Unsupported, tr!("链接不完整，检查一下是不是少复制了开头的 https://"), format!("invalid url: {}", o.url)))?;
     let key = crate::util::url_key(&o.url);
-    let dir = o.dir.join(format!("{}-{}", crate::util::now_ms(), &key[..8]));
+    let dir = o.dir.join(format!("{}-{}", crate::util::stamp(), &key[..8]));
     tokio::fs::create_dir_all(&dir).await.map_err(io_fail)?;
     let max = (o.mb.max(0.1) * 1e6) as u64;
     let notes = Mutex::new(vec![]);

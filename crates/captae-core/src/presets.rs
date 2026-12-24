@@ -314,7 +314,7 @@ pub async fn run_steps(core: &Core, p: &Preset, asset_id: i64, trial: bool, mut 
     // 只有最后一步的结果放到原文件旁边，叫「原文件名（预设名）」
     let last_media = p.steps.iter().rposition(|s| matches!(Step::parse(s), Step::Convert(_) | Step::TrimHead(_) | Step::Mute));
     crate::tasks::sweep_scratch(&core.paths.work);
-    let mc = MediaCtx { tmp: core.paths.work.join(format!("preset-{}", crate::util::now_ms())), orig: cur.clone(), name: p.name.clone() };
+    let mc = MediaCtx { tmp: core.paths.work.join(format!("preset-{}", crate::util::stamp())), orig: cur.clone(), name: p.name.clone() };
     // 中间结果：跑完、出错、试运行被取消都删（最后一步的结果放在原文件旁边，不在这里面）
     let _tmp = crate::tasks::Scratch::new(&mc.tmp);
     for (i, s) in p.steps.iter().enumerate() {

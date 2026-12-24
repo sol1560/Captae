@@ -4,6 +4,16 @@ pub fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
+/// 给文件、文件夹起名用的编号：平时就是毫秒时间，同一毫秒里再要一个就往后加一，这个进程里不会给出两个一样的。
+/// 原来直接拿 `now_ms` 起名，两条下载在同一毫秒做封面会写进同一个文件（一条的封面成了另一条的画面，删一条带走另一条的封面）
+pub fn stamp() -> i64 {
+    use std::sync::atomic::{AtomicI64, Ordering};
+    static LAST: AtomicI64 = AtomicI64::new(0);
+    let now = now_ms();
+    let next = |last: i64| now.max(last + 1);
+    LAST.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |last| Some(next(last))).map(next).unwrap_or(now)
+}
+
 /// 秒数 → "9:56" / "1:02:03"，和设计稿缩略图角标一致。
 pub fn clock(secs: f64) -> String {
     if !secs.is_finite() || secs <= 0.0 {
@@ -225,6 +235,16 @@ pub fn unique_path(p: std::path::PathBuf) -> std::path::PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// 几条下载同时要编号（同一毫秒里要很多个），一个都不能重
+    #[test]
+    fn stamps_never_repeat() {
+        let all: Vec<i64> = std::thread::scope(|s| {
+            let hs: Vec<_> = (0..8).map(|_| s.spawn(|| (0..2000).map(|_| stamp()).collect::<Vec<_>>())).collect();
+            hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
+        });
+        assert_eq!(all.iter().collect::<std::collections::HashSet<_>>().len(), 16_000);
+        assert!(all.iter().all(|t| *t >= 1_700_000_000_000), "还是毫秒时间的样子");
+    }
     #[test]
     fn clock_formats() {
         assert_eq!(clock(596.0), "9:56");

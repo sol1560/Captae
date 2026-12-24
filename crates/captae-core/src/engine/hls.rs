@@ -965,7 +965,7 @@ pub async fn record(ctx: &Ctx, media_url: &str, audio_url: Option<&str>, out: &P
     let req = ctx.h.snapshot().req;
     let headers = req.headers.clone();
     let jar = ctx.auth.jar();
-    let work = ctx.paths.work.join(format!("hls-rec-{}-{}", crate::util::url_key(media_url), crate::util::now_ms()));
+    let work = ctx.paths.work.join(format!("hls-rec-{}-{}", crate::util::url_key(media_url), crate::util::stamp()));
     tokio::fs::create_dir_all(&work).await?;
     ctx.note_raw(&work);
     let sh = Shared { keys: Mutex::new(HashMap::new()), bytes: Mutex::new(0.0), last_err: Mutex::new(None) };
