@@ -26,10 +26,10 @@ if [[ "$ID" != "-" ]]; then opts+=(--timestamp); fi
 sign() { # 文件或 bundle [授权文件]；失败时把 codesign 的原话打出来
   local out n a=("${opts[@]}")
   if [[ -n "${2:-}" ]]; then a+=(--entitlements "$2"); fi
-  # 每个文件都要问一次 Apple 的时间戳服务，网络偶尔断一下就整个白打：这一种失败等几秒再试，最多 5 次
-  for n in 1 2 3 4 5; do
+  # 每个文件都要问一次 Apple 的时间戳服务，网络偶尔断一下就整个白打：这一种失败等几秒再试，最多 10 次
+  for n in 1 2 3 4 5 6 7 8 9 10; do
     if out="$(codesign "${a[@]}" "$1" 2>&1)"; then return 0; fi
-    [[ "$out" == *timestamp* && $n -lt 5 ]] || break
+    [[ "$out" == *timestamp* && $n -lt 10 ]] || break
     echo "没拿到时间戳，等一下再试（第 $n 次）：${1#"$C"/}" >&2
     sleep $((n * 3))
   done
