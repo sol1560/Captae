@@ -24,12 +24,17 @@ opts=(--force --options runtime --sign "$ID")
 if [[ "$ID" != "-" ]]; then opts+=(--timestamp); fi
 
 sign() { # 文件或 bundle [授权文件]；失败时把 codesign 的原话打出来
-  local out
-  if [[ -n "${2:-}" ]]; then
-    out="$(codesign "${opts[@]}" --entitlements "$2" "$1" 2>&1)" || { echo "签名失败：${1#"$C"/}：$out" >&2; exit 1; }
-  else
-    out="$(codesign "${opts[@]}" "$1" 2>&1)" || { echo "签名失败：${1#"$C"/}：$out" >&2; exit 1; }
-  fi
+  local out n a=("${opts[@]}")
+  if [[ -n "${2:-}" ]]; then a+=(--entitlements "$2"); fi
+  # 每个文件都要问一次 Apple 的时间戳服务，网络偶尔断一下就整个白打：这一种失败等几秒再试，最多 5 次
+  for n in 1 2 3 4 5; do
+    if out="$(codesign "${a[@]}" "$1" 2>&1)"; then return 0; fi
+    [[ "$out" == *timestamp* && $n -lt 5 ]] || break
+    echo "没拿到时间戳，等一下再试（第 $n 次）：${1#"$C"/}" >&2
+    sleep $((n * 3))
+  done
+  echo "签名失败：${1#"$C"/}：$out" >&2
+  exit 1
 }
 
 # yt-dlp 目录版（PyInstaller）带的 Python.framework：官方 zip 打包时把符号链接展开成了完整的副本
