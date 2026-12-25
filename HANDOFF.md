@@ -601,6 +601,7 @@ macOS、Windows、Linux 上的开源下载器（AGPL-3.0-or-later），四块共
 | 13 | 关窗口进托盘 | 用户定这一版不做 | — |
 | PR #10 | X 图片帖识别、重载清理 | 照它的思路改进来（作者签过贡献者协议，提交里带 Co-authored-by） | 8fb7162 |
 | PR #2 | 英文 README 少 except | 照改 | 6d14dbb |
+| PR #30、#31 | 英文 README 两处用词（shows up next to、逗号改分号） | 照改 | a1b5af4 |
 | PR #22 | 订阅、macOS 浏览器登录提示 | 作者没签贡献者协议，这一版不合 | — |
 
 ### 双语字幕放进视频（新功能，DESIGN 6 节「双语字幕」）
@@ -733,7 +734,8 @@ Linux r1 做完了：U8、V2、V4 没过，S1 做不了，其余必测都过（K
 
 ### 还欠的、要人做的
 
-- 用户在场约一小时（清单见上）。四个候选包已经用 5d58e0c 重打：都在 `work/release-1.0/rc/`（带 `SHA256SUMS.txt`）。Windows、Linux 的是打包 run 51515921711 的，装上测过；Mac 的签名、公证、自检都过。
+- 用户在场的检查 2026-12-25 过了：真键盘撤销、全屏过渡、磨砂菜单都没问题；拖窗口时画面边上的细缝、没东西可撤销时菜单不变灰，用户都接受。双语字幕另用命令行做了一遍（字幕轨、两种烧录样子），都对。
+- 四个候选包已经用 5d58e0c 重打：都在 `work/release-1.0/rc/`（带 `SHA256SUMS.txt`）。Windows、Linux 的是打包 run 51515921711 的，装上测过；Mac 的签名、公证、自检都过。
   Mac 的补测和本机整套检查是在前一份代码（650b7c2）上做的，之后只改了 Linux 播放那两处，前端的检查重跑过。
 - 对外材料都备好了，还没发：GitHub Release 说明（`work/release-1.0/NOTES.md`，中英）、GPL 源码包（`work/release-1.0/release-assets/`）、issue 回复（`work/issues-1217/replies.md`）。
 - **发版顺序改一处**：上面「1.0 发版的顺序」第 5 步（发镜像）排在推 `main` 之前做不到，`server-image.yml` 还不在 `main` 上，GitHub 只能手动运行默认分支上有的工作流。
