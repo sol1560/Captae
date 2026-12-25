@@ -142,7 +142,9 @@ impl Browser {
     /// 装了：浏览器运行过（用户数据目录里有 `Local State`），或者能找到它的 .app / 主程序（Flatpak、Snap 看应用装没装）。
     /// 只看目录在不在不准：1Password 这类软件会替没装的浏览器建好 NativeMessagingHosts 目录。
     pub fn installed(&self, app_dirs: &[PathBuf]) -> bool {
-        self.root.join("Local State").is_file() || (!self.app.is_empty() && app_dirs.iter().any(|d| d.join(self.app).exists())) || self.exes.iter().any(|p| p.is_file())
+        // 单元测试只认临时目录里的：`exes` 是 /usr/bin 这类固定位置，跑测试的机器上真装了浏览器（GitHub 的 Ubuntu 预装 Chrome、Edge）会把结果带偏
+        let there = |p: &PathBuf| p.is_file() && (!cfg!(test) || p.starts_with(std::env::temp_dir()));
+        self.root.join("Local State").is_file() || (!self.app.is_empty() && app_dirs.iter().any(|d| d.join(self.app).exists())) || self.exes.iter().any(there)
     }
     /// 浏览器主程序（Windows、Linux；找不到时 None），桌面端用它打开扩展程序页面。
     /// Flatpak 版没有能直接运行的主程序（`exes` 里放的是判断装没装用的应用目录），是 None：用 `flatpak run <id>` 启动
