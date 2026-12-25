@@ -27,6 +27,11 @@ on:
 permissions:
   contents: write
 
+# 编译器钉在候选包测过的那一版：写 stable 的话，测完候选包到正式打包之间出了新版，发出去的就是没测过的编译器编的（1.0.0 碰上过）。
+# 换版本时先换这里，打候选包测过再发。ci.yml 照旧用 stable，新版有问题能早知道。
+env:
+  RUST: 1.100.1
+
 jobs:
   windows:
     if: inputs.only != 'linux'
@@ -40,7 +45,7 @@ jobs:
         run: git fetch -q --depth 1 origin "$GITHUB_SHA" && git checkout -q "$GITHUB_SHA" -- scripts/check-bundle-windows.ps1 && git status --short
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable 分支 2026-12-03 的提交
         with:
-          toolchain: stable
+          toolchain: ${{ env.RUST }}
           targets: x86_64-pc-windows-msvc
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -81,7 +86,7 @@ jobs:
         run: git fetch -q --depth 1 origin "$GITHUB_SHA" && git checkout -q "$GITHUB_SHA" -- scripts/check-bundle-linux.sh && git status --short
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable 分支 2026-12-03 的提交
         with:
-          toolchain: stable
+          toolchain: ${{ env.RUST }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:

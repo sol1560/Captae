@@ -2138,6 +2138,7 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
   用 `scripts/sign-update.sh` 签名，`scripts/check-update-package.sh` 检查（签名；照插件的做法解开以后 codesign、Gatekeeper、公证结果、版本、符号链接数）。
 - Windows、Linux：`release-winlinux.yml` 照旧在 GitHub 的机器上打包、检查、挂到草稿 Release，只多在日志里打印每个安装包的 SHA256（`CAPTAE-SHA256` 开头）。
   一个平台没打成就只重打那一个（`only`）；代码总取标签，检查脚本取运行流水线的那个提交，这时签名脚本用 `--run "<第一次> <重打那次>"` 把两次的日志都给它。
+  编译器钉在候选包测过的那一版（流水线里的 `RUST`），不跟着 stable 走。
 - `scripts/release-sign-updates.sh <标签>`（维护者的 Mac 上）：下载草稿上的 Windows 安装程序、deb、AppImage，和 CI 日志里的 SHA256 对照，本机签名，
   生成 latest.json（四个键缺一个就停；`notes` 是 `apps/desktop/release-notes/<版本>.json` 的说明，没有这个文件或者 `i18n.py check --strict` 不过就停），上传 macOS 的更新包、四个 `.sig`、latest.json，再按 GitHub 给每个文件算的 SHA256 生成 `SHA256SUMS.txt`（本机有的逐个对照，不一样就停）。
   安装包已经在 `target/release/updater-<版本>/` 里、和 Release 上一样的不再下（网慢时可以先用别的办法下好）。只认草稿 Release。
