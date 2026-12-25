@@ -161,8 +161,12 @@ fi
 
 # ---------- 5. 上传 ----------
 echo "上传更新包、签名、latest.json …"
-gh release upload "$TAG" --repo "$REPO" --clobber \
-  "$DIR/$MAC_PKG" "$DIR/$MAC_PKG.sig" "$DIR/$WIN_PKG.sig" "$DIR/$DEB_PKG.sig" "$DIR/$APPIMAGE_PKG.sig" "$DIR/latest.json"
+up=()
+remote="$(digests)"
+for f in "$MAC_PKG" "$MAC_PKG.sig" "$WIN_PKG.sig" "$DEB_PKG.sig" "$APPIMAGE_PKG.sig" latest.json; do
+  grep -qxF "$(sum "$DIR/$f")  $f" <<<"$remote" || up+=("$DIR/$f") # 已经传过、一样的不再传
+done
+[[ ${#up[@]} == 0 ]] || gh release upload "$TAG" --repo "$REPO" --clobber "${up[@]}"
 
 # SHA256SUMS.txt：Release 上除它自己以外的每个文件（安装包、更新包、签名、latest.json、GPL 源码包）。
 # 校验值用 GitHub 算的那份，不用把整个 Release 再下一遍；本机有的（$DIR 里的）逐个和它对照，传坏了就停
