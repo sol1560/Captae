@@ -2138,7 +2138,8 @@ Captae 更新带来了更新的 yt-dlp、而 yt-dlp 的自动更新关着（或�
   用 `scripts/sign-update.sh` 签名，`scripts/check-update-package.sh` 检查（签名；照插件的做法解开以后 codesign、Gatekeeper、公证结果、版本、符号链接数）。
 - Windows、Linux：`release-winlinux.yml` 照旧在 GitHub 的机器上打包、检查、挂到草稿 Release，只多在日志里打印每个安装包的 SHA256（`CAPTAE-SHA256` 开头）。
 - `scripts/release-sign-updates.sh <标签>`（维护者的 Mac 上）：下载草稿上的 Windows 安装程序、deb、AppImage，和 CI 日志里的 SHA256 对照，本机签名，
-  生成 latest.json（四个键缺一个就停；`notes` 是 `apps/desktop/release-notes/<版本>.json` 的说明，没有这个文件或者 `i18n.py check --strict` 不过就停），上传 macOS 的更新包、四个 `.sig`、latest.json，再下载 Release 上其余的文件重新生成 `SHA256SUMS.txt`。只认草稿 Release。
+  生成 latest.json（四个键缺一个就停；`notes` 是 `apps/desktop/release-notes/<版本>.json` 的说明，没有这个文件或者 `i18n.py check --strict` 不过就停），上传 macOS 的更新包、四个 `.sig`、latest.json，再按 GitHub 给每个文件算的 SHA256 生成 `SHA256SUMS.txt`（本机有的逐个对照，不一样就停）。
+  安装包已经在 `target/release/updater-<版本>/` 里、和 Release 上一样的不再下（网慢时可以先用别的办法下好）。只认草稿 Release。
 - 发布前演练：`release-sign-updates.sh <标签> --no-upload --base-url http://127.0.0.1:<端口>` 生成一份指向本机的 latest.json，用本机测试服务和上一版的测试版更新过去。
 - `scripts/check-bundle.sh`、`check-bundle-linux.sh`、`check-bundle-windows.ps1` 各加一项：安装方式标记、更新公钥和 tauri.conf.json 一致、更新地址是正式地址、自带 yt-dlp 的 `version.txt`。
 

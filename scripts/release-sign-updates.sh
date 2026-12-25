@@ -8,7 +8,7 @@
 #   3. 本机签名（scripts/sign-update.sh；私钥只在维护者这台 Mac 上，GitHub 的机器上没有）
 #   4. 生成 latest.json：四个键（darwin-aarch64-app、windows-x86_64-nsis、linux-x86_64-appimage、linux-x86_64-deb）一个都不能少，
 #      Tauri 读 latest.json 时先整体校验，少一个、坏一个，所有平台都查不到更新
-#   5. 上传 macOS 的更新包、四个 .sig、latest.json，下载 Release 上其余的文件，重新生成 SHA256SUMS.txt 一起上传
+#   5. 上传 macOS 的更新包、四个 .sig、latest.json，和 GitHub 算的 SHA256 对照，重新生成 SHA256SUMS.txt 一起上传
 #
 # 草稿和预发布不算 latest：Release 点「发布」那一刻，用户的 Captae 才查得到这个版本。
 #
@@ -70,8 +70,20 @@ cp -f "$mac_src" "$mac_src.sig" "$DIR/"
 python3 -I "$ROOT/scripts/check-update-sig.py" "$DIR/$MAC_PKG" "$VER"
 
 # ---------- 2. 下载 Windows / Linux 的安装包，和 CI 日志里的 SHA256 对照 ----------
+# Release 上每个文件的 SHA256（GitHub 收到文件时自己算的）
+digests() { gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[] | (.digest | sub("^sha256:"; "")) + "  " + .name'; }
+sum() { shasum -a 256 "$1" | awk '{print $1}'; }
+
+# 已经在 $DIR 里、和 Release 上一样的不再下（网慢时可以先用别的办法下好放进去）
 echo "下载草稿 Release 上的 Windows、Linux 安装包 …"
-gh release download "$TAG" --repo "$REPO" --dir "$DIR" --clobber --pattern "$WIN_PKG" --pattern "$DEB_PKG" --pattern "$APPIMAGE_PKG"
+remote="$(digests)"
+for f in "$WIN_PKG" "$DEB_PKG" "$APPIMAGE_PKG"; do
+  if [[ -f "$DIR/$f" ]] && grep -qxF "$(sum "$DIR/$f")  $f" <<<"$remote"; then
+    echo "  ${f} 已经下好了"
+  else
+    gh release download "$TAG" --repo "$REPO" --dir "$DIR" --clobber --pattern "$f"
+  fi
+done
 for f in "$WIN_PKG" "$DEB_PKG" "$APPIMAGE_PKG"; do
   [[ -f "$DIR/$f" ]] || { echo "草稿 Release 上没有 ${f}：先手动运行 release-winlinux.yml（填标签、勾上传）" >&2; exit 1; }
 done
@@ -152,13 +164,18 @@ echo "上传更新包、签名、latest.json …"
 gh release upload "$TAG" --repo "$REPO" --clobber \
   "$DIR/$MAC_PKG" "$DIR/$MAC_PKG.sig" "$DIR/$WIN_PKG.sig" "$DIR/$DEB_PKG.sig" "$DIR/$APPIMAGE_PKG.sig" "$DIR/latest.json"
 
-# SHA256SUMS.txt：Release 上除它自己以外的每个文件（安装包、更新包、签名、latest.json、GPL 源码包）
-echo "下载 Release 上其余的文件，重新生成 SHA256SUMS.txt …"
-all="$DIR/all"
-mkdir -p "$all"
-gh release download "$TAG" --repo "$REPO" --dir "$all" --skip-existing
-rm -f "$all/SHA256SUMS.txt"
-(cd "$all" && shasum -a 256 -- * >"$DIR/SHA256SUMS.txt")
+# SHA256SUMS.txt：Release 上除它自己以外的每个文件（安装包、更新包、签名、latest.json、GPL 源码包）。
+# 校验值用 GitHub 算的那份，不用把整个 Release 再下一遍；本机有的（$DIR 里的）逐个和它对照，传坏了就停
+echo "核对 Release 上的文件，生成 SHA256SUMS.txt …"
+digests | grep -v '  SHA256SUMS\.txt$' | LC_ALL=C sort -k2 >"$DIR/SHA256SUMS.txt"
+if grep -qvE '^[0-9a-f]{64}  [^ ]+$' "$DIR/SHA256SUMS.txt"; then
+  echo "有的文件 GitHub 没给出 SHA256：" >&2
+  cat "$DIR/SHA256SUMS.txt" >&2
+  exit 1
+fi
+for f in "$MAC_PKG" "$MAC_PKG.sig" "$WIN_PKG" "$WIN_PKG.sig" "$DEB_PKG" "$DEB_PKG.sig" "$APPIMAGE_PKG" "$APPIMAGE_PKG.sig" latest.json; do
+  grep -qxF "$(sum "$DIR/$f")  $f" "$DIR/SHA256SUMS.txt" || { echo "Release 上的 $f 和本机的不一样（没传上去，或者传坏了）" >&2; exit 1; }
+done
 gh release upload "$TAG" --repo "$REPO" --clobber "$DIR/SHA256SUMS.txt"
 echo
 echo "好了：草稿 $TAG 上已经有 latest.json 和四个平台的更新包、签名。发布以后用户的 Captae 才查得到"
