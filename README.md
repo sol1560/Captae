@@ -252,8 +252,7 @@ iPhone、iPad 和 Android 上的 Captae 还在做，没有和 1.0 一起发布�
 | **Railway** | 不想管机器 | [部署文档第 3 节](docs/DEPLOY.md#railway)，用 Railway 的命令行和仓库里的 `deploy/railway/railway.ts` |
 | **Cloudflare** | 不想管机器，用得不多（没人用时休眠） | [部署文档第 4 节](docs/DEPLOY.md#cloudflare)，`deploy/cloudflare/` 里 `npx wrangler deploy`；文件放在你自己的 R2 桶里，要 Workers 付费版 |
 
-> 公开的镜像还没有发布，Railway 和 Cloudflare 的一键部署按钮也还没有。现在要用 Docker，先照[部署文档第 13 节](docs/DEPLOY.md#build)自己构建镜像，再用 `CAPTAE_IMAGE=<你构建的镜像> docker compose up -d`。
-<!-- 发版占位（README-4）：公开镜像 ghcr.io/sol1560/captae-server 发布、deploy/ 推到 main 以后，删掉上面这句「还没有发布」，核对下面四行命令能原样用（镜像有 amd64 和 arm64 两个架构、latest 和 full 两种）。 -->
+> Railway 和 Cloudflare 的一键部署按钮还没有，照部署文档里的命令做。
 <!-- 发版占位（README-5）：Railway 的模板在控制台里建好、发布以后，在表里 Railway 那一行加上 Deploy 按钮。 -->
 <!-- 发版占位（README-6）：Cloudflare 的 Deploy 按钮试通以后（要先有公开镜像），在表里 Cloudflare 那一行加上；试不通就保持现在这句。 -->
 

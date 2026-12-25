@@ -248,8 +248,7 @@ How to do it, what it costs and what to watch out for on the public internet are
 | **Railway** | Not wanting to run a machine | [Section 3 of the deployment guide](docs/DEPLOY.en.md#railway), with Railway's command line and `deploy/railway/railway.ts` in the repository |
 | **Cloudflare** | Not wanting to run a machine, light use (it sleeps when nobody's using it) | [Section 4 of the deployment guide](docs/DEPLOY.en.md#cloudflare), `npx wrangler deploy` in `deploy/cloudflare/`; files live in your own R2 bucket, and it needs the Workers Paid plan |
 
-> The public image hasn't been published yet, and there are no one-click deploy buttons for Railway and Cloudflare yet. To use Docker now, first build the image yourself as in [section 13 of the deployment guide](docs/DEPLOY.en.md#build), then run `CAPTAE_IMAGE=<the image you built> docker compose up -d`.
-<!-- Release placeholder (README-4): once the public image ghcr.io/sol1560/captae-server is published and deploy/ is on main, delete the “hasn't been published yet” sentence above and check that the four commands below work as written (images for amd64 and arm64, `latest` and `full`). -->
+> There are no one-click deploy buttons for Railway and Cloudflare yet; follow the commands in the deployment guide.
 <!-- Release placeholder (README-5): once the Railway template has been created and published in the Railway console, add the Deploy button to the Railway row. -->
 <!-- Release placeholder (README-6): once the Cloudflare Deploy button has been tried and works (it needs the public image first), add it to the Cloudflare row; if it doesn't work, keep the current wording. -->
 
