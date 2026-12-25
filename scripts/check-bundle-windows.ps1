@@ -262,7 +262,8 @@ public static extern bool FreeLibrary(IntPtr hLibModule);
   # ---------- 8. 应用内更新 ----------
   Section '8. 应用内更新'
   $t = Bytes-Text $mainExe
-  $marks = @([regex]::Matches($t, '__TAURI_BUNDLE_TYPE_VAR_[A-Z]+') | ForEach-Object { $_.Value } | Sort-Object -Unique)
+  # 标记是定长的，最后三个字母是安装方式；后面紧挨着别的数据，碰巧是大写字母时不能一起读进来
+  $marks = @([regex]::Matches($t, '__TAURI_BUNDLE_TYPE_VAR_[A-Z]{3}') | ForEach-Object { $_.Value } | Sort-Object -Unique)
   if ($marks.Count -eq 1 -and $marks[0] -eq '__TAURI_BUNDLE_TYPE_VAR_NSS') { Pass '桌面端记着安装方式 NSIS，更新时找对的包' } else { Fail "桌面端里的安装方式标记是 $($marks -join ' ')，应该是 __TAURI_BUNDLE_TYPE_VAR_NSS（更新会找错包）" }
   $pub = (Get-Content -Raw -LiteralPath (Join-Path $Root 'apps\desktop\src-tauri\tauri.conf.json') | ConvertFrom-Json).plugins.updater.pubkey
   if ($pub -and $t.Contains($pub)) { Pass '桌面端里的更新公钥和 tauri.conf.json 一致' } else { Fail '桌面端里没有 tauri.conf.json 里的更新公钥' }

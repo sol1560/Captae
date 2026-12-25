@@ -287,7 +287,8 @@ print(lib.OrtGetApiBase().contents.GetVersionString().decode())
     *) want_mark=__TAURI_BUNDLE_TYPE_VAR_APP ;;
   esac
   main_strs="$(strings -a "$main")"
-  marks="$(grep -o '__TAURI_BUNDLE_TYPE_VAR_[A-Z]*' <<<"$main_strs" | sort -u | tr '\n' ' ')"
+  # 标记是定长的，最后三个字母是安装方式；后面紧挨着别的数据，碰巧是大写字母时不能一起读进来
+  marks="$(grep -o '__TAURI_BUNDLE_TYPE_VAR_[A-Z]\{3\}' <<<"$main_strs" | sort -u | tr '\n' ' ')"
   if [[ "$marks" == "$want_mark " ]]; then pass "桌面端记着安装方式 ${label}（${want_mark}），更新时找对的包"; else fail "桌面端里的安装方式标记是 ${marks:-没有}，应该是 ${want_mark}（更新会找错包）"; fi
   want_pub="$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["plugins"]["updater"]["pubkey"])' "$ROOT/apps/desktop/src-tauri/tauri.conf.json" 2>/dev/null)"
   if [[ -n "$want_pub" ]] && grep -qF -- "$want_pub" <<<"$main_strs"; then pass "桌面端里的更新公钥和 tauri.conf.json 一致"; else fail "桌面端里没有 tauri.conf.json 里的更新公钥"; fi
