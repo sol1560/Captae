@@ -1,6 +1,6 @@
-# 1.0.0 发布后实测：从正式的 0.5.0 走应用内更新到正式的 1.0.0。每个 job 一台干净机器，同时跑
+# 1.1.0 发布后实测：从正式的 1.0.0 走应用内更新到正式的 1.1.0。每个 job 一台干净机器，同时跑
 name: Update check
-on: { push: { branches: ['test/update-1.0'] } }
+on: { push: { branches: ['claude/project-thread-09o581'], paths: ['.github/workflows/e2e-tmp-update.yml', '.github/e2e-tmp/up/**'] } }
 permissions: { contents: read }
 env: { GH_TOKEN: '${{ github.token }}', PYTHONUTF8: '1', R: '${{ github.repository }}' }
 jobs:
@@ -12,10 +12,11 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { persist-credentials: false }
+      - { shell: bash, run: 'cp -R .github/e2e-tmp/up up' }
       - shell: pwsh
         run: |
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
-          gh release download v0.5.0 -R $env:R -p '*.exe' -D pkg; Get-FileHash pkg\*.exe | Format-List
+          gh release download v1.0.0 -R $env:R -p '*.exe' -D pkg; Get-FileHash pkg\*.exe | Format-List
           pip install --quiet websocket-client pillow pyautogui
           # 新版由安装程序拉起来，不一定继承环境变量：调试端口写进策略
           $k = 'HKCU:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'; New-Item $k -Force | Out-Null; Set-ItemProperty $k 'captae-desktop.exe' '--remote-debugging-port=9222 --remote-allow-origins=*'
@@ -33,9 +34,10 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { persist-credentials: false }
+      - { shell: bash, run: 'cp -R .github/e2e-tmp/up up' }
       - run: |
-          gh release download v0.5.0 -R "$R" -p '*.deb' -p '*.AppImage' -D pkg; sha256sum pkg/*
-          gh release download v1.0.0 -R "$R" -p SHA256SUMS.txt -D new; echo "APPIMAGE_SHA=$(grep 'AppImage$' new/SHA256SUMS.txt | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          gh release download v1.0.0 -R "$R" -p '*.deb' -p '*.AppImage' -D pkg; sha256sum pkg/*
+          gh release download v1.1.0 -R "$R" -p SHA256SUMS.txt -D new; echo "APPIMAGE_SHA=$(grep 'AppImage$' new/SHA256SUMS.txt | cut -d' ' -f1)" >> "$GITHUB_ENV"
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb openbox xdotool scrot xclip dbus-x11 webkit2gtk-driver libfuse2 fonts-noto-cjk tesseract-ocr policykit-1 > apt.log 2>&1 || tail -20 apt.log
           sudo apt-get install -y ./pkg/*.deb 2>&1 | grep -E 'captae|^E:' || true
@@ -55,20 +57,36 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { persist-credentials: false }
+      - { shell: bash, run: 'cp -R .github/e2e-tmp/up up' }
       - run: |
-          sw_vers; uname -m; gh release download v0.5.0 -R "$R" -p '*.dmg' -D pkg; shasum -a 256 pkg/*
+          sw_vers; uname -m; gh release download v1.0.0 -R "$R" -p '*.dmg' -D pkg; shasum -a 256 pkg/*
           swiftc -O up/ax.swift -o ax
           hdiutil attach -nobrowse -mountpoint /tmp/dmg pkg/*.dmg > /dev/null && cp -R /tmp/dmg/Captae.app /Applications/ && hdiutil detach /tmp/dmg > /dev/null
       - run: python3 up/mac.py ${{ matrix.how }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with: { name: 'mac-${{ matrix.how }}', path: out, retention-days: 3 }
+  intel:
+    name: mac-intel-fresh
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - run: |
+          cp -R .github/e2e-tmp/up up; sw_vers; uname -m; gh release download v1.1.0 -R "$R" -p '*_x64.dmg' -D pkg; shasum -a 256 pkg/*
+          swiftc -O up/ax.swift -o ax
+          hdiutil attach -nobrowse -mountpoint /tmp/dmg pkg/*.dmg > /dev/null && cp -R /tmp/dmg/Captae.app /Applications/ && hdiutil detach /tmp/dmg > /dev/null
+      - run: python3 up/freshmac.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with: { name: 'mac-intel-fresh', path: out, retention-days: 3 }
   files:
     name: files
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     steps:
       - run: |
-          mkdir d && cd d; B="https://github.com/$R/releases/download/v1.0.0"; curl -fsSL -O "$B/SHA256SUMS.txt"; cat SHA256SUMS.txt
+          mkdir d && cd d; B="https://github.com/$R/releases/download/v1.1.0"; curl -fsSL -O "$B/SHA256SUMS.txt"; cat SHA256SUMS.txt
           cut -c67- SHA256SUMS.txt | xargs -P 6 -I{} curl -fsSL --retry 3 -O "$B/{}"; sha256sum -c SHA256SUMS.txt
           curl -fsSL "https://github.com/$R/releases/latest/download/latest.json" | cmp - latest.json && echo "latest 指向的是同一份"

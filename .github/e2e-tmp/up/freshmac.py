@@ -27,7 +27,7 @@ def invite(no="Z"):
     ok(no, "切成中文后打开，弹出入群邀请", bool(up), d[-300:]); ok(no, "写着有效期和群号", "1 月 2 日前有效" in d and "875085064" in d)
     print(ax("press", "^知道了$")); time.sleep(1.5); ok(no, "点「知道了」关掉", "加入 Captae 用户交流群" not in ax("dump")[1]); ok(no, "正常退出", bye()); d = go(9); shot(f"{no}-中文-再打开"); ok(no, "再打开一次不再弹", "加入 Captae 用户交流群" not in d and "下载" in d, d[:200]); bye()
 if __name__ == "__main__":
-    ok("F1", "版本 1.0.0", plistlib.loads((APP / "Contents/Info.plist").read_bytes())["CFBundleShortVersionString"] == "1.0.0")
+    ok("F1", "版本 1.1.0", plistlib.loads((APP / "Contents/Info.plist").read_bytes())["CFBundleShortVersionString"] == "1.1.0")
     c, o = sh(f"codesign --verify --deep --strict --verbose=1 '{APP}'; spctl -a -vv '{APP}'; xcrun stapler validate '{APP}'"); ok("F1", "签名、公证都有效", c == 0 and "accepted" in o and "Notarized" in o, o[-300:])
     d = go(9)
     for _ in range(3):
