@@ -28,7 +28,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p /c/e2e/shots /c/e2e/new /c/e2e/old
-          for i in $(seq 100); do gh run download 52460241619 -R "$GITHUB_REPOSITORY" -n captae-windows -D /c/e2e/new && break; sleep 20; done
+          for i in $(seq 100); do gh run download 52460404542 -R "$GITHUB_REPOSITORY" -n captae-windows -D /c/e2e/new && break; sleep 20; done
           find /c/e2e -type f
           cp .github/e2e-tmp/win.mjs /c/e2e/ && cd /c/e2e && npm init -y >/dev/null && npm i playwright@1.57 >/dev/null 2>&1 && npx playwright install chromium | tail -2
       - name: 测
