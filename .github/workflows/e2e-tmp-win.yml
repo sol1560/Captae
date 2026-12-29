@@ -30,7 +30,7 @@ jobs:
           mkdir -p /c/e2e/shots /c/e2e/new /c/e2e/old
           for i in $(seq 100); do gh run download 52460404542 -R "$GITHUB_REPOSITORY" -n captae-windows -D /c/e2e/new && break; sleep 20; done
           find /c/e2e -type f
-          cp .github/e2e-tmp/win.mjs /c/e2e/ && cd /c/e2e && npm init -y >/dev/null && npm i playwright@1.57 >/dev/null 2>&1 && npx playwright install chromium | tail -2
+          cp .github/e2e-tmp/*.mjs /c/e2e/ && cd /c/e2e && npm init -y >/dev/null && npm i playwright@1.57 >/dev/null 2>&1 && npx playwright install chromium | tail -2
       - name: 测
         shell: bash
         run: cd /c/e2e && node win.mjs ${{ matrix.v }} > shots/log.txt 2>&1; cat shots/log.txt

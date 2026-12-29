@@ -28,25 +28,21 @@ const inst = f => { const r = spawnSync(f, ['/S'], { timeout: 180000 }); return 
 const setup = d => path.join(d, fs.readdirSync(d, { recursive: true }).find(f => /setup\.exe$/.test(f)));
 const tree = d => { try { return fs.readdirSync(d, { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => path.join(e.parentPath || e.path, e.name)); } catch { return []; } };
 const dirs = () => ['Videos', 'Music', 'Pictures', 'Downloads'].flatMap(x => tree(path.join(process.env.USERPROFILE, x)));
-const http = await import('http'); const MP4 = 400 * 1024 * 1024;
-http.createServer(async (q, a) => { const u = q.url.split('?')[0];
-  if (u === '/slow.mp4') { const m = /bytes=(\d+)-(\d*)/.exec(q.headers.range || ''); const st = m ? +m[1] : 0, en = m && m[2] ? +m[2] : MP4 - 1; a.writeHead(m ? 206 : 200, { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': en - st + 1, ...(m ? { 'Content-Range': `bytes ${st}-${en}/${MP4}` } : {}) }); if (q.method === 'HEAD') return a.end(); let left = en - st + 1; const t = setInterval(() => { const k = Math.min(left, 200000); a.write(Buffer.alloc(k, 1)); left -= k; if (left <= 0) { clearInterval(t); a.end(); } }, 200); a.on('close', () => clearInterval(t)); a.on('error', () => clearInterval(t)); return; }
-  a.on('error', () => {}); try { const r = await fetch('https://test-streams.mux.dev' + u); const b = Buffer.from(await r.arrayBuffer()); if (/\.ts$/.test(u)) await sleep(2500); a.writeHead(r.status, { 'Content-Type': r.headers.get('content-type') || 'application/octet-stream', 'Content-Length': b.length }); a.end(q.method === 'HEAD' ? undefined : b); } catch { a.writeHead(502); a.end(); }
-}).listen(8099, '127.0.0.1');
+spawn(process.execPath, ['srv.mjs'], { cwd: 'C:\\e2e', stdio: 'ignore', detached: true }).unref(); await sleep(1500);
 
 const which = process.argv[2];
 ps(`$k='HKLM:\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting\\LocalDumps';New-Item -Force $k|Out-Null;Set-ItemProperty $k DumpFolder 'C:\\e2e\\shots\\dumps';Set-ItemProperty $k DumpType 1 -Type DWord`);
 await step('装', async () => { const st = inst(setup('C:\\e2e\\' + which)); const [d, v] = loc(); exe = path.join(d, 'captae-desktop.exe'); return { st, d, v }; });
 await step('打开', async () => { await start(); await page.getByText('Skip', { exact: true }).click().catch(() => {}); await sleep(1000); });
-for (const [i, wait] of [9000, 4000, 9000, 6000, 2500, 9000, 7000, 8000, 5000, 9000].entries()) await step('取消 M3U8 第 ' + (i + 1) + ' 次', async () => {
+const work = () => tree(path.join(path.dirname(exe), 'data', 'work'));
+for (let i = 1; i <= 20; i++) await step('取消 M3U8 第 ' + i + ' 次', async () => {
   if (child.exitCode !== null) { await start(); await page.getByText('Skip', { exact: true }).click().catch(() => {}); }
-  log(ps(`Get-CimInstance Win32_Process | ? {$_.Name -match 'captae|yt-dlp|ffmpeg|aria2|deno|node'} | % { "$($_.ProcessId) <- $($_.ParentProcessId) $($_.Name)" }`));
-  await paste('http://127.0.0.1:8099/x36xhzz/x36xhzz.m3u8'); await sleep(wait);
-  log(ps(`Get-CimInstance Win32_Process | ? {$_.Name -match 'captae|yt-dlp|ffmpeg|aria2|deno|node|conhost'} | % { "$($_.ProcessId) <- $($_.ParentProcessId) $($_.Name)" }`));
+  await paste('http://127.0.0.1:8099/v' + i + '/list.m3u8'); await sleep(1500 + (i * 731) % 3000);
+  const before = work().length, was = (await text()).slice(0, 260);
   const b = await page.evaluate(() => { const b = [...document.querySelectorAll('button')].filter(b => b.innerText.trim() === 'Cancel').pop(); b?.click(); return !!b; });
   if (!b) { await page.getByRole('button', { name: 'More', exact: true }).nth(1).click(); await sleep(600); await page.locator('[role=menuitem]').filter({ hasText: /cancel/i }).first().click(); }
   await sleep(700); const c = page.getByRole('button', { name: 'Cancel download', exact: true }); if (await c.count()) await c.first().click();
-  await sleep(4000); await desk('after-' + i); return { left: tree(path.join(path.dirname(exe), 'data', 'work')).length, code: child.exitCode, text: child.exitCode === null ? (await text()).slice(0, 700) : '' };
+  await sleep(2500); if (i < 3) await desk('after-' + i); return { before, left: work().length, code: child.exitCode, was: i < 3 ? was : undefined, now: child.exitCode === null ? (await text()).slice(0, 200) : '' };
 });
 log(ps("Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=(Get-Date).AddMinutes(-20)} -EA SilentlyContinue | ? {$_.Message -match 'captae'} | select -First 5 | % Message"));
 process.exit(0);
