@@ -11,6 +11,10 @@ use std::time::{Duration, Instant};
 static LANG: Mutex<()> = Mutex::new(());
 
 pub(crate) fn lang_lock() -> std::sync::MutexGuard<'static, ()> {
+    // 核心打开的那一下还没读到设置，用的是系统语言：英文的机器上，别的测试正核对的中文说法会被换成英文。
+    // 建 Core 的测试都先走到这里，把这个进程的系统语言定成中文
+    static ZH: std::sync::Once = std::sync::Once::new();
+    ZH.call_once(|| unsafe { std::env::set_var("LC_ALL", "zh_CN.UTF-8") });
     LANG.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -272,6 +276,8 @@ fn language() {
     assert_eq!(m.info().language, "en");
     assert_eq!(m.set_language("ja".into()).unwrap(), "ja");
     assert_eq!(m.settings().language, "ja");
+    // 换回去：放开锁以后别的测试接着核对中文说法
+    m.set_language("zh-CN".into()).unwrap();
 }
 
 /// 数据容器换了位置（iOS 从备份恢复、换机以后路径里那段编号会变）：素材库里记着的路径跟着改过来，素材照样找得到文件。
