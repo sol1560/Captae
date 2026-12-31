@@ -24,6 +24,7 @@ import { shortcut } from "@/lib/os";
 import { go, useRoute, type Page } from "@/lib/route";
 import { isActive, useApp } from "@/lib/store";
 import { CaptaeLogo, Icon, MiniRing, type HugeIcon } from "@/parts";
+import { PartTitle } from "@/parts/PartTitle";
 import { useSubsNew } from "@/pages/subs/store";
 import { Checklist } from "@/dialogs/Onboarding";
 import { downloadSniffed, openDialog } from "./actions";
@@ -147,8 +148,8 @@ export function Sidebar({ onToggle }: { onToggle: () => void }) {
                   {/* 只有真在干活、又不知道进度（读取中、不知道大小）时才呼吸；暂停和排队是静止的 */}
                   <MiniRing p={j.size ? j.got / j.size : 0} busy={j.state === "run" && (j.phase === "probe" || (j.phase === "dl" && !j.size))} />
                 </span>
-                <span className="t">{j.phase === "probe" && j.state === "run" ? t("正在读取…") : j.title}</span>
-                {j.state !== "run" && <span className="trail">{j.choose ? t("等你选") : j.state === "pause" ? t("已暂停") : j.boost ? t("正在开始") : t("排队")}</span>}
+                <span className="t">{j.phase === "probe" && j.state === "run" ? t("正在读取…") : <PartTitle title={j.title} urls={[j.url]} />}</span>
+                {j.state !== "run" && <span className="trail">{j.askDir ? t("选位置") : j.choose ? t("等你选") : j.state === "pause" ? t("已暂停") : j.boost ? t("正在开始") : t("排队")}</span>}
               </button>
             ))}
           </>

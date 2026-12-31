@@ -1,8 +1,8 @@
 // 下载页的纯逻辑：任务现在显示成哪种样子、步骤时间线、剩余时间、失败时给什么说明和按钮、保存格式选项。
 // 界面组件（JobRow、Detail、Composer）只管画，判断都在这里，方便和旧界面（ui/js/page-downloads.js）逐条对照。
 import { decimal, lang, N_, t, tAny } from "@/i18n";
-import { siteLabel } from "@/lib/detect";
-import { clock, dur, home, mb } from "@/lib/format";
+import { isRoom, siteLabel } from "@/lib/detect";
+import { clock, dur, home, host, mb } from "@/lib/format";
 import { MOVIES_CAPTAE } from "@/lib/os";
 import type { Job, Section, Settings } from "@/lib/types";
 import type { Step } from "@/parts";
@@ -28,6 +28,7 @@ export type View =
   | "queue"
   | "pause"
   | "choose" // 播放列表、多视频帖子：选要下的条目
+  | "askdir" // 还没选存到哪
   | "login" // 要登录
   | "verify" // 要人机验证
   | "wait_login" // 登录窗口开着，等用户
@@ -44,7 +45,7 @@ export function viewOf(j: Job, waitingLogin: boolean): View {
       return a === "login" ? "login" : a === "verify" ? "verify" : "fail";
     }
     case "pause":
-      return j.choose ? "choose" : "pause";
+      return j.askDir ? "askdir" : j.choose ? "choose" : "pause";
     case "queue":
       return j.boost ? "starting" : "queue";
     default:
@@ -118,6 +119,8 @@ export function saveDirOf(j: Job, s: Settings | null): string {
   // 图集的 path 就是放图的那个文件夹（「图片 › Captae › 帖子标题」），不截掉一层
   if (j.path && j.gallery) return home(j.path);
   if (j.path) return home(j.path.replace(/[/\\][^/\\]*$/, ""));
+  if (j.askDir) return t("还没选保存位置");
+  if (j.outDir) return home(j.outDir);
   if (s?.saveDir) return home(s.saveDir);
   if (j.gallery) return t("图片 › Captae");
   return j.audio ? t("音乐 › Captae") : t(MOVIES_CAPTAE);
@@ -192,7 +195,7 @@ export function stepsOf(j: Job, s: Settings | null, fresh: [number, number] | nu
         sub = j.fail?.message || j.err || t("没有成功");
       } else if (j.state === "queue") sub = j.boost ? t("正在开始…") : t("排队中 · 最多同时下载{n}个", { n: s?.concurrency ?? 3 });
       // 重新打开 Captae 后恢复出来的暂停任务不记已下载多少（core queue.rs restore_queue），got 是 0：不写「已下载的 0 MB」，点继续照样接着下
-      else if (j.state === "pause") sub = j.choose ? t("选好要下载的视频后继续") : j.got > 0 ? t("已暂停 · 已下载的{size}会保留", { size: mb(j.got) }) : t("已暂停 · 已下载的部分会保留");
+      else if (j.state === "pause") sub = j.askDir ? t("选好保存位置后开始") : j.choose ? t("选好要下载的视频后继续") : j.got > 0 ? t("已暂停 · 已下载的{size}会保留", { size: mb(j.got) }) : t("已暂停 · 已下载的部分会保留");
       else if (j.phase === "probe") sub = t("正在打开网页");
       else if (j.phase === "pick") sub = t("选一个清晰度，倒计时结束自动用{quality}", { quality: variantName(j) });
       else if (j.live && (j.phase === "merge" || j.phase === "post")) sub = j.rec?.interrupted ? t("上次退出时还在录，正在整理录到的部分") : t("正在保存录到的部分");
@@ -206,7 +209,7 @@ export function stepsOf(j: Job, s: Settings | null, fresh: [number, number] | nu
 
 /* ---------------- 失败：说明和按钮 ---------------- */
 
-export type FailAction = "login" | "verify" | "retry" | "open_page" | "record_live" | "change_dir" | "settings" | null;
+export type FailAction = "login" | "verify" | "retry" | "open_page" | "record_live" | "watch_live" | "change_dir" | "settings" | null;
 
 /** 后端 errors.rs 给的 action → 界面上的主按钮；第二行小字补充后端那句话没说到的 */
 export function failInfo(j: Job): { title: string; hint?: string; action: FailAction; label?: string } {
@@ -256,6 +259,8 @@ export function failInfo(j: Job): { title: string; hint?: string; action: FailAc
         label: t("在浏览器里打开"),
       };
     case "wait_live":
+      // 抖音、哔哩哔哩的直播间：订阅它，开播了自己录
+      if (!f.startsAt && isRoom(j.url)) return { title, action: "watch_live", label: t("开播了自动录") };
       return {
         title,
         hint: f.startsAt ? t("直播在{time}开始，开始以后再下载", { time: startsAt(f.startsAt) }) : t("直播开始以后再下载"),
@@ -317,6 +322,8 @@ export const FMT: Record<FmtChoice, { label: string; req: FmtReq }> = {
   flac: { label: N_("只要声音 · FLAC"), req: { quality: null, format: "FLAC", audio_only: true } },
 };
 /** 保存格式的名字（按当前语言）；「MP4 · 1080p」这种没有要翻的，原样 */
+/** 加任务时带上「去掉赞助片段」：只有 YouTube 的链接带，没在「+」菜单里点过的（null）照设置里的 */
+export const skipReq = (site: string | null | undefined, on: boolean | null) => (on != null && site === "youtube" ? { skip_sponsors: on } : {});
 export const fmtLabel = (k: FmtChoice) => tAny(FMT[k]?.label ?? k);
 export const MAIN_FMTS: FmtChoice[] = ["best", "1080p", "720p", "mp3"];
 export const MORE_FMTS: FmtChoice[] = ["webm", "mkv", "keep", "aac", "flac"];
@@ -354,4 +361,20 @@ export function timeText(s: number): string {
 export function sectionLabel(sec: Section): string {
   const tt = (x: number) => (x < 0.5 ? "0:00" : clock(x));
   return sec.end != null ? `${tt(sec.start)}–${tt(sec.end)}` : t("{start}–结尾", { start: tt(sec.start) });
+}
+
+/* ---------------- 视频旁边的那一串 ---------------- */
+
+/** job.playlist 是什么：parts B 站分 P；set 合集（B 站合集和番剧、抖音合集）；list 播放列表（YouTube 的合辑也算） */
+export function groupOf(url: string): "parts" | "set" | "list" {
+  const h = host(url);
+  if (/(^|\.)bilibili\.com$/.test(h)) return /\/video\//.test(url) ? "parts" : "set";
+  return /(^|\.)douyin\.com$/.test(h) ? "set" : "list";
+}
+
+/** 「整个都下」那个入口的名字 */
+export function groupLabel(p: NonNullable<Job["playlist"]>): string {
+  const kind = groupOf(p.url);
+  if (kind === "parts") return p.count ? t("选别的分 P") : t("下载全部分 P");
+  return kind === "set" ? t("下载整个合集") : t("下载整个列表");
 }

@@ -1,0 +1,14 @@
+/* 设置 › 文件名：例子一行放不下时折行（长路径里没有空格）；自定义那一栏是输入框加一排能插入的 */
+.cp-set-row small.cp-name-eg {
+  overflow-wrap: anywhere;
+}
+.cp-name-own {
+  display: grid;
+  gap: 10px;
+  padding: 2px 0 14px;
+}
+.cp-name-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

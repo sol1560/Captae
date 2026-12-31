@@ -11,10 +11,11 @@ import { Switch } from "@/components/ui/switch";
 import { TextField } from "@/components/ui/text-field";
 import { Tooltip } from "@/components/ui/tooltip";
 import { joinList, lang, LANGS, N_, t, tAny } from "@/i18n";
-import { errText, invoke, platform } from "@/lib/bridge";
+import { errText, invoke, openUrl, platform } from "@/lib/bridge";
 import { normalizeUrl } from "@/lib/detect";
 import { hasCommunity, openCommunity } from "@/lib/community";
 import { bare, dayLabel, etaText, home, whenLabel } from "@/lib/format";
+import { LLM_PRESETS, llmState, presetOf } from "@/lib/llm";
 import { notify } from "@/lib/notify";
 import { blockedText, checkUpdate, downloadUpdate, openRelease, requestRestart } from "@/lib/appUpdate";
 import { effectiveLang, getSystemLang, loadDeps, onEvent, setSettings, useApp } from "@/lib/store";
@@ -27,6 +28,8 @@ import { restartOnboarding } from "@/dialogs/Onboarding";
 import { Phones } from "@/dialogs/SettingsPhones";
 import { PHONES_ENABLED } from "@/lib/phones";
 import { EngineCard, SearchSettings } from "@/dialogs/SettingsEngine";
+import { FileNameSettings } from "@/dialogs/SettingsFileName";
+import { SponsorSettings } from "@/dialogs/SettingsSponsor";
 import { MusicSettings } from "@/dialogs/SettingsMusic";
 import { isMac } from "@/lib/os";
 import { NoteList } from "@/shell/AppUpdate";
@@ -73,6 +76,7 @@ function Body({ s, open }: { s: Settings; open: boolean }) {
       <div className="cp-group">
         <Language s={s} />
         <Appearance s={s} />
+        <OnClose s={s} />
       </div>
 
       <h3 className="cp-set-h">{t("下载§设置里的一组")}</h3>
@@ -111,6 +115,16 @@ function Body({ s, open }: { s: Settings; open: boolean }) {
           />
         </Row>
         <SaveDir s={s} />
+        <FileNameSettings s={s} />
+        <div className="cp-set-sw">
+          <Switch
+            placement="end"
+            label={t("每次下载都问我存到哪")}
+            description={t("在 Captae 里或者浏览器里点下载时，先弹出窗口选文件夹；订阅和 AI 助手加的不问，存到上面的位置")}
+            checked={!!s.askDir}
+            onChange={(e) => setSettings({ askDir: e.target.checked })}
+          />
+        </div>
         <div className="cp-set-sw">
           <Switch
             placement="end"
@@ -120,6 +134,7 @@ function Body({ s, open }: { s: Settings; open: boolean }) {
             onChange={(e) => setSettings({ hwEncode: e.target.checked })}
           />
         </div>
+        <SponsorSettings s={s} />
       </div>
 
       <LoginSites s={s} open={open} />
@@ -258,6 +273,26 @@ function Appearance({ s }: { s: Settings }) {
           { value: "system", label: t("跟随系统§外观") },
           { value: "light", label: t("浅色") },
           { value: "dark", label: t("深色") },
+        ]}
+      />
+    </Row>
+  );
+}
+
+/** 点主窗口的关闭以后做什么（src-tauri/src/tray.rs）。没选过时存空，点关闭会问一句（shell/CloseAsk.tsx） */
+function OnClose({ s }: { s: Settings }) {
+  return (
+    <Row title={t("关闭窗口时")} sub={platform === "mac" ? t("留在后台时下载不停，图标还在程序坞里") : t("留在后台时下载不停，窗口收进系统托盘")}>
+      <Select
+        size="sm"
+        aria-label={t("关闭窗口时")}
+        className="cp-set-select"
+        value={s.onClose === "background" || s.onClose === "quit" ? s.onClose : "ask"}
+        onChange={(v) => setSettings({ onClose: v === "ask" ? "" : v })}
+        options={[
+          { value: "ask", label: t("先问我") },
+          { value: "background", label: t("留在后台") },
+          { value: "quit", label: t("退出 Captae") },
         ]}
       />
     </Row>
@@ -689,6 +724,8 @@ function Whisper() {
       <div>
         <b>{t("语音转文字")}</b>
         <small>{sub}</small>
+        {/* 群里有人下了识别模型，以为就能翻译了（2026-12-30） */}
+        <small>{t("只把声音转成原文，不翻译；翻译用的是设置里的 AI 模型")}</small>
         {state === "installing" && (
           <div className="cp-tprog">
             <ProgressBar p={(task?.pct ?? 0) / 100} indeterminate={!task || task.pct <= 0} tick={900} label={t("安装语音识别")} />
@@ -718,17 +755,6 @@ function Whisper() {
 
 /* ---------------- AI 模型（字幕翻译、素材库整理共用；core llm.rs） ---------------- */
 
-/** 常见的模型服务：选了填好地址（和确定的模型名）。都是 OpenAI 兼容接口。model 为空的要用户自己填，placeholder 给个样子 */
-const LLM_PRESETS: { id: string; name: string; url: string; model: string; placeholder: string; local?: boolean }[] = [
-  { id: "deepseek", name: "DeepSeek", url: "https://api.deepseek.com", model: "deepseek-flash", placeholder: "deepseek-flash" },
-  // gpt-5-mini 2026-12-11 停用（issue #24），换成 OpenAI 弃用页写的替代；已经填着旧名字的，核心库读设置时换（config.rs retire_models）
-  { id: "openai", name: "OpenAI", url: "https://api.openai.com/v1", model: "gpt-6.1-terra", placeholder: "gpt-6.1-terra" },
-  { id: "openrouter", name: "OpenRouter", url: "https://openrouter.ai/api/v1", model: "deepseek/deepseek-v4.1-flash", placeholder: "deepseek/deepseek-v4.1-flash" },
-  { id: "gemini", name: "Gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai", model: "", placeholder: "gemini-…-flash" },
-  { id: "ollama", name: "Ollama", url: "http://localhost:11434/v1", model: "", placeholder: "qwen2.5:7b", local: true },
-  { id: "lmstudio", name: "LM Studio", url: "http://localhost:1234/v1", model: "", placeholder: "google/gemma-4-e4b", local: true },
-];
-const presetOf = (url: string) => LLM_PRESETS.find((p) => url.trim().replace(/\/+$/, "") === p.url) ?? null;
 /** 不加密的 http、又不是这台电脑：密钥和发过去的内容在网络上是明文。照样能用（局域网里的 Ollama 常这样），给一句提示 */
 const plainRemote = (url: string) => {
   try {
@@ -747,6 +773,8 @@ function AiModel({ s, open }: { s: Settings; open: boolean }) {
   const [test, setTest] = useState<LlmTest>({ st: "idle" });
   const preset = presetOf(s.llmBaseUrl);
   const set = !!(s.llmBaseUrl && s.llmModel);
+  // 要密钥的那几家选好了、密钥还空着：用不了，说出来（原来这一行和填好了的一样，翻译时才报 401）
+  const noKey = llmState(s) === "key";
   const plain = plainRemote(s.llmBaseUrl);
   // 从「用 AI 整理」跳过来：滚到这一组、把填写的地方打开
   useEffect(() => {
@@ -754,12 +782,19 @@ function AiModel({ s, open }: { s: Settings; open: boolean }) {
     setFields(true);
     requestAnimationFrame(() => document.getElementById("set-ai")?.scrollIntoView({ block: "start" }));
   }, [open]);
+  // 填写的地方展开以后（Collapse 270ms）整块滚到看得见：这一组在设置靠下的位置，原来密钥那一栏留在弹窗下沿外面，选好服务就像填完了
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open || !fields) return;
+    const id = window.setTimeout(() => box.current?.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }), 300);
+    return () => clearTimeout(id);
+  }, [open, fields]);
   // 换了地址、模型、密钥：上次测的结果不算了
   useEffect(() => setTest({ st: "idle" }), [s.llmBaseUrl, s.llmModel, s.llmKeyHint]);
 
   const vision = s.llmVision === "yes" ? t("能看图") : s.llmVision === "no" ? t("不能看图") : "";
   const sub = set
-    ? [preset?.name ?? bare(s.llmBaseUrl).slice(0, 40), s.llmModel, vision].filter(Boolean).join(" · ")
+    ? [preset?.name ?? bare(s.llmBaseUrl).slice(0, 40), s.llmModel, noKey ? t("还没填密钥") : vision].filter(Boolean).join(" · ")
     : t("用你自己的模型服务和密钥：字幕翻译、素材库整理会用到");
 
   const runTest = () => {
@@ -792,12 +827,19 @@ function AiModel({ s, open }: { s: Settings; open: boolean }) {
         </div>
       </Row>
       <Collapse open={fields}>
-        <div className="cp-set-fields">
+        <div className="cp-set-fields" ref={box}>
           <LazyField k="llmBaseUrl" value={s.llmBaseUrl} label={t("接口地址")} placeholder="https://api.deepseek.com" />
           <LazyField k="llmModel" value={s.llmModel} label={t("模型")} placeholder={preset?.placeholder ?? "deepseek-flash"} />
           <KeyField hint={s.llmKeyHint ?? ""} local={!!preset?.local} />
+          {preset?.keyUrl && !s.llmKeyHint && (
+            <p className="cp-set-keyhelp">
+              <button className="cp-link" onClick={() => openUrl(preset.keyUrl!).catch((e) => notify(t("没有打开网页"), errText(e)))}>
+                {t("去 {name} 的网站申请密钥", { name: preset.name })}
+              </button>
+            </p>
+          )}
           <div className="cp-set-test">
-            <Button variant="secondary" size="sm" className="cp-pill" disabled={!set || test.st === "run"} onClick={runTest}>
+            <Button variant="secondary" size="sm" className="cp-pill" disabled={!set || noKey || test.st === "run"} onClick={runTest}>
               {test.st === "run" ? t("正在测试") : t("测试连接")}
             </Button>
             <span className="cp-set-test-r" data-tone={test.st === "err" ? "err" : test.st === "idle" && plain ? "warn" : undefined} aria-live="polite">

@@ -169,6 +169,13 @@
   "选别的分 P": "Choose other parts",
   "下载全部分 P": "Download all parts",
   "下载整个列表": "Download the whole playlist",
+  "下载整个合集": "Download the whole collection",
+  "这个视频在合集「{title}」里（共{n}个），只下了这一个。": {
+    "one": "This video is in the collection “{title}” ({n} video). Only this one was downloaded.",
+    "other": "This video is in the collection “{title}” ({n} videos). Only this one was downloaded."
+  },
+  "这个视频在合集「{title}」里，只下了这一个。": "This video is in the collection “{title}”. Only this one was downloaded.",
+  "这个视频在一个合集里，只下了这一个。": "This video is in a collection. Only this one was downloaded.",
   "就用{quality}": "Use {quality}",
   "已经开始下载，清晰度不能再改了": "The download has started, so the quality can't be changed",
   "计算中": "Calculating",
@@ -328,5 +335,22 @@
   "把代理换成 http 的再试；只下一段的话，也可以整个下完再剪": "Switch to an HTTP proxy and try again. For a section, you can also download the whole video and trim it afterward",
   "正在传到对象存储 · {pct}%": "Uploading to object storage · {pct}%",
   "传到对象存储的进度": "Upload to object storage progress",
-  "下载好了，正在传到对象存储": "Downloaded, uploading to object storage"
+  "下载好了，正在传到对象存储": "Downloaded, uploading to object storage",
+  "还没选保存位置": "No save location chosen yet",
+  "选好文件夹就开始下载": "The download starts once you choose a folder",
+  "选好保存位置后开始": "Starts once you choose a save location",
+  "开播了自动录": "Record when it goes live",
+  "开播了会自动录，录好放进素材库": "It'll be recorded when it goes live and added to your Library",
+  "去掉赞助片段": "Remove sponsor segments",
+  "去掉了{time}赞助": "{time} of sponsors removed",
+  "选清晰度和格式…": "Choose quality and format…",
+  "选清晰度和格式": "Choose quality and format",
+  "列出每一档的大小和码率": "Lists the size and bitrate of each option",
+  "先粘贴一个视频链接": "Paste a video link first",
+  "正在读取这个视频有哪几档…": "Checking what’s available for this video…",
+  "这个链接里有{n}个视频。先点下载，选好要下哪几个；清晰度用「保存成」里选的": {
+    "one": "This link has {n} video. Click download first and pick what to download. The quality comes from “Save as”",
+    "other": "This link has {n} videos. Click download first and pick which ones to download. The quality comes from “Save as”"
+  },
+  "这个链接没有别的清晰度可选，直接下载就行": "This link has no other qualities to choose from. Just download it"
 }

@@ -15,6 +15,7 @@ import { ShimmerText } from "@/components/ui/shimmer-loader";
 import { TextField } from "@/components/ui/text-field";
 import { t } from "@/i18n";
 import { errText, fileSrc, invoke } from "@/lib/bridge";
+import { llmState } from "@/lib/llm";
 import { notify } from "@/lib/notify";
 import { loadCategories, useApp } from "@/lib/store";
 import type { Category } from "@/lib/types";
@@ -78,7 +79,7 @@ function Organize({ open, onClose }: { open: boolean; onClose: () => void }) {
     invoke<Estimate>("categorize_estimate")
       .then(setEst)
       .catch(() => setEst(null));
-  }, [open, settings?.llmBaseUrl, settings?.llmModel, settings?.aiSendCovers]);
+  }, [open, settings?.llmBaseUrl, settings?.llmModel, settings?.llmKeyHint, settings?.aiSendCovers]);
 
   const task = useMemo(() => {
     if (step !== "run") return null;
@@ -229,6 +230,8 @@ function Organize({ open, onClose }: { open: boolean; onClose: () => void }) {
 }
 
 function Intro({ est }: { est: Estimate | null }) {
+  // 选了服务、只差密钥：直接说差密钥
+  const noKey = useApp((s) => llmState(s.settings) === "key");
   if (!est) return <div className="org-body org-wait" />;
   return (
     <div className="org-body">
@@ -237,7 +240,7 @@ function Intro({ est }: { est: Estimate | null }) {
         <div className="cp-note" data-tone="warn">
           <Icon icon={SparklesIcon} size={16} />
           <div className="grow">
-            {t("还没有设置 AI 模型")}
+            {noKey ? t("还没填 AI 模型的密钥") : t("还没有设置 AI 模型")}
             <small>{t("用你自己的模型服务和密钥（DeepSeek、OpenAI、本地的 Ollama……），在设置 › AI 模型里填上")}</small>
           </div>
         </div>

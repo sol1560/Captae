@@ -19,6 +19,8 @@ pub struct Probe {
     pub height: Option<u32>,
     pub vcodec: Option<String>,
     pub acodec: Option<String>,
+    /// 声音编码的规格，ffprobe 的写法（「LC」「HE-AAC」「HE-AACv2」），见 [`needs_plain_aac`]
+    pub aprofile: Option<String>,
     pub size: u64,
     pub has_audio: bool,
     /// 帧率，如 25、29.97
@@ -74,6 +76,7 @@ pub fn parse_probe(v: &Value, p: &Path) -> Probe {
         height: video.and_then(|s| s.get("height")).and_then(Value::as_u64).map(|x| x as u32),
         vcodec: video.and_then(|s| s.get("codec_name")).and_then(Value::as_str).map(str::to_string),
         acodec: audio.and_then(|s| s.get("codec_name")).and_then(Value::as_str).map(str::to_string),
+        aprofile: audio.and_then(|s| s.get("profile")).and_then(Value::as_str).map(str::to_string),
         size: fmt.and_then(|f| f.get("size")).and_then(Value::as_str).and_then(|s| s.parse().ok()).unwrap_or(0),
         has_audio: audio.is_some(),
         fps: video.and_then(|s| s.get("avg_frame_rate").and_then(Value::as_str).and_then(parse_rate).or_else(|| s.get("r_frame_rate").and_then(Value::as_str).and_then(parse_rate))),
@@ -606,6 +609,10 @@ pub async fn convert_with(tools: &Toolbox, src: &Path, format: &str, out_dir: Op
     if can_remux(&info, format) && extra.is_empty() && o.is_default() {
         args = vec!["-c".into(), "copy".into()];
         if ext == "mp4" || ext == "mov" {
+            // 声音是 HE-AAC v2 的：画面照搬，声音转成普通 AAC（以前下好的抖音 1080p 没声音，转一次 MP4 就好）
+            if needs_plain_aac(&info) {
+                args.extend(PLAIN_AAC.map(String::from));
+            }
             args.extend(["-movflags".into(), "+faststart".into()]);
         }
     }
@@ -616,6 +623,10 @@ pub async fn convert_with(tools: &Toolbox, src: &Path, format: &str, out_dir: Op
         }
     }
     even_size(&mut args, &info);
+    // 只有声音、带着封面的（M4A、MP3）转成视频格式：不挡的话 ffmpeg 拿封面当画面编，编不出来
+    if video_out && info.kind == "audio" {
+        args.push("-vn".into());
+    }
     let out = convert_out_path(src, format, out_dir)?;
     let pre = vec!["-i".to_string(), src.display().to_string()];
     Job { tools, duration: info.duration, extra }.run(&pre, &args, &out, on).await?;
@@ -625,6 +636,48 @@ pub async fn convert_with(tools: &Toolbox, src: &Path, format: &str, out_dir: Op
 /// MP4 原样装得下、主流播放器认的画面编码（照搬不重编）
 fn mp4_copyable_video(v: &str) -> bool {
     matches!(v, "h264" | "hevc" | "av1" | "vp9" | "mpeg4")
+}
+
+/// 声音是 HE-AAC v2（抖音 1080p 多半是，720p 的是普通 AAC）：文件里有声音，但有的播放器、剪辑软件可能放不出来，
+/// 要转成普通的 AAC（LC）
+pub fn needs_plain_aac(info: &Probe) -> bool {
+    info.acodec.as_deref() == Some("aac") && info.aprofile.as_deref() == Some("HE-AACv2")
+}
+
+/// 只把声音转成普通 AAC，画面照搬。单声道的核心加参数立体声解出来是双声道，192k 够用
+const PLAIN_AAC: [&str; 4] = ["-c:a", "aac", "-b:a", "192k"];
+
+/// 声音是 HE-AAC v2 的 MP4 / M4A / MOV / MKV：原地换成普通 AAC 的（画面、封面、内嵌的字幕照搬）。不用换的回 false。
+/// 先写到旁边的临时文件，写成了才换上；没成时原来的文件还在
+pub async fn plain_aac(tools: &Toolbox, path: &Path, on: impl FnMut(f64)) -> Result<bool> {
+    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    if !matches!(ext.as_str(), "mp4" | "m4a" | "mov" | "mkv") {
+        return Ok(false);
+    }
+    let info = probe(tools, path).await?;
+    if !needs_plain_aac(&info) {
+        return Ok(false);
+    }
+    let tmp = crate::util::unique_path(path.with_extension(format!("aac.{ext}")));
+    let pre = vec!["-i".to_string(), path.display().to_string()];
+    let mut args: Vec<String> = ["-map", "0:v?", "-map", "0:a", "-map", "0:s?", "-c", "copy"].iter().chain(PLAIN_AAC.iter()).map(|s| s.to_string()).collect();
+    if ext == "mkv" {
+        // 字幕用的字体
+        args.extend(["-map".into(), "0:t?".into()]);
+    } else {
+        if info.vcodec.as_deref() == Some("hevc") {
+            args.extend(["-tag:v:0".into(), "hvc1".into()]);
+        }
+        args.extend(["-movflags".into(), "+faststart".into()]);
+    }
+    let r = match (Job { tools, duration: info.duration, extra: vec![] }).run(&pre, &args, &tmp, on).await {
+        Ok(()) => tokio::fs::rename(&tmp, path).await.map_err(Into::into),
+        Err(e) => Err(e),
+    };
+    if r.is_err() {
+        let _ = tokio::fs::remove_file(&tmp).await;
+    }
+    r.map(|()| true)
 }
 
 /// 下载完以后「装进 MP4」的参数（不含输入、输出）：画面 MP4 装得下就照搬，声音不是 AAC / MP3 / ALAC 的只把声音转成 AAC。
@@ -640,6 +693,7 @@ fn into_mp4_args(info: &Probe) -> Option<Vec<String>> {
         a.extend(["-tag:v".into(), "hvc1".into()]);
     }
     match info.acodec.as_deref() {
+        Some("aac") if needs_plain_aac(info) => a.extend(PLAIN_AAC.map(String::from)),
         None | Some("aac" | "mp3" | "alac") => a.extend(["-c:a".into(), "copy".into()]),
         // Opus、Vorbis、FLAC 这些：MP4 里虽然也能放，QuickTime、不少电视和手机认不了。只转声音，几秒钟的事
         Some(_) => a.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "192k".into()]),
@@ -745,6 +799,9 @@ pub async fn trim(tools: &Toolbox, src: &Path, o: &TrimOpts, out_dir: Option<&Pa
         even_size(&mut mid, &info);
     } else if has_video {
         mid.extend(["-c:v", "copy"].map(String::from));
+    } else {
+        // 只有声音的文件带着封面（下载完写进去的）：剪的时候照搬封面，ffmpeg 会报错、甚至卡住不退
+        mid.push("-vn".into());
     }
     if o.mute && replace.is_none() {
         mid.push("-an".into());
@@ -756,6 +813,10 @@ pub async fn trim(tools: &Toolbox, src: &Path, o: &TrimOpts, out_dir: Option<&Pa
     }
     if !reencode_v {
         mid.extend(["-avoid_negative_ts", "make_zero"].map(String::from));
+    }
+    // 「-to」写在输入前面只管画面和声音，章节不跟着剪短：最后一章会超出片尾，MP4 里章节那一路比画面长，ffmpeg 4.4 还把它当成总时长
+    if replace.is_none() && o.end > ss {
+        mid.extend(["-t".into(), format!("{:.3}", o.end - ss)]);
     }
     if matches!(ext.as_str(), "mp4" | "mov" | "m4v" | "m4a") {
         mid.extend(["-movflags", "+faststart"].map(String::from));
@@ -811,7 +872,8 @@ pub async fn concat(tools: &Toolbox, inputs: &[PathBuf], out_dir: Option<&Path>,
         let list = std::env::temp_dir().join(format!("captae-concat-{}.txt", crate::util::stamp()));
         let body: String = inputs.iter().map(|f| format!("file '{}'\n", f.display().to_string().replace('\'', "'\\''"))).collect();
         tokio::fs::write(&list, body).await?;
-        let mut mid: Vec<String> = ["-map", "0", "-c", "copy"].map(String::from).to_vec();
+        // 只接画面、声音、字幕：文件里的封面接起来会变成一路普通的画面
+        let mut mid: Vec<String> = ["-map", "0:v:0", "-map", "0:a?", "-map", "0:s?", "-c", "copy"].map(String::from).to_vec();
         if matches!(ext.as_str(), "mp4" | "mov" | "m4v") {
             mid.extend(["-movflags", "+faststart"].map(String::from));
         }
@@ -1356,6 +1418,76 @@ mod tests {
         assert!(into_mp4_args(&p(Some("theora"), Some("vorbis"))).is_none());
         assert!(into_mp4_args(&p(Some("vp8"), Some("vorbis"))).is_none());
         assert!(into_mp4_args(&p(None, Some("opus"))).is_none());
+    }
+
+    /// HE-AAC v2 的声音（抖音 1080p）：装进 MP4 时不照搬；普通 AAC、HE-AAC 照旧照搬
+    #[test]
+    fn he_aac_v2_is_not_copied() {
+        let p = |prof: &str| Probe { vcodec: Some("h264".into()), acodec: Some("aac".into()), aprofile: Some(prof.into()), ..Default::default() };
+        let a = into_mp4_args(&p("HE-AACv2")).unwrap();
+        assert!(a.windows(2).any(|w| w == ["-c:v", "copy"]) && a.windows(2).any(|w| w == ["-c:a", "aac"]) && !a.windows(2).any(|w| w == ["-c:a", "copy"]), "{a:?}");
+        for prof in ["LC", "HE-AAC"] {
+            assert!(into_mp4_args(&p(prof)).unwrap().windows(2).any(|w| w == ["-c:a", "copy"]), "{prof}");
+        }
+    }
+
+    /// 真文件：HE-AAC v2 的 MP4 原地换成普通 AAC，画面不动、临时文件不留；普通 AAC 的不碰；「转为 MP4」也一样只换声音。
+    /// ffmpeg 自带的编码器写不出 HE-AAC v2，声音用仓库里的一秒正弦波（testdata/he-aac-v2.m4a，fdk-aac 编的）
+    #[tokio::test]
+    async fn plain_aac_real_file() {
+        if crate::tools::which("ffmpeg").is_none() {
+            return eprintln!("skip: 没有 ffmpeg");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let tools = Toolbox::default();
+        let src = dir.path().join("v.mp4");
+        let srt = dir.path().join("s.srt");
+        std::fs::write(&srt, "1\n00:00:00,000 --> 00:00:00,900\nhi\n").unwrap();
+        let make = |audio: &[&str], out: &Path| {
+            let ok = std::process::Command::new("ffmpeg")
+                .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=d=1:size=320x180:rate=25", "-i"])
+                .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/he-aac-v2.m4a"))
+                .arg("-i")
+                .arg(&srt)
+                .args(["-map", "0", "-map", "1", "-map", "2", "-c:v", "mpeg4", "-c:s", "mov_text", "-c:a"])
+                .args(audio)
+                .arg(out)
+                .status()
+                .unwrap();
+            assert!(ok.success());
+        };
+        // 普通 AAC：不碰
+        make(&["aac"], &src);
+        assert!(!plain_aac(&tools, &src, |_| {}).await.unwrap());
+        make(&["copy"], &src);
+        let before = probe(&tools, &src).await.unwrap();
+        assert!(needs_plain_aac(&before), "{before:?}");
+        let again = dir.path().join("w.mp4");
+        std::fs::copy(&src, &again).unwrap();
+
+        // 旁边正好有叫这个临时名字的文件：不碰它
+        let other = dir.path().join("v.aac.mp4");
+        std::fs::write(&other, "x").unwrap();
+        assert!(plain_aac(&tools, &src, |_| {}).await.unwrap());
+        assert_eq!(std::fs::read(&other).unwrap(), b"x");
+        let after = probe(&tools, &src).await.unwrap();
+        assert_eq!((after.vcodec.as_deref(), after.acodec.as_deref(), after.aprofile.as_deref()), (Some("mpeg4"), Some("aac"), Some("LC")), "{after:?}");
+        // 内嵌的字幕还在
+        let left = std::process::Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(&src).args(["-map", "0:s:0", "-f", "srt", "-"]).output().unwrap();
+        assert!(String::from_utf8_lossy(&left.stdout).contains("hi"), "{left:?}");
+        assert!((after.duration.unwrap() - before.duration.unwrap()).abs() < 0.2, "{after:?}");
+        // 存成 MKV 的也换（下载时选了 MKV）
+        let mkv = dir.path().join("k.mkv");
+        assert!(std::process::Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(&again).args(["-map", "0:v", "-map", "0:a", "-c", "copy"]).arg(&mkv).status().unwrap().success());
+        assert!(needs_plain_aac(&probe(&tools, &mkv).await.unwrap()));
+        assert!(plain_aac(&tools, &mkv, |_| {}).await.unwrap());
+        assert_eq!(probe(&tools, &mkv).await.unwrap().aprofile.as_deref(), Some("LC"));
+        let mut names: Vec<String> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        assert_eq!(names, ["k.mkv", "s.srt", "v.aac.mp4", "v.mp4", "w.mp4"]);
+
+        let out = into_mp4(&tools, &again, |_| {}).await.unwrap();
+        assert_eq!(probe(&tools, &out).await.unwrap().aprofile.as_deref(), Some("LC"));
     }
 
     /// issue #18：真的 VP9 + Opus 的 WebM 装进 MP4：画面照搬（还是 VP9、没有重新编码），声音成了 AAC

@@ -330,7 +330,9 @@ for PKG in "${PKGS[@]}"; do
       done < <(tr ',' '\n' <<<"$dep" | sed -E 's/\(.*\)//; s/[[:space:]]//g')
       if [[ -z "$extra" ]]; then pass "没有 0.5.0 里没有的依赖（应用内更新不会补装）"; else fail "多了 0.5.0 里没有的依赖：${extra}（应用内更新会装不上，改放「推荐」）"; fi
       rec="$(field Recommends)"
-      if grep -q -F -w gstreamer1.0-plugins-bad <<<"$rec"; then pass "推荐：$rec"; else fail "推荐里没有 gstreamer1.0-plugins-bad（现在是：${rec:-空}）"; fi
+      miss=""
+      for p in gstreamer1.0-plugins-bad libayatana-appindicator3-1; do grep -q -F -w "$p" <<<"$rec" || miss="$miss $p"; done
+      if [[ -z "$miss" ]]; then pass "推荐：$rec"; else fail "推荐里缺：${miss}（现在是：${rec:-空}）"; fi
       check_tree "$R" deb
       ;;
     *.AppImage)

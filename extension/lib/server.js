@@ -197,7 +197,7 @@ export function createServer({ browser, version, changed, vault = defaultVault }
       mark('revoked');
       throw revokedErr(c);
     }
-    if (!r.ok) throw srvError('SRV_FAILED', (typeof data === 'string' && data) || (data && data.message) || `HTTP ${r.status}`);
+    if (!r.ok) throw Object.assign(srvError('SRV_FAILED', (typeof data === 'string' && data) || (data && data.message) || `HTTP ${r.status}`), { status: r.status });
     return data;
   }
 
@@ -419,8 +419,14 @@ export function createServer({ browser, version, changed, vault = defaultVault }
     const c = await need();
     await up(c);
     const body = {};
-    for (const k of ['url', 'quality', 'format', 'audio_only', 'page_url', 'page_title', 'headers', 'user_agent', 'record_live', 'playlist_item']) if (req[k] != null) body[k] = req[k];
-    return lift(await call(c, '/ext/v1/add', body, { timeout: 30000 }));
+    for (const k of ['url', 'quality', 'format', 'stream', 'audio_only', 'page_url', 'page_title', 'headers', 'user_agent', 'record_live', 'playlist_item']) if (req[k] != null) body[k] = req[k];
+    const send = () => call(c, '/ext/v1/add', body, { timeout: 30000 });
+    // 1.1.0 及以前的服务器不认 stream，带着它整个拒掉（400，什么都没加）：去掉再交一次，由它按清晰度和格式挑
+    return lift(await send().catch(e => {
+      if (!body.stream || e.status !== 400) throw e;
+      delete body.stream;
+      return send();
+    }));
   }
   /** 这几个任务现在的状态（ids 是加过 SRV_BASE 的） */
   async function jobs(ids) {

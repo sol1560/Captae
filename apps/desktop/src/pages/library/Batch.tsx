@@ -1,7 +1,7 @@
-// 多选：网格底部浮着的工具条（磨砂玻璃）——已选几项、转成 MP4、拼接、加标签、移到废纸篓（issue #21）、完成；以及拼接的确认弹窗。
+// 多选：网格底部浮着的工具条（磨砂玻璃）——已选几项、全选、转成 MP4、拼接、加标签、移到废纸篓（issue #21）、完成；以及拼接的确认弹窗。
 // 工具条进出照课程 03/06 的工具栏：从下面 20px 浮上来 + 淡入，弹簧 0.3s、不回弹；退场原路回去。
 // 工具条本身是磨砂玻璃，不给它加 blur 滤镜（filter 会让 backdrop-filter 失效，也不给 backdrop-filter 做动画，BRIEF-v2）。
-import { ArrowDown01Icon, ArrowUp01Icon, Copy01Icon, Delete02Icon, Exchange01Icon, FolderLibraryIcon, GitMergeIcon, Tag01Icon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, ArrowUp01Icon, CheckmarkSquare02Icon, Copy01Icon, Delete02Icon, Exchange01Icon, FolderLibraryIcon, GitMergeIcon, Tag01Icon } from "@hugeicons/core-free-icons";
 import { motion, useReducedMotion } from "motion/react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -20,8 +20,12 @@ import { concat, convertMany, copyFiles, moveToTrash, tagMany } from "./act";
 import { setCategoryMany } from "./categories";
 import { concatable, concatInfo, isWeb, needMp4, type Asset } from "./model";
 
-/** onTrash：选中的一起移到废纸篓（Library.tsx 先弹确认） */
-export function BatchBar({ picked, tags, onClear, onDone, onTrash }: { picked: Asset[]; tags: [string, number][]; onClear: () => void; onDone: () => void; onTrash: () => void }) {
+/** 用鼠标的才说「拖动框选」：触屏上拖是滚动 */
+const MOUSE = matchMedia("(hover: hover) and (pointer: fine)").matches;
+
+/** onTrash：选中的一起移到废纸篓（Library.tsx 先弹确认）；选中的文件全都不在了时是从素材库移除。
+ *  allPicked：符合筛选条件的已经全选上了；onAll：全选 / 取消全选 */
+export function BatchBar({ picked, tags, allPicked, onAll, onClear, onDone, onTrash }: { picked: Asset[]; tags: [string, number][]; allPicked: boolean; onAll: () => void; onClear: () => void; onDone: () => void; onTrash: () => void }) {
   const reduce = useReducedMotion();
   const cats = useApp((s) => s.categories);
   const [catOpen, setCatOpen] = useState(false);
@@ -29,6 +33,7 @@ export function BatchBar({ picked, tags, onClear, onDone, onTrash }: { picked: A
   const vids = concatable(picked);
   const toMp4 = needMp4(picked);
   const n = picked.length;
+  const allGone = n > 0 && picked.every((a) => !a.exists);
   // 用字符串写 transform（硬件加速，课程 04/02）；减少动效时只淡入淡出
   const off = reduce ? { opacity: 0 } : { opacity: 0, transform: "translateY(20px)" };
   const bar = useRef<HTMLDivElement>(null);
@@ -42,6 +47,9 @@ export function BatchBar({ picked, tags, onClear, onDone, onTrash }: { picked: A
     if (!el || !host) return;
     const fits = () => el.scrollWidth <= el.clientWidth + 1;
     const measure = () => {
+      // 按钮换字（全选 ↔ 取消全选、移到回收站 ↔ 从素材库移除）时 affectUI 的宽度是从旧的慢慢变过去的，这时量到的是旧宽度，
+      // 变完就伸到工具条外面去了：直接到新宽度，按最后的样子量
+      for (const b of el.querySelectorAll(".ui-button")) for (const an of b.getAnimations()) if (an.effect instanceof KeyframeEffect && an.effect.getKeyframes().some((k) => "width" in k)) an.finish();
       el.removeAttribute("data-noicon");
       el.removeAttribute("data-wrap");
       if (fits()) return;
@@ -59,7 +67,7 @@ export function BatchBar({ picked, tags, onClear, onDone, onTrash }: { picked: A
       live = false;
       ro.disconnect();
     };
-  }, [n, hasCats]);
+  }, [n, hasCats, allPicked, allGone]);
 
   const startConvert = () => {
     const videos = picked.filter((a) => a.type === "video" && a.exists);
@@ -87,8 +95,11 @@ export function BatchBar({ picked, tags, onClear, onDone, onTrash }: { picked: A
         transition={{ type: "spring", duration: 0.3, bounce: 0 }}
       >
         <span className="n" aria-live="polite">
-          {n ? tx("已选 <b>{n}</b> 项", { n, b: (s) => <b className="num">{s}</b> }) : t("点素材来选")}
+          {n ? tx("已选 <b>{n}</b> 项", { n, b: (s) => <b className="num">{s}</b> }) : MOUSE ? t("点素材来选，也可以按住拖动框选") : t("点素材来选")}
         </span>
+        <Button size="sm" variant="ghost" icon={<Icon icon={CheckmarkSquare02Icon} size={14} />} onClick={onAll}>
+          {allPicked ? t("取消全选") : t("全选")}
+        </Button>
         <Tooltip content={toMp4.length ? t("{n}个视频会一个接一个转", { n: toMp4.length }) : t("选中的视频都已经是 MP4")}>
           <Button size="sm" variant="ghost" icon={<Icon icon={Exchange01Icon} size={14} />} disabled={!toMp4.length} onClick={startConvert}>
             {t("转成 MP4")}
@@ -127,7 +138,7 @@ export function BatchBar({ picked, tags, onClear, onDone, onTrash }: { picked: A
         )}
         {/* 和右键菜单里的「移到废纸篓」同一句（网页版是「删除」）、同一个图标；放在最后、分隔线前面，离常用的几样远一点 */}
         <Button size="sm" variant="ghost" icon={<Icon icon={Delete02Icon} size={14} />} disabled={!n} onClick={onTrash}>
-          {moveToTrash()}
+          {allGone ? t("从素材库移除") : moveToTrash()}
         </Button>
         <span className="sep" aria-hidden />
         <Button size="sm" variant="secondary" className="cp-pill" onClick={onClear}>

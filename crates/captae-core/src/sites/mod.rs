@@ -8,8 +8,9 @@
 //! | [`channels`] | 微信视频号的分享链接 | 借 Captae 里登录的腾讯元宝解析 |
 //! | [`xiaohongshu`] | 小红书图文笔记 | 带登录状态读笔记网页；视频笔记交回 yt-dlp |
 //! | [`douyin`] | 抖音的视频、图集、分享短链 | 取详情（隐藏网页 / deno 签名 / 无界面浏览器）再换算 |
+//! | [`douyin::live`] | 抖音的直播间 | 直播间网页自己的接口，不登录就能读 |
 //! | [`threads`] | Threads 的帖子 | 读帖子网页里带的数据；不登录就能读 |
-//! | [`bilibili`] | 哔哩哔哩 | 交给 yt-dlp，分 P 的地方由它补上 |
+//! | [`bilibili`] | 哔哩哔哩 | 交给 yt-dlp，分 P 的地方、直播间的主播名字由它补上 |
 //! | [`YtDlp`] | 其余所有 | yt-dlp |
 //!
 //! 站点解析的版本跟着 Captae（[`VERSION`]），不单独更新。新站点加一个模块、在 [`registry`] 里排到 yt-dlp 前面。
@@ -134,7 +135,7 @@ impl Site for YtDlp {
 
 /// 登记表，按先后问。yt-dlp 一定是最后一个
 pub fn registry() -> &'static [&'static dyn Site] {
-    static SITES: [&dyn Site; 6] = [&channels::Channels, &xiaohongshu::Xiaohongshu, &douyin::Douyin, &threads::Threads, &bilibili::Bilibili, &YtDlp];
+    static SITES: [&dyn Site; 7] = [&channels::Channels, &xiaohongshu::Xiaohongshu, &douyin::Douyin, &douyin::live::DouyinLive, &threads::Threads, &bilibili::Bilibili, &YtDlp];
     &SITES
 }
 
@@ -208,7 +209,7 @@ mod tests {
     #[test]
     fn registry_order() {
         let keys: Vec<&str> = registry().iter().map(|s| s.key()).collect();
-        assert_eq!(keys, ["channels", "xiaohongshu", "douyin", "threads", "bilibili", "yt-dlp"]);
+        assert_eq!(keys, ["channels", "xiaohongshu", "douyin", "douyin-live", "threads", "bilibili", "yt-dlp"]);
         // yt-dlp 什么都认，所以一定排最后；只有视频号要原样的链接
         assert!(registry().last().unwrap().matches("https://example.com/whatever"));
         assert_eq!(registry().iter().filter(|s| s.raw()).map(|s| s.key()).collect::<Vec<_>>(), ["channels"]);
@@ -228,8 +229,8 @@ mod tests {
         assert_eq!(who("https://www.threads.com/@nasa"), None);
         assert_eq!(who("https://www.bilibili.com/video/BV1xx411c7mD"), Some("bilibili"));
         assert_eq!(who("https://b23.tv/AbCdEf"), Some("bilibili"));
-        // 抖音的直播、别的网站：没有专门的模块，交给 yt-dlp
-        assert_eq!(who("https://live.douyin.com/747833069881"), None);
+        assert_eq!(who("https://live.douyin.com/747833069881"), Some("douyin-live"));
+        // 别的网站：没有专门的模块，交给 yt-dlp
         assert_eq!(who("https://www.youtube.com/watch?v=jNQXAC9IVRw"), None);
         // 登录和网页环境
         let by = |k: &str| *registry().iter().find(|s| s.key() == k).unwrap();

@@ -10,13 +10,15 @@ import {
   ClipboardIcon,
   FileVideoIcon,
   Globe02Icon,
+  MegaphoneOffIcon,
   PlayListIcon,
   PlusSignIcon,
   ScissorIcon,
   Settings02Icon,
+  SlidersHorizontalIcon,
   SparklesIcon,
 } from "@hugeicons/core-free-icons";
-import { useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, type DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { IconButton } from "@/components/ui/icon-button";
@@ -36,6 +38,7 @@ import { stepLabel } from "@/pages/agent/model";
 import { Icon, IconSwap, SiteIcon } from "@/parts";
 import { openDialog } from "@/shell/actions";
 import type { Section } from "@/lib/types";
+import { StreamPopover, type Picked } from "./Streams";
 import { fmtLabel, MAIN_FMTS, MORE_FMTS, parseTime, sectionLabel, timeText, type FmtChoice } from "./model";
 
 /** 输入框末尾的「@」「@抖」：要选预设 */
@@ -46,11 +49,17 @@ export type ComposerProps = {
   onChange: (v: string) => void;
   fmt: FmtChoice;
   onFmt: (f: FmtChoice) => void;
+  /** 「选清晰度和格式」里点的那一路（只对 pick.url 那条链接管用） */
+  pick: Picked | null;
+  onPick: (p: Picked) => void;
   preset: string;
   onPreset: (name: string) => void;
   /** 只下一段：null 是整个下载 */
   section: Section | null;
   onSection: (s: Section | null) => void;
+  /** 去掉赞助片段：null 是照设置里的（只有 YouTube 链接有这一项） */
+  sponsors: boolean | null;
+  onSponsors: (on: boolean) => void;
   busy: boolean;
   onSubmit: () => void;
   onPaste: () => void;
@@ -65,12 +74,14 @@ export type ComposerProps = {
   autoFocus?: boolean;
 };
 
-export function Composer({ value, onChange, fmt, onFmt, preset, onPreset, section, onSection, busy, onSubmit, onPaste, onPasteText, fromShare, known, onOpenKnown, inputRef, autoFocus }: ComposerProps) {
+export function Composer({ value, onChange, fmt, onFmt, pick, onPick, preset, onPreset, section, onSection, sponsors, onSponsors, busy, onSubmit, onPaste, onPasteText, fromShare, known, onOpenKnown, inputRef, autoFocus }: ComposerProps) {
   const presets = useApp((s) => s.presets);
+  const skipDefault = useApp((s) => !!s.settings?.skipSponsors);
   const [atOpen, setAtOpen] = useState(false);
   const [secOpen, setSecOpen] = useState(false);
   // 从链接里的时间点打开「只下一段」时预先填好的那一段（开始 = 时间点，结束 = 往后 60 秒）
   const [secInit, setSecInit] = useState<Section | null>(null);
+  const [listOpen, setListOpen] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
   const latest = useRef(value);
   latest.current = value;
@@ -83,7 +94,17 @@ export function Composer({ value, onChange, fmt, onFmt, preset, onPreset, sectio
   const det = clean ? detect(links[0] ?? clean) : null;
   const okMulti = multi ? multi.filter((l) => { const d = detect(l); return d && !d.unsupported; }).length : 0;
   const time = det && !multi && !section ? linkTime(det.url) : null;
+  // 只下一段时时间是自己选的，不再去掉里面的赞助片段
+  const youtube = multi ? multi.some((l) => detect(l)?.site === "youtube") : det?.site === "youtube";
+  const skip = sponsors ?? skipDefault;
   const canSend = (multi ? okMulti > 0 : !!det && !det.unsupported) && !busy;
+  // 有几档可选的：一条网页链接（直链就一个文件，M3U8 读到以后再选，视频号只有一档）
+  const canList = !!det && !multi && det.kind === "page" && !det.unsupported && !det.channels;
+  const picked = canList && pick?.url === det.url ? pick : null;
+  // 换成没得选的链接：列表收起来，不然再换回来时它会自己弹开
+  useEffect(() => {
+    if (!canList) setListOpen(false);
+  }, [canList]);
   const openSection = (init: Section | null) => {
     setSecInit(init);
     setSecOpen(true);
@@ -147,6 +168,7 @@ export function Composer({ value, onChange, fmt, onFmt, preset, onPreset, sectio
             ...(presets.length ? [{ label: t("用预设…"), icon: SparklesIcon, onSelect: () => setTimeout(() => setAtOpen(true), 0) }] : []),
             // 菜单关掉时焦点回到「+」，等它回去了再打开（同上面的「用预设…」）
             { label: section ? t("改要下的那一段…") : t("只下一段…"), icon: ScissorIcon, disabled: !!multi, onSelect: () => setTimeout(() => openSection(null), 0) },
+            ...(youtube ? [{ label: t("去掉赞助片段"), icon: MegaphoneOffIcon, type: "checkbox" as const, checked: skip && !section, disabled: !!section, onSelect: () => onSponsors(!skip) }] : []),
             { label: t("下载设置"), icon: Settings02Icon, divider: true, onSelect: () => openDialog("settings") },
           ]}
           trigger={({ triggerProps }) => <IconButton icon={PlusSignIcon} label={t("更多选项")} size="sm" title="" {...triggerProps} />}
@@ -206,12 +228,14 @@ export function Composer({ value, onChange, fmt, onFmt, preset, onPreset, sectio
               side="top"
               title={t("保存成")}
               items={[
-                ...MAIN_FMTS.map((k) => ({ label: fmtLabel(k), description: k === "best" ? t("推荐，哪里都能播") : undefined, checked: fmt === k, onSelect: () => onFmt(k) })),
-                { label: t("其他格式"), divider: true, submenu: MORE_FMTS.map((k) => ({ label: fmtLabel(k), checked: fmt === k, onSelect: () => onFmt(k) })) },
+                ...MAIN_FMTS.map((k) => ({ label: fmtLabel(k), description: k === "best" ? t("推荐，哪里都能播") : undefined, checked: !picked && fmt === k, onSelect: () => onFmt(k) })),
+                // 菜单关掉、焦点回到按钮以后再打开（同「只下一段…」）
+                { label: t("选清晰度和格式…"), description: canList ? t("列出每一档的大小和码率") : t("先粘贴一个视频链接"), icon: SlidersHorizontalIcon, divider: true, disabled: !canList, checked: picked ? true : undefined, onSelect: () => setTimeout(() => setListOpen(true), 0) },
+                { label: t("其他格式"), submenu: MORE_FMTS.map((k) => ({ label: fmtLabel(k), checked: !picked && fmt === k, onSelect: () => onFmt(k) })) },
               ]}
               trigger={({ triggerProps }) => (
                 <Button variant="ghost" size="sm" iconRight={<Icon icon={ArrowDown01Icon} size={14} />} {...triggerProps}>
-                  {fmtLabel(fmt)}
+                  {picked ? picked.label : fmtLabel(fmt)}
                 </Button>
               )}
             />
@@ -221,6 +245,20 @@ export function Composer({ value, onChange, fmt, onFmt, preset, onPreset, sectio
           </button>
         </div>
       </div>
+      {canList && (
+        <StreamPopover
+          open={listOpen}
+          anchor={boxRef}
+          url={det.url}
+          picked={picked}
+          onClose={() => {
+            setListOpen(false);
+            focusInput();
+          }}
+          onPick={onPick}
+          onAudio={() => onFmt("mp3")}
+        />
+      )}
       <SectionPopover
         open={secOpen}
         anchor={boxRef}

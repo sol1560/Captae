@@ -11,7 +11,7 @@
     "download": "免費下載"
   },
   "hero": {
-    "eyebrow": "電腦和手機都能用的影片收集工具",
+    "eyebrow": "macOS、Windows、Linux 都能用的影片收集工具",
     "title": "看到好影片，存進裝置隨時用",
     "subtitle": "不管是線上課程、剪輯素材還是常看的影片，貼上連結就能挑畫質存回裝置，還能轉字幕、依台詞找片段。",
     "primary": "免費下載",
@@ -182,7 +182,7 @@
     "primary": "免費下載"
   },
   "footer": {
-    "tagline": "支援 macOS、Windows、Linux、Android、iOS 的免費影片下載與素材整理工具",
+    "tagline": "支援 macOS、Windows、Linux 的免費影片下載與素材整理工具",
     "legal": "請只下載你有權儲存和使用的內容，並遵守所在網站的使用規定與當地法律法規。",
     "credits": "頁面示範畫面來自 Blender 基金會的四部開放電影 Big Buck Bunny、Sintel、Tears of Steel、Elephants Dream，依 CC BY 3.0（Elephants Dream 為 CC BY 2.5）使用，© Blender Foundation。",
     "github": "GitHub 儲存庫"

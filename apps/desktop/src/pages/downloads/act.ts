@@ -25,6 +25,13 @@ export function revealJob(j: Job) {
   reveal(j.path).catch((e) => notify(t("打不开文件夹"), errText(e)));
 }
 
+/** 视频旁边的整个合集、播放列表：另加一个任务，读出来以后停着让用户选条目 */
+export function addGroup(p: NonNullable<Job["playlist"]>) {
+  addJob({ url: p.url, origin: "ui" })
+    .then((n) => go("downloads", { t: n.id }))
+    .catch((e) => notify(t("没有开始下载"), errText(e)));
+}
+
 /** 录直播「停止并保存」：录制的进程收尾，录到的部分整理好放进素材库（后端 JobAction::Stop）。
  *  store.ts 的 jobAction 类型里没有 stop，这里直接调 job_action */
 export function stopRecording(j: Job) {
@@ -34,6 +41,11 @@ export function stopRecording(j: Job) {
 /** title 不给时是「已移除」（按当前语言，调用时才翻译） */
 export function removeJob(j: Job, title?: string, desc?: string) {
   jobAction(j.id, "remove").then((ok) => ok && notify(title ?? t("已移除"), desc ?? j.title));
+}
+
+/** 给这一个任务选存到哪：还没选的选好就开始下，失败了的换过去重试（后端 ask_dir.rs） */
+export function chooseDir(j: Job) {
+  invoke<boolean>("choose_job_dir", { id: j.id }).catch((e) => notify(t("没有换成§换保存位置没有成功"), errText(e)));
 }
 
 /** 失败时的主按钮做的事（按钮文字见 model.failInfo） */
@@ -60,10 +72,23 @@ export function runFail(j: Job, a: FailAction) {
         .then(() => jobAction(j.id, "remove"))
         .catch((e) => notify(t("没有开始录"), errText(e)));
       break;
+    case "watch_live":
+      invoke<unknown>("sub_add", { url: j.url, mode: "auto", fmt: "best" })
+        .then(() => {
+          jobAction(j.id, "remove");
+          notify(t("订阅了"), t("开播了会自动录，录好放进素材库"), { label: t("查看"), run: () => go("subs") });
+        })
+        .catch((e) => notify(t("没订阅上"), errText(e)));
+      break;
     case "change_dir":
       if (WEB) {
         setWebSettingsAt("storage");
         openDialog("settings");
+        break;
+      }
+      // 这个任务单独选过文件夹的，换它自己的；别的换设置里的保存位置
+      if (j.outDir) {
+        chooseDir(j);
         break;
       }
       invoke<string | null>("choose_save_dir")
@@ -102,7 +127,7 @@ export function rowMenu(j: Job, view: View, askCancel: (j: Job) => void): Dropdo
       openPage,
       { label: t("移除"), icon: Delete02Icon, danger: true, divider: true, onSelect: () => removeJob(j) },
     ];
-  if (view === "choose") return [copyLink, openPage, { label: t("移除"), icon: Delete02Icon, danger: true, divider: true, onSelect: () => removeJob(j) }];
+  if (view === "choose" || view === "askdir") return [copyLink, openPage, { label: t("移除"), icon: Delete02Icon, danger: true, divider: true, onSelect: () => removeJob(j) }];
   // 录直播：不排先后、不暂停；「取消录制」会删掉录到的（先确认）
   if (recBusy(j))
     return [

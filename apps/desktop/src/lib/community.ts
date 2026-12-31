@@ -89,12 +89,19 @@ export function watchInvite(): () => void {
     }
     if (!timer) timer = window.setTimeout(invite, PAUSE);
   };
+  // 不归上面几个管的弹窗（关窗口时问的那句，shell/CloseAsk.tsx）开着：等它关掉，别盖在它上面
+  const wait = () => {
+    if (!document.querySelector("dialog[open]")) return false;
+    timer = window.setTimeout(invite, PAUSE);
+    return true;
+  };
   const invite = async () => {
+    if (wait()) return;
     const c = await invoke<Community>("community").catch(() => null);
     timer = 0;
     if (over) return;
     // 读的这一会儿又开了别的弹窗：等它关掉再来
-    if (!clear()) return;
+    if (!clear() || wait()) return;
     stop();
     if (c && (c.wechat || c.qq) && !typing() && !getPref(SEEN, 0)) set(c);
   };

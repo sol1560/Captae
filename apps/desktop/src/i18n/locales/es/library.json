@@ -22,7 +22,6 @@
   "搜标题、标签、字幕里的话": "Busca en títulos, etiquetas y subtítulos",
   "筛选素材": "Filtrar elementos",
   "退出多选": "Dejar de seleccionar",
-  "多选：批量转换、拼接、加标签": "Selecciona varios para convertirlos, combinarlos o etiquetarlos a la vez",
   "多选": "Seleccionar varios",
   "素材的操作": "Acciones del elemento",
   "素材": "Elementos",
@@ -433,7 +432,10 @@
     "one": "Aún queda {n} elemento sin categoría",
     "other": "Aún quedan {n} elementos sin categoría"
   },
-  "先在设置里填 AI 模型": "Primero configura un modelo de IA en Ajustes",
+  "要用 AI 模型翻译：在设置里选一家服务、填上密钥。连上「AI 助手」不算": "Para traducir necesitas un modelo de IA: elige un servicio en Ajustes y añade tu clave. Conectar un «Asistente de IA» no sirve para esto",
+  "识别模型只管把声音转成文字。翻译还要一个 AI 模型：在设置里选一家服务、填上密钥": "El modelo de voz solo pasa el audio a texto. Para traducir también necesitas un modelo de IA: elige un servicio en Ajustes y añade tu clave",
+  "只把声音转成原文，不翻译；翻译用的是设置里的 AI 模型": "Solo pasa la voz a texto en el idioma original; para traducir se usa el modelo de IA de Ajustes",
+  "还没填 AI 模型的密钥": "Falta la clave del modelo de IA",
   "用你在设置里填的 AI 模型翻译": "Usa el modelo de IA de Ajustes",
   "没有放进分类": "No se pudo mover a la categoría",
   "{n}项放进了「{name}」": {
@@ -556,5 +558,33 @@
   "有{n}项没移到{trash}": {
     "one": "No se pudo trasladar {n} elemento a la {trash}",
     "other": "No se pudieron trasladar {n} elementos a la {trash}"
+  },
+  "多选：批量转换、拼接、加标签、删除": "Selecciona varios para convertirlos, combinarlos, etiquetarlos o eliminarlos a la vez",
+  "点素材来选，也可以按住拖动框选": "Haz clic o arrastra para seleccionar",
+  "全选": "Seleccionar todo",
+  "取消全选": "Deseleccionar todo",
+  "只看文件不在了的": "Solo archivos que faltan",
+  "文件不在了§素材库筛选按钮上，正在只看这样的素材": "Archivos que faltan",
+  "看看还有哪些文件不在了": "Ver todos los archivos que faltan",
+  "没有失效的素材": "No falta ningún archivo",
+  "文件都还在原来的地方": "Todos los archivos siguen en su sitio",
+  "这{n}项的文件已经不在原来的地方了": {
+    "one": "El archivo de {n} elemento ya no está en su sitio",
+    "other": "Los archivos de {n} elementos ya no están en su sitio"
+  },
+  "可能被移走、改名或删掉了。文件在外置硬盘或网络盘上的，先把盘接上再看": "Puede que se hayan movido, renombrado o eliminado. Si están en una unidad externa o de red, conéctala primero",
+  "全部从素材库移除": "Quitar todos de la Biblioteca",
+  "从素材库里移除这{n}项？": {
+    "one": "¿Quitar {n} elemento de la Biblioteca?",
+    "other": "¿Quitar {n} elementos de la Biblioteca?"
+  },
+  "它们的文件已经不在原来的地方了，这里只去掉素材库里的记录，不会删任何文件。几秒内可以撤销。文件在外置硬盘或网络盘上的，先不要移除，把盘接上就又能用了。": "Sus archivos ya no están en su sitio. Solo se quitan las entradas de la Biblioteca; no se elimina ningún archivo. Puedes deshacerlo durante unos segundos. Si los archivos están en una unidad externa o de red, no los quites: conéctala y volverán a funcionar.",
+  "有{n}项的文件又找到了，留着没动": {
+    "one": "El archivo de {n} elemento ha vuelto a aparecer, así que se ha conservado",
+    "other": "Los archivos de {n} elementos han vuelto a aparecer, así que se han conservado"
+  },
+  "有{n}项没有移除": {
+    "one": "No se pudo quitar {n} elemento",
+    "other": "No se pudieron quitar {n} elementos"
   }
 }

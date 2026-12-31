@@ -12,6 +12,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
+import { openLayer } from "@/lib/topLayer";
 
 /*
  * Dropdown Menu – a single self-contained file.
@@ -581,7 +582,7 @@ const refocus = (trigger: HTMLElement | null) =>
 
 /** The top layer, so no overflow cuts it and no z-index fights it */
 function showLayer(el: HTMLElement) {
-  if ("showPopover" in el && !el.matches(":popover-open")) el.showPopover();
+  openLayer(el);
 }
 function hideLayer(el: HTMLElement) {
   if ("hidePopover" in el && el.isConnected && el.matches(":popover-open")) el.hidePopover();

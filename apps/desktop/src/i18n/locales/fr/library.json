@@ -22,7 +22,6 @@
   "搜标题、标签、字幕里的话": "Rechercher dans les titres, tags et sous-titres",
   "筛选素材": "Filtrer les éléments",
   "退出多选": "Quitter la sélection multiple",
-  "多选：批量转换、拼接、加标签": "Sélection multiple : convertir, combiner ou ajouter des tags en lot",
   "多选": "Sélection multiple",
   "素材的操作": "Actions sur l’élément",
   "素材": "Éléments",
@@ -436,7 +435,10 @@
     "one": "{n} élément est encore sans catégorie",
     "other": "{n} éléments sont encore sans catégorie"
   },
-  "先在设置里填 AI 模型": "Configurez d’abord un modèle d’IA dans les Réglages",
+  "要用 AI 模型翻译：在设置里选一家服务、填上密钥。连上「AI 助手」不算": "Pour traduire, il faut un modèle d’IA : choisissez un service dans les Réglages et ajoutez votre clé. Connecter un « Assistant IA » ne suffit pas",
+  "识别模型只管把声音转成文字。翻译还要一个 AI 模型：在设置里选一家服务、填上密钥": "Le modèle vocal ne fait que transcrire. Pour traduire, il faut aussi un modèle d’IA : choisissez un service dans les Réglages et ajoutez votre clé",
+  "只把声音转成原文，不翻译；翻译用的是设置里的 AI 模型": "Transcrit la voix dans la langue d’origine, sans traduire ; la traduction utilise le modèle d’IA des Réglages",
+  "还没填 AI 模型的密钥": "La clé du modèle d’IA manque",
   "用你在设置里填的 AI 模型翻译": "Utilise le modèle d’IA défini dans les Réglages",
   "没有放进分类": "Impossible de déplacer vers la catégorie",
   "{n}项放进了「{name}」": {
@@ -559,5 +561,33 @@
   "有{n}项没移到{trash}": {
     "one": "Impossible de placer {n} élément dans la {trash}",
     "other": "Impossible de placer {n} éléments dans la {trash}"
+  },
+  "多选：批量转换、拼接、加标签、删除": "Sélection multiple : convertir, combiner, ajouter des tags ou supprimer en lot",
+  "点素材来选，也可以按住拖动框选": "Cliquez ou faites glisser pour sélectionner",
+  "全选": "Tout sélectionner",
+  "取消全选": "Tout désélectionner",
+  "只看文件不在了的": "Fichiers introuvables uniquement",
+  "文件不在了§素材库筛选按钮上，正在只看这样的素材": "Fichiers introuvables",
+  "看看还有哪些文件不在了": "Afficher tous les fichiers introuvables",
+  "没有失效的素材": "Aucun fichier introuvable",
+  "文件都还在原来的地方": "Tous les fichiers sont toujours à leur place",
+  "这{n}项的文件已经不在原来的地方了": {
+    "one": "Le fichier de {n} élément n'est plus à sa place",
+    "other": "Les fichiers de {n} éléments ne sont plus à leur place"
+  },
+  "可能被移走、改名或删掉了。文件在外置硬盘或网络盘上的，先把盘接上再看": "Ils ont peut-être été déplacés, renommés ou supprimés. S'ils sont sur un disque externe ou réseau, connectez-le d'abord",
+  "全部从素材库移除": "Tout retirer de la Bibliothèque",
+  "从素材库里移除这{n}项？": {
+    "one": "Retirer {n} élément de la Bibliothèque ?",
+    "other": "Retirer {n} éléments de la Bibliothèque ?"
+  },
+  "它们的文件已经不在原来的地方了，这里只去掉素材库里的记录，不会删任何文件。几秒内可以撤销。文件在外置硬盘或网络盘上的，先不要移除，把盘接上就又能用了。": "Leurs fichiers ne sont plus à leur place. Seules les entrées de la Bibliothèque sont retirées, aucun fichier n'est supprimé. Vous pouvez annuler pendant quelques secondes. Si les fichiers sont sur un disque externe ou réseau, ne les retirez pas : connectez-le et ils fonctionneront à nouveau.",
+  "有{n}项的文件又找到了，留着没动": {
+    "one": "Le fichier de {n} élément a été retrouvé, l'élément a été conservé",
+    "other": "Les fichiers de {n} éléments ont été retrouvés, ces éléments ont été conservés"
+  },
+  "有{n}项没有移除": {
+    "one": "Impossible de retirer {n} élément",
+    "other": "Impossible de retirer {n} éléments"
   }
 }

@@ -1,0 +1,44 @@
+{
+  "meta": {
+    "title": "Captae · Kostenloser Open-Source-Video-Downloader für Mac, Windows, Linux",
+    "description": "Videos von YouTube, Bilibili, X, TikTok, Instagram und über 1.000 weiteren Websites herunterladen. Kostenlos, Open Source, ohne Konto. Mit Browsererweiterung, durchsuchbarer Mediathek und Untertiteln."
+  },
+  "compare": "Vergleiche",
+  "faq": {
+    "title": "Häufige Fragen",
+    "items": [
+      {
+        "q": "Was ist Captae?",
+        "a": "Captae ist ein kostenloser Open-Source-Video-Downloader mit Mediathek für macOS, Windows und Linux. Du fügst einen Link ein oder klickst auf den Download-Knopf, den die Browsererweiterung auf Webseiten einblendet, und Video, Audio oder Bilder werden auf deinem Gerät gespeichert. Alles landet in einer Mediathek, die du nach Titel, Tag oder gesprochenem Text in den Untertiteln durchsuchen kannst."
+      },
+      {
+        "q": "Ist Captae kostenlos?",
+        "a": "Ja. Alle Funktionen sind kostenlos, ohne Konto, ohne Werbung und ohne Download-Limit. Der Quellcode steht unter der Lizenz AGPL-3.0 auf GitHub."
+      },
+      {
+        "q": "Welche Websites unterstützt Captae?",
+        "a": "YouTube, Bilibili, X, TikTok, Douyin, Instagram, Threads, Facebook, RedNote und über tausend weitere Websites, dazu M3U8-Streams (HLS) und direkte Medienlinks. DRM-geschützte Inhalte wie bei Netflix, Disney+ oder Spotify lassen sich nicht herunterladen."
+      },
+      {
+        "q": "Auf welchen Systemen läuft Captae?",
+        "a": "macOS ab 12.3 (Apple Silicon und Intel), Windows 10 und 11 (64-Bit) und Linux (64-Bit, .deb und AppImage). Außerdem gibt es eine Webversion, die du mit Docker selbst betreiben kannst. Die Apps für iPhone, iPad und Android sind noch in Entwicklung."
+      },
+      {
+        "q": "Was unterscheidet Captae von yt-dlp?",
+        "a": "yt-dlp ist ein Kommandozeilenprogramm, das Captae zum Auslesen der meisten Websites nutzt. Captae ergänzt eine Desktop-App, eine Browsererweiterung, eine Qualitätsauswahl mit Dateigrößen, verständliche Erklärungen bei Fehlern, eine durchsuchbare Mediathek, Kürzen und Konvertieren sowie Sprache in Text direkt auf dem Gerät."
+      },
+      {
+        "q": "Können KI-Assistenten Captae nutzen?",
+        "a": "Ja. Captae enthält einen MCP-Server, über den Assistenten wie Claude und Cursor Videos herunterladen, die Mediathek durchsuchen, Dateien konvertieren und Untertitel erstellen können. Du kannst das ganz abschalten oder nur einzelne Werkzeuge erlauben, und jeder Aufruf wird protokolliert."
+      },
+      {
+        "q": "Lädt Captae meine Dateien hoch?",
+        "a": "Nein. Downloads, Anmeldungen und die Mediathek bleiben auf deinem Gerät, und auch Sprache in Text läuft dort. Betreibst du die Webversion selbst, bleiben sie auf deinem Server. Wenn du ein eigenes KI-Modell zum Ordnen oder Übersetzen von Untertiteln einträgst, gehen der nötige Text und die Vorschaubilder an den von dir gewählten Modelldienst."
+      },
+      {
+        "q": "Wo gibt es den offiziellen Download?",
+        "a": "Die offizielle Website ist captae.app, die Installationsdateien liegen auf GitHub unter github.com/sol1560/Captae. Andere Websites mit dem Namen Captae werden nicht von diesem Projekt betrieben. Bitte installiere keine Dateien von dort."
+      }
+    ]
+  }
+}

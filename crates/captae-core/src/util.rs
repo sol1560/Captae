@@ -86,6 +86,16 @@ pub fn cut_bytes(s: &str, max: usize) -> &str {
 /// 不许 `<>:"/\|?*` 和控制字符，开头结尾不留点和空格（Windows 会悄悄去掉结尾的点和空格，文件名就对不上了），
 /// 不用 CON、PRN、AUX、NUL、COM1～9、LPT1～9 这些保留名（带扩展名也不行，比如 `con.mp4`），前面加 `_`
 pub fn safe_name(s: &str) -> String {
+    clean_name(s, 120, NAME_BYTES)
+}
+
+/// 文件夹名：规矩和 `safe_name` 一样，只是最多 60 个字。Windows 上整条路径超过 260 个字就打不开，
+/// 要给里面的文件名留地方；后面不用接扩展名，字节数可以放宽到一个汉字 3 字节也装得下
+pub fn safe_dir_name(s: &str) -> String {
+    clean_name(s, 60, 200)
+}
+
+fn clean_name(s: &str, chars: usize, bytes: usize) -> String {
     let cleaned: String = s
         .chars()
         .map(|c| match c {
@@ -95,9 +105,9 @@ pub fn safe_name(s: &str) -> String {
         })
         .collect();
     let edge = |c: char| c == '.' || c.is_whitespace();
-    let t: String = cleaned.trim_matches(edge).chars().take(120).collect();
+    let t: String = cleaned.trim_matches(edge).chars().take(chars).collect();
     // 截断以后结尾可能又是点或空格；保留名前面加的 `_` 也算在字节数里
-    let t = cut_bytes(&t, NAME_BYTES - 1).trim_matches(edge).to_string();
+    let t = cut_bytes(&t, bytes - 1).trim_matches(edge).to_string();
     if t.is_empty() {
         return "captae".into();
     }
@@ -309,6 +319,18 @@ mod tests {
         assert_eq!(safe_name("我的视频"), "我的视频");
         assert_eq!(cut_bytes("中文", 4), "中");
         assert_eq!(cut_bytes("中文", 2), "");
+    }
+    #[test]
+    fn dir_names_are_short_and_plain() {
+        // 群里反馈的那套课：名字整个装得下
+        let set = "【初中英语暑假预习】一个暑假学完人教版英语七上  人教版英语七年级上册全书精讲 2026秋季人教版英语提前学";
+        assert_eq!(safe_dir_name(set), set);
+        assert_eq!(safe_dir_name(&"课".repeat(100)).chars().count(), 60);
+        assert!(safe_dir_name(&"🎬".repeat(100)).len() <= 200);
+        // 写什么都只是一层普通的文件夹
+        for (s, want) in [("..", "captae"), ("../../etc", "_.._etc"), ("/a/b", "_a_b"), ("C:\\x", "C__x"), (" 名字. ", "名字"), ("con", "_con"), ("", "captae")] {
+            assert_eq!(safe_dir_name(s), want, "{s}");
+        }
     }
     #[test]
     fn file_names_keep_extension() {

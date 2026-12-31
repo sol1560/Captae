@@ -45,7 +45,8 @@ import { AT, Composer } from "./downloads/Composer";
 import { Detail } from "./downloads/Detail";
 import { JobRow } from "./downloads/JobRow";
 import { SubsRow } from "./downloads/SubsRow";
-import { FMT, inTab, recBusy, viewOf, type FmtChoice, type Tab } from "./downloads/model";
+import type { Picked } from "./downloads/Streams";
+import { FMT, inTab, recBusy, skipReq, viewOf, type FmtChoice, type Tab } from "./downloads/model";
 
 const EASE = [0.23, 1, 0.32, 1] as const;
 
@@ -81,8 +82,12 @@ export function Downloads() {
     const f = getPref<string>("fmt", "best");
     return f in FMT ? (f as FmtChoice) : "best";
   });
+  // 「选清晰度和格式」里点的那一路：只对点的时候那条链接管用，输入框换了链接就不算
+  const [pick, setPick] = useState<Picked | null>(null);
   const [preset, setPreset] = useState("");
   const [section, setSection] = useState<Section | null>(null);
+  /** 去掉赞助片段：null 照设置里的；在「+」菜单里点过的只管这一次 */
+  const [sponsors, setSponsors] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [clip, setClip] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState<Job | null>(null);
@@ -157,6 +162,7 @@ export function Downloads() {
 
   const setFmt = (f: FmtChoice) => {
     setFmtState(f);
+    setPick(null);
     setPref("fmt", f);
   };
 
@@ -203,7 +209,7 @@ export function Downloads() {
           continue;
         }
         try {
-          const j = await addJob({ url: d.url, ...FMT[fmt].req, preset: preset || null, section: null, origin: "ui" });
+          const j = await addJob({ url: d.url, ...FMT[fmt].req, preset: preset || null, section: null, ...skipReq(d.site, sponsors), origin: "ui" });
           n++;
           first ??= j;
         } catch (e) {
@@ -218,6 +224,7 @@ export function Downloads() {
       setUrl("");
       setPreset("");
       setSection(null);
+      setSponsors(null);
       setTab("run");
       if (first) setSel(first.id);
       const failed = links.length - n - skipped;
@@ -254,11 +261,14 @@ export function Downloads() {
     try {
       // 只下一段是给输入框里那条链接选的：剪贴板提示卡上点的「下载」是另一条链接，整个下载
       const sec = fromClip ? null : section;
-      const j = await addJob({ url: d.url, ...FMT[fmt].req, preset: preset || null, section: sec, origin: fromClip ? "clipboard" : "ui" });
+      const one = !fromClip && pick?.url === d.url ? pick.req : null;
+      const j = await addJob({ url: d.url, ...(one ?? FMT[fmt].req), preset: preset || null, section: sec, ...skipReq(d.site, fromClip ? null : sponsors), origin: fromClip ? "clipboard" : "ui" });
       if (!fromClip) {
         setUrl("");
         setPreset("");
         setSection(null);
+        setPick(null);
+        setSponsors(null);
       }
       setTab("run");
       setSel(j.id);
@@ -343,10 +353,14 @@ export function Downloads() {
       onChange={(v) => setUrl(v)}
       fmt={fmt}
       onFmt={setFmt}
+      pick={pick}
+      onPick={setPick}
       preset={preset}
       onPreset={setPreset}
       section={section}
       onSection={setSection}
+      sponsors={sponsors}
+      onSponsors={setSponsors}
       busy={busy}
       onSubmit={() => submit(url)}
       onPaste={pasteClipboard}
@@ -493,7 +507,7 @@ export function Downloads() {
   /* ---------------- 有任务：列表 ---------------- */
 
   // 录着的直播不算（「全部暂停」不动它，后端也不让暂停）
-  const act = lists.run.filter((j) => isActive(j) && !j.choose && !recBusy(j));
+  const act = lists.run.filter((j) => isActive(j) && !j.choose && !j.askDir && !recBusy(j));
   const allPaused = act.length > 0 && act.every((j) => j.state === "pause");
   const running = all.filter((j) => j.state === "run");
   const speed = running.reduce((s, j) => s + (j.phase === "dl" ? j.speed : 0), 0);

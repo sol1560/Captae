@@ -1,0 +1,44 @@
+{
+  "meta": {
+    "title": "Captae · Téléchargeur de vidéos gratuit et open source pour Mac, Windows, Linux",
+    "description": "Téléchargez des vidéos de YouTube, Bilibili, X, TikTok, Instagram et plus de 1 000 sites. Gratuit, open source, sans compte. Extension de navigateur, bibliothèque avec recherche et sous-titres."
+  },
+  "compare": "Comparatifs",
+  "faq": {
+    "title": "Questions fréquentes",
+    "items": [
+      {
+        "q": "Qu’est-ce que Captae ?",
+        "a": "Captae est un téléchargeur de vidéos et une bibliothèque multimédia, gratuit et open source, pour macOS, Windows et Linux. Collez un lien, ou cliquez sur le bouton de téléchargement que son extension ajoute aux pages web : la vidéo, l’audio ou les images sont enregistrés sur votre appareil. Tout est rangé dans une bibliothèque où l’on cherche par titre, par tag ou par ce qui est dit dans les sous-titres."
+      },
+      {
+        "q": "Captae est-il gratuit ?",
+        "a": "Oui. Toutes les fonctions sont gratuites, sans compte, sans publicité et sans limite de téléchargements. Le code source est sur GitHub sous licence AGPL-3.0."
+      },
+      {
+        "q": "Quels sites sont pris en charge ?",
+        "a": "YouTube, Bilibili, X, TikTok, Douyin, Instagram, Threads, Facebook, RedNote et plus d’un millier d’autres sites, ainsi que les flux M3U8 (HLS) et les liens directs. Les contenus protégés par DRM, comme ceux de Netflix, Disney+ ou Spotify, ne peuvent pas être téléchargés."
+      },
+      {
+        "q": "Sur quels systèmes fonctionne-t-il ?",
+        "a": "macOS 12.3 ou version ultérieure (puces Apple et Intel), Windows 10 et 11 (64 bits) et Linux 64 bits (.deb et AppImage). Il existe aussi une version web à héberger soi-même avec Docker. Les apps pour iPhone, iPad et Android sont encore en développement."
+      },
+      {
+        "q": "Quelle différence avec yt-dlp ?",
+        "a": "yt-dlp est un programme en ligne de commande, que Captae utilise pour lire la plupart des sites. Captae y ajoute une app de bureau, une extension de navigateur, un choix de qualité avec la taille des fichiers, une explication claire en cas d’échec, une bibliothèque avec recherche, le rognage et la conversion, et la transcription sur votre appareil."
+      },
+      {
+        "q": "Les assistants IA peuvent-ils utiliser Captae ?",
+        "a": "Oui. Captae comprend un serveur MCP : des assistants comme Claude et Cursor peuvent télécharger des vidéos, chercher dans votre bibliothèque, convertir des fichiers et créer des sous-titres. Vous pouvez tout désactiver ou n’autoriser que certains outils, et chaque appel est consigné."
+      },
+      {
+        "q": "Captae envoie-t-il mes fichiers en ligne ?",
+        "a": "Non. Les téléchargements, les connexions et la bibliothèque restent sur votre appareil, et la transcription s’y fait aussi. Si vous hébergez la version web, ils restent sur votre serveur. Si vous ajoutez votre propre modèle d’IA pour organiser les éléments ou traduire les sous-titres, le texte et les miniatures nécessaires sont envoyés au service choisi."
+      },
+      {
+        "q": "Où se trouve le téléchargement officiel ?",
+        "a": "Le site officiel est captae.app et les programmes d’installation sont publiés sur GitHub : github.com/sol1560/Captae. Les autres sites qui utilisent le nom Captae ne sont pas gérés par ce projet ; n’installez pas les fichiers qu’ils proposent."
+      }
+    ]
+  }
+}

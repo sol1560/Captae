@@ -21,6 +21,7 @@ use tauri::{Emitter, Manager, State};
 
 mod agent_cmds;
 mod app_update;
+mod ask_dir;
 mod asset_scope;
 mod category_cmds;
 mod clip_ask;
@@ -43,6 +44,7 @@ mod open_browser;
 mod subs_cmds;
 mod task_cmds;
 mod theme;
+mod tray;
 // 搜画面（1.0 第 2 阶段 C 块）
 mod vision_cmds;
 // 加入 Apple Music（M2）：系统接口（ShazamKit、Apple 事件）和 Tauri 命令，只在 macOS 有
@@ -90,6 +92,15 @@ fn set_settings(handle: tauri::AppHandle, app: State<App>, patch: Value) -> R<Se
     #[cfg(target_os = "macos")]
     if patch.get("language").is_some() {
         menu::apply(&handle);
+    }
+    // 托盘菜单也是
+    #[cfg(not(target_os = "macos"))]
+    if patch.get("language").is_some() {
+        tray::relabel(&handle);
+    }
+    // 改了关窗口时做什么：托盘图标跟着出来或者收掉
+    if patch.get("onClose").is_some() {
+        tray::sync(&handle);
     }
     // 改了外观：窗口跟着换（页面自己换自己的）
     if patch.get("theme").is_some() {
@@ -190,6 +201,12 @@ fn take_sniffed(app: State<App>, url: String) {
 #[tauri::command]
 fn library_count(app: State<App>) -> R<u64> {
     app.core.lib.count().map_err(e)
+}
+
+/// 下载页的「选清晰度和格式」：读这个链接有哪几路、各多大
+#[tauri::command]
+async fn probe_link(app: State<'_, App>, url: String) -> R<captae_core::probe::ProbeInfo> {
+    ops::tasks::probe_link(&app.core, &url).await.map_err(e)
 }
 
 #[tauri::command]
@@ -307,9 +324,11 @@ fn window_ctl(window: tauri::Window, action: String) -> R<()> {
 
 /// 素材库一页：`items` 是这一页，`total` 是符合筛选的总数，`all` 是库里一共多少，
 /// `sites` / `tags` 给筛选条用。翻页用 q.limit / q.offset。
+/// 在后台线程上查：「只看文件不在了的」要把符合条件的文件都看一遍，放在主线程上窗口会卡住。
 #[tauri::command]
-fn library_query(handle: tauri::AppHandle, app: State<App>, q: Query) -> R<Value> {
-    let page = ops::library::query(&app.core, &q).map_err(e)?;
+async fn library_query(handle: tauri::AppHandle, app: State<'_, App>, q: Query) -> R<Value> {
+    let core = app.core.clone();
+    let page = tokio::task::spawn_blocking(move || ops::library::query(&core, &q)).await.map_err(e)?.map_err(e)?;
     // 这一页素材所在的文件夹（网格里图片素材直接用原文件、预览播放用原文件）
     asset_scope::allow_assets(&handle, &page.items);
     Ok(json!(page))
@@ -350,6 +369,8 @@ fn show_main(app: &tauri::AppHandle) {
         let _ = w.unminimize();
         let _ = w.set_focus();
     }
+    // 窗口出来了：没选留在后台的话托盘图标收掉
+    tray::moved(app, false);
 }
 
 fn fit_to_screen(w: &tauri::WebviewWindow) {
@@ -551,6 +572,8 @@ fn main() {
                     }
                 });
             });
+            // 「每次下载都问我存到哪」：要在接口开之前接上，插件把 Captae 拉起来以后马上就会交来下载
+            ask_dir::start(app.handle(), &core);
             tauri::async_runtime::block_on(captae_core::api::serve(core.clone(), on_focus))?;
             // 让手机连接这台电脑（局域网，和上面的本机控制接口分开）：上次开着就接着开；手机 App 发布以前不开（remote_cmds.rs 的 PHONES_ENABLED）
             remote_cmds::init(app.handle(), &core);
@@ -661,6 +684,8 @@ fn main() {
                     let _ = w.show();
                 }
             }
+            // 选了关窗口时留在后台、或者这次一开始就藏着：托盘图标放上（tray.rs）
+            tray::moved(app.handle(), background);
             // 刚更新完的第一次打开：把主窗口拿到前面。macOS 上 Tauri 的 restart 经 LaunchServices 用 `open -n -g` 打开（-g：不到前台），
             // 旧窗口一关、新窗口出来却在别的窗口后面；Windows 是安装程序把它打开的，也不一定在前面。带 --background 启动的不动
             if !background && app.try_state::<app_update::AppUpdate>().is_some_and(|u| u.just_updated()) {
@@ -684,7 +709,11 @@ fn main() {
                 login::on_window_event(w, ev);
                 return;
             }
-            // 只有主窗口关了才算退出：删掉 control.json（命令行、MCP、插件靠它找桌面端），登录窗口也一起关
+            // 点了关闭：按设置问一句、留在后台或者退出（tray.rs）
+            if let (tauri::WindowEvent::CloseRequested { api, .. }, "main") = (ev, w.label()) {
+                tray::close_requested(w.app_handle(), api);
+            }
+            // 主窗口真的关了（没被上面拦下）才算退出：删掉 control.json（命令行、MCP、插件靠它找桌面端），登录窗口也一起关
             if let (tauri::WindowEvent::Destroyed, "main") = (ev, w.label()) {
                 if let Some(a) = w.app_handle().try_state::<App>() {
                     captae_core::api::clear(&a.core);
@@ -700,6 +729,13 @@ fn main() {
         .build(context)
         .expect("Captae 启动失败")
         .run(|app, ev| {
+            // 点了程序坞里的图标：主窗口藏着的话拿出来（关窗口时留在后台，或者带 --background 启动的）
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = ev {
+                if app.get_webview_window("main").is_some_and(|w| !w.is_visible().unwrap_or(true)) {
+                    show_main(app);
+                }
+            }
             // ⌘Q（菜单里的「退出」）走的是 NSApp terminate：主窗口来不及收到 Destroyed，进程就结束了。
             // 这里同样删掉 control.json，把还在跑的 yt-dlp、ffmpeg、aria2c、Python 连同子进程结束。
             // 收到 SIGTERM、SIGHUP、SIGINT（Windows 是控制台的 Ctrl-C、Ctrl-Break、关掉控制台）时也走这里（quit_on_signals 调 AppHandle::exit）。
@@ -820,11 +856,11 @@ fn invoke_handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'stat
         f
     }
     let handler = typed(tauri::generate_handler![
-            boot, set_settings, theme::theme_shown, set_presets, preset_check, take_sniffed, library_count, add_job, job_action, set_variant, pause_all, resume_all,
-            reveal, open_path, copy_text, read_clipboard, clip_ask::clip_check, media_server::media_src, choose_save_dir, save_dir_label, window_ctl, library_query, library_tags,
+            boot, set_settings, theme::theme_shown, set_presets, preset_check, take_sniffed, library_count, probe_link, add_job, job_action, set_variant, pause_all, resume_all,
+            reveal, open_path, copy_text, read_clipboard, clip_ask::clip_check, media_server::media_src, choose_save_dir, ask_dir::choose_job_dir, save_dir_label, window_ctl, tray::close_choice, library_query, library_tags,
             task_convert, task_subtitle, task_trim, js_log, deps_status, open_url, install_whisper, extension_path, extension_install_help,
             subs_cmds::subs_list, subs_cmds::sub_add, subs_cmds::sub_update, subs_cmds::sub_remove, subs_cmds::sub_check, subs_cmds::sub_item,
-            library_cmds::library_get, library_cmds::library_find_url, library_cmds::library_import, library_cmds::copy_files, drag_link::drag_link, library_cmds::library_cues_search, library_cmds::library_cues, library_cmds::task_cut_lines, library_cmds::library_remove, library_cmds::library_trash, library_cmds::library_trash_many, library_cmds::library_share,
+            library_cmds::library_get, library_cmds::library_find_url, library_cmds::library_import, library_cmds::copy_files, drag_link::drag_link, library_cmds::library_cues_search, library_cmds::library_cues, library_cmds::task_cut_lines, library_cmds::library_remove, library_cmds::library_remove_missing, library_cmds::library_trash, library_cmds::library_trash_many, library_cmds::library_share,
             library_cmds::library_frames, library_cmds::library_waveform, library_cmds::subtitle_tracks, library_cmds::pick_audio_file,
             library_cmds::task_concat, library_cmds::site_open, library_cmds::site_project_dir, library_cmds::site_open_project, library_cmds::site_snapshot,
             category_cmds::library_categories, category_cmds::category_save, category_cmds::category_delete, category_cmds::category_merge,

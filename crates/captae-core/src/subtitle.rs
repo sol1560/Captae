@@ -574,7 +574,8 @@ pub async fn embed_tracks(core: &Core, video: &Path, r: &SubResult, style: SubSt
         pre.extend(["-i".into(), p.display().to_string()]);
         guards.push(crate::tasks::Scratch::new(&p));
     }
-    let mut mid: Vec<String> = ["-map", "0:v", "-map", "0:a?"].map(String::from).to_vec();
+    // MKV 里照搬封面会变成一路普通的画面，只要第一路；MP4 的封面照样带着
+    let mut mid: Vec<String> = ["-map", if mkv { "0:v:0" } else { "0:v" }, "-map", "0:a?"].map(String::from).to_vec();
     for k in 0..tracks.len() {
         mid.extend(["-map".into(), format!("{}:0", k + 1)]);
     }
@@ -712,6 +713,16 @@ pub async fn platform(core: &Core, url: &str, lang: Option<&str>, work: &Path) -
     Ok((cues, code))
 }
 
+/// 给素材库里的一条素材下网站字幕：去掉过赞助片段的，时间挪到剪完以后的（sponsor.rs）
+pub async fn platform_for(core: &Core, asset_id: i64, url: &str, lang: Option<&str>, work: &Path) -> Result<(Vec<Cue>, String)> {
+    let (cues, code) = platform(core, url, lang, work).await?;
+    let cues = crate::sponsor::fit_cues(core, asset_id, cues);
+    if cues.is_empty() {
+        bail!(tr!("网站字幕是空的"));
+    }
+    Ok((cues, code))
+}
+
 /// 从字幕列表里挑一条：`want` 给了短代码（zh、en）就只看这门语言；没给时先看界面语言 `ui`。人工字幕排在自动字幕前面（列表本来就是这个顺序）。
 /// 语言按 `lang_base` 取（B 站 AI 字幕的 ai-zh 算 zh）
 pub fn pick_track<'a>(list: &'a [Track], want: Option<&str>, ui: &str) -> Option<&'a Track> {
@@ -842,15 +853,19 @@ pub async fn from_url(core: &Core, o: UrlSubs, on: impl Fn(f64, &str)) -> Result
     if cues.is_empty() {
         bail!(tr!("网站字幕是空的"));
     }
+    // 已经在素材库里的：字幕放在那个视频旁边，去掉过赞助片段的要对上它的时间
+    let asset = core.lib.find_by_url(&o.url, true)?.filter(|a| a.kind == "video" && a.path.exists());
+    if let Some(a) = &asset {
+        cues = crate::sponsor::fit_cues(core, a.id, cues);
+    }
     let mut lang = o.code.clone();
     let orig = (lang.clone(), cues.clone());
     if o.translate {
         on(0.3, &tr!("正在翻译字幕…"));
-        cues = translate(core, &cues, translate_target()).await?;
+        cues = translate(core, &cues, translate_target(), |x| on(0.3 + 0.65 * x, &tr!("正在翻译字幕…"))).await?;
         lang = crate::i18n::current().code().to_string();
     }
     on(0.95, &tr!("正在保存字幕…"));
-    let asset = core.lib.find_by_url(&o.url, true)?.filter(|a| a.kind == "video" && a.path.exists());
     let (dir, stem) = match &asset {
         Some(a) => (a.path.parent().map(Path::to_path_buf).unwrap_or_default(), a.path.file_stem().unwrap_or_default().to_string_lossy().to_string()),
         None => {
@@ -965,8 +980,8 @@ pub async fn whisper(core: &Core, media: &Path, lang: Option<&str>, model: &str,
     Ok((cues, language))
 }
 
-/// 用设置里的「AI 模型」（OpenAI 兼容接口，llm.rs）逐批翻译，保持时间轴不变。
-pub async fn translate(core: &Core, cues: &[Cue], to: &str) -> Result<Vec<Cue>> {
+/// 用设置里的「AI 模型」（OpenAI 兼容接口，llm.rs）逐批翻译，保持时间轴不变。`on`：翻完了多少（0 到 1，一批报一次）
+pub async fn translate(core: &Core, cues: &[Cue], to: &str, on: impl FnMut(f64)) -> Result<Vec<Cue>> {
     let s = core.settings();
     if s.llm_base_url.trim().is_empty() {
         bail!(tr!("还没有设置 AI 模型，在设置里填一个 OpenAI 兼容的地址（本地 Ollama 也可以）"));
@@ -974,9 +989,11 @@ pub async fn translate(core: &Core, cues: &[Cue], to: &str) -> Result<Vec<Cue>> 
     if s.llm_model.trim().is_empty() {
         bail!(tr!("还没有填 AI 模型的名字，在设置里填上（比如 deepseek-flash、qwen2.5）"));
     }
-    let llm = crate::llm::Llm::from_settings(&s).expect("地址和模型都有");
+    let Some(llm) = crate::llm::Llm::from_settings(&s) else {
+        bail!(tr!("还没有填 AI 模型的密钥，在设置里填上"));
+    };
     // 「AI 模型」的地址是主人自己填的（常常就是本机的 Ollama）：不过内网地址检查
-    translate_with(&core.http_trusted(), &llm, cues, to).await
+    translate_with(&core.http_trusted(), &llm, cues, to, on).await
 }
 
 pub use crate::llm::Llm;
@@ -985,9 +1002,11 @@ pub use crate::llm::Llm;
 const BATCH: usize = 40;
 
 /// 解析模型回来的「编号<TAB>译文」。容忍「1. 译文」「1: 译文」「[1] 译文」和代码块包裹。
+/// 本地的思考模型（Qwen、DeepSeek R1 这类）把想的过程写在 `<think>…</think>` 里一起回来，里面也常有编号，先去掉
 pub fn parse_numbered(text: &str) -> std::collections::HashMap<usize, String> {
     let re = regex::Regex::new(r"^\s*\[?(\d+)\]?\s*(?:\t|[.:：、)）]\s*|\s+)(.*)$").unwrap();
     let mut map = std::collections::HashMap::new();
+    let text = text.rsplit_once("</think>").map_or(text, |(_, t)| t);
     for l in text.lines() {
         if l.trim_start().starts_with("```") {
             continue;
@@ -1002,17 +1021,26 @@ pub fn parse_numbered(text: &str) -> std::collections::HashMap<usize, String> {
     map
 }
 
-pub async fn translate_with(http: &reqwest::Client, llm: &Llm, cues: &[Cue], to: &str) -> Result<Vec<Cue>> {
+/// 个别行漏了的保留原文；一整批一行译文都认不出来的再问一次，还不行就报错（原来整批照抄原文，看着是「翻译好了」，字幕其实没变）
+pub async fn translate_with(http: &reqwest::Client, llm: &Llm, cues: &[Cue], to: &str, mut on: impl FnMut(f64)) -> Result<Vec<Cue>> {
     let mut out = Vec::with_capacity(cues.len());
     for chunk in cues.chunks(BATCH) {
         let numbered: String = chunk.iter().enumerate().map(|(i, c)| format!("{}\t{}\n", i + 1, c.text.replace('\n', " "))).collect();
         // 给模型看的提示词：只用英文，不跟界面语言（docs/I18N.md 第 1 节）
         let system = format!("You are a subtitle translator. Translate each subtitle line the user sends into {to}. Each line is in the form \"number<TAB>original text\". Reply in the same form, \"number<TAB>translation\", keeping the numbers and the number of lines unchanged. Don't merge or split lines, and don't output anything else.");
-        let r = crate::llm::chat(http, llm, &crate::llm::Chat::new(system, vec![crate::llm::Part::Text(numbered)])).await?;
-        let map = parse_numbered(&r.text);
+        let chat = crate::llm::Chat::new(system, vec![crate::llm::Part::Text(numbered)]);
+        let mut map = parse_numbered(&crate::llm::chat(http, llm, &chat).await?.text);
+        let usable = |m: &std::collections::HashMap<usize, String>| (1..=chunk.len()).any(|i| m.contains_key(&i));
+        if !usable(&map) {
+            map = parse_numbered(&crate::llm::chat(http, llm, &chat).await?.text);
+            if !usable(&map) {
+                bail!(tr!("AI 模型没有按要求回译文，换一个模型再试"));
+            }
+        }
         for (i, c) in chunk.iter().enumerate() {
             out.push(Cue { start: c.start, end: c.end, text: map.get(&(i + 1)).cloned().unwrap_or_else(|| c.text.clone()) });
         }
+        on(out.len() as f64 / cues.len() as f64);
     }
     Ok(out)
 }
@@ -1022,29 +1050,39 @@ pub async fn run(core: &Core, asset_id: i64, url: &str, media: &Path, o: &SubOpt
     crate::tasks::sweep_scratch(&core.paths.work);
     let work = core.paths.work.join(format!("subs-{asset_id}-{}", crate::util::stamp()));
     let model = o.model.clone().unwrap_or_else(|| core.settings().whisper_model);
+    // 要翻译时取原文占前一半，翻译占到四分之三（界面按百分比落在第几步，pages/library/model.ts 的 subSteps：两步取原文、一步翻译、一步导出）。
+    // 原来取网站字幕、翻译都不报进度，长视频翻几分钟界面一直停在「读取网站字幕 0%」，看着像卡住了
+    let half = if o.translate_to.is_some() { 0.5 } else { 1.0 };
+    let mut first = |x: f64| on(x * half);
     let (cues, lang, source) = match o.source {
         Source::Platform => {
-            let (c, l) = platform(core, url, o.language.as_deref(), &work).await?;
+            first(0.5);
+            let (c, l) = platform_for(core, asset_id, url, o.language.as_deref(), &work).await?;
             (c, l, "platform")
         }
         Source::Whisper => {
-            let (c, l) = whisper(core, media, o.language.as_deref(), &model, &mut on).await?;
+            let (c, l) = whisper(core, media, o.language.as_deref(), &model, &mut first).await?;
             (c, l, "faster-whisper")
         }
-        Source::Auto => match platform(core, url, o.language.as_deref(), &work).await {
-            Ok((c, l)) => (c, l, "platform"),
-            Err(_) => {
-                let (c, l) = whisper(core, media, o.language.as_deref(), &model, &mut on).await?;
-                (c, l, "faster-whisper")
+        Source::Auto => {
+            // 网站上可能没有：先只报一点，改用识别时从这里接着往上走，不倒退
+            first(0.05);
+            match platform_for(core, asset_id, url, o.language.as_deref(), &work).await {
+                Ok((c, l)) => (c, l, "platform"),
+                Err(_) => {
+                    let (c, l) = whisper(core, media, o.language.as_deref(), &model, |x| first(0.05 + 0.95 * x)).await?;
+                    (c, l, "faster-whisper")
+                }
             }
-        },
+        }
     };
+    first(1.0);
     // 逐句字幕（搜台词）：原文存一份；翻译了的话译文另存一份（语言是翻译的目标）
     store_cues(core, asset_id, &lang, if source == "platform" { "platform" } else { "whisper" }, &cues);
     let mut trans_lang = None;
     let (cues, pair) = match &o.translate_to {
         Some(to) => {
-            let (t, tl) = second_language(core, url, o.translate_track.as_deref(), &cues, to, &work).await?;
+            let (t, tl) = second_language(core, asset_id, url, o.translate_track.as_deref(), &cues, to, &work, |x| on(0.5 + 0.25 * x)).await?;
             trans_lang = tl;
             store_cues(core, asset_id, to, "translated", &t);
             // 双语：文件里一句两行，烧进画面时用两种样式（pair）
@@ -1080,13 +1118,13 @@ pub async fn run(core: &Core, asset_id: i64, url: &str, media: &Path, o: &SubOpt
 
 /// 译文从哪来（2026-12-17）：给了 `track` 就下网站上的这一条、按时间对到原文上（[`align_to`]）；没给、或者下不成而设置里填了 AI 模型，
 /// 用 AI 模型翻（下不成时任务说明里写一句）。回 (和原文一一对应的译文, 译文的语言代码)
-async fn second_language(core: &Core, url: &str, track: Option<&str>, cues: &[Cue], to: &str, work: &Path) -> Result<(Vec<Cue>, Option<String>)> {
+async fn second_language(core: &Core, asset_id: i64, url: &str, track: Option<&str>, cues: &[Cue], to: &str, work: &Path, mut on: impl FnMut(f64)) -> Result<(Vec<Cue>, Option<String>)> {
     if let Some(code) = track {
         let got = async {
             if url.is_empty() {
                 bail!(tr!("这个素材没有来源链接，没法下载网站字幕"));
             }
-            let other = parse(&fetch_one(&core.toolbox(), url, code, work, None).await?);
+            let other = crate::sponsor::fit_cues(core, asset_id, parse(&fetch_one(&core.toolbox(), url, code, work, None).await?));
             let t = align_to(cues, &other);
             if t.iter().all(|c| c.text.trim().is_empty()) {
                 bail!(tr!("网站上的这条字幕和原文的时间对不上"));
@@ -1095,7 +1133,10 @@ async fn second_language(core: &Core, url: &str, track: Option<&str>, cues: &[Cu
         }
         .await;
         match got {
-            Ok(t) => return Ok((t, Some(lang_base(code)))),
+            Ok(t) => {
+                on(1.0);
+                return Ok((t, Some(lang_base(code))));
+            }
             Err(e) if crate::llm::Llm::from_settings(&core.settings()).is_some() => {
                 tracing::warn!("网站上的 {code} 字幕没下成，改用 AI 模型翻译：{e:#}");
                 crate::tasks::note(tr!("网站上的译文没下成，改用 AI 模型翻译"));
@@ -1103,7 +1144,7 @@ async fn second_language(core: &Core, url: &str, track: Option<&str>, cues: &[Cu
             Err(e) => return Err(e.context(tr!("没能下载网站上的译文（YouTube 自动翻译常常要过几分钟才能再下），可以过一会儿再试，或者在设置里填 AI 模型来翻译"))),
         }
     }
-    Ok((translate(core, cues, to).await?, target_code(to)))
+    Ok((translate(core, cues, to, on).await?, target_code(to)))
 }
 
 /// 逐句字幕写进素材库（搜台词用，library.rs 的 cues 表）。写不进去只记一行日志：字幕文件已经写好了，不因为这个算失败
@@ -1665,6 +1706,45 @@ mod tests {
         assert_eq!(notes, vec!["正在下载字幕…", "正在翻译字幕…", "正在保存字幕…"]);
         assert_eq!(r.unwrap()["text"], "你好");
     }
+    /// 素材库「字幕」：取网站字幕再翻译，每一步都报进度（原来全程不报，界面停在「读取网站字幕 0%」）；
+    /// 选了要密钥的服务、没填密钥：说缺密钥，不去问
+    #[tokio::test]
+    async fn library_subs_report_progress_while_translating() {
+        use crate::tools::testkit;
+        use std::sync::Arc;
+        let dir = tempfile::tempdir().unwrap();
+        let paths = crate::config::Paths::portable(&dir.path().join("home"));
+        paths.ensure().unwrap();
+        let yt = testkit::fake(
+            dir.path(),
+            "yt-dlp",
+            "for a; do case \"$a\" in --list-impersonate-targets) exit 0;; esac; done\nprev=\"\"; for a; do if [ \"$prev\" = \"-P\" ]; then d=\"$a\"; fi; prev=\"$a\"; done\nprintf 'WEBVTT\\n\\n00:00:01.000 --> 00:00:02.000\\nhello\\n' > \"$d/sub.en-US.vtt\"",
+            "if ($args -contains '--list-impersonate-targets') { exit 0 }\n$i = [Array]::IndexOf($args, '-P')\n[IO.File]::WriteAllText((Join-Path $args[$i + 1] 'sub.en-US.vtt'), \"WEBVTT`n`n00:00:01.000 --> 00:00:02.000`nhello`n\")",
+        );
+        let core = Core::open(crate::queue::Options { paths, sidecar_dir: None, restore: false }).await.unwrap();
+        let (url, _) = crate::llm::testkit::serve(Arc::new(|_: &serde_json::Value| (200, "1\t你好".to_string()))).await;
+        core.patch_settings(&serde_json::json!({"ytdlpPath": yt.display().to_string(), "proxyMode": "none", "llmBaseUrl": url, "llmModel": "m"})).unwrap();
+        let media = dir.path().join("v.mp4");
+        let o = SubOpts { source: Source::Platform, language: Some("en-US".into()), translate_to: Some("中文".into()), ..Default::default() };
+        let mut seen = vec![];
+        let r = run(&core, 1, "https://example.com/v/1", &media, &o, |x| seen.push(x)).await.unwrap();
+        assert_eq!(seen, vec![0.25, 0.5, 0.75]);
+        assert_eq!(r.list[0].text, "你好");
+        let auto = SubOpts { source: Source::Auto, ..o.clone() };
+        let mut seen = vec![];
+        run(&core, 1, "https://example.com/v/1", &media, &auto, |x| seen.push(x)).await.unwrap();
+        assert_eq!(seen, vec![0.025, 0.5, 0.75], "先看网站有没有（AI 助手默认这样）也报进度");
+        let mut seen = vec![];
+        run(&core, 1, "https://example.com/v/1", &media, &SubOpts { translate_to: None, ..auto.clone() }, |x| seen.push(x)).await.unwrap();
+        assert_eq!(seen, vec![0.05, 1.0], "不翻译时取到原文就走到导出");
+        let track = SubOpts { translate_track: Some("en-US".into()), ..o.clone() };
+        let mut seen = vec![];
+        let r = run(&core, 1, "https://example.com/v/1", &media, &track, |x| seen.push(x)).await.unwrap();
+        assert_eq!((seen, r.trans_lang.as_deref()), (vec![0.25, 0.5, 0.75], Some("en")), "译文用网站上的那条，下完也往前走");
+        core.patch_settings(&serde_json::json!({"llmBaseUrl": "https://api.deepseek.com", "llmModel": "deepseek-flash"})).unwrap();
+        let e = run(&core, 1, "https://example.com/v/1", &media, &o, |_| {}).await.unwrap_err().to_string();
+        assert!(e.contains("密钥"), "{e}");
+    }
     /// 素材库「生成字幕」没指定语言时挑哪一条：人工字幕、界面语言优先；短代码只看这门语言
     #[test]
     fn pick() {
@@ -1774,7 +1854,12 @@ mod tests {
         tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
         let cues: Vec<Cue> = (0..45).map(|i| Cue { start: i as f64, end: i as f64 + 0.8, text: format!("line {i}\nsecond") }).collect();
         let llm = Llm { base_url: format!("http://127.0.0.1:{port}/v1"), model: "test-model".into(), api_key: "sk-test".into() };
-        let out = translate_with(&reqwest::Client::new(), &llm, &cues, "中文").await.unwrap();
+        let out = {
+            let mut seen = vec![];
+            let r = translate_with(&reqwest::Client::new(), &llm, &cues, "中文", |x| seen.push((x * 45.0).round() as u32)).await.unwrap();
+            assert_eq!(seen, vec![40, 45], "一批报一次进度");
+            r
+        };
         assert_eq!(out.len(), 45);
         assert_eq!(out[0].text, "[译]line 0 second");
         assert_eq!((out[44].start, out[44].end), (44.0, 44.8));
@@ -1788,7 +1873,28 @@ mod tests {
         assert_eq!(seen[1].2, 5);
         // 服务报错时给出人话
         let bad = Llm { base_url: format!("http://127.0.0.1:{port}/nope"), model: "m".into(), api_key: String::new() };
-        let e = translate_with(&reqwest::Client::new(), &bad, &cues[..1], "中文").await.unwrap_err().to_string();
+        let e = translate_with(&reqwest::Client::new(), &bad, &cues[..1], "中文", |_| {}).await.unwrap_err().to_string();
         assert!(e.contains("404"), "{e}");
+    }
+
+    /// 模型一行译文都没回：再问一次，还是没有就报错，不把原文当译文交出去；第二次回对了照常用。思考的过程不当译文
+    #[tokio::test]
+    async fn translate_says_when_the_model_does_not() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let http = reqwest::Client::new();
+        let cues = [cue(0.0, 1.0, "hello"), cue(1.0, 2.0, "bye")];
+        let (url, seen) = crate::llm::testkit::serve(Arc::new(|_: &serde_json::Value| (200, "Sorry, I can't help with that.".to_string()))).await;
+        let llm = |url: String| Llm { base_url: url, model: "m".into(), api_key: String::new() };
+        let e = translate_with(&http, &llm(url), &cues, "中文", |_| {}).await.unwrap_err().to_string();
+        assert!(e.contains("没有按要求回译文"), "{e}");
+        assert_eq!(seen.lock().unwrap().len(), 2);
+        let n = AtomicUsize::new(0);
+        let (url, _) = crate::llm::testkit::serve(Arc::new(move |_: &serde_json::Value| {
+            (200, if n.fetch_add(1, Ordering::SeqCst) == 0 { "ok".into() } else { "<think>\n1. hello is a greeting\n</think>\n1\t你好\n2\t再见".to_string() })
+        }))
+        .await;
+        let out = translate_with(&http, &llm(url), &cues, "中文", |_| {}).await.unwrap();
+        assert_eq!(out.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(), vec!["你好", "再见"]);
     }
 }

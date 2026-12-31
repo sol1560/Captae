@@ -20,8 +20,8 @@
   align-items: center;
   gap: 7px;
 }
-.sb-item[data-state="skipped"] .cp-thumb,
-.sb-item[data-state="skipped"] .cp-job-title {
+.sb-item:is([data-state="skipped"], [data-state="over"]) .cp-thumb,
+.sb-item:is([data-state="skipped"], [data-state="over"]) .cp-job-title {
   opacity: 0.55;
 }
 .sb-act {
@@ -127,6 +127,20 @@
   align-items: center;
   gap: 4px;
   color: var(--warn);
+}
+/* 正在直播、正在录：红色的字，前面一个小圆点（和下载页录制的红一样是「正在进行」，不闪） */
+.sb-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--err);
+}
+.sb-live::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
 }
 /* 新的有几个：只用强调色的字（未读），不铺彩色底块 */
 .sb-n {

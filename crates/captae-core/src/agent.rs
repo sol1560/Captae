@@ -125,7 +125,7 @@ pub const TOOLS: &[ToolDef] = &[
                     "resolution": {"type": "string", "description": "Maximum resolution, such as 1080p or 720p. Leave it out for the best available"},
                     "format": {"type": "string", "description": "MP4 / WebM / MKV; for audio only, MP3 / AAC / FLAC", "default": "MP4"},
                     "audio_only": {"type": "boolean", "default": false},
-                    "output_dir": {"type": "string", "description": "Folder to save to. Leave it out to save by type to Movies / Music / Pictures › Captae"},
+                    "output_dir": {"type": "string", "description": "Folder to save to. Leave it out to save by type to Movies / Music / Pictures › Captae; several items from one playlist then go into a subfolder named after the playlist"},
                     "preset": {"type": "string", "description": "Process the file with one of the user's presets (see preset_list)"},
                     "wait": {"type": "boolean", "default": true, "description": "Wait for the download to finish before returning. With false, the job id is returned right away"},
                     "items": {"type": "array", "items": {"type": "string"}, "description": "Entries to download from a playlist or a post with several videos: the entries[].id or the number n returned earlier, or [\"all\"] for all of them. If left out and the link is a list, the call first returns status=choose with entries, so you (or the user) can choose"},
@@ -133,6 +133,7 @@ pub const TOOLS: &[ToolDef] = &[
                     "start": {"type": ["number", "string"], "description": "Download only part of the video, starting here: seconds (90) or a time (\"1:30\", \"1:02:03\"). Web pages download just that part; direct links and m3u8 are downloaded whole and then cut, keeping only the part. Leave out start and end for the whole video"},
                     "end": {"type": ["number", "string"], "description": "Download only part of the video, ending here (same formats as start). Leave it out to go to the end"},
                     "precise": {"type": "boolean", "default": false, "description": "With start/end: cut at the exact frame (re-encodes, slower). By default it cuts at keyframes, so the part may start a little early"},
+                    "skip_sponsors": {"type": "boolean", "description": "YouTube only: cut out sponsor segments after downloading, using the segments viewers marked on SponsorBlock (which kinds are cut is set in Captae's settings). Cuts at keyframes without re-encoding, so a few seconds of a segment may remain. The result then has sponsor_removed. Videos nobody marked are kept whole. Not applied with start/end. Leave it out to follow the user's setting"},
                     "max_minutes": {"type": "number", "exclusiveMinimum": 0, "maximum": 180, "default": 10, "description": "Maximum length in minutes when recording a live stream (record_live: true). Decimals are allowed. Defaults to 10 minutes, at most 180; more than 180 fails with BAD_ARGS"},
                     "ytdlp_args": {"type": "array", "items": {"type": "string"}, "description": "[Advanced mode] Extra yt-dlp arguments"},
                     "aria2_args": {"type": "array", "items": {"type": "string"}, "description": "[Advanced mode] Extra aria2c arguments"},
@@ -464,6 +465,10 @@ pub(crate) fn job_result(core: &Core, j: &crate::model::Job) -> Value {
     if let Some(sec) = &j.section {
         v["section"] = json!({"start": sec.start, "end": sec.end, "precise": sec.precise});
     }
+    // 去掉了赞助片段：几处、一共多少秒
+    if let Some(c) = &j.sponsor {
+        v["sponsor_removed"] = json!({"segments": c.n, "seconds": (c.secs * 10.0).round() / 10.0});
+    }
     // 录直播：录了多久、为什么停的
     if let Some(r) = &j.rec {
         // note 给 AI 转述给用户，跟着界面语言。full（录满设定的时长、自动停的）是固定字段：命令行按它判断，不看 note 的文字
@@ -645,6 +650,7 @@ async fn dispatch(core: &Core, client: &str, name: &str, a: &Value, adv: bool) -
                 raw_args,
                 threads: a.get("aria2_threads").and_then(Value::as_u64).map(|x| x as u32),
                 section: section_arg(a)?,
+                skip_sponsors: a.get("skip_sponsors").and_then(Value::as_bool),
                 ..Default::default()
             };
             let items = item_list(a);

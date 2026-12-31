@@ -5,8 +5,8 @@
 // - 页尾（#get）是下载的地方：按系统列出 GitHub 最新一版的安装包，点了直接下（download.tsx）；导航和首屏的「免费下载」都滑到这里。
 // 组件：affectUI 免费组件（Button、DropdownMenu、SegmentedControl）、parts（CaptaeLogo、ProgressBar、Swap、Icon、SiteIcon）、Hugeicons Free。
 import { StrictMode, useEffect, useRef, useState, type CSSProperties } from "react";
-import { createRoot } from "react-dom/client";
-import { MotionConfig, useInView, useReducedMotion } from "motion/react";
+import { createRoot, hydrateRoot } from "react-dom/client";
+import { MotionConfig, useInView } from "motion/react";
 import {
   ArrowRight02Icon,
   GithubIcon,
@@ -19,12 +19,14 @@ import { Button } from "@/components/ui/button";
 import { CaptaeLogo, Icon, SiteIcon } from "@/parts";
 import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { t } from "@/i18n";
-import { applyLang, LANGS, lang, langFromPath, pickLang, urlOf, type Lang } from "./i18n";
+import { applyLang, LANGS, lang, langFromPath, pickLang, slugOf, urlOf, type Lang } from "./i18n";
 import { copy, GITHUB } from "./copy";
 import { Stack } from "./stack";
 import { Desk } from "./desk";
 import { Downloads } from "./download";
 import { LinkButton, Wave, type Tile } from "./bits";
+import { REDUCE, useMedia } from "./media";
+import { compareLang, seo } from "./seo";
 import { startSmoothScroll } from "./smooth";
 import bbb from "@/dev/img/bbb-frank.jpg";
 import edEmo from "@/dev/img/ed-emo-proog.jpg";
@@ -93,10 +95,11 @@ function Wall({ rows = ROWS, playing }: { rows?: Tile[][]; playing: boolean }) {
 /** 素材墙在视口里、页面在前台、系统没开「减少动态效果」时才平移 */
 function useWallPlaying(ref: React.RefObject<Element | null>) {
   const inView = useInView(ref, { margin: "120px 0px" });
-  const reduce = useReducedMotion();
-  const [visible, setVisible] = useState(() => document.visibilityState === "visible");
+  const reduce = useMedia(REDUCE);
+  const [visible, setVisible] = useState(true);
   useEffect(() => {
     const on = () => setVisible(document.visibilityState === "visible");
+    on();
     document.addEventListener("visibilitychange", on);
     return () => document.removeEventListener("visibilitychange", on);
   }, []);
@@ -227,6 +230,24 @@ function Trust() {
   );
 }
 
+/* ---------------- 常见问题：直接回答，问和答都一直展开（搜索引擎和 AI 助手引用的就是这几段） ---------------- */
+
+function Faq() {
+  return (
+    <section className="site-section" id="faq" aria-labelledby="faq-title">
+      <h2 id="faq-title">{seo.faq.title}</h2>
+      <div className="site-faq">
+        {seo.faq.items.map((x) => (
+          <div key={x.q}>
+            <h3>{x.q}</h3>
+            <p className="site-body">{x.a}</p>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 /* ---------------- 结尾：一条胶片从玻璃后面经过（和安装包窗口的背景同一个画法），玻璃里是下载列表 ---------------- */
 
 const STRIP: Tile[][] = [
@@ -260,7 +281,8 @@ function Final() {
   );
 }
 
-function Footer() {
+export function Footer() {
+  const cmp = compareLang(lang());
   return (
     <footer className="site-foot">
       <div className="site-foot-top">
@@ -270,6 +292,11 @@ function Footer() {
         </span>
         <p>{copy.footer.tagline}</p>
         <nav aria-label={copy.a11y.footer}>
+          {cmp && (
+            <a href={`/${slugOf(cmp)}/compare/`} hrefLang={cmp}>
+              {seo.compare}
+            </a>
+          )}
           <a href={GITHUB} target="_blank" rel="noreferrer">
             {copy.footer.github}
           </a>
@@ -294,6 +321,7 @@ function App({ onLang }: { onLang: (l: Lang) => void }) {
         <Sites />
         <Stack />
         <Trust />
+        <Faq />
         <Final />
       </main>
       <Footer />
@@ -302,7 +330,7 @@ function App({ onLang }: { onLang: (l: Lang) => void }) {
 }
 
 /** 根：换语言时整页按新语言重新挂一次（用语言当 key，和 App 一样），回到页面顶上；浏览器后退、前进也跟着换 */
-function Root() {
+export function Root() {
   const [l, setL] = useState<Lang>(lang());
   const first = useRef(true);
   const go = async (x: Lang, push = true) => {
@@ -325,15 +353,22 @@ function Root() {
   return <App key={l} onLang={(x) => void go(x)} />;
 }
 
-/** 先定语言、把文案和 App 的词表加载好再画；网址换成 /<语言>/（不刷新） */
+/** 先定语言、把文案和 App 的词表加载好再画；网址换成 /<语言>/（不刷新）。
+ *  构建出来的页面里已经有这种语言的正文（server.tsx 写的，记在 #root 的 data-lang）：语言对得上就接着用，
+ *  对不上（根地址写的是英文，访客用别的语言）就整个重画；开发时没有正文，直接画 */
 async function boot() {
+  const root = document.getElementById("root")!;
   const l = pickLang();
   await applyLang(l);
   if (langFromPath() !== l) history.replaceState(null, "", urlOf(l));
-  createRoot(document.getElementById("root")!).render(
+  const app = (
     <StrictMode>
       <Root />
-    </StrictMode>,
+    </StrictMode>
   );
+  if (root.dataset.lang === l) hydrateRoot(root, app);
+  else createRoot(root).render(app);
+  delete document.documentElement.dataset.wait;
 }
-void boot();
+// 构建时 server.tsx 也引用这个文件，那时不启动
+if (!import.meta.env.SSR) void boot();

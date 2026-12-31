@@ -3,7 +3,6 @@
     "one": "Captae comprueba cada {n} hora mientras está abierto. Si está cerrado, comprueba al abrirlo",
     "other": "Captae comprueba cada {n} horas mientras está abierto. Si está cerrado, comprueba al abrirlo"
   },
-  "YouTube、哔哩哔哩的频道和播放列表，播客的 RSS 都可以。Captae 开着时每 6 小时查一次": "Funciona con canales y listas de reproducción de YouTube y Bilibili, y con RSS de pódcasts. Captae comprueba cada 6 horas mientras está abierto",
   "{n}个 · {when}查过": {
     "one": "{n} · Comprobado {when}",
     "other": "{n} · Comprobado {when}"
@@ -33,17 +32,29 @@
   "看哪些": "Mostrar",
   "自动下载": "Descargar automáticamente",
   "自动下载 · {fmt}": "Descargar automáticamente · {fmt}",
-  "订阅一个频道": "Suscribirse a un canal",
-  "订阅一个频道…": "Suscribirse a un canal…",
   "订阅的频道": "Suscripciones",
   "订阅频道，有新视频时告诉你": "Suscríbete a canales y te avisaremos de los vídeos nuevos",
   "这一条的更多操作": "Más acciones para este elemento",
-  "频道、播放列表或播客 RSS 的链接": "Enlace a un canal, lista de reproducción o RSS de pódcast",
   "没下成": "No se descargó",
   "不要了§订阅里不想下的那一条": "No me interesa",
   "{n}个订阅没查成": {
     "one": "No se pudo comprobar {n} suscripción",
     "other": "No se pudieron comprobar {n} suscripciones"
   },
-  "订阅§订阅页「订阅一个频道…」弹层里的提交按钮，动词": "Suscribirse"
+  "订阅§订阅页「订阅一个频道…」弹层里的提交按钮，动词": "Suscribirse",
+  "YouTube、哔哩哔哩的频道和播放列表、播客的 RSS 每 6 小时查一次；抖音、哔哩哔哩的直播间每分钟看一次，开播了可以自动录": "Los canales y listas de reproducción de YouTube y Bilibili y los RSS de pódcasts se comprueban cada 6 horas. Las salas en directo de Douyin y Bilibili se comprueban cada minuto y se pueden grabar automáticamente cuando empiezan a emitir",
+  "{title}开播了": "{title} está en directo",
+  "下播了，没有录": "Terminó, sin grabar",
+  "开播时": "Cuando empiece el directo",
+  "接着录": "Seguir grabando",
+  "正在录": "Grabando",
+  "正在直播": "En directo",
+  "每分钟看一次有没有开播。正在播的话，从现在开始录": "Captae comprueba cada minuto. Si ya está en directo, empieza a grabar enseguida",
+  "没录成": "No se pudo grabar",
+  "直播间每分钟看一次。Captae 关着、电脑睡着时看不到开播，也录不了": "Las salas en directo se comprueban cada minuto. Con Captae cerrado o el ordenador en reposo no se detectan ni se graban directos",
+  "自动录 · {fmt}": "Grabar automáticamente · {fmt}",
+  "自动录": "Grabar automáticamente",
+  "订阅频道或直播间…": "Suscribirse a un canal o directo…",
+  "订阅频道或直播间": "Suscribirse a un canal o directo",
+  "频道、播放列表、直播间或播客 RSS 的链接": "Enlace de un canal, lista de reproducción, sala en directo o RSS de pódcast"
 }

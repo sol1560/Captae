@@ -179,7 +179,7 @@ pub async fn share(core: &Core, o: ShareOpts, on: impl Fn(f64, &str)) -> Result<
     on(0.45, &tr!("正在整理文字稿"));
     let src_url = if a.page.is_empty() { a.url.clone() } else { a.page.clone() };
     let work = core.paths.work.join(format!("share-subs-{asset_id}"));
-    let (cues, source, lang) = match subtitle::platform(core, &src_url, o.language.as_deref(), &work).await {
+    let (cues, source, lang) = match subtitle::platform_for(core, asset_id, &src_url, o.language.as_deref(), &work).await {
         Ok((c, l)) => (c, Some("platform".to_string()), l),
         Err(_) => match subtitle::whisper(core, &a.path, o.language.as_deref(), &core.settings().whisper_model, |p| on(0.45 + p * 0.3, &tr!("正在把语音转成文字"))).await {
             Ok((c, l)) => (c, Some("faster-whisper".to_string()), l),

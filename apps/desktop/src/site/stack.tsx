@@ -6,13 +6,14 @@
 // - 演示版带 &tour（src/dev/mock.ts）：下载快、YouTube 链接让人挑清晰度、能收到「刚复制了链接」、语音识别当作已装好。
 // - 窗口快滚到才加载（每个是一份演示版）；只找结构（类名、第几个），不找文字，换语言照样点得到。
 // - 窄屏、矮屏、系统开了「减少动态效果」：换成功能导览的卡片列表（tour.tsx 的 TourList）。
-import { motion, useMotionValue, useReducedMotion, useSpring, useTransform } from "motion/react";
+import { motion, useMotionValue, useSpring, useTransform } from "motion/react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Tick02Icon } from "@hugeicons/core-free-icons";
 import { Icon, Swap } from "@/parts";
 import { ArrowGlyph } from "./bits";
 import { copy } from "./copy";
 import { lang } from "./i18n";
+import { REDUCE, useMedia, WIDE } from "./media";
 import { TourList } from "./tour";
 
 /* ---------------- 每个窗口：开哪一页、点哪些东西 ---------------- */
@@ -437,16 +438,9 @@ function Wide() {
   );
 }
 
-const WIDE = "(min-width: 1001px) and (min-height: 640px)";
-
 export function Stack(): ReactNode {
-  const reduce = !!useReducedMotion();
-  const [wide, setWide] = useState(() => matchMedia(WIDE).matches);
-  useEffect(() => {
-    const m = matchMedia(WIDE);
-    const on = () => setWide(m.matches);
-    m.addEventListener("change", on);
-    return () => m.removeEventListener("change", on);
-  }, []);
+  // 构建时按宽屏写（每个功能的标题和说明都在，窗口是空的）；窄屏、减少动态效果的在浏览器里换成卡片
+  const wide = useMedia(WIDE, true);
+  const reduce = useMedia(REDUCE);
   return wide && !reduce ? <Wide /> : <TourList />;
 }

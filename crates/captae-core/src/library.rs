@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS subs (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   url         TEXT NOT NULL UNIQUE,
   list_key    TEXT UNIQUE,                 -- 网站 + 列表编号（同一个频道换个写法也认得出），读不到编号时是 NULL
-  kind        TEXT NOT NULL,               -- channel / playlist / podcast
+  kind        TEXT NOT NULL,               -- channel / playlist / podcast / live（直播间）
   title       TEXT NOT NULL,
   plat        TEXT NOT NULL DEFAULT '',    -- 网站代号（login::site_key）
   thumb       TEXT,
@@ -263,6 +263,8 @@ pub struct Query {
     pub cat: Option<i64>,
     /// 按分类名筛（AI 助手用名字）
     pub category: Option<String>,
+    /// 只要文件已经不在了的（被移走、删掉的）。库里没有记，每次现查盘上
+    pub missing: bool,
     pub limit: Option<u32>,
     pub offset: Option<u32>,
 }
@@ -339,7 +341,33 @@ fn brief(v: &serde_json::Value) -> serde_json::Value {
 
 pub struct Library {
     db: Mutex<Connection>,
+    /// 最近一次查「文件不在了的」的结果，往后翻页接着用（见 `query_missing`）
+    gone: Mutex<Option<Gone>>,
 }
+
+/// 文件确实不在了。没有权限、网络盘报错这类「看不了」不算不在，原样报出来：要据此清掉记录，看不清的不能当成没了。
+/// （`Asset::exists` 是给界面显示用的，看不了也是 false）
+pub(crate) fn is_gone(p: &Path) -> std::io::Result<bool> {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    match std::fs::metadata(p) {
+        Ok(_) => Ok(false),
+        // NotADirectory：上一级文件夹没了，同名的位置现在是个文件
+        Err(e) if matches!(e.kind(), NotFound | NotADirectory) => Ok(true),
+        Err(e) => Err(e),
+    }
+}
+
+/// 一次「文件不在了的」查出来的全部素材（编号、文件位置），按列表的顺序
+struct Gone {
+    /// 查的时候的筛选条件（不含分页）
+    key: String,
+    /// 开始查的时候
+    at: std::time::Instant,
+    rows: Vec<(i64, PathBuf)>,
+}
+
+/// 查过这么久以后再往后翻，就重新看一遍盘
+const GONE_FRESH: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// 库正被别的进程用着时最多等多久
 const BUSY: std::time::Duration = std::time::Duration::from_secs(5);
@@ -366,7 +394,7 @@ impl Library {
         let db = Connection::open(path).with_context(|| crate::tr!("打开素材库失败：{path}", path = path.display()))?;
         db.busy_timeout(BUSY)?;
         Self::set_up(&db)?;
-        Ok(Library { db: Mutex::new(db) })
+        Ok(Library { db: Mutex::new(db), gone: Mutex::new(None) })
     }
 
     /// 建表、补列。新库切到 WAL 要独占一下，这时撞上别的进程，SQLite 当场报「database is locked」、不按 busy_timeout 等
@@ -387,7 +415,7 @@ impl Library {
         let db = Connection::open_in_memory()?;
         db.execute_batch(SCHEMA)?;
         Self::migrate(&db)?;
-        Ok(Library { db: Mutex::new(db) })
+        Ok(Library { db: Mutex::new(db), gone: Mutex::new(None) })
     }
 
     /// 后来加的列：没有就补上（9 月的第一版建的素材库、新建的素材库都走这里）。
@@ -425,6 +453,11 @@ impl Library {
         // 分类（2026-11-28）：不加外键，删分类时自己把素材放回未分类（delete_category）
         add("assets", "category_id", "category_id INTEGER")?;
         add("assets", "category_by", "category_by TEXT NOT NULL DEFAULT ''")?;
+        // 直播间（2026-12-30，live.rs）：现在正在播的是哪一场（没在播是 NULL）；这一场是不是人停的、连着几次没录好、什么时候再试
+        add("subs", "live_now", "live_now TEXT")?;
+        add("sub_items", "stopped", "stopped INTEGER NOT NULL DEFAULT 0")?;
+        add("sub_items", "tries", "tries INTEGER NOT NULL DEFAULT 0")?;
+        add("sub_items", "retry_at", "retry_at INTEGER NOT NULL DEFAULT 0")?;
         add("tags", "by", "by TEXT NOT NULL DEFAULT 'user'")?;
         // 这次调用改没改东西（2026-12-22，CallKind）：旧的记录都当改过的留着
         add("agent_calls", "kind", "kind TEXT NOT NULL DEFAULT 'w'")?;
@@ -821,6 +854,9 @@ impl Library {
             sql.push_str(" AND a.category_id IN (SELECT id FROM categories WHERE lower(name) = lower(?))");
             args.push(Box::new(name.to_string()));
         }
+        if q.missing {
+            return self.query_missing(db, &sql, &args, q);
+        }
         let total: u64 = {
             let mut st = db.prepare(&format!("SELECT count(*){sql}"))?;
             st.query_row(rusqlite::params_from_iter(args.iter().map(|b| b.as_ref())), |r| r.get::<_, i64>(0))? as u64
@@ -831,6 +867,50 @@ impl Library {
         let mut st = db.prepare(&format!("SELECT a.*{sql}"))?;
         let rows = st.query_map(rusqlite::params_from_iter(args.iter().map(|b| b.as_ref())), |r| Self::row(&db, r))?;
         Ok((rows.collect::<rusqlite::Result<Vec<_>>>()?, total))
+    }
+
+    /// `query` 的「只要文件已经不在了的」：别的条件照旧用 SQL 筛，再逐个看文件在不在，最后才分页（总数也是看完才知道）。
+    /// 看盘的时候不占着素材库的锁：几千条、又是机械盘或网络盘时要一会儿，别的读写不该跟着等。
+    /// 第一页每次都现查；往后翻的几页条件一样、又没隔多久，就用第一页查出来的，不为每一页把整库的文件再看一遍
+    fn query_missing(&self, db: std::sync::MutexGuard<'_, Connection>, sql: &str, args: &[Box<dyn rusqlite::ToSql>], q: &Query) -> Result<(Vec<Asset>, u64)> {
+        let key = serde_json::to_string(&Query { limit: None, offset: None, ..q.clone() })?;
+        let from = q.offset.unwrap_or(0) as usize;
+        let page = |db: &Connection, rows: &[(i64, PathBuf)]| -> Result<Vec<Asset>> {
+            // 位置也要对得上：编号会重用，查完以后去掉了一条、又新下了一个，新的可能正好拿到这个编号
+            let mut st = db.prepare_cached("SELECT * FROM assets WHERE id = ?1 AND path = ?2")?;
+            let limit = q.limit.unwrap_or(200).min(1000) as usize;
+            let mut page = vec![];
+            // 查完以后又从素材库里去掉了的跳过，往后接着取满这一页：只有后面真没有了才会是空页（界面读到空页就停）
+            for (id, path) in rows.iter().skip(from) {
+                if page.len() == limit {
+                    break;
+                }
+                page.extend(st.query_row(params![id, path.to_string_lossy()], |r| Self::row(db, r)).optional()?);
+            }
+            Ok(page)
+        };
+        if from > 0 {
+            if let Some(g) = self.gone.lock().unwrap().as_ref().filter(|g| g.key == key && g.at.elapsed() < GONE_FRESH) {
+                return Ok((page(&db, &g.rows)?, g.rows.len() as u64));
+            }
+        }
+        let at = std::time::Instant::now();
+        let all: Vec<(i64, PathBuf)> = {
+            let mut st = db.prepare(&format!("SELECT a.id, a.path{sql} ORDER BY a.created_at DESC"))?;
+            let rows = st.query_map(rusqlite::params_from_iter(args.iter().map(|b| b.as_ref())), |r| Ok((r.get(0)?, PathBuf::from(r.get::<_, String>(1)?))))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        drop(db);
+        let mut gone: Vec<(i64, PathBuf)> = all.into_iter().filter(|(_, p)| is_gone(p).unwrap_or(false)).collect();
+        let db = self.db.lock().unwrap();
+        gone.retain(|(_, p)| !crate::storage::in_object_store(&db, p));
+        let out = (page(&db, &gone)?, gone.len() as u64);
+        // 同样条件的两次同时在查：留开始得晚的那一次，慢的旧结果不盖掉新的
+        let mut kept = self.gone.lock().unwrap();
+        if !kept.as_ref().is_some_and(|g| g.key == key && g.at > at) {
+            *kept = Some(Gone { key, at, rows: gone });
+        }
+        Ok(out)
     }
 
     /// 筛选条上的「来源」按钮
@@ -1445,6 +1525,49 @@ mod tests {
         assert_eq!((v.len(), n), (1, 1));
     }
     #[test]
+    fn query_only_missing_files() {
+        let l = lib();
+        // lib() 里的三条都是假路径，都算不在了；给其中一条换成真有的文件
+        let here = std::env::temp_dir().join(format!("captae-missing-{}.mp4", std::process::id()));
+        std::fs::write(&here, b"x").unwrap();
+        let id = l.by_path(Path::new("/m/tos.mp4")).unwrap().unwrap().id;
+        l.set_path(id, &here).unwrap();
+        let gone = |limit, offset| l.query(&Query { missing: true, limit: Some(limit), offset: Some(offset), ..Default::default() }).unwrap();
+        let (v, n) = gone(60, 0);
+        assert_eq!((v.len(), n), (2, 2));
+        assert!(v.iter().all(|a| !a.exists && a.id != id));
+        // 分页：总数不受影响，两页拼起来就是全部，顺序和不分页时一样
+        let ((a, n1), (b, n2)) = (gone(1, 0), gone(1, 1));
+        assert_eq!((a[0].id, b[0].id, n1, n2), (v[0].id, v[1].id, 2, 2));
+        assert!(gone(60, 2).0.is_empty());
+        // 和别的条件一起用
+        assert_eq!(l.query(&Query { missing: true, kind: Some("audio".into()), ..Default::default() }).unwrap().1, 1);
+        // 不加这个条件时照旧全都在
+        assert_eq!(l.query(&Query::default()).unwrap().1, 3);
+        assert_eq!(gone(1, 0).1, 2);
+        std::fs::remove_file(&here).unwrap();
+        // 往后翻用的是第一页查出来的那一份（不再看盘）；从头查、换了条件都现查
+        assert_eq!(gone(1, 1).1, 2);
+        assert_eq!(l.query(&Query { missing: true, kind: Some("video".into()), offset: Some(1), ..Default::default() }).unwrap().1, 2);
+        assert_eq!(gone(60, 0).1, 3, "文件没了马上就算");
+        assert_eq!(gone(1, 2).0.len(), 1);
+        // 翻页中途有一条从素材库里去掉了：跳过它，不给空页
+        let v = gone(60, 0).0;
+        l.remove(v[1].id).unwrap();
+        assert_eq!(gone(1, 1).0[0].id, v[2].id);
+        // 查完以后去掉了一条、新下的正好拿到它的编号：不把新的当成不在了的
+        let l = lib();
+        let last = l.query(&Query::default()).unwrap().0.iter().map(|a| a.id).max().unwrap();
+        // 让它排在最后（新的在前），翻页才翻得到它
+        l.db.lock().unwrap().execute("UPDATE assets SET created_at = 1 WHERE id = ?1", [last]).unwrap();
+        let gone = |offset| l.query(&Query { missing: true, limit: Some(2), offset: Some(offset), ..Default::default() }).unwrap().0;
+        gone(0);
+        assert_eq!(gone(2).iter().map(|a| a.id).collect::<Vec<_>>(), [last]);
+        l.remove(last).unwrap();
+        assert_eq!(l.add(&NewAsset { kind: "video".into(), title: "新的".into(), path: "/m/new.mp4".into(), ..Default::default() }).unwrap(), last, "编号重用了");
+        assert!(gone(2).is_empty());
+    }
+    #[test]
     fn cache_and_remove() {
         let l = lib();
         let id = l.by_path(Path::new("/m/tos.mp4")).unwrap().unwrap().id;
@@ -1753,11 +1876,11 @@ impl Library {
         f(&db)
     }
 
-    /// 直接放在这个文件夹里（不算子文件夹）的素材：编号和路径，先入库的在前
-    pub fn files_in(&self, dir: &Path) -> Result<Vec<(i64, PathBuf)>> {
+    /// 放在这个文件夹里（子文件夹也算）的素材：编号和路径，先入库的在前
+    pub fn files_under(&self, dir: &Path) -> Result<Vec<(i64, PathBuf)>> {
         let db = self.db.lock().unwrap();
         let rows: Vec<(i64, String)> = db.prepare("SELECT id, path FROM assets ORDER BY id")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.filter_map(|x| x.ok()).collect();
-        Ok(rows.into_iter().map(|(id, p)| (id, PathBuf::from(p))).filter(|(_, p)| p.parent() == Some(dir)).collect())
+        Ok(rows.into_iter().map(|(id, p)| (id, PathBuf::from(p))).filter(|(_, p)| p.starts_with(dir)).collect())
     }
 
     /// 路径在这个文件夹下面的素材（图集下完以后一条条传到对象存储用，storage/）

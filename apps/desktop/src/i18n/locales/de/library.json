@@ -22,7 +22,6 @@
   "搜标题、标签、字幕里的话": "Titel, Tags und Untertitel durchsuchen",
   "筛选素材": "Objekte filtern",
   "退出多选": "Auswahl beenden",
-  "多选：批量转换、拼接、加标签": "Mehrfachauswahl: gemeinsam konvertieren, zusammenfügen oder Tags hinzufügen",
   "多选": "Auswählen",
   "素材的操作": "Aktionen für das Objekt",
   "素材": "Objekte",
@@ -430,7 +429,10 @@
     "one": "{n} Objekt ist noch ohne Kategorie",
     "other": "{n} Objekte sind noch ohne Kategorie"
   },
-  "先在设置里填 AI 模型": "Richte zuerst in den Einstellungen ein KI-Modell ein",
+  "要用 AI 模型翻译：在设置里选一家服务、填上密钥。连上「AI 助手」不算": "Zum Übersetzen brauchst du ein KI-Modell: Wähle in den Einstellungen einen Dienst und trag deinen Schlüssel ein. Ein verbundener „KI-Assistent“ reicht nicht",
+  "识别模型只管把声音转成文字。翻译还要一个 AI 模型：在设置里选一家服务、填上密钥": "Das Erkennungsmodell wandelt nur Ton in Text um. Zum Übersetzen brauchst du zusätzlich ein KI-Modell: Wähle in den Einstellungen einen Dienst und trag deinen Schlüssel ein",
+  "只把声音转成原文，不翻译；翻译用的是设置里的 AI 模型": "Wandelt Sprache nur in Text der Originalsprache um; übersetzt wird mit dem KI-Modell aus den Einstellungen",
+  "还没填 AI 模型的密钥": "Der Schlüssel für das KI-Modell fehlt noch",
   "用你在设置里填的 AI 模型翻译": "Nutzt das KI-Modell aus den Einstellungen",
   "没有放进分类": "Konnte nicht in die Kategorie verschoben werden",
   "{n}项放进了「{name}」": {
@@ -553,5 +555,33 @@
   "有{n}项没移到{trash}": {
     "one": "{n} Objekt konnte nicht in den {trash} gelegt werden",
     "other": "{n} Objekte konnten nicht in den {trash} gelegt werden"
+  },
+  "多选：批量转换、拼接、加标签、删除": "Mehrfachauswahl: gemeinsam konvertieren, zusammenfügen, mit Tags versehen oder löschen",
+  "点素材来选，也可以按住拖动框选": "Zum Auswählen klicken oder ziehen",
+  "全选": "Alle auswählen",
+  "取消全选": "Auswahl aufheben",
+  "只看文件不在了的": "Nur fehlende Dateien",
+  "文件不在了§素材库筛选按钮上，正在只看这样的素材": "Fehlende Dateien",
+  "看看还有哪些文件不在了": "Alle fehlenden Dateien anzeigen",
+  "没有失效的素材": "Keine fehlenden Dateien",
+  "文件都还在原来的地方": "Alle Dateien sind noch an ihrem Ort",
+  "这{n}项的文件已经不在原来的地方了": {
+    "one": "Die Datei von {n} Objekt ist nicht mehr an ihrem Ort",
+    "other": "Die Dateien von {n} Objekten sind nicht mehr an ihrem Ort"
+  },
+  "可能被移走、改名或删掉了。文件在外置硬盘或网络盘上的，先把盘接上再看": "Möglicherweise verschoben, umbenannt oder gelöscht. Liegen sie auf einem externen Laufwerk oder Netzlaufwerk, verbinde es zuerst",
+  "全部从素材库移除": "Alle aus der Mediathek entfernen",
+  "从素材库里移除这{n}项？": {
+    "one": "{n} Objekt aus der Mediathek entfernen?",
+    "other": "{n} Objekte aus der Mediathek entfernen?"
+  },
+  "它们的文件已经不在原来的地方了，这里只去掉素材库里的记录，不会删任何文件。几秒内可以撤销。文件在外置硬盘或网络盘上的，先不要移除，把盘接上就又能用了。": "Die Dateien sind nicht mehr an ihrem Ort. Es werden nur die Einträge in der Mediathek entfernt, keine Dateien gelöscht. Du kannst das einige Sekunden lang widerrufen. Liegen die Dateien auf einem externen Laufwerk oder Netzlaufwerk, entferne sie nicht: Sobald es verbunden ist, funktionieren sie wieder.",
+  "有{n}项的文件又找到了，留着没动": {
+    "one": "Die Datei von {n} Objekt ist wieder da, es wurde behalten",
+    "other": "Die Dateien von {n} Objekten sind wieder da, sie wurden behalten"
+  },
+  "有{n}项没有移除": {
+    "one": "{n} Objekt konnte nicht entfernt werden",
+    "other": "{n} Objekte konnten nicht entfernt werden"
   }
 }

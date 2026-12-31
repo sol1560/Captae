@@ -11,7 +11,7 @@
     "download": "Descargar"
   },
   "hero": {
-    "eyebrow": "Guarda vídeos en ordenador y móvil",
+    "eyebrow": "Guarda vídeos en macOS, Windows y Linux",
     "title": "Guarda vídeos en tu dispositivo",
     "subtitle": "Cursos, clips o tus vídeos: pega el enlace, elige calidad y guárdalos. Crea subtítulos y busca frases.",
     "primary": "Descargar",
@@ -182,7 +182,7 @@
     "primary": "Descargar"
   },
   "footer": {
-    "tagline": "Herramienta gratuita para bajar y organizar vídeos en macOS, Windows, Linux, Android e iOS",
+    "tagline": "Herramienta gratuita para bajar y organizar vídeos en macOS, Windows y Linux",
     "legal": "Descarga solo contenido que puedas usar y respeta las normas web y leyes locales.",
     "credits": "Las escenas de demostración pertenecen a las cuatro películas abiertas de la Fundación Blender: Big Buck Bunny, Sintel, Tears of Steel y Elephants Dream, usadas bajo CC BY 3.0 (CC BY 2.5 para Elephants Dream), © Blender Foundation.",
     "github": "Proyecto en GitHub"

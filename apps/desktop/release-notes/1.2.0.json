@@ -1,0 +1,109 @@
+{
+  "version": "1.2.0",
+  "notes": {
+    "zh-CN": [
+      "**关闭窗口**：第一次点关闭时会问一句，要不要让 Captae 留在后台接着下。Windows、Linux 收进系统托盘，macOS 点程序坞里的图标回来。以后在设置 › 通用 ›「关闭窗口时」里改",
+      "**自动录直播**：抖音、B 站的直播间可以订阅了，开播了自动录，断了会接着录。Captae 要开着，电脑不能睡着",
+      "**选清晰度和格式**：下 YouTube 这类网站的视频，能看到每一档的清晰度、编码、码率和大小，自己挑一个。在下载页的「保存成」菜单里，浏览器插件的清晰度菜单里也有",
+      "**下载整个合集**：视频在 B 站、抖音的合集或者 YouTube 的播放列表里时，多一个「下载整个合集」。一次选几个，会自动放进合集名字的文件夹",
+      "**去掉赞助片段**：YouTube 视频里的赞助片段能剪掉，哪里是赞助来自 SponsorBlock，由观众标注。默认关着，在设置 › 下载里打开，也可以只对这一次用",
+      "**文件名和文件信息**：设置 › 下载里能自己定文件名，比如带上作者、日期，或者按作者分文件夹。下好的文件里默认写进标题、作者、封面和章节，可以关掉。B 站分 P 的标题太长时，会留住每一集的名字",
+      "**每次下载都问我存到哪**：在设置 › 下载里打开以后，每次点下载先选文件夹，选好才开始",
+      "**素材库**：能全选，也能按住鼠标框选。文件被删掉、移走的素材能筛出来，一次从素材库移除",
+      "**做成图片**：Threads 和 Instagram 的帖子也能做成图片了，按钮在帖子的分享旁边",
+      "**抖音**：1080p 的声音转成更通用的格式，不容易出现有画面没声音；选「只要声音」不再下整个视频；浏览器插件的面板里，视频有了封面和标题",
+      "**修好的问题**：ffmpeg 用不了时，画面和声音下完了却合不到一起，报找不到文件；没填 AI 模型的密钥，字幕翻译却能打开、点了才失败；翻译字幕时看不到进度；YouTube 选 WebM 有时合不成文件；Linux 上有的菜单会跑到窗口左上角；浏览器插件的面板不列小图片"
+    ],
+    "en": [
+      "**Closing the window**: the first time you close it, Captae asks whether to keep running so downloads can continue. On Windows and Linux it goes to the system tray; on macOS, click the Dock icon to bring it back. Change this in Settings › General › “When I close the window”",
+      "**Record live streams automatically**: subscribe to a Douyin or Bilibili live room and Captae records when it goes live, and picks up again if the stream drops. Captae has to be running and your computer awake",
+      "**Choose quality and format**: for YouTube and similar sites, see the resolution, codec, bitrate and size of every version and pick one. It's in the “Save as” menu on the Downloads page, and in the browser extension's quality menu",
+      "**Download the whole collection**: when a video belongs to a Bilibili or Douyin collection or a YouTube playlist, there's now a button to download all of it. If you pick several items, they go into a folder named after the collection",
+      "**Remove sponsor segments**: Captae can cut sponsor segments out of YouTube videos, using SponsorBlock, where viewers mark them. It's off by default; turn it on in Settings › Downloads, or use it for just one download",
+      "**File names and details**: in Settings › Downloads you can set how files are named, for example with the author or date, or in a folder for each author. Title, author, thumbnail and chapters are now saved in the file by default; you can turn this off. When the title of a Bilibili part is too long, the name of the part is kept",
+      "**Ask where to save each download**: turn this on in Settings › Downloads to choose a folder every time before a download starts",
+      "**Library**: select everything at once, or drag to select. You can also show only items whose files were deleted or moved, and remove them all from the library together",
+      "**Make image**: this now works for Threads and Instagram posts too. The button is next to Share",
+      "**Douyin**: the audio of 1080p videos is converted to a more widely supported format, so you're less likely to get video without sound; “Audio only” no longer downloads the whole video; videos in the extension's panel now have a thumbnail and title",
+      "**Fixed**: when ffmpeg didn't work, video and audio downloaded but couldn't be merged, with a “file not found” error; subtitle translation could be turned on without an API key and only failed afterwards; translating subtitles showed no progress; WebM downloads from YouTube sometimes couldn't be merged; on Linux, some menus jumped to the top left of the window; the extension's panel didn't list small images"
+    ],
+    "zh-TW": [
+      "**關閉視窗**：第一次按關閉時會問一句，要不要讓 Captae 留在背景繼續下載。Windows、Linux 收進系統匣，macOS 按 Dock 上的圖示回來。以後在設定 › 一般 ›「關閉視窗時」裡改",
+      "**自動錄直播**：抖音、B 站的直播間可以訂閱了，開播了自動錄，斷了會接著錄。Captae 要開著，電腦不能睡眠",
+      "**選畫質和格式**：下載 YouTube 這類網站的影片，能看到每一檔的畫質、編碼、位元率和大小，自己挑一個。在下載頁的「儲存成」選單裡，瀏覽器擴充功能的畫質選單裡也有",
+      "**下載整個合集**：影片在 B 站、抖音的合集或 YouTube 的播放清單裡時，多一個「下載整個合集」。一次選幾個，會自動放進合集名字的資料夾",
+      "**去掉贊助片段**：YouTube 影片裡的贊助片段能剪掉，哪裡是贊助來自 SponsorBlock，由觀眾標註。預設關著，在設定 › 下載裡打開，也可以只對這一次用",
+      "**檔名和檔案資訊**：設定 › 下載裡能自己定檔名，例如帶上作者、日期，或按作者分資料夾。下載好的檔案裡預設寫進標題、作者、封面和章節，可以關掉。B 站分 P 的標題太長時，會留住每一集的名字",
+      "**每次下載都問我存到哪**：在設定 › 下載裡打開以後，每次按下載先選資料夾，選好才開始",
+      "**素材庫**：能全選，也能按住滑鼠框選。檔案被刪掉、移走的素材能篩出來，一次從素材庫移除",
+      "**做成圖片**：Threads 和 Instagram 的貼文也能做成圖片了，按鈕在貼文的分享旁邊",
+      "**抖音**：1080p 的聲音轉成更通用的格式，不容易出現有畫面沒聲音；選「只要音訊」不再下載整個影片；瀏覽器擴充功能的面板裡，影片有了封面和標題",
+      "**修好的問題**：ffmpeg 用不了時，畫面和聲音下載完了卻合不到一起，顯示找不到檔案；沒填 AI 模型的金鑰，字幕翻譯卻能打開、按了才失敗；翻譯字幕時看不到進度；YouTube 選 WebM 有時合不成檔案；Linux 上有的選單會跑到視窗左上角；瀏覽器擴充功能的面板不列小圖片"
+    ],
+    "ja": [
+      "**ウィンドウを閉じるとき**：初めて閉じるときに、Captae をバックグラウンドで続けてダウンロードを進めるかどうかを確認します。Windows と Linux ではシステムトレイに入り、macOS では Dock のアイコンをクリックすると戻ります。設定 › 一般 ›「ウィンドウを閉じたとき」で変更できます",
+      "**ライブ配信の自動録画**：Douyin と Bilibili のライブルームを購読できるようになりました。配信が始まると自動で録画し、途切れても続きを録画します。Captae が起動していて、コンピュータがスリープしていない必要があります",
+      "**画質と形式を選ぶ**：YouTube などの動画で、画質、コーデック、ビットレート、サイズを一覧で見て選べます。ダウンロードページの「保存形式」メニューと、ブラウザ拡張機能の画質メニューにあります",
+      "**コレクション全体をダウンロード**：Bilibili や Douyin のコレクション、YouTube の再生リストに入っている動画では、全体をまとめてダウンロードできます。複数を選ぶと、コレクション名のフォルダに自動で入ります",
+      "**スポンサー部分を取り除く**：YouTube 動画のスポンサー部分をカットできます。位置は視聴者が登録する SponsorBlock の情報を使います。初期設定はオフです。設定 › ダウンロードでオンにするか、1 回だけ使うこともできます",
+      "**ファイル名とファイル情報**：設定 › ダウンロードで、作者や日付を入れる、作者ごとにフォルダを分けるなど、ファイル名の付け方を決められます。タイトル、作者、サムネイル、チャプターは初期設定でファイルに書き込まれ、オフにもできます。Bilibili のパートのタイトルが長すぎるときは、各パートの名前を残します",
+      "**ダウンロードのたびに保存先を確認**：設定 › ダウンロードでオンにすると、毎回フォルダを選んでからダウンロードが始まります",
+      "**ライブラリ**：すべて選択と、ドラッグでの範囲選択ができます。ファイルが削除または移動された項目だけを表示して、まとめてライブラリから削除できます",
+      "**画像にする**：Threads と Instagram の投稿にも対応しました。ボタンは投稿の共有の隣にあります",
+      "**Douyin**：1080p の音声をより一般的な形式に変換するので、映像だけで音が出ないことが起こりにくくなりました。「音声のみ」で動画全体をダウンロードしなくなりました。ブラウザ拡張機能のパネルで、動画にサムネイルとタイトルが付きました",
+      "**修正した問題**：ffmpeg が使えないとき、映像と音声のダウンロード後に結合できず、ファイルが見つからないと表示される問題。AI モデルの API キーがなくても字幕の翻訳をオンにでき、後から失敗する問題。字幕の翻訳中に進行状況が表示されない問題。YouTube で WebM を選ぶと結合できないことがある問題。Linux で一部のメニューがウィンドウの左上に表示される問題。ブラウザ拡張機能のパネルに小さい画像が表示されない問題"
+    ],
+    "ko": [
+      "**창 닫기**: 처음 창을 닫을 때 Captae를 계속 실행해 다운로드를 이어 갈지 묻습니다. Windows와 Linux에서는 시스템 트레이로 들어가고, macOS에서는 Dock 아이콘을 클릭하면 돌아옵니다. 설정 › 일반 › ‘창을 닫을 때’에서 바꿀 수 있습니다",
+      "**라이브 자동 녹화**: Douyin과 Bilibili 라이브 방을 구독할 수 있습니다. 방송이 시작되면 자동으로 녹화하고, 끊기면 이어서 녹화합니다. Captae가 실행 중이고 컴퓨터가 잠자기 상태가 아니어야 합니다",
+      "**화질과 형식 선택**: YouTube 같은 사이트의 동영상은 화질, 코덱, 비트레이트, 크기를 모두 보고 하나를 고를 수 있습니다. 다운로드 페이지의 ‘저장 형식’ 메뉴와 브라우저 확장 프로그램의 화질 메뉴에 있습니다",
+      "**모음집 전체 다운로드**: 동영상이 Bilibili나 Douyin 모음집 또는 YouTube 재생목록에 들어 있으면 전체를 다운로드하는 버튼이 나타납니다. 여러 개를 고르면 모음집 이름의 폴더에 자동으로 저장됩니다",
+      "**스폰서 구간 제거**: YouTube 동영상의 스폰서 구간을 잘라 낼 수 있습니다. 구간은 시청자가 표시하는 SponsorBlock에서 가져옵니다. 기본값은 꺼짐이며, 설정 › 다운로드에서 켜거나 한 번만 쓸 수도 있습니다",
+      "**파일 이름과 파일 정보**: 설정 › 다운로드에서 작성자나 날짜를 넣거나 작성자별 폴더로 나누는 등 파일 이름을 직접 정할 수 있습니다. 제목, 작성자, 썸네일, 챕터가 기본으로 파일에 저장되며 끌 수 있습니다. Bilibili 파트의 제목이 너무 길면 각 파트의 이름을 남깁니다",
+      "**다운로드할 때마다 저장 위치 묻기**: 설정 › 다운로드에서 켜면 매번 폴더를 고른 다음 다운로드가 시작됩니다",
+      "**라이브러리**: 모두 선택하거나 드래그해서 선택할 수 있습니다. 파일이 삭제되거나 옮겨진 항목만 모아 보고 한꺼번에 라이브러리에서 제거할 수도 있습니다",
+      "**이미지로 만들기**: 이제 Threads와 Instagram 게시물도 됩니다. 버튼은 게시물의 공유 옆에 있습니다",
+      "**Douyin**: 1080p 동영상의 오디오를 더 널리 쓰이는 형식으로 변환해 화면만 나오고 소리가 없는 일이 줄어듭니다. ‘오디오만’을 골라도 동영상 전체를 받지 않습니다. 브라우저 확장 프로그램 패널의 동영상에 썸네일과 제목이 생겼습니다",
+      "**해결된 문제**: ffmpeg를 쓸 수 없을 때 영상과 오디오를 다 받고도 합치지 못하고 파일을 찾을 수 없다고 나오던 문제, AI 모델의 API 키가 없어도 자막 번역을 켤 수 있고 나중에야 실패하던 문제, 자막을 번역할 때 진행률이 보이지 않던 문제, YouTube에서 WebM을 고르면 가끔 합치지 못하던 문제, Linux에서 일부 메뉴가 창 왼쪽 위로 가던 문제, 브라우저 확장 프로그램 패널에 작은 이미지가 나오지 않던 문제"
+    ],
+    "de": [
+      "**Fenster schließen**: Beim ersten Schließen fragt Captae, ob es weiterlaufen soll, damit Downloads nicht stoppen. Unter Windows und Linux wandert es in den Infobereich, unter macOS holst du es mit einem Klick auf das Dock-Symbol zurück. Ändern kannst du das unter Einstellungen › Allgemein › „Beim Schließen des Fensters“",
+      "**Livestreams automatisch aufnehmen**: Abonniere einen Livestream-Raum auf Douyin oder Bilibili, und Captae nimmt auf, sobald er live geht, und macht nach einem Abbruch weiter. Captae muss laufen und der Computer wach sein",
+      "**Qualität und Format wählen**: Bei YouTube und ähnlichen Seiten siehst du Auflösung, Codec, Bitrate und Größe jeder Version und wählst eine aus. Zu finden im Menü „Speichern als“ auf der Seite „Downloads“ und im Qualitätsmenü der Browsererweiterung",
+      "**Ganze Sammlung herunterladen**: Gehört ein Video zu einer Sammlung auf Bilibili oder Douyin oder zu einer YouTube-Playlist, kannst du jetzt alles auf einmal herunterladen. Wählst du mehrere Einträge, landen sie in einem Ordner mit dem Namen der Sammlung",
+      "**Sponsor-Abschnitte entfernen**: Captae kann Sponsor-Abschnitte aus YouTube-Videos schneiden. Die Stellen stammen von SponsorBlock, wo Zuschauer sie markieren. Standardmäßig ist das aus; schalte es unter Einstellungen › Downloads ein oder nutze es nur für einen Download",
+      "**Dateinamen und Dateiinfos**: Unter Einstellungen › Downloads legst du fest, wie Dateien heißen, zum Beispiel mit Autor oder Datum oder in einem Ordner pro Autor. Titel, Autor, Vorschaubild und Kapitel werden jetzt standardmäßig in die Datei geschrieben; das lässt sich ausschalten. Ist der Titel eines Bilibili-Teils zu lang, bleibt der Name des Teils erhalten",
+      "**Bei jedem Download nach dem Speicherort fragen**: Schalte das unter Einstellungen › Downloads ein, um vor jedem Download einen Ordner zu wählen",
+      "**Mediathek**: Du kannst alles auf einmal auswählen oder mit der Maus einen Rahmen ziehen. Einträge, deren Dateien gelöscht oder verschoben wurden, lassen sich herausfiltern und zusammen aus der Mediathek entfernen",
+      "**Bild erstellen**: Das geht jetzt auch mit Beiträgen auf Threads und Instagram. Die Schaltfläche ist neben „Teilen“",
+      "**Douyin**: Der Ton von 1080p-Videos wird in ein gängigeres Format konvertiert, damit seltener Videos ohne Ton entstehen; „Nur Audio“ lädt nicht mehr das ganze Video herunter; Videos im Bereich der Browsererweiterung haben jetzt Vorschaubild und Titel",
+      "**Behoben**: Wenn ffmpeg nicht funktionierte, wurden Video und Ton heruntergeladen, aber nicht zusammengefügt, und eine Datei wurde als nicht gefunden gemeldet; die Untertitelübersetzung ließ sich ohne API-Schlüssel einschalten und schlug erst danach fehl; beim Übersetzen von Untertiteln war kein Fortschritt zu sehen; WebM-Downloads von YouTube ließen sich manchmal nicht zusammenfügen; unter Linux sprangen einige Menüs nach links oben im Fenster; die Browsererweiterung führte kleine Bilder nicht auf"
+    ],
+    "es": [
+      "**Cerrar la ventana**: la primera vez que la cierres, Captae te preguntará si quieres dejarlo abierto para que sigan las descargas. En Windows y Linux pasa a la bandeja del sistema; en macOS, haz clic en el icono del Dock para volver. Puedes cambiarlo en Ajustes › General › «Al cerrar la ventana»",
+      "**Grabar directos automáticamente**: suscríbete a una sala de directos de Douyin o Bilibili y Captae grabará cuando empiece, y seguirá grabando si se corta. Captae tiene que estar abierto y el equipo, activo",
+      "**Elegir calidad y formato**: en YouTube y sitios similares puedes ver la resolución, el códec, la tasa de bits y el tamaño de cada versión y elegir una. Está en el menú «Guardar como» de la página Descargas y en el menú de calidad de la extensión del navegador",
+      "**Descargar toda la colección**: si un vídeo pertenece a una colección de Bilibili o Douyin o a una lista de YouTube, ahora puedes descargarla entera. Si eliges varios elementos, se guardan en una carpeta con el nombre de la colección",
+      "**Quitar los segmentos de patrocinio**: Captae puede cortar los segmentos de patrocinio de los vídeos de YouTube con los datos de SponsorBlock, que marcan los espectadores. Está desactivado de forma predeterminada; actívalo en Ajustes › Descargas o úsalo en una sola descarga",
+      "**Nombres e información de los archivos**: en Ajustes › Descargas puedes decidir cómo se llaman los archivos, por ejemplo con el autor o la fecha, o en una carpeta por autor. El título, el autor, la miniatura y los capítulos se guardan ahora en el archivo de forma predeterminada; puedes desactivarlo. Si el título de una parte de Bilibili es demasiado largo, se conserva el nombre de la parte",
+      "**Preguntar dónde guardar cada descarga**: actívalo en Ajustes › Descargas para elegir una carpeta antes de cada descarga",
+      "**Biblioteca**: puedes seleccionarlo todo o arrastrar para seleccionar. También puedes mostrar solo los elementos cuyos archivos se eliminaron o se movieron y quitarlos todos juntos de la Biblioteca",
+      "**Crear imagen**: ahora también funciona con las publicaciones de Threads e Instagram. El botón está junto a Compartir",
+      "**Douyin**: el audio de los vídeos en 1080p se convierte a un formato más compatible, así que es menos probable que te quede un vídeo sin sonido; «Solo audio» ya no descarga el vídeo entero; en el panel de la extensión, los vídeos ahora tienen miniatura y título",
+      "**Problemas corregidos**: cuando ffmpeg no funcionaba, el vídeo y el audio se descargaban pero no se podían unir y aparecía un error de archivo no encontrado; la traducción de subtítulos se podía activar sin clave de API y fallaba después; al traducir subtítulos no se veía el progreso; las descargas en WebM de YouTube a veces no se podían unir; en Linux, algunos menús saltaban a la esquina superior izquierda de la ventana; el panel de la extensión no mostraba las imágenes pequeñas"
+    ],
+    "fr": [
+      "**Fermeture de la fenêtre** : la première fois que vous la fermez, Captae demande s'il doit rester ouvert pour continuer les téléchargements. Sous Windows et Linux, il passe dans la zone de notification ; sous macOS, cliquez sur son icône dans le Dock pour le retrouver. Vous pouvez changer cela dans Réglages › Général › « À la fermeture de la fenêtre »",
+      "**Enregistrer les directs automatiquement** : abonnez-vous à un salon de direct Douyin ou Bilibili, et Captae enregistre dès le début du direct, puis reprend s'il est coupé. Captae doit être ouvert et l'ordinateur ne doit pas être en veille",
+      "**Choisir la qualité et le format** : pour YouTube et les sites similaires, consultez la résolution, le codec, le débit et la taille de chaque version, puis choisissez-en une. C'est dans le menu « Enregistrer en » de la page Téléchargements et dans le menu de qualité de l'extension de navigateur",
+      "**Télécharger toute la collection** : quand une vidéo fait partie d'une collection Bilibili ou Douyin ou d'une playlist YouTube, vous pouvez maintenant tout télécharger. Si vous choisissez plusieurs éléments, ils vont dans un dossier au nom de la collection",
+      "**Retirer les passages sponsorisés** : Captae peut couper les passages sponsorisés des vidéos YouTube grâce à SponsorBlock, où les spectateurs les signalent. C'est désactivé par défaut ; activez-le dans Réglages › Téléchargements, ou utilisez-le pour un seul téléchargement",
+      "**Noms et informations des fichiers** : dans Réglages › Téléchargements, décidez du nom des fichiers, par exemple avec l'auteur ou la date, ou dans un dossier par auteur. Le titre, l'auteur, la miniature et les chapitres sont maintenant enregistrés dans le fichier par défaut ; vous pouvez désactiver cette option. Quand le titre d'une partie Bilibili est trop long, le nom de la partie est conservé",
+      "**Demander où enregistrer chaque téléchargement** : activez cette option dans Réglages › Téléchargements pour choisir un dossier avant chaque téléchargement",
+      "**Bibliothèque** : vous pouvez tout sélectionner, ou faire glisser la souris pour sélectionner. Vous pouvez aussi n'afficher que les éléments dont les fichiers ont été supprimés ou déplacés, et les retirer tous ensemble de la Bibliothèque",
+      "**Faire une image** : cela fonctionne maintenant aussi avec les publications Threads et Instagram. Le bouton se trouve à côté de Partager",
+      "**Douyin** : le son des vidéos 1080p est converti dans un format plus répandu, ce qui réduit le risque d'avoir une vidéo sans son ; « Audio seul » ne télécharge plus toute la vidéo ; dans le panneau de l'extension, les vidéos ont maintenant une miniature et un titre",
+      "**Problèmes corrigés** : quand ffmpeg ne fonctionnait pas, la vidéo et le son étaient téléchargés mais pas assemblés, avec une erreur de fichier introuvable ; la traduction des sous-titres pouvait être activée sans clé d'API et n'échouait qu'ensuite ; aucune progression n'apparaissait pendant la traduction des sous-titres ; les téléchargements WebM depuis YouTube ne pouvaient parfois pas être assemblés ; sous Linux, certains menus se plaçaient en haut à gauche de la fenêtre ; le panneau de l'extension n'affichait pas les petites images"
+    ]
+  }
+}

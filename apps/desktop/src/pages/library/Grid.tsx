@@ -7,6 +7,7 @@ import { Loading, Skeleton } from "@/components/ui/skeleton";
 import { t } from "@/i18n";
 import { fileSrc } from "@/lib/bridge";
 import { FileIcon, SiteIcon } from "@/parts";
+import { PartTitle } from "@/parts/PartTitle";
 import { useWave } from "./data";
 import { dayLabel, isAudio, isImage, isVideo, isWeb, metaFmt, siteKey, siteName, type Asset } from "./model";
 
@@ -126,7 +127,9 @@ export const Tile = memo(function Tile({ a, selected, pick, numbered, progress, 
           </span>
         )}
       </div>
-      <div className="cp-tile-title">{a.title}</div>
+      <div className="cp-tile-title" title={a.title}>
+        <PartTitle title={a.title} urls={[a.url, a.page]} />
+      </div>
       <div className="cp-meta">
         {a.exists ? (
           <>

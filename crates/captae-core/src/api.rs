@@ -238,9 +238,8 @@ async fn probe(State(s): State<AppState>, h: HeaderMap, Json(b): Json<ProbeBody>
     // 这个接口只有浏览器插件的宿主在用，地址是网页给的：不管什么模式都查内网地址（net.rs）
     let p = crate::probe::probe_ext(&s.core.toolbox_for(true), &s.core.http_for(true), &b.url, &headers, cookies, b.user_agent, dir).await.map_err(|e| ApiError(e).into_response())?;
     let mut v = serde_json::to_value(p).unwrap();
-    // 插件菜单「字幕」里要不要给「翻译成…」：设置里的「AI 模型」填了地址和模型才给
-    let st = s.core.settings();
-    if !v["subs"].is_null() && !st.llm_base_url.trim().is_empty() && !st.llm_model.trim().is_empty() {
+    // 插件菜单「字幕」里要不要给「翻译成…」：设置里的「AI 模型」填好了（要密钥的那几家也填了密钥）才给
+    if !v["subs"].is_null() && crate::llm::Llm::from_settings(&s.core.settings()).is_some() {
         v["canTranslate"] = json!(true);
     }
     Ok(Json(v))

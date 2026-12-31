@@ -7,6 +7,8 @@
 //! - 第一次订阅时已经有的都记成 `old`（看过了，不出现在列表里），以后查到的才是 `new`。
 //! - 状态：new（新出的）、queued（加进下载了，记着任务编号）、done（下完了，记着素材编号）、failed（自动下载没下成）、skipped（不要了）、old。
 //! - 一次只查一个订阅（每个订阅单独占着，正在查的跳过）；新条目用 INSERT OR IGNORE，同时查也不会重复。连着失败 3 次标「查不了」，原因写清楚。
+//! - 直播间（`kind = 'live'`，2026-12-30）也是一种订阅，查法、多久查一次、什么时候录在 live.rs；这里只管表和页面。
+//!   条目是一场直播（断了再录的每段一条），多一个状态 over（下播了，没录）。
 //! - 自动下载的订阅：查到新的直接用 `Core::add` 加任务（来源记 `subs`），用这个订阅选的格式；任务完成或失败时按任务编号回写（`on_job_end`）。
 
 use crate::engine::ytdlp;
@@ -26,16 +28,23 @@ const FAILS_SHOWN: i64 = 3;
 /// 订阅页列出来的条目最多几个（old 不算）
 const SHOW_ITEMS: i64 = 400;
 
-/// 列表是什么：频道、播放列表、播客才能订阅；多视频帖子（X、Instagram 一条里几个视频）是 post
+/// 列表是什么：频道、播放列表、播客、直播间（live）才能订阅；多视频帖子（X、Instagram 一条里几个视频）是 post
 pub fn list_kind(url: &str) -> &'static str {
     let Ok(u) = url::Url::parse(url.trim()) else { return "post" };
     let h = u.host_str().unwrap_or("").trim_start_matches("www.").to_ascii_lowercase();
     let p = u.path().to_ascii_lowercase();
     let under = |d: &str| h == d || h.ends_with(&format!(".{d}"));
+    if crate::live::room_of(url).is_some() {
+        return "live";
+    }
     if p.ends_with(".xml") || p.ends_with(".rss") || p.contains("/feed") || p.contains("/rss") || u.query().is_some_and(|q| q.contains("format=rss")) {
         return "podcast";
     }
     if under("youtube.com") {
+        // 合辑是按一个视频现推荐出来的，没有「出了新的」这回事
+        if ytdlp::youtube_mix(url).is_some() {
+            return "post";
+        }
         if u.query_pairs().any(|(k, _)| k == "list") && !p.starts_with("/watch") || p.starts_with("/playlist") {
             return "playlist";
         }
@@ -96,20 +105,15 @@ fn now() -> i64 {
 const AUTO_MAX: usize = 10;
 
 /// 正在查的订阅（同一个订阅不同时查两遍）
-static BUSY: Mutex<Option<HashSet<i64>>> = Mutex::new(None);
-
-struct Busy(i64);
+struct Busy(std::sync::Arc<Mutex<HashSet<i64>>>, i64);
 impl Busy {
-    fn take(id: i64) -> Option<Busy> {
-        let mut b = BUSY.lock().unwrap();
-        b.get_or_insert_with(HashSet::new).insert(id).then_some(Busy(id))
+    fn take(core: &Core, id: i64) -> Option<Busy> {
+        core.subs_busy.lock().unwrap().insert(id).then(|| Busy(core.subs_busy.clone(), id))
     }
 }
 impl Drop for Busy {
     fn drop(&mut self) {
-        if let Some(b) = BUSY.lock().unwrap().as_mut() {
-            b.remove(&self.0);
-        }
+        self.0.lock().unwrap().remove(&self.1);
     }
 }
 
@@ -179,6 +183,10 @@ pub async fn add(core: &Core, url: &str, mode: &str, fmt: &str) -> Result<i64> {
     if crate::detect::detect(&url).is_none() {
         bail!(tr!("链接好像不完整，检查一下是不是少复制了开头的 https://"));
     }
+    // 直播间不读列表，走自己的一套
+    if let Some(id) = crate::live::add(core, &url, mode, fmt).await? {
+        return Ok(id);
+    }
     // 认识的网站上的一条帖子（YouTube 的一个视频、X 的一条推文）订阅不了；认不出的网站多半是播客的 RSS，读了再说
     if list_kind(&url) == "post" && crate::login::site_of(&url).is_some() {
         bail!(tr!("这是一条帖子，不是频道、播放列表或播客，订阅不了"));
@@ -231,15 +239,46 @@ fn insert_sub(core: &Core, url: &str, key: Option<String>, title: Option<String>
     })
 }
 
+/// 直播间写进表。同一个直播间订阅过了：报「已经订阅过了」
+pub(crate) fn insert_room(core: &Core, url: &str, name: &str, face: Option<&str>, mode: &str, fmt: &str) -> Result<i64> {
+    let plat = crate::login::site_key(url).unwrap_or_default();
+    core.lib.with_db(|db| {
+        let n = db.execute(
+            "INSERT OR IGNORE INTO subs (url, kind, title, plat, thumb, mode, fmt, created_at, last_check) VALUES (?1, 'live', ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+            params![url, name, plat, face, if mode == "auto" { "auto" } else { "notify" }, fmt, now()],
+        )?;
+        if n == 0 {
+            bail!(tr!("已经订阅过了"));
+        }
+        Ok(db.last_insert_rowid())
+    })
+}
+
+/// 没查成：记下原因，连着 FAILS_SHOWN 次才写到订阅页上。返回这次是不是要写出来了
+pub(crate) fn note_failed(core: &Core, id: i64, msg: &str) -> Result<bool> {
+    core.lib.with_db(|db| {
+        db.execute(
+            "UPDATE subs SET last_check = ?2, fails = fails + 1, error = CASE WHEN fails + 1 >= ?3 THEN ?4 ELSE error END WHERE id = ?1",
+            params![id, now(), FAILS_SHOWN, msg],
+        )?;
+        Ok(db.query_row("SELECT error IS NOT NULL FROM subs WHERE id = ?1", [id], |r| r.get(0)).optional()?.unwrap_or(false))
+    })
+}
+
 /// 查一个订阅：新出的记成 new（自动下载的直接加进下载）。返回（这次新出的条目数，是不是因为一次太多没有自动下载）。正在查的跳过
 pub async fn check(core: &Core, id: i64) -> Result<(usize, bool)> {
-    let Some(_busy) = Busy::take(id) else { return Ok((0, false)) };
-    let Some((url, mode, fmt)) = core.lib.with_db(|db| {
-        Ok(db.query_row("SELECT url, mode, fmt FROM subs WHERE id = ?1", [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))).optional()?)
+    let Some(_busy) = Busy::take(core, id) else { return Ok((0, false)) };
+    let Some((url, mode, fmt, kind)) = core.lib.with_db(|db| {
+        Ok(db
+            .query_row("SELECT url, mode, fmt, kind FROM subs WHERE id = ?1", [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)))
+            .optional()?)
     })?
     else {
         return Ok((0, false));
     };
+    if kind == "live" {
+        return Ok((crate::live::check(core, id).await? as usize, false));
+    }
     let entries = match fetch(core, &url).await {
         Ok(l) => l.entries,
         Err(e) => {
@@ -248,13 +287,7 @@ pub async fn check(core: &Core, id: i64) -> Result<(usize, bool)> {
                 return Err(e);
             }
             let msg = e.to_string();
-            core.lib.with_db(|db| {
-                db.execute(
-                    "UPDATE subs SET last_check = ?2, fails = fails + 1, error = CASE WHEN fails + 1 >= ?3 THEN ?4 ELSE error END WHERE id = ?1",
-                    params![id, now(), FAILS_SHOWN, msg],
-                )?;
-                Ok(())
-            })?;
+            note_failed(core, id, &msg)?;
             tracing::info!("订阅 {id} 没查成：{msg}");
             return Err(e);
         }
@@ -293,32 +326,43 @@ fn insert_new(core: &Core, id: i64, entries: &[crate::model::Entry]) -> Result<V
 }
 
 /// 一条加进下载（用订阅选的格式）。先把它从 new / failed 改成 queued，改不到说明已经加过了、不再加（双击也只加一个）；
-/// 任务带着条目编号（AddRequest.sub_item），Core::add 里记下任务编号；加不上记成 failed
-fn download(core: &Core, item: i64, fmt: &str) -> Result<()> {
-    let url: Option<String> = core.lib.with_db(|db| {
+/// 任务带着条目编号（AddRequest.sub_item），Core::add 里记下任务编号；加不上记成 failed。
+/// 直播间的：从现在开始录，马上开始，不等别的下载让出位置（排着队直播就过去了）
+pub(crate) fn download(core: &Core, item: i64, fmt: &str) -> Result<()> {
+    let row: Option<(String, bool)> = core.lib.with_db(|db| {
         if db.execute("UPDATE sub_items SET state = 'queued' WHERE id = ?1 AND state IN ('new', 'failed')", [item])? == 0 {
             return Ok(None);
         }
-        Ok(Some(db.query_row("SELECT url FROM sub_items WHERE id = ?1", [item], |r| r.get(0))?))
+        Ok(Some(db.query_row("SELECT i.url, s.kind = 'live' FROM sub_items i JOIN subs s ON s.id = i.sub_id WHERE i.id = ?1", [item], |r| Ok((r.get(0)?, r.get(1)?)))?))
     })?;
-    let Some(url) = url else { return Ok(()) };
+    let Some((url, live)) = row else { return Ok(()) };
     let (quality, format, audio_only) = fmt_req(fmt);
-    if let Err(e) = core.add(crate::model::AddRequest { url, quality, format, audio_only, origin: Some("subs".into()), sub_item: Some(item), ..Default::default() }) {
-        core.lib.with_db(|db| {
-            db.execute("UPDATE sub_items SET state = 'failed' WHERE id = ?1", [item])?;
-            Ok(())
-        })?;
-        return Err(e);
+    let added = core.add(crate::model::AddRequest { url, quality, format, audio_only, origin: Some("subs".into()), sub_item: Some(item), record_live: live, ..Default::default() });
+    match added {
+        Ok(j) if live => core.act(j.id, crate::model::JobAction::Now),
+        Ok(_) => Ok(()),
+        Err(e) => {
+            core.lib.with_db(|db| {
+                db.execute("UPDATE sub_items SET state = 'failed' WHERE id = ?1", [item])?;
+                Ok(())
+            })?;
+            Err(e)
+        }
     }
-    Ok(())
 }
 
-/// 订阅页上对一条做的事：download（加进下载，新的和没下成的都行）、skip（不要了）、new（改回新的）
+/// 订阅页上对一条做的事：download（加进下载，新的和没下成的都行）、skip（不要了）、new（改回新的）、
+/// again（直播间：停了以后又想录，这一场再加一段）。直播间的 download、new 只有那一场还在播时才行
 pub fn item_act(core: &Core, item: i64, act: &str) -> Result<()> {
+    let of = || core.lib.with_db(|db| Ok(db.query_row("SELECT s.fmt, s.kind = 'live' FROM sub_items i JOIN subs s ON s.id = i.sub_id WHERE i.id = ?1", [item], |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)))?));
+    if matches!(act, "download" | "new") && of()?.1 && !crate::live::on_air(core, item)? {
+        bail!(tr!("这场直播已经结束了"));
+    }
     match act {
-        "download" => {
-            let fmt: String = core.lib.with_db(|db| Ok(db.query_row("SELECT s.fmt FROM sub_items i JOIN subs s ON s.id = i.sub_id WHERE i.id = ?1", [item], |r| r.get(0))?))?;
-            download(core, item, &fmt)
+        "download" => download(core, item, &of()?.0),
+        "again" => {
+            let new = crate::live::again(core, item)?;
+            download(core, new, &of()?.0)
         }
         "skip" => core.lib.with_db(|db| {
             db.execute("UPDATE sub_items SET state = 'skipped' WHERE id = ?1 AND state = 'new'", [item])?;
@@ -386,7 +430,10 @@ pub fn on_job_removed(core: &Core, item: i64) {
     if core.jobs().iter().any(|j| j.req.sub_item == Some(item)) {
         return;
     }
-    let r = core.lib.with_db(|db| Ok(db.execute("UPDATE sub_items SET state = 'new', job_id = NULL WHERE id = ?1 AND state = 'queued'", [item])?));
+    // 直播间的不改回新的：取消就是这一场不录了，改回去的话下一分钟又录起来
+    let r = core.lib.with_db(|db| {
+        Ok(db.execute("UPDATE sub_items SET state = CASE WHEN (SELECT kind FROM subs WHERE id = sub_id) = 'live' THEN 'skipped' ELSE 'new' END, job_id = NULL WHERE id = ?1 AND state = 'queued'", [item])?)
+    });
     if r.is_ok_and(|n| n > 0) {
         tell(core, vec![]);
     }
@@ -406,7 +453,10 @@ pub fn reconcile(core: &Core) {
         for (id, state) in rows {
             match live.get(&id) {
                 Some(j) => tx.execute("UPDATE sub_items SET job_id = ?2 WHERE id = ?1", params![id, j])?,
-                None if state == "queued" => tx.execute("UPDATE sub_items SET state = 'new', job_id = NULL WHERE id = ?1", [id])?,
+                // 直播间的记成没录成：那一场还在播的话，下次查到会接着录
+                None if state == "queued" => {
+                    tx.execute("UPDATE sub_items SET state = CASE WHEN (SELECT kind FROM subs WHERE id = sub_id) = 'live' THEN 'failed' ELSE 'new' END, job_id = NULL WHERE id = ?1", [id])?
+                }
                 None => tx.execute("UPDATE sub_items SET job_id = NULL WHERE id = ?1", [id])?,
             };
         }
@@ -436,6 +486,9 @@ pub fn view(core: &Core) -> Result<Value> {
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<String>,
         fresh: i64,
+        /// 直播间：现在正在播
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        live: bool,
     }
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
@@ -454,25 +507,31 @@ pub fn view(core: &Core) -> Result<Value> {
         job_id: Option<i64>,
         #[serde(skip_serializing_if = "Option::is_none")]
         asset_id: Option<i64>,
+        /// 直播间：是现在正在播的这一场（能录、能接着录）
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        on_air: bool,
     }
     core.lib.with_db(|db| {
         let mut st = db.prepare(
             "SELECT s.id, s.title, s.url, s.plat, s.kind, s.thumb, s.mode, s.fmt, s.last_check, s.error,
-                    (SELECT COUNT(*) FROM sub_items i WHERE i.sub_id = s.id AND i.state = 'new')
+                    (SELECT COUNT(*) FROM sub_items i WHERE i.sub_id = s.id AND i.state = 'new'),
+                    s.live_now IS NOT NULL
              FROM subs s ORDER BY s.created_at DESC",
         )?;
         let subs: Vec<S> = st
             .query_map([], |r| {
-                Ok(S { id: r.get(0)?, title: r.get(1)?, url: r.get(2)?, plat: r.get(3)?, kind: r.get(4)?, thumb: r.get(5)?, mode: r.get(6)?, fmt: r.get(7)?, last_check: r.get(8)?, error: r.get(9)?, fresh: r.get(10)? })
+                Ok(S { id: r.get(0)?, title: r.get(1)?, url: r.get(2)?, plat: r.get(3)?, kind: r.get(4)?, thumb: r.get(5)?, mode: r.get(6)?, fmt: r.get(7)?, last_check: r.get(8)?, error: r.get(9)?, fresh: r.get(10)?, live: r.get(11)? })
             })?
             .collect::<rusqlite::Result<_>>()?;
         // 新的一条不落（和「新的 · N」、侧栏的数字对得上）；处理过的只要最近的（LIMIT -1 是不限）
         let mut items: Vec<I> = vec![];
         for (cond, limit) in [("state = 'new'", -1), ("state NOT IN ('old', 'new')", SHOW_ITEMS)] {
-            let mut st = db.prepare(&format!("SELECT id, sub_id, title, url, thumb, dur, seen_at, state, job_id, asset_id FROM sub_items WHERE {cond} ORDER BY seen_at DESC, id ASC LIMIT ?1"))?;
+            let mut st = db.prepare(&format!("SELECT id, sub_id, title, url, thumb, dur, seen_at, state, job_id, asset_id,
+                        COALESCE((SELECT item_key = 'live:' || s.live_now OR item_key LIKE 'live:' || s.live_now || '#%' FROM subs s WHERE s.id = sub_id), 0)
+                 FROM sub_items WHERE {cond} ORDER BY seen_at DESC, id ASC LIMIT ?1"))?;
             let part = st
                 .query_map([limit], |r| {
-                    Ok(I { id: r.get(0)?, sub: r.get(1)?, title: r.get(2)?, url: r.get(3)?, thumb: r.get(4)?, dur: r.get(5)?, at: r.get(6)?, state: r.get(7)?, job_id: r.get(8)?, asset_id: r.get(9)? })
+                    Ok(I { id: r.get(0)?, sub: r.get(1)?, title: r.get(2)?, url: r.get(3)?, thumb: r.get(4)?, dur: r.get(5)?, at: r.get(6)?, state: r.get(7)?, job_id: r.get(8)?, asset_id: r.get(9)?, on_air: r.get(10)? })
                 })?
                 .collect::<rusqlite::Result<Vec<I>>>()?;
             items.extend(part);
@@ -498,16 +557,17 @@ fn due_after_ms() -> i64 {
 }
 
 /// 最早到期的那个订阅什么时候到期（毫秒时间戳）。没有订阅是 None。
-/// 按用量计费的平台上，外面的调度拿它决定什么时候把睡着的实例叫醒（没有订阅就不用叫）
+/// 按用量计费的平台上，外面的调度拿它决定什么时候把睡着的实例叫醒（没有订阅就不用叫）。
+/// 直播间不算：一分钟查一次，算进来实例就再也睡不着，一直计费
 pub fn next_due(core: &Core) -> Option<i64> {
-    core.lib.with_db(|db| Ok(db.query_row("SELECT MIN(last_check) FROM subs", [], |r| r.get::<_, Option<i64>>(0))?)).ok().flatten().map(|t| t + due_after_ms())
+    core.lib.with_db(|db| Ok(db.query_row("SELECT MIN(last_check) FROM subs WHERE kind <> 'live'", [], |r| r.get::<_, Option<i64>>(0))?)).ok().flatten().map(|t| t + due_after_ms())
 }
 
-/// 到期的订阅（上次查是 EVERY_HOURS 以前）
+/// 到期的订阅（上次查是 EVERY_HOURS 以前）。直播间另有自己的（live::due）
 pub fn due(core: &Core) -> Result<Vec<i64>> {
     let before = now() - due_after_ms();
     core.lib.with_db(|db| {
-        let mut st = db.prepare("SELECT id FROM subs WHERE last_check <= ?1 ORDER BY last_check ASC")?;
+        let mut st = db.prepare("SELECT id FROM subs WHERE last_check <= ?1 AND kind <> 'live' ORDER BY last_check ASC")?;
         let ids = st.query_map([before], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         Ok(ids)
     })
@@ -520,6 +580,9 @@ pub struct News {
     pub title: String,
     pub n: usize,
     pub held: bool,
+    /// 直播间开播了：`rec` 正在自动录，`on` 只提醒
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub live: Option<&'static str>,
 }
 
 /// 查了一批的结果（「现在查一遍」查完给个交代）：查了几个、一共几个新的、几个没查成（和第一个没查成的原因）
@@ -544,9 +607,12 @@ pub async fn check_many(core: &Core, ids: &[i64]) -> (Vec<News>, Checked) {
             Ok((n, held)) => {
                 sum.fresh += n;
                 if n > 0 {
-                    if let Ok(Some((title, mode))) = core.lib.with_db(|db| Ok(db.query_row("SELECT title, mode FROM subs WHERE id = ?1", [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).optional()?)) {
-                        if mode != "auto" || held {
-                            news.push(News { id: *id, title, n, held });
+                    if let Ok(Some((title, mode, live))) =
+                        core.lib.with_db(|db| Ok(db.query_row("SELECT title, mode, kind = 'live' FROM subs WHERE id = ?1", [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?))).optional()?))
+                    {
+                        // 直播间自动录的也说一声：人可能想自己去看
+                        if mode != "auto" || held || live {
+                            news.push(News { id: *id, title, n, held, live: live.then_some(if mode == "auto" { "rec" } else { "on" }) });
                         }
                     }
                 }

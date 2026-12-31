@@ -52,6 +52,8 @@ pub struct Exported {
     pub files: Vec<PathBuf>,
     /// 每一段实际剪的范围（无损时起点是关键帧，可能比标的早一点）
     pub ranges: Vec<(f64, f64)>,
+    /// 拼成一条时每一段在成品里从第几秒开始。无损剪出来的每段比标的长一点（结尾多带几帧），几段加起来差得出半秒多，按 `ranges` 累加对不准
+    pub starts: Vec<f64>,
     /// 这些范围加起来多长（秒）
     pub secs: f64,
 }
@@ -106,7 +108,7 @@ pub async fn export(core: &Core, src: &Path, segs: &[Segment], opts: &ExportOpts
             r.0 = *from;
         }
         let secs = ranges.iter().map(|(a, b)| b - a).sum();
-        return Ok(Exported { files, ranges, secs });
+        return Ok(Exported { files, starts: vec![0.0; n], ranges, secs });
     }
 
     crate::tasks::sweep_scratch(&core.paths.work);
@@ -114,6 +116,9 @@ pub async fn export(core: &Core, src: &Path, segs: &[Segment], opts: &ExportOpts
     tokio::fs::create_dir_all(&work).await?;
     let _g = Scratch::new(&work);
     let mut parts = vec![];
+    // 每一段在成品里从哪开始：concat 照前面几段文件的时长往后接
+    let mut placed = vec![];
+    let mut at = 0.0;
     for (k, r) in ranges.iter().enumerate() {
         on(Step { seg: k + 1, n, p: before(k) / secs * share });
         let (b, w) = (before(k), r.1 - r.0);
@@ -122,6 +127,8 @@ pub async fn export(core: &Core, src: &Path, segs: &[Segment], opts: &ExportOpts
         tokio::fs::create_dir_all(&dir).await?;
         let (p, from) = cut(&tools, src, &trim_opts(r), &dir, on_key.then_some(keys), src_dur, &mut hint, |x| on(Step { seg: k + 1, n, p: (b + w * x) / secs * share })).await?;
         starts.push(from);
+        placed.push(at);
+        at += ffmpeg::probe(&tools, &p).await.ok().and_then(|x| x.duration).filter(|d| *d > 0.0).unwrap_or(r.1 - from);
         parts.push(p);
     }
     let ext = parts[0].extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_else(|| "mp4".into());
@@ -162,7 +169,7 @@ pub async fn export(core: &Core, src: &Path, segs: &[Segment], opts: &ExportOpts
         r.0 = *from;
     }
     let secs = ranges.iter().map(|(a, b)| b - a).sum();
-    Ok(Exported { files: vec![out], ranges, secs })
+    Ok(Exported { files: vec![out], ranges, starts: placed, secs })
 }
 
 /// 剪一段，回（文件，实际从哪一秒起）。`keys` 给了（无损的视频）、而且起点正好是其中一个关键帧时，剪完核对起点落没落在它上面。

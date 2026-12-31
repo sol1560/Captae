@@ -249,7 +249,22 @@
   "QQ 群的二维码": "Código QR del grupo de QQ",
   "用 QQ 扫一扫，或者搜群号": "Escanéalo con QQ o busca el número",
   "以后可以在「设置 › 关于 Captae」里找到它们。": "Los encontrarás después en Ajustes › Acerca de Captae.",
+  "关闭窗口后，让 Captae 留在后台吗？": "¿Dejar Captae abierto al cerrar la ventana?",
+  "留在后台时下载不会停，点程序坞里的图标就能回来。退出的话，没下完的下次打开可以接着下。": "Las descargas siguen en segundo plano. Haz clic en el icono del Dock para volver. Si sales, podrás reanudar las descargas pendientes la próxima vez.",
+  "留在后台时下载不会停，点托盘里的图标就能回来。退出的话，没下完的下次打开可以接着下。": "Las descargas siguen en segundo plano. Haz clic en el icono de la bandeja para volver. Si sales, podrás reanudar las descargas pendientes la próxima vez.",
+  "留在后台时下载不会停。这个桌面没有托盘，窗口会最小化。退出的话，没下完的下次打开可以接着下。": "Las descargas siguen en segundo plano. Este escritorio no tiene bandeja del sistema, así que la ventana se minimizará. Si sales, podrás reanudar las descargas pendientes la próxima vez.",
+  "退出 Captae": "Salir de Captae",
+  "留在后台": "Dejar abierto",
+  "以后都这样，不再问": "Hacer siempre esto y no volver a preguntar",
+  "可以在「设置 › 通用」里改": "Puedes cambiarlo en «Ajustes › General»",
+  "没能退出 Captae": "Captae no se cerró",
+  "没有关上窗口": "La ventana no se cerró",
   "复制群号{n}": "Copiar el número de grupo {n}",
   "现在没有能加的群": "Ahora no hay grupos a los que unirse",
-  "没有读到交流群的信息": "No se pudo cargar la información del grupo"
+  "没有读到交流群的信息": "No se pudo cargar la información del grupo",
+  "选位置": "Elegir carpeta",
+  "正在自动录": "Grabando automáticamente",
+  "想录的话，去「订阅」里点「从现在开始录」": "Para grabarlo, ve a «Suscripciones» y pulsa «Grabar desde ahora»",
+  "录好了": "Grabado",
+  "收起": "Ocultar"
 }

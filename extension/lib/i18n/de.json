@@ -206,6 +206,13 @@
   "这是一个播放列表": "Das ist eine Playlist",
   "在 Captae 里选要下的": "Videos in Captae auswählen",
   "交给 Captae，列出全部视频，选好再下": "Captae listet alle Videos zur Auswahl auf",
+  "选别的分 P": "Andere Teile wählen",
+  "下载整个合集": "Ganze Sammlung herunterladen",
+  "下载整个列表": "Ganze Playlist herunterladen",
+  "共{n}个": {
+    "one": "{n} Video",
+    "other": "{n} Videos"
+  },
   "读不到清晰度：Captae 没有连上。点下面会先打开 Captae。": "Qualitäten nicht verfügbar: Captae ist nicht verbunden. Ein Klick unten öffnet zuerst Captae.",
   "央视网的高清画面是加密的，下下来会花屏。这里按网页交给 Captae，下画质低一些、能正常播放的版本。": "Die HD-Videos von CCTV sind verschlüsselt und wären nach dem Herunterladen verpixelt. Captae lädt stattdessen über den Link der Seite eine Version in niedrigerer Qualität, die normal abspielbar ist.",
   "仍然交给 Captae": "Trotzdem an Captae übergeben",
@@ -420,5 +427,10 @@
   "还没有连接 Captae 服务器": "Noch kein Captae-Server verbunden",
   "交给 Captae，列出全部视频和图片，选好再下": "Captae listet alle Videos und Bilder zur Auswahl auf",
   "这条帖子里的第{k}个（共{n}个）": "Element {k} von {n} in diesem Beitrag",
-  "这条帖子里有{n}个视频和图片": "{n} Videos und Bilder in diesem Beitrag"
+  "这条帖子里有{n}个视频和图片": "{n} Videos und Bilder in diesem Beitrag",
+  "在 Captae 里选保存位置…": "Speicherort in Captae wählen…",
+  "全部清晰度和格式（{n} 种）": {
+    "one": "Alle Qualitäten und Formate ({n})",
+    "other": "Alle Qualitäten und Formate ({n})"
+  }
 }

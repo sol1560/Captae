@@ -2,7 +2,7 @@
 // 动效（配方 c1、c3、c7、g3）：进场 opacity + 上方 8px、弹簧 0.4s 不回弹；退场 opacity + scale .95、150ms；
 // 其余行同时让位（列表外层 AnimatePresence popLayout + 这里的 layout）；状态块用 Swap 互换；暂停和继续的图标用 IconSwap。
 // 进度、速度、剩余时间这些数字每秒变好几次，不做动画，只用等宽数字防抖（配方 c6）。
-import { AlertCircleIcon, Copy01Icon, MoreHorizontalIcon, PauseIcon, PlayIcon, RepeatIcon, RssIcon, SecurityCheckIcon, SquareLock02Icon, StopIcon } from "@hugeicons/core-free-icons";
+import { AlertCircleIcon, Copy01Icon, Folder01Icon, MoreHorizontalIcon, PauseIcon, PlayIcon, RepeatIcon, RssIcon, SecurityCheckIcon, SquareLock02Icon, StopIcon } from "@hugeicons/core-free-icons";
 import { motion, useReducedMotion } from "motion/react";
 import { memo, useEffect, useRef, useState, type KeyboardEvent, type Ref } from "react";
 import { Button } from "@/components/ui/button";
@@ -22,9 +22,10 @@ import { notify } from "@/lib/notify";
 import { jobAction, setVariant } from "@/lib/store";
 import type { Job } from "@/lib/types";
 import { Countdown, Elapsed, Icon, IconSwap, ProgressBar, SiteIcon, Swap, Thumb, TipIcon } from "@/parts";
+import { PartTitle } from "@/parts/PartTitle";
 import { cancelLogin, copyWithToast, pickEntries } from "@/shell/actions";
-import { canSubtitle, retried, revealJob, rowMenu, runFail, stopRecording } from "./act";
-import { errorText, etaOf, failInfo, isHls, probeSince, progress, recBusy, recLimit, segCount, tickOf, untitled, variantName, type View } from "./model";
+import { addGroup, canSubtitle, chooseDir, retried, revealJob, rowMenu, runFail, stopRecording } from "./act";
+import { errorText, etaOf, failInfo, groupLabel, isHls, probeSince, progress, recBusy, recLimit, segCount, tickOf, untitled, variantName, type View } from "./model";
 
 export const ROW_SPRING = { type: "spring", duration: 0.4, bounce: 0 } as const;
 export const ROW_EXIT = { duration: 0.15, ease: [0.23, 1, 0.32, 1] } as const;
@@ -58,7 +59,7 @@ export const JobRow = memo(function JobRow({ ref, job: j, view, waitKind, select
   // siteLabel 给的是存下来的原文（「芒果TV」），显示时翻译
   const site = tAny(siteLabel(j.plat, j.url, j.fail?.site));
   // 录直播不给暂停（继续以后中间会缺一段），只有「停止并保存」和「取消」
-  const canPause = !recBusy(j) && (j.state === "run" || j.state === "queue" || (j.state === "pause" && !j.choose));
+  const canPause = !recBusy(j) && (j.state === "run" || j.state === "queue" || (j.state === "pause" && !j.choose && !j.askDir));
   const paused = j.state === "pause";
 
   // 点过重试、又失败了：状态块抖一次
@@ -89,7 +90,7 @@ export const JobRow = memo(function JobRow({ ref, job: j, view, waitKind, select
       <Thumb src={j.thumb} dur={j.dur} site={j.plat ?? j.url} />
       <div className="cp-job-body">
         <div className="cp-job-title" title={noTitle ? j.url : j.title}>
-          {noTitle ? j.src : j.title}
+          {noTitle ? j.src : <PartTitle title={j.title} urls={[j.url]} />}
         </div>
         <div className="cp-meta">
           <SiteIcon site={j.plat ?? j.url} />
@@ -108,6 +109,12 @@ export const JobRow = memo(function JobRow({ ref, job: j, view, waitKind, select
               </>
             )
           )}
+          {j.sponsor && (
+            <>
+              <span>·</span>
+              <span>{t("去掉了{time}赞助", { time: clock(j.sponsor.secs) })}</span>
+            </>
+          )}
           {j.from && (
             <>
               <span>·</span>
@@ -118,6 +125,21 @@ export const JobRow = memo(function JobRow({ ref, job: j, view, waitKind, select
             <>
               <span>·</span>
               <span className="u mono">{j.src}</span>
+            </>
+          )}
+          {j.playlist && view !== "choose" && (
+            <>
+              <span>·</span>
+              <button
+                className="cp-link"
+                title={j.playlist.title}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  addGroup(j.playlist!);
+                }}
+              >
+                {groupLabel(j.playlist)}
+              </button>
             </>
           )}
         </div>
@@ -199,6 +221,20 @@ function Block({ j, view, waitKind, site, ahead, shake, onAskCancel }: BlockProp
 
     case "choose":
       return <ChooseBlock j={j} />;
+
+    case "askdir":
+      return (
+        <div className="cp-block cp-note" data-tone="wait">
+          <Icon icon={Folder01Icon} size={16} />
+          <div className="grow">
+            {t("还没选保存位置")}
+            <small>{t("选好文件夹就开始下载")}</small>
+          </div>
+          <Button variant="secondary" size="sm" className="cp-pill" onClick={() => chooseDir(j)}>
+            {t("选位置")}
+          </Button>
+        </div>
+      );
 
     case "login":
     case "verify": {

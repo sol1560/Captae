@@ -902,6 +902,8 @@ async fn device_tokens_are_scoped_and_revocable() {
         assert_eq!(ext.send("POST", "/ext/v1/add", Some(b), auth_h).await.status, 400);
     }
     assert_eq!(ext.send("POST", "/ext/v1/add", Some(json!({"url": "file:///etc/passwd"})), auth_h).await.status, 400);
+    // 点名要哪一路的编号会拼进 yt-dlp 的格式表达式，夹带别的一律不收
+    assert_eq!(ext.send("POST", "/ext/v1/add", Some(json!({"url": "https://example.com/a", "stream": "303]/best["})), auth_h).await.status, 400);
 
     // 它不能做的：主人才能调的命令、文件、事件、上传、登录过才有的页面。拿令牌去都是 401
     for (m, p) in [("POST", "/api/boot"), ("POST", "/api/set_settings"), ("POST", "/api/cookies_list"), ("POST", "/api/ext_devices"), ("POST", "/api/library_query"), ("GET", "/files?p=/etc/passwd"), ("GET", "/events"), ("POST", "/upload?name=a.mp4"), ("GET", "/"), ("POST", "/auth/logout")] {
@@ -1852,7 +1854,11 @@ async fn busy_is_only_for_the_one_holding_the_key() {
     assert_eq!(*hits.lock().unwrap(), [KEY.to_string()], "变忙时叫了一声，带着口令");
     go.send(()).unwrap();
     running.await.unwrap().unwrap();
-    t3.srv.shutdown();
+    // 只停后台循环，不调 `shutdown`：它会把整个进程标成「正在退出」（`tools::kill_all`），
+    // 同时在跑的别的测试里，任务失败就不记了（`device_tokens_are_scoped_and_revocable` 等不到失败就是这样来的）
+    if let Some(b) = t3.srv.background.lock().unwrap().take() {
+        b.stop();
+    }
 
     // 没配口令的服务器：带什么都是 401
     let t2 = start(PW).await;

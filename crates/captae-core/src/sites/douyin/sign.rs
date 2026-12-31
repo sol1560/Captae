@@ -269,15 +269,15 @@ impl Signer {
         Ok((signed.to_string(), cookie))
     }
 
-    /// 读一次：准备 → 签名 → 请求详情
-    async fn once(&self, id: &str, renew: bool) -> Result<String, String> {
-        let (v, s, new_visitor) = self.prepare(id, renew).await?;
+    /// 读一次：准备 → 签名 → 请求接口
+    async fn once(&self, ask: &Ask<'_>, renew: bool) -> Result<String, String> {
+        let (v, s, new_visitor) = self.prepare(ask.light, renew).await?;
         if new_visitor && !self.pause.is_zero() {
             tokio::time::sleep(self.pause).await;
         }
         let uifid = v.uifid().unwrap_or_default().to_string();
-        let page = format!("{}/video/{id}", self.origin);
-        let api = format!("{}/aweme/v1/web/aweme/detail/?{}", self.origin, params(id, &uifid));
+        let page = format!("{}{}", self.origin, ask.page);
+        let api = format!("{}{}?{}", self.origin, ask.path, params(&ask.query, &uifid));
         let (signed, cookie) = self.sign(&api, &page, &v, &s).await?;
         let req = self
             .http
@@ -288,30 +288,44 @@ impl Signer {
             .header("Accept-Language", "zh-CN,zh;q=0.9")
             .header("uifid", &uifid)
             .header("Cookie", cookie);
-        let resp = send(req).await.map_err(|e| format!("detail: {e}"))?;
+        let what = ask.what;
+        let resp = send(req).await.map_err(|e| format!("{what}: {e}"))?;
         let status = resp.status().as_u16();
-        let text = body(resp, 16 * 1024 * 1024).await.map_err(|e| format!("detail: {e}"))?;
-        if usable(&text) {
+        let text = body(resp, 16 * 1024 * 1024).await.map_err(|e| format!("{what}: {e}"))?;
+        if (ask.ok)(&text) {
             return Ok(text);
         }
-        Err(format!("detail: HTTP {status}, {}", if text.trim().is_empty() { "empty body".to_string() } else { head(&text, 120) }))
+        Err(format!("{what}: HTTP {status}, {}", if text.trim().is_empty() { "empty body".to_string() } else { head(&text, 120) }))
     }
 
-    /// 取详情。第一次用存着的访客 cookie 和脚本；不行就都重取再来一次。两次都不行返回最后的原因
+    /// 取一条视频或图集的详情
     pub async fn fetch(&self, id: &str) -> Result<String, String> {
-        let t = std::time::Instant::now();
-        let first = match self.once(id, false).await {
+        self.get(&Ask {
+            what: "detail",
+            light: id,
+            page: format!("/video/{id}"),
+            path: "/aweme/v1/web/aweme/detail/",
+            query: vec![("aweme_id", id.to_string()), ("request_source", "600".into()), ("origin_type", "video_page".into())],
+            ok: usable,
+        })
+        .await
+    }
+
+    /// 请求一个接口。第一次用存着的访客 cookie 和脚本；不行就都重取再来一次。两次都不行返回最后的原因
+    pub async fn get(&self, ask: &Ask<'_>) -> Result<String, String> {
+        let (t, what, page) = (std::time::Instant::now(), ask.what, &ask.page);
+        let first = match self.once(ask, false).await {
             Ok(b) => {
-                tracing::info!("抖音 {id}：deno 签名读到了详情，用了 {} 毫秒", t.elapsed().as_millis());
+                tracing::info!("抖音 {page}：deno 签名读到了 {what}，用了 {} 毫秒", t.elapsed().as_millis());
                 return Ok(b);
             }
             Err(e) => e,
         };
-        tracing::info!("抖音 {id}：deno 签名这次没读到（{first}），重取访客 cookie 和签名脚本再试一次");
+        tracing::info!("抖音 {page}：deno 签名这次没读到（{first}），重取访客 cookie 和签名脚本再试一次");
         tokio::time::sleep(if self.pause.is_zero() { Duration::ZERO } else { Duration::from_secs(1) }).await;
-        match self.once(id, true).await {
+        match self.once(ask, true).await {
             Ok(b) => {
-                tracing::info!("抖音 {id}：第二次读到了详情，一共用了 {} 毫秒", t.elapsed().as_millis());
+                tracing::info!("抖音 {page}：第二次读到了 {what}，一共用了 {} 毫秒", t.elapsed().as_millis());
                 Ok(b)
             }
             Err(second) => Err(format!("{second} (first try: {first})")),
@@ -319,16 +333,32 @@ impl Signer {
     }
 }
 
-/// 详情请求的参数（2026-12-03 从真网页的请求里抄的，去掉和具体机器有关的值；和 [`UA`] 是同一套）
-pub fn params(id: &str, uifid: &str) -> String {
+/// 要请求的一个接口
+pub struct Ask<'a> {
+    /// 报错和日志里叫什么
+    pub what: &'static str,
+    /// 取访客 cookie 时打开哪条视频的 light 页
+    pub light: &'a str,
+    /// 从哪个网页请求的（Referer），比如 `/video/<编号>`
+    pub page: String,
+    /// 接口的路径
+    pub path: &'static str,
+    /// 这个接口自己的参数
+    pub query: Vec<(&'static str, String)>,
+    /// 回复能不能用
+    pub ok: fn(&str) -> bool,
+}
+
+/// 请求的参数：接口自己的，加上每个接口都要的一套（2026-12-03 从真网页的请求里抄的，去掉和具体机器有关的值；和 [`UA`] 是同一套）
+pub fn params(own: &[(&'static str, String)], uifid: &str) -> String {
     let mut q = url::form_urlencoded::Serializer::new(String::new());
+    for (k, v) in [("device_platform", "webapp"), ("aid", "6383"), ("channel", "channel_pc_web")] {
+        q.append_pair(k, v);
+    }
+    for (k, v) in own {
+        q.append_pair(k, v);
+    }
     for (k, v) in [
-        ("device_platform", "webapp"),
-        ("aid", "6383"),
-        ("channel", "channel_pc_web"),
-        ("aweme_id", id),
-        ("request_source", "600"),
-        ("origin_type", "video_page"),
         ("update_version_code", "170400"),
         ("pc_client_type", "1"),
         ("pc_libra_divert", "Linux"),
@@ -602,6 +632,35 @@ pub(crate) mod tests {
         (StatusCode::OK, sample_detail(&id, id.starts_with('9')).to_string())
     }
 
+    /// 合集和作者主页的列表：编号是 7000000000 的合集一共 5 条、一页 2 条；作者主页不登录只给第一页，第二页是空的（真的抖音 2026-12-30 就是这样）
+    async fn list(Query(q): Query<HashMap<String, String>>) -> impl IntoResponse {
+        let g = |k: &str| q.get(k).cloned().unwrap_or_default();
+        if g("x-secsdk-web-signature").is_empty() {
+            return (StatusCode::FORBIDDEN, "Signature Not Found".to_string());
+        }
+        let item = |n: u64| {
+            serde_json::json!({"aweme_id": format!("770000000{n}"), "desc": format!("第 {n} 条 #话题"), 
+            "mix_info": {"mix_id": "7000000000", "mix_name": "测试合集"}, "video": {"duration": 9000 * n, "cover": {"url_list": ["https://p3-pc-sign.douyinpic.com/c.jpeg"]}}})
+        };
+        let v = if g("mix_id") == "7000000002" {
+            // 说还有，下一页却是空的
+            match g("cursor").as_str() {
+                "0" => serde_json::json!({"status_code": 0, "has_more": 1, "cursor": 2, "aweme_list": [item(1), item(2)]}),
+                _ => serde_json::json!({"status_code": 0}),
+            }
+        } else if g("mix_id") == "7000000003" {
+            // 说还有，翻页的位置却没动
+            serde_json::json!({"status_code": 0, "has_more": 1, "cursor": 0, "aweme_list": [item(1), item(2)]})
+        } else if g("mix_id") == "7000000000" {
+            let at: u64 = g("cursor").parse().unwrap_or(0);
+            let end = (at + 2).min(5);
+            serde_json::json!({"status_code": 0, "has_more": u8::from(end < 5), "cursor": end, "aweme_list": (at + 1..=end).map(item).collect::<Vec<_>>()})
+        } else {
+            serde_json::json!({"status_code": 0, "has_more": 0, "cursor": 0, "aweme_list": []})
+        };
+        (StatusCode::OK, v.to_string())
+    }
+
     /// 爬虫页（百度爬虫的 UA 才给 ld+json）
     async fn video_page(UrlPath(id): UrlPath<String>, headers: HeaderMap) -> impl IntoResponse {
         let ua = headers.get("user-agent").and_then(|h| h.to_str().ok()).unwrap_or("");
@@ -621,6 +680,7 @@ pub(crate) mod tests {
             .route("/light/{id}", axum::routing::get(light))
             .route("/obj/security-secsdk/runtime_bundler_34.js", axum::routing::get(script))
             .route("/aweme/v1/web/aweme/detail/", axum::routing::get(detail))
+            .route("/aweme/v1/web/mix/aweme/", axum::routing::get(list))
             .route("/video/{id}", axum::routing::get(video_page))
             .with_state(f.clone());
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -647,7 +707,7 @@ pub(crate) mod tests {
 
     #[test]
     fn detail_params() {
-        let p = params("7704278089505695333", "abc+/=");
+        let p = params(&[("aweme_id", "7704278089505695333".into())], "abc+/=");
         assert!(p.contains("aweme_id=7704278089505695333") && p.ends_with("uifid=abc%2B%2F%3D"));
         // 不带 a_bogus、msToken：带了假环境里算的 a_bogus 反而回空（S5）
         assert!(!p.contains("a_bogus") && !p.contains("msToken"));

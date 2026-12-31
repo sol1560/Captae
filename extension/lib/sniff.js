@@ -10,7 +10,7 @@ const HLS_EXT = ['m3u8'];
 /* 分片和分段清单：单独下载没有意义，由 M3U8 或整页下载负责 */
 const SKIP_EXT = ['ts', 'm4s', 'mpd', 'key', 'vtt', 'srt'];
 /* 这些站点的视频是切成很多段的直链，交给 yt-dlp 按整页下载更稳，嗅探到的分段不列出来 */
-const SEGMENT_HOSTS = [/googlevideo\.com$/, /bilivideo\.(com|cn)$/, /akamaized\.net$/, /douyinvod\.com$/, /tiktokcdn/, /twimg\.com$/, /cdninstagram\.com$/, /fbcdn\.net$/, /vimeocdn\.com$/];
+const SEGMENT_HOSTS = [/googlevideo\.com$/, /bilivideo\.(com|cn)$/, /akamaized\.net$/, /douyinvod\.com$/, /(^|\.)zjcdn\.com$/, /tiktokcdn/, /twimg\.com$/, /cdninstagram\.com$/, /fbcdn\.net$/, /vimeocdn\.com$/];
 
 /* 这些网站整页交给 yt-dlp（和桌面端 detect.rs 的规则一致） */
 export const PAGE_SITES = [

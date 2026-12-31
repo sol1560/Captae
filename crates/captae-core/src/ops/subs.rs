@@ -10,7 +10,7 @@ pub fn list(core: &Core) -> Result<Value> {
     subs::view(core)
 }
 
-/// `sub_add`：订阅一个频道、播放列表或播客：要联网读一次列表。`mode` 不给是只提醒（notify），`fmt` 不给是 best
+/// `sub_add`：订阅一个频道、播放列表、播客或直播间：要联网读一次。`mode` 不给是只提醒（notify），`fmt` 不给是 best
 pub async fn add(core: &Core, url: &str, mode: Option<&str>, fmt: Option<&str>) -> Result<Value> {
     subs::add(core, url, mode.unwrap_or("notify"), fmt.unwrap_or("best")).await?;
     // 也发一次 subs 事件：别的页面（侧栏）跟着更新。窗口在后台时 WebKit 会把页面的脚本停住，
@@ -45,7 +45,7 @@ pub async fn check(core: &Core, id: Option<i64>) -> Result<Value> {
     Ok(v)
 }
 
-/// `sub_item`：订阅页上对一条做的事：download / skip / new
+/// `sub_item`：订阅页上对一条做的事：download / skip / new / again（直播间：停了以后再录一段）
 pub fn item(core: &Core, id: i64, act: &str) -> Result<Value> {
     subs::item_act(core, id, act)?;
     subs::view(core)

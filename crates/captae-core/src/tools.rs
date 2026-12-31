@@ -488,6 +488,77 @@ impl Toolbox {
         true
     }
 
+    /// 用指定位置的 ffmpeg（`working_ffmpeg` 挑出来的那一份），环境和平时一样
+    pub fn ffmpeg_at(&self, exe: &Path) -> Command {
+        let mut c = self.prepare(Command::new(exe), Tool::Ffmpeg);
+        for (k, v) in self.runner.env() {
+            c.env(k, v);
+        }
+        c
+    }
+
+    /// 真的运行得了的 ffmpeg，和平时该用的那一份为什么不行（行就是 None）。
+    /// yt-dlp 遇到运行不了的 ffmpeg 只警告一句，画面和声音各留一个文件、照样算成功，所以交给它之前自己试一次。
+    /// 顺序同 `desktop_path`：设置里指定的 → 安装包附带的 → PATH，前面的运行不了就试后面的。手机上不试，照 Runner 给的用
+    pub async fn working_ffmpeg(&self) -> (Option<PathBuf>, Option<String>) {
+        let first = self.path(Tool::Ffmpeg);
+        if self.runner.kind() != "desktop" {
+            return match first {
+                Ok(p) => (Some(p), None),
+                Err(e) => (None, Some(format!("{e:#}"))),
+            };
+        }
+        let (mut tried, mut why) = (vec![], None);
+        match first {
+            Ok(p) => match self.runs(&p).await {
+                Ok(()) => return (Some(p), None),
+                Err(e) => {
+                    why = Some(format!("{}: {e}", p.display()));
+                    tried.push(p);
+                }
+            },
+            Err(e) => why = why.or(Some(format!("{e:#}"))),
+        }
+        let bundled = self.sidecar_dir.as_ref().map(|d| d.join(exe_name("ffmpeg"))).filter(|p| p.is_file());
+        for p in bundled.into_iter().chain(which("ffmpeg")) {
+            if !tried.contains(&p) {
+                if self.runs(&p).await.is_ok() {
+                    return (Some(p), why);
+                }
+                tried.push(p);
+            }
+        }
+        (None, why)
+    }
+
+    /// 试着运行一次 `ffmpeg -version`。试过没问题的记住（文件没变就不再试）。
+    /// 等太久的算能用：刚装好时杀毒软件要先扫一遍，慢不等于坏
+    async fn runs(&self, exe: &Path) -> std::result::Result<(), String> {
+        type Stamp = (u64, Option<std::time::SystemTime>);
+        static GOOD: std::sync::Mutex<Vec<(PathBuf, Stamp)>> = std::sync::Mutex::new(Vec::new());
+        let m = std::fs::metadata(exe).map_err(|e| e.to_string())?;
+        let known = (exe.to_path_buf(), (m.len(), m.modified().ok()));
+        if GOOD.lock().unwrap().contains(&known) {
+            return Ok(());
+        }
+        let mut c = self.ffmpeg_at(exe);
+        c.arg("-version").stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped());
+        let mut p = spawn(&mut c).map_err(|e| e.to_string())?;
+        match tokio::time::timeout(Duration::from_secs(20), p.output()).await {
+            Err(_) => return Ok(()),
+            Ok(Err(e)) => return Err(e.to_string()),
+            Ok(Ok(o)) if !o.status.success() => {
+                let err = String::from_utf8_lossy(&o.stderr);
+                return Err(format!("{} {}", o.status, err.lines().last().unwrap_or("")).trim().to_string());
+            }
+            Ok(Ok(_)) => {}
+        }
+        let mut good = GOOD.lock().unwrap();
+        good.retain(|(p, _)| *p != known.0);
+        good.push(known);
+        Ok(())
+    }
+
     fn prepare(&self, mut c: Command, t: Tool) -> Command {
         c.kill_on_drop(true).stdin(std::process::Stdio::null());
         match t {
@@ -726,7 +797,10 @@ pub fn which(name: impl AsRef<OsStr>) -> Option<PathBuf> {
     // 找不到 Homebrew 和 pipx 装的工具，这里补上常见位置（排在 PATH 之后）。
     // Linux 从桌面菜单打开的程序 PATH 里常常没有 ~/.local/bin（pipx、pip --user 装的 yt-dlp 在这里）
     let home = crate::util::home_dir();
-    let extra: Vec<PathBuf> = if cfg!(target_os = "macos") {
+    // CAPTAE_TEST_PATH_ONLY（只在调试版里认）：测试「哪里都没有」时只看 PATH（开发机上这些位置多半装着 ffmpeg）
+    let extra: Vec<PathBuf> = if cfg!(debug_assertions) && std::env::var_os("CAPTAE_TEST_PATH_ONLY").is_some() {
+        vec![]
+    } else if cfg!(target_os = "macos") {
         vec![PathBuf::from("/opt/homebrew/bin"), PathBuf::from("/usr/local/bin"), home.join(".local/bin")]
     } else if cfg!(target_os = "linux") && !home.as_os_str().is_empty() {
         vec![home.join(".local/bin"), PathBuf::from("/usr/local/bin")]
@@ -1742,6 +1816,28 @@ mod tests {
         c.kill_on_drop(true);
         let f = run_full(c, Duration::from_millis(200)).await.err().unwrap();
         assert_eq!(f.code, ErrorCode::Network);
+    }
+
+    /// 设置里的 ffmpeg 运行不了（文件没了、一启动就退出）时用安装包附带的，并说出原来那份为什么不行
+    #[tokio::test]
+    async fn broken_ffmpeg_is_skipped() {
+        let d = tempfile::tempdir().unwrap();
+        let bad = testkit::fake(d.path(), "bad", "echo nope >&2; exit 3", "[Console]::Error.WriteLine('nope'); exit 3");
+        let good = testkit::fake(d.path(), "good", "exit 0", "exit 0");
+        let tb = |p: &Path| Toolbox::from_settings(&Settings { ffmpeg_path: p.display().to_string(), ..Default::default() }, None, None);
+        assert_eq!(tb(&good).working_ffmpeg().await, (Some(good.clone()), None));
+        for (p, says) in [(bad, "nope"), (d.path().join("gone"), "gone")] {
+            let (found, why) = tb(&p).working_ffmpeg().await;
+            assert!(found != Some(p.clone()) && why.as_deref().is_some_and(|w| w.contains(says)), "{found:?} {why:?}");
+        }
+        // 附带的那一份（Windows 上要真的 .exe，这里只在 unix 上试）
+        #[cfg(unix)]
+        {
+            testkit::write_script(&d.path().join("ffmpeg"), "#!/bin/sh\nexit 0\n");
+            let mut t = tb(&d.path().join("gone"));
+            t.sidecar_dir = Some(d.path().to_path_buf());
+            assert_eq!(t.working_ffmpeg().await.0, Some(d.path().join("ffmpeg")));
+        }
     }
 
     #[test]

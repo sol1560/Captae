@@ -6,6 +6,7 @@
 //   演示画面里的按钮、状态、失败说法：用 App 自己的词表（@/i18n 的 t），和产品界面一字不差。
 import { LANGS, lang, loadAndSetLang, parseLang, setCatalogs, type Lang } from "@/i18n";
 import { setCopy, zhCN, type Copy } from "./copy";
+import { loadSeo, setSeo } from "./seo";
 
 setCatalogs(import.meta.glob("../i18n/locales/*/*.json", { import: "default" }));
 const siteCopy = import.meta.glob<Copy>("./locales/*.json", { import: "default" });
@@ -36,10 +37,13 @@ export function pickLang(): Lang {
 /** 这种语言的网址（保留问号后面的参数和 # 后面的部分） */
 export const urlOf = (l: Lang) => `/${slugOf(l)}/${location.search}${location.hash}`;
 
-/** 换成这种语言：App 的词表、官网文案都加载好再换；顺便换掉网页标题和摘要 */
+/** 换成这种语言：App 的词表、官网文案、标题摘要和常见问题都加载好再换；在浏览器里顺便换掉网页标题和摘要。
+ *  构建时写 HTML 也用它（server.tsx），那时没有网页可换 */
 export async function applyLang(l: Lang): Promise<void> {
-  const [, c] = await Promise.all([loadAndSetLang(l), l === "zh-CN" ? zhCN : siteCopy[`./locales/${l}.json`]!()]);
+  const [, c, s] = await Promise.all([loadAndSetLang(l), l === "zh-CN" ? zhCN : siteCopy[`./locales/${l}.json`]!(), loadSeo(l)]);
   setCopy(c);
-  document.title = c.meta.title;
-  document.querySelector('meta[name="description"]')?.setAttribute("content", c.meta.description);
+  setSeo(s);
+  if (import.meta.env.SSR) return;
+  document.title = s.meta.title;
+  document.querySelector('meta[name="description"]')?.setAttribute("content", s.meta.description);
 }

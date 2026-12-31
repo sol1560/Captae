@@ -17,6 +17,24 @@
 .lib-grid {
   outline: none;
 }
+/* 框选的框（library/marquee.ts）：位置、大小由脚本直接写，跟手不过渡。在卡片上面、顶栏下面 */
+.lib-marquee {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+  pointer-events: none;
+}
+.lib-marquee[hidden] {
+  display: none;
+}
+.lib-col[data-marquee] {
+  user-select: none;
+  -webkit-user-select: none;
+}
 .lib-more {
   display: flex;
   align-items: center;
@@ -383,6 +401,10 @@
   font-weight: 400;
   overflow-wrap: anywhere;
 }
+.lib-missing .cp-link {
+  margin-top: 4px;
+  text-align: left;
+}
 
 /* ---------------- 详情：信息 ---------------- */
 /* 左列（来源、格式、分辨率……）theme.css 里固定 52px，只够中文；别的语言（Dimensions、Downloaded）按最长的那个撑开。
@@ -651,6 +673,17 @@
   flex-direction: column;
   gap: 12px;
   padding: 2px 0;
+}
+/* 「翻译成中文」还不能开：开关和名字照常变淡，下面说缺什么、「去设置」那一句不淡（原来一起淡到一半，看不清） */
+.lib-needai.ui-sw[data-disabled] .ui-sw__row {
+  opacity: 1;
+}
+.lib-needai .ui-sw__control,
+.lib-needai .ui-sw__label {
+  opacity: 0.5;
+}
+.lib-needai .cp-link {
+  cursor: pointer;
 }
 .lib-steps {
   padding: 2px 2px 0;

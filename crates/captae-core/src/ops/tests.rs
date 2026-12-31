@@ -1,4 +1,4 @@
-//! `ops` 的测试：后台的三件事按给的间隔做、给手机看的样子里没有路径、几处搬过来以后结果和原来一样。
+//! `ops` 的测试：后台的几件事按给的间隔做、给手机看的样子里没有路径、几处搬过来以后结果和原来一样。
 //! 各条命令本身（参数、返回值、权限）在 `crates/captae-api/src/tests.rs` 里对着 HTTP 接口逐条调。
 
 use super::*;
@@ -45,7 +45,7 @@ fn timing_is_what_the_desktop_app_used() {
     assert_eq!((t.sweep_after, t.backfill_after, t.backfill_max, t.subs_after, t.subs_every), (Duration::from_secs(20), Duration::from_secs(30), 500, Duration::from_secs(60), Duration::from_secs(600)));
 }
 
-/// 后台的三件事：到点补逐句字幕（读进了就发素材库事件）、到点查到期的订阅（查完发 subs 事件、不再到期）、补归类跑过不出错；停得下来
+/// 后台的几件事：到点补逐句字幕（读进了就发素材库事件）、到点查到期的订阅（查完发 subs 事件、不再到期）、补归类跑过不出错；停得下来
 #[cfg(unix)]
 #[tokio::test]
 async fn background_work_runs_on_its_schedule() {
@@ -68,7 +68,7 @@ async fn background_work_runs_on_its_schedule() {
     assert!(c.lib.cues(id, None).unwrap().1.is_empty());
 
     let mut rx = c.subscribe();
-    let t = background::Timing { sweep_after: Duration::from_millis(30), backfill_after: Duration::from_millis(60), backfill_max: 500, subs_after: Duration::from_millis(90), subs_every: Duration::from_millis(200) };
+    let t = background::Timing { sweep_after: Duration::from_millis(30), backfill_after: Duration::from_millis(60), backfill_max: 500, subs_after: Duration::from_millis(90), subs_every: Duration::from_millis(200), live_after: Duration::from_secs(3600), live_every: Duration::from_secs(3600) };
     let bg = background::start_with(c.clone(), t);
     assert!(!bg.finished());
     wait_event(&mut rx, "补逐句字幕以后的素材库事件", |e| matches!(e, Event::Library)).await;
@@ -178,6 +178,35 @@ async fn find_url_and_small_things() {
     // 移除：只去掉记录，自己缓存目录里的缩略图一起删
     library::remove(&c, id).unwrap();
     assert!(c.lib.get(id).unwrap().is_none() && library::remove(&c, id).is_err());
+
+    // 批量清掉失效的：文件不在的去掉，又回来了的留着、文件不动，已经不在库里的算去掉了
+    let (gone, back) = (add(&c, "video", "被移走的", "gone.mp4"), add(&c, "video", "又回来的", "back.mp4"));
+    let back_path = c.lib.get(back).unwrap().unwrap().path;
+    let _ = std::fs::remove_file(c.lib.get(gone).unwrap().unwrap().path);
+    std::fs::remove_file(&back_path).unwrap();
+    let missing = || library::query(&c, &crate::library::Query { missing: true, ..Default::default() }).unwrap().items.iter().map(|a| a.id).collect::<std::collections::HashSet<_>>();
+    assert!(missing().is_superset(&[gone, back].into()));
+    // 筛出来以后、确认之前文件回来了
+    std::fs::write(&back_path, b"x").unwrap();
+    // 看不了在不在的（这里用一圈互相指的链接，读它报错但不是「没有」）：不算失效，也不去掉
+    #[cfg(unix)]
+    let odd = {
+        let odd = add(&c, "video", "看不了的", "odd.mp4");
+        let p = c.lib.get(odd).unwrap().unwrap().path;
+        std::fs::remove_file(&p).unwrap();
+        std::os::unix::fs::symlink(&p, &p).unwrap();
+        assert!(!missing().contains(&odd));
+        let r = library::remove_missing(&c, &[odd]);
+        assert_eq!((r.done.len(), r.back.len(), r.failed.len()), (0, 0, 1));
+        assert!(c.lib.get(odd).unwrap().is_some());
+        odd
+    };
+    let r = library::remove_missing(&c, &[gone, back, 9999]);
+    assert_eq!((r.done, r.back, r.failed.len()), (vec![gone, 9999], vec![back], 0));
+    #[cfg(unix)]
+    library::remove(&c, odd).unwrap();
+    assert!(c.lib.get(gone).unwrap().is_none() && c.lib.get(back).unwrap().is_some() && back_path.is_file());
+    library::remove(&c, back).unwrap();
 
     // 素材库一页的样子（界面按这几个键读）
     add(&c, "video", "一", "1.mp4");

@@ -169,6 +169,13 @@
   "选别的分 P": "Elegir otras partes",
   "下载全部分 P": "Descargar todas las partes",
   "下载整个列表": "Descargar toda la lista",
+  "下载整个合集": "Descargar toda la colección",
+  "这个视频在合集「{title}」里（共{n}个），只下了这一个。": {
+    "one": "Este vídeo está en la colección “{title}” ({n} vídeo). Solo se ha descargado este.",
+    "other": "Este vídeo está en la colección “{title}” ({n} vídeos). Solo se ha descargado este."
+  },
+  "这个视频在合集「{title}」里，只下了这一个。": "Este vídeo está en la colección “{title}”. Solo se ha descargado este.",
+  "这个视频在一个合集里，只下了这一个。": "Este vídeo está en una colección. Solo se ha descargado este.",
   "就用{quality}": "Usar {quality}",
   "已经开始下载，清晰度不能再改了": "La descarga ya empezó; ya no se puede cambiar la calidad",
   "计算中": "Calculando",
@@ -331,5 +338,22 @@
   "把代理换成 http 的再试；只下一段的话，也可以整个下完再剪": "Cambia a un proxy HTTP y vuelve a intentarlo. Si solo quieres una parte, también puedes descargarlo entero y recortarlo después",
   "正在传到对象存储 · {pct}%": "Subiendo al almacenamiento de objetos · {pct} %",
   "传到对象存储的进度": "Progreso de la subida al almacenamiento de objetos",
-  "下载好了，正在传到对象存储": "Descargado, subiendo al almacenamiento de objetos"
+  "下载好了，正在传到对象存储": "Descargado, subiendo al almacenamiento de objetos",
+  "还没选保存位置": "Aún no has elegido dónde guardar",
+  "选好文件夹就开始下载": "La descarga empieza cuando elijas una carpeta",
+  "选好保存位置后开始": "Empieza cuando elijas dónde guardar",
+  "开播了自动录": "Grabar cuando empiece",
+  "开播了会自动录，录好放进素材库": "Se grabará cuando empiece el directo y se añadirá a la Biblioteca",
+  "去掉赞助片段": "Quitar segmentos de patrocinio",
+  "去掉了{time}赞助": "{time} de patrocinio quitados",
+  "选清晰度和格式…": "Elegir calidad y formato…",
+  "选清晰度和格式": "Elegir calidad y formato",
+  "列出每一档的大小和码率": "Muestra el tamaño y la tasa de bits de cada una",
+  "先粘贴一个视频链接": "Primero pega el enlace de un vídeo",
+  "正在读取这个视频有哪几档…": "Leyendo las versiones disponibles de este vídeo…",
+  "这个链接里有{n}个视频。先点下载，选好要下哪几个；清晰度用「保存成」里选的": {
+    "one": "Este enlace tiene {n} vídeo. Primero pulsa descargar y elige qué descargar. La calidad es la de «Guardar como»",
+    "other": "Este enlace tiene {n} vídeos. Primero pulsa descargar y elige cuáles quieres. La calidad es la de «Guardar como»"
+  },
+  "这个链接没有别的清晰度可选，直接下载就行": "Este enlace no tiene otras calidades para elegir. Descárgalo directamente"
 }

@@ -1,6 +1,6 @@
 # Captae
 
-[简体中文](README.md) | English
+[Home](README.md) | [简体中文](README.zh-CN.md) | English
 
 <a href="https://trendshift.io/repositories/382919?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-382919" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/382919/daily" alt="sol1560%2FCaptae | Trendshift" width="250" height="55"/></a>
 <a href="https://trendshift.io/repositories/382919?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-382919" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/382919/daily?language=Rust" alt="sol1560%2FCaptae | Trendshift" width="250" height="55"/></a>
@@ -8,12 +8,12 @@
 A local media downloader and manager for macOS, Windows and Linux. Paste a link, or click “Download” next to a video in your browser: Captae picks the quality, downloads it, saves it as a file that's easy to use, and adds it to a library you can search by subtitles.
 AI assistants such as Claude and Cursor can also have it download, find items and transcribe through MCP. All files, items and sign-ins stay on your own computer. From 1.0 you can also deploy Captae on your own server and open it in a browser, and then they stay on that server. Open source under AGPL-3.0.
 
-![Downloads](screenshots/downloads.png)
+![Downloads](screenshots/downloads.en.png)
 
 ## What it does
 
 - **Download**: video and audio from YouTube, Bilibili, X, Douyin / TikTok, Instagram, Threads and other sites (most web pages go to yt-dlp; Captae reads Threads post links itself), M3U8 (HLS) streams and direct media links.
-  See how big each quality is before you download; pick what you want from playlists, multi-video posts and Bilibili parts; download only part of a video (“+” › “Download only part…” in the input box); for a stream that's live, “Record from now”, then “Stop and save” when you have enough.
+  See how big each quality is before you download, and on sites like YouTube choose the exact quality, format and codec yourself (listed with bitrate and size); pick what you want from playlists, collections (Bilibili, Douyin), multi-video posts and Bilibili parts, and when a video belongs to a collection, “Download the whole collection” right from it; download only part of a video (“+” › “Download only part…” in the input box); remove sponsor segments from YouTube videos; for a stream that's live, “Record from now”, then “Stop and save” when you have enough.
 - **Sites that need sign-in work too**: sign in once in Captae's own sign-in window, or let the browser extension bring along your browser's sign-in (see “Signing in” below).
 - **Says why a download failed**: needs sign-in, needs verification, region-locked, blocked by the network, video removed, DRM-protected… Each case has its own explanation and a button for the next step, not a generic “failed”.
 - **Library**: downloads are added automatically; search by title, tag, what's said in the subtitles and what's in the picture (see “Search” below). When a search matches a line in the subtitles, Captae shows which line and when: click it to play from there, cut out that line, or join several lines into one clip. Convert formats (MP4, WebM, MOV, ProRes, MP3, FLAC…), trim precisely, combine, swap audio tracks, generate subtitles and put bilingual subtitles into the video (see “Bilingual subtitles” below), Show in Finder. Re-encoding uses the graphics card, and falls back to regular encoding if it can't.
@@ -26,6 +26,7 @@ AI assistants such as Claude and Cursor can also have it download, find items an
 - **Send to AI**: turns a video into a transcript plus key frames on your clipboard. Paste it into an AI chat and the AI can understand the video.
 - **Copy a link, then download**: if you copy a video link and open Captae within a minute, it asks on the Downloads page whether to download it (nothing pops up at the moment you copy). You can also paste straight into Captae. Text copied with “Share” in apps like Douyin, Xiaohongshu and Bilibili works too: Captae takes the link out of it. Paste several links at once and press Return to download them all. On macOS and Linux you can also drag a link from the browser's address bar into Captae to download it (on Windows, paste it).
 - **Subscriptions**: subscribe to YouTube and Bilibili channels and playlists, or podcast RSS feeds. While Captae is open it checks every 6 hours, and the number of new videos shows up next to “Subscriptions” in the sidebar. You can just be told, or have new videos downloaded automatically. When you paste a channel or playlist link, you can subscribe right there.
+- **Record streamers when they go live**: subscribe to Douyin and Bilibili live rooms. While Captae is open it checks every minute and starts recording as soon as the stream begins, no sign-in needed. If the stream drops, it picks up again; when it ends, the recording is saved to your library. You can also just be told, or keep only the audio. Nothing is recorded while Captae is closed or your computer is asleep.
 - **Browser extension**: a download button and a quality menu appear next to videos on web pages, with progress in the bottom-right corner. The toolbar panel lists the videos, audio and images you can download from the page, and recent finds also show up in Captae's sidebar.
   On YouTube, X, RedNote, Bilibili, TikTok, Douyin, Instagram, Threads and Facebook, the “Download” button sits right in the site's own row of buttons (next to Like and Share), and in a feed each post's button downloads that post's video.
   Image posts on RedNote, X, Threads and Instagram download as original images (for Instagram, sign in to it in your browser; otherwise you only get the images shown on the page, which may be smaller). You can also paste a RedNote image note (sign in to RedNote in Captae first) or a Douyin or Threads image post into Captae, and Live Photos are saved as Apple Live Photos. For videos with subtitles, you can download just the subtitles (SRT) from the menu.
@@ -36,13 +37,14 @@ AI assistants such as Claude and Cursor can also have it download, find items an
 - **AI assistants**: the MCP server offers tools for downloading, converting, subtitles, trimming, combining, searching and filing the library, searching what's said in subtitles, presets, Send to AI and more. It also has a few prompts for studying a video (shots, structure, key points and quotes, moments to clip) that your own AI runs. You can turn it off entirely or allow only some tools, and every call is logged.
 - **Self-hosted web version** (1.0): put Captae on your own NAS, VPS or a cloud platform and open it in a browser, with the same interface as the desktop app (see “Self-hosting the web version” below).
 - **Phones and iPad**: Captae for iPhone, iPad and Android is still in the works and will be released separately (see “Phones and iPad” below).
+- **File names and info**: file names can include the creator, date, site, ID and quality, and files can go into folders by creator or site (Settings › Downloads › “File name”). When a multi-part Bilibili title is too long, the name of each episode is kept; you can also use the episode name only. Videos and audio are saved with their title, creator, date, thumbnail and chapters inside, so other players show them too; you can turn this off.
 - **Languages**: the interface, messages and command line support 简体中文, English, 繁體中文, 日本語, 한국어, Deutsch, Español and Français. It follows your system by default and can be changed in Settings.
 - **Dark appearance**: choose System (the default), Light or Dark in Settings › General › “Appearance”, on the desktop and in the web version.
 
 | | |
 |---|---|
-| ![Library](screenshots/library.jpg) | ![Welcome tour](screenshots/onboarding.jpg) |
-| ![Settings: Signed-in sites](screenshots/settings.png) | ![AI assistant](screenshots/agent.png) |
+| ![Library](screenshots/library.en.jpg) | ![Welcome tour](screenshots/onboarding.en.jpg) |
+| ![Settings: Signed-in sites](screenshots/settings.en.png) | ![AI assistant](screenshots/agent.en.png) |
 
 ## Downloading only part of a video
 
@@ -51,6 +53,13 @@ AI assistants such as Claude and Cursor can also have it download, find items an
 - A part doesn't count as having “already downloaded” the video: the extension's download button stays as it was, and “Send to AI” won't use the part as the whole video.
 - AI assistants: `start`, `end` and `precise` on `download`. Command line: `captae download <url> --section 1:23-4:56 [--precise]`.
 - For a video that's already downloaded, use “Trim” in the Library.
+
+## Removing sponsor segments
+
+- YouTube only. Turn on “Settings › Downloads › Remove sponsor segments from YouTube videos” to remove them from everything you download, and pick which kinds below it (sponsor ads, self-promotion, like and subscribe reminders, intros, outros, non-music parts of music videos). To change it for one download, paste the link and click “+” › “Remove sponsor segments” in the input box.
+- The segments come from [SponsorBlock](https://sponsor.ajay.app), where viewers mark them (data provided under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)). Videos nobody has marked are downloaded whole. The lookup sends only the first 4 characters of a hash of the video ID, so the service can't tell which video you're downloading.
+- The cut happens after the download, without re-encoding, so the quality stays the same. It can only cut at keyframes, so a few seconds may remain at a cut, but none of the actual video is lost. Subtitles you later get from the site in the Library are shifted to match the cut video.
+- Not applied together with “Download only part”. AI assistants: `skip_sponsors` on `download`. Command line: `captae download <url> --skip-sponsors`.
 
 ## Recording live streams
 
@@ -88,6 +97,7 @@ Select an item in the Library, then on the right go to “Tools › Subtitles”
 - **Original**: “Site subtitles” downloads the site's own subtitles (YouTube, Bilibili and the like); if there are none, “Speech to text” recognizes them on this computer.
 - **Translation**: turn on “Translate to English” (it follows the interface language), and under “Translation” choose the video's own subtitles in that language, YouTube auto-translate, or the AI model from Settings.
   A track from the site is lined up with the original by time, line by line. YouTube auto-translations sometimes can't be downloaded again for a few minutes; if an AI model is set up, Captae then translates with it instead.
+  To set one up, go to “Settings › AI model”, choose a service (DeepSeek, OpenAI and so on) and add your own key; local Ollama and LM Studio don't need one. If “Model” is empty (Gemini, Ollama, LM Studio), type a model name too. This is separate from connecting an “AI assistant”.
 - **Subtitles show** “Original + translation” makes them bilingual: two lines per subtitle, the translation on top and the original below in a smaller size.
 - **Put subtitles in the video** (saves a new video, the original file isn't touched):
   - “Subtitle track”: no re-encoding, done in seconds. Turn them on or off and switch languages in the player's subtitle menu (QuickTime, iPhone, Apple TV, IINA and VLC all support it); there's a “translation + original” track and an original-only track. In MP4 the player decides how they look; MKV carries the look chosen below.
@@ -236,6 +246,8 @@ The extension isn't in the stores yet, so load it in developer mode:
 Captae for iPhone, iPad and Android is still in the works. It wasn't released with 1.0 and will be released separately. For now there's no Phones section in the desktop app's or the web version's Settings, and pairing isn't available.
 
 > The apps haven't been released on the App Store, TestFlight, GitHub Releases or F-Droid yet. The code is in the repository (`apps/ios`, `apps/android`) and you can build it from source (see “Development” below), but pairing with a computer or your own server will only work once the apps are released.
+
+Until then, iPhone and iPad can use [Apple Shortcuts](apps/shortcuts/README.md) (in Chinese): save videos and picture posts from Douyin and Xiaohongshu, and videos from Bilibili, to Photos, or hand a link to your Mac or your own server to download.
 <!-- Release placeholder (README-3): once the phone apps are released, replace the sentence above with where to get each one and how to install it (the same information as README-2). -->
 <!-- When the phone apps are released: what this section used to say under “What it can do” and “Limits” is in the README before the commit that postponed the phone apps. Bring it back and check it against how things are then. -->
 

@@ -141,12 +141,32 @@ export function slots(doc = document, loc = location) {
 function horizontal(bar, item) {
   const r = item.getBoundingClientRect();
   return [...bar.children].some(c => {
-    if (c === item || c.localName === 'captae-nb') return false;
+    if (c === item || c.localName.startsWith('captae-')) return false;
     const q = c.getBoundingClientRect();
     return q.width > 0 && Math.abs(q.left - r.left) > r.width / 2 && Math.abs(q.top + q.height / 2 - (r.top + r.height / 2)) < r.height / 2;
   });
 }
 export const CSS = ``;
+
+/** 操作栏里的「做成图片」（2026-12-30）：信息流里的帖子、打开的帖子（/p/、/reel/ 页和弹窗）都有，图片、视频都算，分享后面；有下载按钮时排在它后面。
+ *  Reels 页（/reels/）那竖的一列不放：网址跟着往下滑先换，认不准是哪一条 */
+export function toolSlots(doc = document, loc = location) {
+  const out = [];
+  const page = /\/reels\//.test(loc.pathname) ? null : codeOf(loc.pathname, loc.href);
+  for (const svg of doc.querySelectorAll('svg[aria-label]')) {
+    if (!SHARE.test((svg.getAttribute('aria-label') || '').trim()) || !svg.getBoundingClientRect().width) continue;
+    const btn = svg.closest('[role=button], button, a') || svg, art = svg.closest('article'), item = itemOf(btn, 3);
+    if (!item) continue;
+    let post = art, id = '';
+    if (art) id = note(art, loc)?.key || '';
+    else if (page && horizontal(item.parentElement, item)) {
+      for (let e = item.parentElement; e && e !== document.body && !post; e = e.parentElement) if (e.querySelector('video') || photoIn(e)) post = e;
+      id = page.code;
+    }
+    if (post && id) out.push({ bar: item.parentElement, parent: item.parentElement, after: item, ref: btn, style: 'row', post, id });
+  }
+  return out;
+}
 
 /* ---------------- 图片帖（2026-12-28，登录后在信息流、帖子页、个人主页的弹窗上实测） ----------------
  * 多张的帖子是 <ul>：第一个 <li> 只有 1px 宽，用 translateX 把总宽度撑开（张数 × 每张的宽 - 1）；后面每一张一个 <li>，translateX 是「第几张 × 宽」。
@@ -244,13 +264,90 @@ export function parseMedia(j) {
 const titleOf = s => [...String(s || '').replace(/\s+/g, ' ').trim()].slice(0, 40).join('').trim();
 
 async function readMedia(code) {
+  const it = await readItem(code);
+  return it && parseMedia({ items: [it] });
+}
+/** 一条帖子的数据：先问接口（要登录）；读不到时看网页里的 JSON，没登录时 Instagram 把同样的数据写在那里（2026-12-30 实测）；这一页上没有的再取一次帖子页 */
+async function readItem(code) {
   const id = mediaId(code);
   if (!id) return null;
   try {
     const r = await fetch(`/api/v1/media/${id}/info/`, { headers: { 'X-IG-App-ID': APP_ID }, signal: AbortSignal.timeout(8000) });
-    return r.ok ? parseMedia(await r.json()) : null;
-  } catch { return null; } // 没登录时回的是登录页，不是 JSON
+    const it = r.ok ? (await r.json()).items?.[0] : null;
+    if (it) return it;
+  } catch { /* 没登录时回的可能是登录页，不是 JSON */ }
+  const here = itemIn([...document.querySelectorAll(JSON_TAG)].map(s => s.textContent), code);
+  if (here) return here;
+  try {
+    const r = await fetch(`/p/${code}/`, { signal: AbortSignal.timeout(12000) });
+    return r.ok ? itemIn([...new DOMParser().parseFromString(await r.text(), 'text/html').querySelectorAll(JSON_TAG)].map(s => s.textContent), code) : null;
+  } catch { return null; }
 }
+const JSON_TAG = 'script[type="application/json"]';
+/** 网页里的几段 JSON 里短编号是 code 的那条帖子；没有是 null */
+export function itemIn(texts, code) {
+  for (const s of texts) {
+    if (!s.includes(`"${code}"`) || !s.includes('image_versions2')) continue;
+    let j;
+    try { j = JSON.parse(s); } catch { continue; }
+    const todo = [j];
+    while (todo.length) {
+      const o = todo.pop();
+      if (!o || typeof o !== 'object') continue;
+      if (o.code === code && o.user && o.image_versions2) return o;
+      todo.push(...Object.values(o));
+    }
+  }
+  return null;
+}
+
+/** 帖子文字 → 片段：@某人、#话题是蓝色的（邮箱里的 @ 不算） */
+function runs(s) {
+  const out = [];
+  let at = 0;
+  for (const m of s.matchAll(/(?<![\p{L}\p{N}_.])(?:@[\w.]*\w|#[\p{L}\p{N}\p{M}_]+)/gu)) {
+    if (m.index > at) out.push({ s: s.slice(at, m.index), link: false });
+    out.push({ s: m[0], link: true });
+    at = m.index + m[0].length;
+  }
+  if (at < s.length) out.push({ s: s.slice(at), link: false });
+  return out;
+}
+/** 接口回的一条帖子 → 卡片要的样子（和 xcard.js 的 readCard 一样） */
+export function cardOf(it) {
+  const u = it?.user;
+  if (!u?.username) return null;
+  const all = Array.isArray(it.carousel_media) && it.carousel_media.length ? it.carousel_media.slice(0, 20) : [it];
+  const media = all.map(m => {
+    const c = (m.image_versions2?.candidates || []).filter(x => /^https:/.test(x.url || ''));
+    const w = m.original_width || 0, h = m.original_height || 0;
+    // 后面几档是裁成方的，不要；没写尺寸的第一个是最大的。超过 4 张时格子小，取 640 以上最小的一档就够画
+    const same = c.filter(x => x.width > 0 && x.height > 0 && w && h && Math.abs(x.width / x.height - w / h) < 0.02).sort((a, b) => b.width - a.width);
+    const best = (all.length > 4 && same.filter(x => x.width >= 640).pop()) || same[0] || c[0];
+    return best && { kind: m.media_type === 2 ? 'video' : 'photo', url: best.url, w: w || best.width || 0, h: h || best.height || 0 };
+  }).filter(Boolean);
+  const n = x => (x > 0 ? x : 0);
+  return {
+    id: it.code || '', url: `https://www.instagram.com/p/${it.code}/`, from: 'Instagram',
+    name: (u.full_name || '').trim() || u.username, handle: u.username, verified: u.is_verified ? 'blue' : '', square: false,
+    avatar: u.hd_profile_pic_url_info?.url || u.profile_pic_url || '',
+    created: it.taken_at ? new Date(it.taken_at * 1000).toISOString() : '',
+    segs: runs((it.caption?.text || '').trim()), truncated: false, media, linkCard: null, quote: null,
+    // 作者关掉了赞数显示时接口照样回一个数：网页上不给看的不画
+    likes: it.like_and_view_counts_disabled ? 0 : n(it.like_count), replies: n(it.comment_count),
+  };
+}
+/** 网页上的一条帖子 → 卡片。读回来的要有网页上正显示着的那张图（弹窗里翻到下一条时网址先换、图还没换）；读不到时 null */
+export async function card(box, loc = location, read = readItem) {
+  const id = toolId(box, loc);
+  const it = id && await read(id);
+  if (!it) return null;
+  const files = [it, ...(it.carousel_media || [])].flatMap(m => (m.image_versions2?.candidates || []).map(c => fileOf(c.url)));
+  const shown = slidesOf(box).list.map(s => s.shown).filter(Boolean);
+  if (toolId(box, loc) !== id || (shown.length && !shown.some(s => files.includes(fileOf(s))))) return null;
+  return cardOf(it);
+}
+const toolId = (box, loc) => (box.localName === 'article' ? note(box, loc)?.key : codeOf(loc.pathname, loc.href)?.code) || '';
 
 /** 图片帖的图：{list: [{shown, url, jpg, pos}], active, partial, title, author}。active 是正在看的那张在 list 里的位置；partial：没读到接口，是网页上已经显示出来的几张（尺寸可能小一些，也可能不全） */
 export async function images(box, loc = location, read = readMedia) {

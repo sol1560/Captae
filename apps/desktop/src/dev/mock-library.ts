@@ -22,6 +22,8 @@ const EMPTY = qs.get("mock") === "empty";
 const WHISPER = qs.has("whisper");
 const FAIL = qs.has("fail");
 const TRASH_FAIL = qs.has("trashfail");
+/** &gone：自动生成的素材里每三条有两条的文件不在了（看批量清掉失效素材） */
+const GONE = qs.has("gone");
 const T0 = Date.now();
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -491,7 +493,17 @@ function lib(ctx: MockCtx): Map<number, Asset> {
     if (!EMPTY) {
       const hand = handmade(ctx.img);
       const low = Math.min(...hand.map((s) => s.id));
-      for (const s of [...hand, ...generated(ctx.img, low - 1)]) db.set(s.id, make(s));
+      for (const s of [...hand, ...generated(ctx.img, low - 1)]) db.set(s.id, make(GONE && s.id < low && s.id % 3 ? { ...s, exists: false } : s));
+      // &bili=parts：前三条换成同一套分 P 的三集，看卡片上分不分得出
+      if (new URLSearchParams(location.search).get("bili") === "parts") {
+        const names = ["p01 第一单元 01 认识界面", "p02 第一单元 02 认识时间轴", "p03 第一单元 03 剪第一刀"];
+        [128, 127, 126].forEach((id, i) => {
+          const a = db?.get(id);
+          if (!a) return;
+          a.title = `【零基础学剪辑】三十天学会视频剪辑 从入门到独立做完一条片子 全套课程完整版 2026 新版 ${names[i]}`;
+          a.url = `https://www.bilibili.com/video/BV1qJ411m7Sg?p=${i + 1}`;
+        });
+      }
       // &long：长标题（看网格卡片、详情会不会被挤坏）：前两条换成一条很长的中文标题、一条很长的英文文件名
       if (LONG) {
         const a = db.get(128);
@@ -766,6 +778,7 @@ export const libraryHandlers: Record<string, MockHandler> = {
     if (q.days) L = L.filter((a) => a.created_at >= Date.now() - Number(q.days) * DAY);
     for (const t of (q.tags ?? []) as string[]) L = L.filter((a) => decorate(copy0(a)).tags.includes(t));
     if (q.cat != null) L = L.filter((a) => catFilter(a.id, Number(q.cat)));
+    if (q.missing) L = L.filter((a) => !a.exists);
     const text = String(q.q ?? "").trim();
     if (text) L = L.filter((a) => matches(decorate(copy0(a)), text));
     L = L.sort((a, b) => b.created_at - a.created_at);
@@ -795,6 +808,23 @@ export const libraryHandlers: Record<string, MockHandler> = {
     lib(ctx).delete(Number(id));
     gone.add(Number(id));
     ctx.emit({ type: "library" });
+  },
+  // 批量清掉失效的（ops/library.rs 的 remove_missing）：文件还在的留着，回 {done, back, failed}
+  library_remove_missing: async ({ ids }, ctx) => {
+    const done: number[] = [];
+    const back: number[] = [];
+    await sleep(ctx.still ? 0 : 200);
+    for (const raw of (ids as number[]) ?? []) {
+      const id = Number(raw);
+      if (lib(ctx).get(id)?.exists) {
+        back.push(id);
+        continue;
+      }
+      if (lib(ctx).delete(id)) gone.add(id);
+      done.push(id);
+    }
+    if (done.length) ctx.emit({ type: "library" });
+    return { done, back, failed: [] };
   },
   library_trash: async ({ id }, ctx) => {
     need(ctx, id);

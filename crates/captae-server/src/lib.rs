@@ -135,7 +135,7 @@ impl Srv {
         Ok(Srv(Arc::new(Inner { core, cfg, auth, api, jar, uploads: Default::default(), status: Default::default(), phones, background: Mutex::new(None), storage_bg: Mutex::new(None), ticking: Default::default() })))
     }
 
-    /// 起后台的三件事（补归类、补逐句字幕、订阅定时检查，`captae_core::ops::background`）
+    /// 起后台的几件事（看直播间、补归类、补逐句字幕、订阅定时检查，`captae_core::ops::background`）
     pub fn start_background(&self) {
         let mut t = Timing::default();
         if let Some(secs) = self.cfg.subs_every {

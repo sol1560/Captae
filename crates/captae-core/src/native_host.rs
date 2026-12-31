@@ -867,7 +867,7 @@ pub fn job_lite(j: &Value) -> Value {
         Value::Object(r.iter().filter(|(k, _)| keep.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect())
     });
     json!({"id": j["id"], "title": j["title"], "state": j["state"], "phase": j["phase"], "got": j["got"], "size": j["size"], "err": j["err"], "path": j["path"], "fmt": j["fmt"], "assetId": j["assetId"],
-        "fail": j["fail"], "choose": j["choose"], "entries": j["entries"], "live": j["live"], "rec": rec})
+        "fail": j["fail"], "choose": j["choose"], "askDir": j["askDir"], "entries": j["entries"], "live": j["live"], "rec": rec})
 }
 
 // ------------------------------------------------------------------ 运行

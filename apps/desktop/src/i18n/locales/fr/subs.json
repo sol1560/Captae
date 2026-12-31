@@ -3,7 +3,6 @@
     "one": "Captae vérifie toutes les {n} h tant qu’il est ouvert. S’il est fermé, il vérifie à l’ouverture",
     "other": "Captae vérifie toutes les {n} h tant qu’il est ouvert. S’il est fermé, il vérifie à l’ouverture"
   },
-  "YouTube、哔哩哔哩的频道和播放列表，播客的 RSS 都可以。Captae 开着时每 6 小时查一次": "Fonctionne avec les chaînes et playlists YouTube et Bilibili, et les flux RSS de podcasts. Captae vérifie toutes les 6 heures tant qu’il est ouvert",
   "{n}个 · {when}查过": {
     "one": "{n} · Vérifié {when}",
     "other": "{n} · Vérifié {when}"
@@ -33,17 +32,29 @@
   "看哪些": "Afficher",
   "自动下载": "Télécharger automatiquement",
   "自动下载 · {fmt}": "Télécharger automatiquement · {fmt}",
-  "订阅一个频道": "S’abonner à une chaîne",
-  "订阅一个频道…": "S’abonner à une chaîne…",
   "订阅的频道": "Abonnements",
   "订阅频道，有新视频时告诉你": "Abonnez-vous à des chaînes pour être prévenu des nouvelles vidéos",
   "这一条的更多操作": "Autres actions pour cet élément",
-  "频道、播放列表或播客 RSS 的链接": "Lien vers une chaîne, une playlist ou un flux RSS de podcast",
   "没下成": "Échec du téléchargement",
   "不要了§订阅里不想下的那一条": "Pas intéressé",
   "{n}个订阅没查成": {
     "one": "Impossible de vérifier {n} abonnement",
     "other": "Impossible de vérifier {n} abonnements"
   },
-  "订阅§订阅页「订阅一个频道…」弹层里的提交按钮，动词": "S’abonner"
+  "订阅§订阅页「订阅一个频道…」弹层里的提交按钮，动词": "S’abonner",
+  "YouTube、哔哩哔哩的频道和播放列表、播客的 RSS 每 6 小时查一次；抖音、哔哩哔哩的直播间每分钟看一次，开播了可以自动录": "Les chaînes et playlists YouTube et Bilibili et les flux RSS de podcasts sont vérifiés toutes les 6 heures. Les salons de direct Douyin et Bilibili sont vérifiés chaque minute et peuvent être enregistrés automatiquement dès le début du direct",
+  "{title}开播了": "{title} est en direct",
+  "下播了，没有录": "Terminé, non enregistré",
+  "开播时": "Au début du direct",
+  "接着录": "Reprendre l’enregistrement",
+  "正在录": "Enregistrement en cours",
+  "正在直播": "En direct",
+  "每分钟看一次有没有开播。正在播的话，从现在开始录": "Captae vérifie chaque minute. Si le direct est en cours, l’enregistrement commence tout de suite",
+  "没录成": "Échec de l’enregistrement",
+  "直播间每分钟看一次。Captae 关着、电脑睡着时看不到开播，也录不了": "Les salons de direct sont vérifiés chaque minute. Si Captae est fermé ou l’ordinateur en veille, aucun direct n’est détecté ni enregistré",
+  "自动录 · {fmt}": "Enregistrer automatiquement · {fmt}",
+  "自动录": "Enregistrer automatiquement",
+  "订阅频道或直播间…": "S’abonner à une chaîne ou un direct…",
+  "订阅频道或直播间": "S’abonner à une chaîne ou un direct",
+  "频道、播放列表、直播间或播客 RSS 的链接": "Lien d’une chaîne, d’une playlist, d’un salon de direct ou d’un flux RSS de podcast"
 }

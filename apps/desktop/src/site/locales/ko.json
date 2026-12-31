@@ -11,7 +11,7 @@
     "download": "무료 다운로드"
   },
   "hero": {
-    "eyebrow": "PC와 모바일에서 쓰는 영상 수집 도구",
+    "eyebrow": "macOS, Windows, Linux에서 쓰는 영상 수집 도구",
     "title": "좋은 영상, 기기에 저장해 언제든",
     "subtitle": "강의, 편집 소스, 자주 보는 영상을 링크만 넣어 화질별로 기기에 저장하고 자막 추출과 대사 검색까지 해보세요.",
     "primary": "무료 다운로드",
@@ -182,7 +182,7 @@
     "primary": "무료 다운로드"
   },
   "footer": {
-    "tagline": "macOS, Windows, Linux, Android, iOS를 지원하는 무료 영상 다운로드 및 자료 정리 도구",
+    "tagline": "macOS, Windows, Linux를 지원하는 무료 영상 다운로드 및 자료 정리 도구",
     "legal": "저장할 권한이 있는 콘텐츠만 다운로드하고, 사이트 이용약관과 현지 법규를 준수해 주세요.",
     "credits": "페이지 예시 화면은 Blender 재단의 오픈 영화 네 편 Big Buck Bunny, Sintel, Tears of Steel, Elephants Dream에서 가져왔으며, CC BY 3.0(Elephants Dream은 CC BY 2.5)에 따라 사용합니다. © Blender Foundation.",
     "github": "GitHub 저장소"

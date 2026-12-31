@@ -345,6 +345,8 @@
   "AI 模型回的不是要的格式": "La réponse du modèle d’IA n’est pas au format attendu",
   "还没有设置 AI 模型，在设置里填一个 OpenAI 兼容的地址（本地 Ollama 也可以）": "Aucun modèle d’IA configuré. Renseignez une URL compatible OpenAI dans les Réglages (un Ollama local fonctionne aussi)",
   "还没有填 AI 模型的名字，在设置里填上（比如 deepseek-flash、qwen2.5）": "Aucun nom de modèle d’IA. Renseignez-le dans les Réglages (par exemple deepseek-flash ou qwen2.5)",
+  "还没有填 AI 模型的密钥，在设置里填上": "Aucune clé pour le modèle d’IA. Renseignez-la dans les Réglages",
+  "AI 模型没有按要求回译文，换一个模型再试": "Le modèle d’IA n’a pas renvoyé de traduction exploitable. Essayez un autre modèle",
   "要从 Captae 打开": "Ouvrez-le depuis Captae",
   "复刻的网站只给从 Captae 打开的浏览器看。在 Captae 的素材库里找到它，点「在浏览器中打开」。": "Un site cloné ne s’affiche que dans un navigateur ouvert depuis Captae. Retrouvez-le dans la Bibliothèque de Captae et cliquez sur « Ouvrir dans le navigateur ».",
   "这条帖子里有 {n} 个视频，不知道要发给 AI 的是哪一个。在网页上那个视频自己的「发给 AI」再点一次，或者先在 Captae 里选好下载，再从素材库发给 AI": {
@@ -524,6 +526,13 @@
   "没能下载网站上的译文（YouTube 自动翻译常常要过几分钟才能再下），可以过一会儿再试，或者在设置里填 AI 模型来翻译": "Impossible de télécharger la traduction du site (les traductions automatiques de YouTube ne peuvent souvent être téléchargées à nouveau qu’après quelques minutes). Réessayez plus tard, ou configurez un modèle d’IA dans les Réglages pour traduire",
   "这台电脑上的 Python {version} 太旧了，语音识别要 Python 3.9 或更新的版本。请装 Python 3.12（python.org），装好后再试": "Python {version}, installé sur cet ordinateur, est trop ancien. La reconnaissance vocale nécessite Python 3.9 ou une version ultérieure. Installez Python 3.12 (python.org), puis réessayez",
   "网站给的字幕文件太大（{size} MB），没有读": "Le fichier de sous-titres du site est trop volumineux ({size} Mo) et n’a pas été lu",
+  "没有这个文件夹：{path}": "Dossier introuvable : {path}",
+  "保存位置：{dir}": "Emplacement : {dir}",
+  "{name}现在没在直播。订阅这个直播间，开播了会自动录": "{name} n’est pas en direct pour le moment. Abonnez-vous à ce salon et le direct sera enregistré dès son début",
+  "直播": "Direct",
+  "这个抖音账号现在没在直播，从分享链接和主页认不出直播间。填直播间的链接（live.douyin.com/数字），或者等开播了再填": "Ce compte Douyin n’est pas en direct pour le moment : impossible de trouver son salon à partir d’un lien de partage ou du profil. Saisissez le lien du salon (live.douyin.com/numéro) ou réessayez quand il sera en direct",
+  "这场直播已经在录了": "Ce direct est déjà en cours d’enregistrement",
+  "这场直播已经结束了": "Ce direct est terminé",
   "这台电脑缺少微软的 Visual C++ 运行库。装上以后重新打开 Captae 再试：{url}": "Il manque le runtime Visual C++ de Microsoft sur cet ordinateur. Installez-le, rouvrez Captae, puis réessayez : {url}",
   "ONNX Runtime 的库加载不了：{error}": "Impossible de charger la bibliothèque ONNX Runtime : {error}"
 }

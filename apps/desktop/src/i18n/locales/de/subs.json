@@ -3,7 +3,6 @@
     "one": "Captae prüft alle {n} Std., solange es geöffnet ist. Ist es geschlossen, prüft es beim nächsten Öffnen",
     "other": "Captae prüft alle {n} Std., solange es geöffnet ist. Ist es geschlossen, prüft es beim nächsten Öffnen"
   },
-  "YouTube、哔哩哔哩的频道和播放列表，播客的 RSS 都可以。Captae 开着时每 6 小时查一次": "Kanäle und Playlists von YouTube und Bilibili sowie Podcast-RSS-Feeds funktionieren. Captae prüft alle 6 Stunden, solange es geöffnet ist",
   "{n}个 · {when}查过": {
     "one": "{n} · {when} geprüft",
     "other": "{n} · {when} geprüft"
@@ -33,17 +32,29 @@
   "看哪些": "Anzeigen",
   "自动下载": "Automatisch herunterladen",
   "自动下载 · {fmt}": "Automatisch herunterladen · {fmt}",
-  "订阅一个频道": "Kanal abonnieren",
-  "订阅一个频道…": "Kanal abonnieren…",
   "订阅的频道": "Abos",
   "订阅频道，有新视频时告诉你": "Abonniere Kanäle, dann erfährst du von neuen Videos",
   "这一条的更多操作": "Weitere Aktionen für diesen Eintrag",
-  "频道、播放列表或播客 RSS 的链接": "Link zu einem Kanal, einer Playlist oder einem Podcast-RSS-Feed",
   "没下成": "Nicht heruntergeladen",
   "不要了§订阅里不想下的那一条": "Kein Interesse",
   "{n}个订阅没查成": {
     "one": "{n} Abo konnte nicht geprüft werden",
     "other": "{n} Abos konnten nicht geprüft werden"
   },
-  "订阅§订阅页「订阅一个频道…」弹层里的提交按钮，动词": "Abonnieren"
+  "订阅§订阅页「订阅一个频道…」弹层里的提交按钮，动词": "Abonnieren",
+  "YouTube、哔哩哔哩的频道和播放列表、播客的 RSS 每 6 小时查一次；抖音、哔哩哔哩的直播间每分钟看一次，开播了可以自动录": "Kanäle und Playlists von YouTube und Bilibili sowie Podcast-RSS-Feeds werden alle 6 Stunden geprüft. Livestream-Räume von Douyin und Bilibili werden jede Minute geprüft und können automatisch aufgenommen werden, sobald sie live gehen",
+  "{title}开播了": "{title} ist live",
+  "下播了，没有录": "Beendet, nicht aufgenommen",
+  "开播时": "Wenn der Livestream beginnt",
+  "接着录": "Weiter aufnehmen",
+  "正在录": "Wird aufgenommen",
+  "正在直播": "Jetzt live",
+  "每分钟看一次有没有开播。正在播的话，从现在开始录": "Captae prüft jede Minute. Läuft der Livestream schon, beginnt die Aufnahme sofort",
+  "没录成": "Nicht aufgenommen",
+  "直播间每分钟看一次。Captae 关着、电脑睡着时看不到开播，也录不了": "Livestream-Räume werden jede Minute geprüft. Ist Captae geschlossen oder der Computer im Ruhezustand, wird nichts erkannt oder aufgenommen",
+  "自动录 · {fmt}": "Automatisch aufnehmen · {fmt}",
+  "自动录": "Automatisch aufnehmen",
+  "订阅频道或直播间…": "Kanal oder Livestream abonnieren…",
+  "订阅频道或直播间": "Kanal oder Livestream abonnieren",
+  "频道、播放列表、直播间或播客 RSS 的链接": "Link zu Kanal, Playlist, Livestream-Raum oder Podcast-RSS"
 }

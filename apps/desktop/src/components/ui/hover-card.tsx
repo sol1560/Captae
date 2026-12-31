@@ -15,6 +15,7 @@ import {
   type Ref,
   type SyntheticEvent,
 } from "react";
+import { openLayer } from "@/lib/topLayer";
 
 /*
  * Hover Card – a single self-contained file.
@@ -303,7 +304,7 @@ function inHull(poly: Point[], x: number, y: number) {
 
 /** The top layer, so no overflow cuts it and no z-index fights it */
 function showLayer(el: HTMLElement) {
-  if ("showPopover" in el && !el.matches(":popover-open")) el.showPopover();
+  openLayer(el);
 }
 function hideLayer(el: HTMLElement) {
   if ("hidePopover" in el && el.isConnected && el.matches(":popover-open")) el.hidePopover();

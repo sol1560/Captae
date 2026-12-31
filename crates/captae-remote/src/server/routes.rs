@@ -473,6 +473,7 @@ async fn library(State(r): St, q: Result<Query<LibQuery>, axum::extract::rejecti
         // 按分类筛（1.0 加的，可选）：分类编号，0 = 未分类。旧客户端不带，照旧不筛
         cat: q.category,
         category: None,
+        missing: false,
         limit: Some(q.limit.unwrap_or(60).clamp(1, 200)),
         offset: q.offset,
     };

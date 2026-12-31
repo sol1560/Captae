@@ -1,7 +1,7 @@
 //! yt-dlp 路径。先 `-J` 读信息（界面上的「读取视频信息」），再用 `--load-info-json` 下载，
 //! 避免重复解析页面；进度用 `--progress-template` 输出成一行一条的机器可读格式。
 
-use super::{Ctx, MediaInfo, Output, SpeedMeter};
+use super::{Chapter, Ctx, MediaInfo, Output, SpeedMeter};
 use crate::errors::{self, ErrorCode, Failure};
 use crate::login::Auth;
 use crate::model::{AddRequest, Entry, PlaylistRef};
@@ -21,6 +21,8 @@ const TAG: &str = "CAPTAE|";
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(120);
 /// 播放列表最多列多少条（频道、超长列表只列前面这些）
 pub const MAX_ENTRIES: u32 = 500;
+/// YouTube 的合辑没有尽头，越往后离原来的视频越远：只列前面这些
+pub const MAX_MIX: u32 = 100;
 /// YouTube 默认客户端读不到公开视频时换用的一组 player_client。
 /// 2026-11-23 用 yt-dlp 2026.10.26 实测（换一组客户端的做法见 docs/DESIGN.md 第 4.1 节）
 pub const YT_ALT_CLIENTS: &str = "tv_simply,web_embedded";
@@ -47,7 +49,39 @@ pub fn info_from_json(v: &Value) -> MediaInfo {
         filesize: v.get("filesize").or_else(|| v.get("filesize_approx")).and_then(Value::as_u64),
         subtitles: subs,
         live_status: s("live_status"),
+        id: s("id").filter(|i| !i.trim().is_empty()),
+        date: upload_date(v),
+        chapters: chapters(v),
     }
+}
+
+/// 上传日期，`2026-12-30`。有的网站只给时间戳（抖音、Threads）
+fn upload_date(v: &Value) -> Option<String> {
+    let day = |k: &str| {
+        let s = v.get(k)?.as_str()?;
+        (s.len() == 8 && s.bytes().all(|b| b.is_ascii_digit())).then(|| format!("{}-{}-{}", &s[..4], &s[4..6], &s[6..]))
+    };
+    day("upload_date").or_else(|| day("release_date")).or_else(|| {
+        let t = v.get("timestamp").or_else(|| v.get("release_timestamp"))?.as_f64()?;
+        let d = time::OffsetDateTime::from_unix_timestamp(t as i64).ok()?;
+        Some(format!("{:04}-{:02}-{:02}", d.year(), u8::from(d.month()), d.day()))
+    })
+}
+
+/// 章节。太多的（自动生成的、有毛病的）只要前面这些
+const MAX_CHAPTERS: usize = 500;
+
+fn chapters(v: &Value) -> Vec<Chapter> {
+    let list = v.get("chapters").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    list.iter()
+        .take(MAX_CHAPTERS)
+        .filter_map(|c| {
+            let n = |k: &str| c.get(k).and_then(Value::as_f64).filter(|x| x.is_finite() && *x >= 0.0);
+            let (start, end) = (n("start_time")?, n("end_time")?);
+            let title = c.get("title").and_then(Value::as_str).unwrap_or("").trim().chars().take(200).collect();
+            (end > start).then_some(Chapter { start, end, title })
+        })
+        .collect()
 }
 
 /// 下载时要知道的视频形状：竖屏（清晰度按短边，选格式要按宽度）、单张图片（不装进 MP4）
@@ -85,8 +119,25 @@ fn mp4_sort() -> String {
 
 /// 画质选项 → yt-dlp 格式选择器。清晰度按短边叫：竖屏视频的「1080p」是宽 1080，按宽度选
 pub fn format_selector(req: &AddRequest, no_watermark: bool, vertical: bool) -> String {
+    if let Some(id) = req.stream.as_deref().filter(|id| !req.audio_only && stream_id_ok(id)) {
+        // 点名要的那一路。写成 [format_id="…"]：直接写编号的话，叫 mp4、best 的编号会被当成关键字；
+        // 引号不能省：2026.10.26 的 yt-dlp 把不带引号的纯数字当数值比，YouTube 的编号永远对不上，悄悄退回按清晰度挑（12.12 没这个问题）。
+        // 声音挑和容器配得上的（WebM 装不进 AAC）；这一路自己带声音时 yt-dlp 不再加。这一路没有了，按清晰度挑最接近的
+        let v = format!("bv*[format_id=\"{id}\"]");
+        let a = if req.format.as_deref().is_some_and(|f| f.eq_ignore_ascii_case("WebM")) { "webm" } else { "m4a" };
+        let rest = format_selector(&AddRequest { quality: req.quality.clone(), ..Default::default() }, no_watermark, vertical);
+        return format!("{v}+ba[ext={a}]/{v}+ba/{v}/{rest}");
+    }
     let side = if vertical { "width" } else { "height" };
-    let base = if req.audio_only {
+    let base = if req.audio_only && req.record_live {
+        // 直播多半没有单独的声音，要连画面一起录下来再抽：录 720p 起最小的那档，不录 1080p 原画。
+        // 不再往下降：抖音各档的声音一样，YouTube 480p 以下的声音差
+        format!("ba/w[{side}>=720]/b")
+    } else if req.audio_only && crate::sites::douyin::is_douyin(&req.url) {
+        // 短视频没有单独的声音，只能从带画面的里抽：`normal_540_0`、`normal_720_0` 是 128k 的普通 AAC，
+        // 最大的 1080p 反而只有五六十 k（DESIGN 4.8），下它又慢又难听
+        "ba/b[format_id=normal_540_0]/b[format_id=normal_720_0]/b".to_string()
+    } else if req.audio_only {
         "ba/b".to_string()
     } else {
         match req.quality.as_deref().and_then(|q| q.trim_end_matches('p').parse::<u32>().ok()) {
@@ -101,6 +152,11 @@ pub fn format_selector(req: &AddRequest, no_watermark: bool, vertical: bool) -> 
     } else {
         base
     }
+}
+
+/// 能放进格式选择器的编号：字母、数字、点、下划线、横线
+pub fn stream_id_ok(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
 /// 选好的清晰度（`1080p` → 1080）。没选、选「最高可用」、只要声音时 None
@@ -123,11 +179,16 @@ pub fn wanted_side(req: &AddRequest, raw: &Value, no_watermark: bool) -> Option<
 
 /// 每个任务自己的中间文件目录（`<保存位置>/.captae-tmp/<任务的链接算出来的名字>`）：暂停后继续还是同一个目录，能接着下；
 /// 失败、取消时能整个删掉，不会碰到别的任务的（FIXES 第 6 项：失败以后 .captae-tmp 里留下 dummy.unknown_video）
-pub fn temp_dir(out_dir: &Path, url: &str, item: Option<u32>) -> PathBuf {
-    let key = match item {
-        Some(n) => crate::util::url_key(&format!("{url}#item={n}")),
-        None => crate::util::url_key(url),
-    };
+/// 点名要了某一路的（`stream`）另用一个目录：同一个视频的两路一起下时不抢同一份中间文件
+pub fn temp_dir(out_dir: &Path, url: &str, item: Option<u32>, stream: Option<&str>) -> PathBuf {
+    let mut u = url.to_string();
+    if let Some(n) = item {
+        u.push_str(&format!("#item={n}"));
+    }
+    if let Some(s) = stream {
+        u.push_str(&format!("#stream={s}"));
+    }
+    let key = crate::util::url_key(&u);
     out_dir.join(".captae-tmp").join(&key[..12.min(key.len())])
 }
 
@@ -190,7 +251,8 @@ pub fn download_args(req: &AddRequest, out_dir: &Path, tmp: &Path, ffmpeg: Optio
             // 代价：Archive.org 那种只有 mp4 240p 和 ogv 304p 的会选 ogv，转不进 MP4，走 download_as 里「按原格式下完再转」那条兜底（FIXES 第 16 项）
             "MP4" if remux => a.extend(["-S".into(), mp4_sort(), "--merge-output-format".into(), "mp4".into(), "--remux-video".into(), "mp4".into()]),
             "MP4" => a.extend(["-S".into(), mp4_sort()]),
-            "WEBM" => a.extend(["-S".into(), "ext:webm".into(), "--merge-output-format".into(), "webm".into()]),
+            // 声音也要写明 webm：只写 ext:webm 时声音照默认挑 AAC（m4a），WebM 装不进，合并失败（2026-12-30 用真的 YouTube 格式表试出来的）
+            "WEBM" => a.extend(["-S".into(), "ext:webm:webm".into(), "--merge-output-format".into(), "webm".into()]),
             "MKV" => a.extend(["--merge-output-format".into(), "mkv".into()]),
             _ => {}
         }
@@ -273,14 +335,13 @@ pub fn named_after(stem: &str, title: &str) -> bool {
 /// 输出文件名。只下一段时在标题后面加上这一段的时间，和素材库剪辑的片段一样（「标题 1.23-4.56.mp4」）。
 /// 没写结束时间时用视频的时长 `dur`（读取信息时拿到的），还不知道就只写开始
 pub fn out_template(sec: Option<&crate::model::Section>, dur: Option<f64>) -> String {
-    match sec {
-        Some(s) => {
-            let end = s.end.or(dur).map(crate::ffmpeg::trim_label).unwrap_or_default();
-            // 文件名里的 % 是 yt-dlp 模板的记号；trim_label 只有数字、点和逗号，不用转义
-            format!("%(title).150B {}-{end}.%(ext)s", crate::ffmpeg::trim_label(s.start))
-        }
-        None => "%(title).150B.%(ext)s".into(),
-    }
+    // 文件名里的 % 是 yt-dlp 模板的记号；trim_label 只有数字、点和逗号，不用转义
+    format!("%(title).150B{}.%(ext)s", section_tail(sec, dur))
+}
+
+/// 只下一段时文件名最后加的时间：「 1.23-4.56」
+fn section_tail(sec: Option<&crate::model::Section>, dur: Option<f64>) -> String {
+    sec.map(|s| format!(" {}-{}", crate::ffmpeg::trim_label(s.start), s.end.or(dur).map(crate::ffmpeg::trim_label).unwrap_or_default())).unwrap_or_default()
 }
 
 // ------------------------------------------------------------------ 读取信息
@@ -342,13 +403,38 @@ pub fn youtube_id(url: &str) -> Option<String> {
 
 /// YouTube `watch?v=…&list=…`：这个视频属于哪个播放列表。
 pub fn youtube_list_of(url: &str) -> Option<PlaylistRef> {
-    youtube_id(url)?;
+    let video = youtube_id(url)?;
     let u = url::Url::parse(url.trim()).ok()?;
-    let id = u.query_pairs().find(|(k, _)| k == "list").map(|(_, v)| v.to_string())?;
-    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+    let id = list_param(&u)?;
+    // 合辑的列表地址本来就当列表读（youtube_mix）；普通列表的地址带着 v= 时 yt-dlp 只读那一个视频，照样说它在哪个列表里
+    if u.path().starts_with("/playlist") && is_mix(&id) {
         return None;
     }
-    Some(PlaylistRef { url: format!("https://www.youtube.com/playlist?list={id}"), id, count: None, index: None })
+    // 合辑的列表页打不开（YouTube 回「This playlist type is unviewable」），要从里面的一个视频打开：把视频编号也写进地址（youtube_mix 认它）
+    let url = if is_mix(&id) { format!("https://www.youtube.com/playlist?list={id}&v={video}") } else { format!("https://www.youtube.com/playlist?list={id}") };
+    Some(PlaylistRef { url, id, ..Default::default() })
+}
+
+fn list_param(u: &url::Url) -> Option<String> {
+    let id = u.query_pairs().find(|(k, _)| k == "list").map(|(_, v)| v.to_string())?;
+    (!id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')).then_some(id)
+}
+
+/// YouTube 的合辑（Mix）：按一个视频推荐出来的一串，没有尽头。编号以 RD 开头；RDCLAK 开头的是 YouTube Music 编的普通播放列表
+fn is_mix(id: &str) -> bool {
+    id.starts_with("RD") && !id.starts_with("RDCLAK")
+}
+
+/// 合辑的列表地址（`playlist?list=RD…`，后面多半带着 `&v=`）→ 能打开它的看视频页地址。不是合辑、不知道从哪个视频开始的返回 None
+pub fn youtube_mix(url: &str) -> Option<String> {
+    let u = url::Url::parse(url.trim()).ok()?;
+    if !is_youtube(url) || !u.path().starts_with("/playlist") {
+        return None;
+    }
+    let id = list_param(&u).filter(|id| is_mix(id))?;
+    // 没带视频编号时：最常见的那种编号就是 RD 加视频编号
+    let video = youtube_id(url).or_else(|| id.strip_prefix("RD").filter(|v| v.len() == 11).map(str::to_string))?;
+    Some(format!("https://www.youtube.com/watch?v={video}&list={id}"))
 }
 
 // B 站分 P 的几个函数在 sites/bilibili.rs，这里留着原来的名字
@@ -385,8 +471,14 @@ async fn run_probe(tools: &Toolbox, url: &str, headers: &BTreeMap<String, String
     };
     let mut c = tools.command(Tool::YtDlp).map_err(|e| errors::from_anyhow(&e, url))?;
     c.arg("-J");
+    // B 站：yt-dlp 列合集、收藏夹、UP 主的视频时只给视频编号，标题在它请求到的接口回复里、但没有交出来。让它把请求到的网页也存一份，自己从里面补
+    let pages = crate::sites::bilibili::pages_dir(tools, url);
+    if let Some(d) = &pages {
+        c.arg("--write-pages").current_dir(d.path());
+    }
+    let mix = youtube_mix(url);
     // B 站多 P：yt-dlp 把分 P 当播放列表，加了 --no-playlist 就只给第 1 P（哪些链接要当列表读由站点模块说，sites/bilibili.rs）
-    if !crate::sites::keeps_playlist(url) {
+    if mix.is_none() && !crate::sites::keeps_playlist(url) {
         c.arg("--no-playlist");
     }
     match item {
@@ -395,14 +487,14 @@ async fn run_probe(tools: &Toolbox, url: &str, headers: &BTreeMap<String, String
         }
         // 播放列表只列条目（标题、时长、缩略图），不逐个解析，快很多
         None => {
-            c.args(["--flat-playlist", "--playlist-end"]).arg(MAX_ENTRIES.to_string());
+            c.args(["--flat-playlist", "--playlist-end"]).arg(if mix.is_some() { MAX_MIX } else { MAX_ENTRIES }.to_string());
         }
     }
     for (k, v) in headers {
         c.arg("--add-headers").arg(format!("{k}:{v}"));
     }
     // 地址前面的 `--`：以 - 开头的一律当地址，不会被当成 yt-dlp 的选项（`--exec` 能跑命令）
-    c.args(auth_args).args(extra).arg("--").arg(url);
+    c.args(auth_args).args(extra).arg("--").arg(mix.as_deref().unwrap_or(url));
     let r = crate::tools::run_full(c, PROBE_TIMEOUT).await?;
     // 报错进任务记录、错误原文、AI 助手之前，先把 cookie 的值抹掉
     let stderr = match auth {
@@ -412,7 +504,11 @@ async fn run_probe(tools: &Toolbox, url: &str, headers: &BTreeMap<String, String
     if !r.ok {
         return Err(errors::classify(&stderr, url));
     }
-    serde_json::from_slice(&r.stdout).map_err(|e| Failure::new(ErrorCode::Tool, tr!("Captae Engine 返回的信息读不了"), format!("{}\n{stderr}", tr!("yt-dlp 返回的 JSON 无法解析：{error}", error = e))))
+    let mut v = serde_json::from_slice(&r.stdout).map_err(|e| Failure::new(ErrorCode::Tool, tr!("Captae Engine 返回的信息读不了"), format!("{}\n{stderr}", tr!("yt-dlp 返回的 JSON 无法解析：{error}", error = e))))?;
+    if let Some(d) = &pages {
+        crate::sites::bilibili::fill(&mut v, &crate::sites::bilibili::read_pages(d.path()));
+    }
+    Ok(v)
 }
 
 /// yt-dlp `-J` 的结果里，每个格式的 `cookies` 字段是这个格式适用的 cookies（明文，见 YoutubeDL._calc_headers）。
@@ -557,9 +653,11 @@ pub async fn probe_generic(cx: &crate::sites::Cx<'_>, start: &str) -> std::resul
                         mark_live(&mut raw);
                         info.live_status = Some("is_live".into());
                     }
+                    // B 站：读网页时就看到了它属于哪个合集（bilibili::fill 放在这里），取出来，不留在信息文件里
+                    let season = crate::sites::bilibili::take_season(&mut raw);
                     let playlist = match youtube_list_of(&start) {
                         Some(p) => Some(p),
-                        None => crate::sites::playlist_of(http, &start).await,
+                        None => crate::sites::playlist_of(http, &start).await.or(season),
                     };
                     return Ok(Probed::Video { info, raw, playlist, extra });
                 }
@@ -1186,11 +1284,111 @@ fn files_under(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// yt-dlp 分开下的画面、声音叫「<标题>.f<格式编号>.<扩展名>」：返回标题那一段。字幕（「标题.fr.vtt」）、没下完的（.part）不算
+fn part_stem(name: &str) -> Option<&str> {
+    let (rest, ext) = name.rsplit_once('.')?;
+    let (stem, id) = rest.rsplit_once(".f")?;
+    (!stem.is_empty() && !id.is_empty() && matches!(crate::detect::media_kind_of_ext(&ext.to_ascii_lowercase()), "video" | "audio")).then_some(stem)
+}
+
+/// `dir` 里没合并的画面和声音，按标题归在一起（一个标题至少两个文件）
+fn parts_in(dir: &Path) -> HashMap<String, Vec<PathBuf>> {
+    let mut by: HashMap<String, Vec<PathBuf>> = HashMap::new();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if let Some(stem) = part_stem(&name).filter(|_| e.path().is_file()) {
+            by.entry(stem.to_string()).or_default().push(e.path());
+        }
+    }
+    by.retain(|_, v| v.len() > 1);
+    by.values_mut().for_each(|v| v.sort());
+    by
+}
+
+/// 上次没合并成、留在 `done` 里的画面和声音放回中间目录：重试时 yt-dlp 认出已经下好了，不用再下一遍；
+/// 留在 `done` 里的话，这次合好以后它们会跟着成品一起挪进保存位置
+fn take_back_parts(tmp: &Path) {
+    let done = done_dir(tmp);
+    // 高级参数的文件名模板可以带子文件夹（「%(uploader)s/%(title)s」），中间目录里是同样的一层
+    let dirs: std::collections::BTreeSet<PathBuf> = files_under(&done).iter().filter_map(|f| f.parent().map(|d| done.join(d))).collect();
+    for p in dirs.iter().flat_map(|d| parts_in(d).into_values().flatten()) {
+        let Ok(to) = p.strip_prefix(&done).map(|r| tmp.join(r)) else { continue };
+        if let Some(d) = to.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let _ = if to.exists() { std::fs::remove_file(&p) } else { std::fs::rename(&p, &to) };
+    }
+}
+
+/// yt-dlp 觉得 ffmpeg 用不了时，只警告一句「won't be merged」，画面和声音各留一个文件，退出码照样是 0，给出的路径是没做出来的那个
+///（2026-12-29 用户在 Windows 上碰到，报的是「系统找不到指定的文件」）。这里把它们合成 `file`：有能用的 ffmpeg 就用它，
+/// 不行就由 Captae 自己合（只能做 MP4）。都不行时说清楚是 ffmpeg 的问题，两个文件留着，修好以后重试不用重下
+async fn join_parts(ctx: &Ctx, file: &Path, tmp: &Path, ffmpeg: Option<&Path>, why: &str) -> Result<()> {
+    let stem = file.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let Some(parts) = file.parent().and_then(|d| parts_in(d).remove(&stem)) else { return Ok(()) };
+    ctx.h.update(|j| {
+        j.phase = crate::model::Phase::Merge;
+        j.merge = 0.0;
+        j.speed = 0.0;
+    });
+    let mut why = why.trim().to_string();
+    let mut joined = false;
+    if let Some(ff) = ffmpeg {
+        ctx.h.update(|j| j.log(tr!("下载完成，正在生成文件")));
+        let mut c = ctx.tools.ffmpeg_at(ff);
+        c.args(["-hide_banner", "-nostdin", "-y", "-loglevel", "error"]);
+        for p in &parts {
+            c.arg("-i").arg(p);
+        }
+        for i in 0..parts.len() {
+            c.arg("-map").arg(i.to_string());
+        }
+        c.args(["-dn", "-ignore_unknown", "-c", "copy"]);
+        if is_mp4(file) {
+            c.args(["-movflags", "+faststart"]);
+        }
+        c.arg(file);
+        let partial = crate::tasks::Partial::new(file);
+        match crate::tools::run_full(c, Duration::from_secs(3600)).await {
+            Ok(r) if r.ok => {
+                partial.keep();
+                joined = true;
+            }
+            Ok(r) => why = format!("{why}\n{}", r.stderr.trim()),
+            Err(f) => why = format!("{why}\n{}", f.raw),
+        }
+    }
+    if !joined && is_mp4(file) {
+        ctx.h.update(|j| j.warn(tr!("ffmpeg 用不了，画面和声音改由 Captae 自己合并")));
+        let h = ctx.h.clone();
+        let on = move |p: f64| {
+            h.update(|j| j.merge = p * 100.0);
+        };
+        match super::remux::join_async(parts.clone(), file.to_path_buf(), tmp.join("remux"), on).await {
+            Ok(r) => joined = r.video && r.audio,
+            Err(e) => why = format!("{why}\n{e:#}"),
+        }
+    }
+    if !joined {
+        let _ = tokio::fs::remove_file(file).await;
+        return Err(Failure::new(ErrorCode::Tool, tr!("ffmpeg 用不了，画面和声音没能合在一起。它可能被杀毒软件拦住或者删掉了"), why.trim().to_string()).into());
+    }
+    for p in parts {
+        let _ = tokio::fs::remove_file(p).await;
+    }
+    Ok(())
+}
+
+fn is_mp4(p: &Path) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4"))
+}
+
 /// 把 `done` 里做好的文件挪进保存位置，返回成品的新路径。名字只有标题，有人占着时在后面带上视频编号（「标题 [编号].mp4」：
 /// Instagram 的标题都是「Video by 某某」，同一个人的第二条就会碰上），还占着再加 (2)。绝不动原来就在那儿的文件。
 /// 高级参数让 yt-dlp 另外写的（字幕、封面图）也一起挪，名字的前半段跟着成品走。
+/// `name`：设置里自定义了文件名时的相对路径，不带扩展名（naming.rs）；没有就用 yt-dlp 起的（标题）。
 /// `file` 不在 `done` 里（高级参数自己指定了位置）：原样返回
-async fn place(done: &Path, out_dir: &Path, file: &Path, id: Option<&str>) -> Result<PathBuf> {
+async fn place(done: &Path, out_dir: &Path, file: &Path, id: Option<&str>, name: Option<&Path>) -> Result<PathBuf> {
     // 取名字和改名中间不让别的任务插进来（两条同名的几乎同时做好）
     static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _one = ONE.lock().await;
@@ -1203,12 +1401,18 @@ async fn place(done: &Path, out_dir: &Path, file: &Path, id: Option<&str>) -> Re
     let mut main = None;
     let (mut old_stem, mut new_stem) = (String::new(), String::new());
     if let Some(rel) = &rel {
-        let want = out_dir.join(rel);
         old_stem = stem_of(rel);
         let ext = rel.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+        // 名字里的点不是扩展名，不能用 with_extension
+        let own = name.map(|n| (n.with_file_name(""), n.file_name().unwrap_or_default().to_string_lossy().to_string()));
+        let (want, stem) = match &own {
+            Some((dir, stem)) => (out_dir.join(dir).join(crate::util::fit_name(stem, &ext)), stem.clone()),
+            None => (out_dir.join(rel), old_stem.clone()),
+        };
         let id = id.map(str::trim).filter(|i| !i.is_empty() && *i != "NA").map(crate::util::safe_name);
         let to = match id {
-            Some(id) if crate::util::taken(&want) => want.with_file_name(crate::util::fit_name(&old_stem, &format!(" [{id}]{ext}"))),
+            // 自定义的名字里已经有编号了：不再加一遍
+            Some(id) if !(own.is_some() && stem.contains(&id)) && crate::util::taken(&want) => want.with_file_name(crate::util::fit_name(&stem, &format!(" [{id}]{ext}"))),
             _ => want,
         };
         let to = crate::util::unique_path(to);
@@ -1223,13 +1427,16 @@ async fn place(done: &Path, out_dir: &Path, file: &Path, id: Option<&str>) -> Re
             Some(tail) if !old_stem.is_empty() => format!("{new_stem}{tail}"),
             _ => name,
         };
-        put(&done.join(&r), &crate::util::unique_path(out_dir.join(&r).with_file_name(name))).await?;
+        // 字幕、封面图和成品放在一起
+        let beside = main.as_deref().and_then(Path::parent).filter(|_| rel.as_deref().and_then(Path::parent) == r.parent());
+        let to = beside.map(|d| d.join(&name)).unwrap_or_else(|| out_dir.join(&r).with_file_name(&name));
+        put(&done.join(&r), &crate::util::unique_path(to)).await?;
     }
     Ok(main.unwrap_or_else(|| file.to_path_buf()))
 }
 
 /// 改名（同一个磁盘上，不抄内容）。Windows 上杀毒软件正在看刚写好的文件时改不了名，等一会儿再试
-async fn put(from: &Path, to: &Path) -> Result<()> {
+pub(crate) async fn put(from: &Path, to: &Path) -> Result<()> {
     if let Some(d) = to.parent() {
         tokio::fs::create_dir_all(d).await?;
     }
@@ -1246,12 +1453,40 @@ async fn put(from: &Path, to: &Path) -> Result<()> {
     }
 }
 
+/// 设置里自定义了文件名、或者标题太长要留住分集名（`naming::needed`）：照模板算出这个文件的相对路径，不带扩展名。
+/// 用不着的、高级参数里自己写了文件名的：None
+async fn own_name(ctx: &Ctx, file: &Path) -> Option<PathBuf> {
+    let tpl = &ctx.settings.name_template;
+    let snap = ctx.h.snapshot();
+    let by_hand = snap.req.raw_args.iter().flatten().any(|a| a.starts_with("--output") || a.starts_with("-o") || a.starts_with("--paths") || a.starts_with("-P"));
+    if by_hand {
+        return None;
+    }
+    let mut f = crate::naming::Fields::of(snap.meta.as_ref(), snap.meta.as_ref().and_then(|m| m.title.as_deref()).unwrap_or(&snap.title), &snap.url);
+    if !crate::naming::needed(tpl, &f) {
+        return None;
+    }
+    if crate::naming::wants_quality(tpl) {
+        // 读取时说的是最高那档，选了 720p 的要看实际下到多大
+        f.quality = crate::ffmpeg::probe(&ctx.tools, file).await.map(|p| crate::naming::quality(p.width, p.height)).unwrap_or_default();
+    }
+    Some(crate::naming::render(tpl, &f, &section_tail(snap.section.as_ref(), snap.meta.as_ref().and_then(|m| m.duration))))
+}
+
 pub async fn download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &Path, no_watermark: bool) -> Result<Output> {
     // 交给 yt-dlp 之前查一次内网地址（要拦时才查）。它自己跟的跳转、网页里写的地址由过滤代理查（net/gate.rs）
     crate::net::guard_url(&ctx.tools, url).await?;
     let snap = ctx.h.snapshot();
     let shape = Shape::of(snap.meta.as_ref());
-    let tmp = temp_dir(out_dir, url, snap.req.playlist_item);
+    // 中间文件在保存位置下面，不在合集的文件夹里（queue.rs 记在任务上）：没下成时不留下空文件夹，路径也短一截
+    let tmp = snap.tmp.clone().unwrap_or_else(|| temp_dir(out_dir, url, snap.req.playlist_item, snap.req.stream.as_deref()));
+    // 点名要的那一路这次没读到（网站换了一组格式、YouTube 换了客户端）：说一声，下最接近的
+    if let (Some(id), Some(p)) = (snap.req.stream.as_deref().filter(|_| !snap.req.audio_only), info_json) {
+        let raw = tokio::fs::read(p).await.ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+        if raw.as_ref().and_then(|v| v["formats"].as_array()).is_some_and(|fs| !fs.iter().any(|f| f["format_id"].as_str() == Some(id))) {
+            ctx.h.update(|j| j.warn(tr!("选的那一档现在没有了，改下最接近的")));
+        }
+    }
     let mp4 = !snap.req.audio_only && !shape.image && snap.req.format.as_deref().unwrap_or("MP4").eq_ignore_ascii_case("MP4");
     let r = run_download(ctx, url, info_json, out_dir, &tmp, no_watermark, shape, true).await;
     let (mut out, id) = match r {
@@ -1265,10 +1500,43 @@ pub async fn download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &
         }
         r => r?,
     };
-    out.path = place(&done_dir(&tmp), out_dir, &out.path, id.as_deref()).await?;
+    // 抖音 1080p 的声音是 HE-AAC v2，有的播放器、剪辑软件可能放不出来：放进保存位置之前换成普通 AAC。选了「保持原格式」的不动；
+    // 换不成照样留原来的文件，不算下载失败
+    if !out.reused && !snap.live && !snap.req.format.as_deref().is_some_and(|f| f == "保持原格式") {
+        plain_audio(ctx, &out.path).await?;
+    }
+    let name = own_name(ctx, &out.path).await;
+    out.path = place(&done_dir(&tmp), out_dir, &out.path, id.as_deref(), name.as_deref()).await?;
     let _ = tokio::fs::remove_dir_all(&tmp).await;
-    let _ = tokio::fs::remove_dir(out_dir.join(".captae-tmp")).await;
+    if let Some(d) = tmp.parent() {
+        let _ = tokio::fs::remove_dir(d).await;
+    }
     Ok(out)
+}
+
+/// 声音是 HE-AAC v2 的换成普通 AAC（[`crate::ffmpeg::plain_aac`]），进度写在 `merge` 里。只有 Captae 正在退出时才报错
+async fn plain_audio(ctx: &Ctx, path: &Path) -> Result<()> {
+    let h = ctx.h.clone();
+    let mut said = false;
+    let on = move |p: f64| {
+        h.update(|j| {
+            if !said {
+                j.phase = crate::model::Phase::Post;
+                j.speed = 0.0;
+                j.log(tr!("声音是 HE-AAC v2，有的播放器可能放不出来，正在转成普通 AAC（画面不动）"));
+            }
+            j.merge = p * 100.0;
+        });
+        said = true;
+    };
+    match crate::ffmpeg::plain_aac(&ctx.tools, path, on).await {
+        Ok(_) => Ok(()),
+        Err(e) if crate::tools::quitting() => Err(e),
+        Err(e) => {
+            tracing::warn!("声音没转成普通 AAC，留着原来的：{e:#}");
+            Ok(())
+        }
+    }
 }
 
 /// 存成 info.json 给下载用之前理一下。Giphy 的媒体地址看到浏览器式的 `Accept: text/html` 就回网页
@@ -1299,7 +1567,15 @@ async fn run_download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &
     let snap = ctx.h.snapshot();
     let live = snap.live;
     let mut req = snap.req;
-    let ffmpeg = ctx.tools.path(Tool::Ffmpeg).ok();
+    // 平时该用的 ffmpeg 运行不了（设置里的路径失效了、被杀毒软件拦了）时换一份能用的。一份都没有时照旧把原来那份告诉 yt-dlp：
+    // 只有一个文件的视频用不着合并，照样能下
+    let (working, broken) = ctx.tools.working_ffmpeg().await;
+    if let (Some(p), Some(why)) = (&working, &broken) {
+        let (path, reason) = (p.display().to_string(), why.clone());
+        ctx.h.update(|j| j.warn(tr!("平时用的 ffmpeg 运行不了（{reason}），这次改用 {path}", reason = reason, path = path)));
+    }
+    let ffmpeg = working.clone().or_else(|| ctx.tools.path(Tool::Ffmpeg).ok());
+    take_back_parts(tmp);
     // 录直播不交给 aria2c（它录不了直播；`m3u8:native` 也会被 yt-dlp 改交给 ffmpeg，这里干脆不加）
     let aria = if ctx.settings.ytdlp_use_aria2 && !live { ctx.tools.path(Tool::Aria2).ok() } else { None };
     req.threads = req.threads.or(Some(ctx.settings.threads));
@@ -1462,6 +1738,9 @@ async fn run_download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &
         return Err(errors::classify(&stderr, url).into());
     }
     let path = file.ok_or_else(|| anyhow!(tr!("yt-dlp 没有返回文件路径")))?;
+    if !path.exists() {
+        join_parts(ctx, &path, tmp, working.as_deref(), &format!("{}\n{stderr}", broken.unwrap_or_default())).await?;
+    }
     // 成品在这个任务自己的中间目录里，都是它写的。只有高级参数另外指定了位置时，才会碰上原来就在那儿的同名文件
     //（yt-dlp 不重下，直接给出它）：用了 --no-mtime，这次写出来的修改时间一定在开始之后，早于开始的就是原来就在的，不能当自己的删
     let reused = !path.starts_with(done_dir(tmp)) && !saw_progress && std::fs::metadata(&path).and_then(|m| m.modified()).is_ok_and(|t| t < started);
@@ -1552,7 +1831,15 @@ mod tests {
         assert_eq!(format_selector(&r, false, true), "bv*[width<=1080]+ba/b[width<=1080]/bv*+ba/b");
         r.audio_only = true;
         assert_eq!(format_selector(&r, false, false), "ba/b");
+        r.record_live = true;
+        assert_eq!(format_selector(&r, false, true), "ba/w[width>=720]/b");
+        r.record_live = false;
         assert_eq!(format_selector(&r, true, false), "ba[format_note!*=watermark]/b[format_note!*=watermark]/ba/b");
+        // 抖音只要声音：没有单独的声音时不拿最大的 1080p
+        for u in ["https://www.douyin.com/user/self?modal_id=7693510493986868901", "https://v.douyin.com/abc/"] {
+            r.url = u.into();
+            assert_eq!(format_selector(&r, false, false), "ba/b[format_id=normal_540_0]/b[format_id=normal_720_0]/b");
+        }
     }
     /// 网页里写的「只有一条」的地址：长得像选项的、不是网址的都不接着读（2026-12-08 安全扫描 F3）
     #[test]
@@ -1577,6 +1864,9 @@ mod tests {
         assert_eq!(p.url, "https://www.youtube.com/playlist?list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG");
         assert!(youtube_list_of("https://www.youtube.com/watch?v=M7XYiGAYKJ4").is_none());
         assert!(youtube_list_of("https://www.youtube.com/playlist?list=PLabc").is_none());
+        // 列表地址里带着视频编号：读的是那个视频，列表照样认得出来；合辑的这种地址直接当列表读
+        assert_eq!(youtube_list_of("https://www.youtube.com/playlist?list=PLabc&v=M7XYiGAYKJ4").unwrap().url, "https://www.youtube.com/playlist?list=PLabc");
+        assert!(youtube_list_of("https://www.youtube.com/playlist?list=RDM7XYiGAYKJ4&v=M7XYiGAYKJ4").is_none());
     }
 
     #[test]
@@ -1848,9 +2138,9 @@ mod tests {
     #[test]
     fn args_shape() {
         let r = AddRequest { format: Some("MP4".into()), quality: Some("1080p".into()), ..Default::default() };
-        let tmp = temp_dir(Path::new("/o"), "https://archive.org/details/Popeye_forPresident", None);
+        let tmp = temp_dir(Path::new("/o"), "https://archive.org/details/Popeye_forPresident", None, None);
         assert!(tmp.starts_with("/o/.captae-tmp/") && tmp != Path::new("/o/.captae-tmp"));
-        assert_eq!(tmp, temp_dir(Path::new("/o"), "https://archive.org/details/Popeye_forPresident", None), "暂停后继续还是同一个目录");
+        assert_eq!(tmp, temp_dir(Path::new("/o"), "https://archive.org/details/Popeye_forPresident", None, None), "暂停后继续还是同一个目录");
         assert!(done_dir(&tmp).starts_with(&tmp), "成品先放在中间目录里，取消时一起删");
         let a = download_args(&r, Path::new("/o"), &tmp, None, None, false, Shape::default(), true);
         let at = |k: &str| a.iter().position(|x| x == k).map(|i| a[i + 1].clone());
@@ -2001,24 +2291,70 @@ mod tests {
         let read = |n: &str| std::fs::read_to_string(out.join(n)).unwrap_or_default();
         // 没人占着：就叫标题
         make(&["T.mp4", "T.zh.srt"]);
-        assert_eq!(place(&done, &out, &done.join("T.mp4"), Some("id1")).await.unwrap(), out.join("T.mp4"));
+        assert_eq!(place(&done, &out, &done.join("T.mp4"), Some("id1"), None).await.unwrap(), out.join("T.mp4"));
         assert_eq!(read("T.zh.srt"), "new");
         std::fs::write(out.join("T.mp4"), b"mine").unwrap();
         std::fs::write(out.join("T.zh.srt"), b"mine").unwrap();
         // 占着：带上编号；编号的也占着：再加 (2)。没有编号、编号里有不能用的字符也行
         make(&["T.mp4", "T.zh.srt", "cover.jpg"]);
-        assert_eq!(place(&done, &out, &done.join("T.mp4"), Some("id1")).await.unwrap(), out.join("T [id1].mp4"));
+        assert_eq!(place(&done, &out, &done.join("T.mp4"), Some("id1"), None).await.unwrap(), out.join("T [id1].mp4"));
         assert_eq!((read("T [id1].zh.srt").as_str(), read("cover.jpg").as_str()), ("new", "new"));
         for (id, want) in [(Some("id1"), "T [id1] (2).mp4"), (Some("NA"), "T (2).mp4"), (None, "T (3).mp4"), (Some("a/../b"), "T [a_.._b].mp4")] {
             make(&["T.mp4"]);
-            assert_eq!(place(&done, &out, &done.join("T.mp4"), id).await.unwrap(), out.join(want));
+            assert_eq!(place(&done, &out, &done.join("T.mp4"), id, None).await.unwrap(), out.join(want));
         }
         assert_eq!((read("T.mp4").as_str(), read("T.zh.srt").as_str()), ("mine", "mine"), "原来的没动");
         assert!(files_under(&done).is_empty());
         // 高级参数自己指定了子文件夹：照样；指定了别的位置：不动
         make(&["up/T.mp4"]);
-        assert_eq!(place(&done, &out, &done.join("up/T.mp4"), None).await.unwrap(), out.join("up/T.mp4"));
-        assert_eq!(place(&done, &out, Path::new("/elsewhere/T.mp4"), None).await.unwrap(), Path::new("/elsewhere/T.mp4"));
+        assert_eq!(place(&done, &out, &done.join("up/T.mp4"), None, None).await.unwrap(), out.join("up/T.mp4"));
+        assert_eq!(place(&done, &out, Path::new("/elsewhere/T.mp4"), None, None).await.unwrap(), Path::new("/elsewhere/T.mp4"));
+    }
+
+    /// 没合并的画面和声音按名字认；上次剩在 done 里的放回中间目录，重试时不用重下，也不会跟着成品挪进保存位置
+    #[test]
+    fn unmerged_parts() {
+        assert_eq!(part_stem("电机.f137.mp4"), Some("电机"));
+        assert_eq!(part_stem("a.b.f140-drc.m4a"), Some("a.b"));
+        for n in ["T.mp4", "T.fr.vtt", "T.f137.mp4.part", ".f137.mp4", "T.f.mp4"] {
+            assert_eq!(part_stem(n), None, "{n}");
+        }
+        let d = tempfile::tempdir().unwrap();
+        let (tmp, done) = (d.path(), done_dir(d.path()));
+        std::fs::create_dir_all(&done).unwrap();
+        for n in ["T.f137.mp4", "T.f140.m4a", "My.final.mp4", "T.fr.vtt"] {
+            std::fs::write(done.join(n), n).unwrap();
+        }
+        std::fs::write(tmp.join("T.f140.m4a"), "newer").unwrap();
+        take_back_parts(tmp);
+        let mut left = files_under(&done);
+        left.sort();
+        assert_eq!(left, [PathBuf::from("My.final.mp4"), PathBuf::from("T.fr.vtt")], "只有一个的不算没合并的");
+        assert_eq!(std::fs::read_to_string(tmp.join("T.f137.mp4")).unwrap(), "T.f137.mp4");
+        assert_eq!(std::fs::read_to_string(tmp.join("T.f140.m4a")).unwrap(), "newer", "中间目录里已经有的不盖掉");
+        // 文件名模板带子文件夹：放回中间目录里同样的位置
+        std::fs::create_dir_all(done.join("甲/乙")).unwrap();
+        for n in ["甲/乙/S.f137.mp4", "甲/乙/S.f140.m4a"] {
+            std::fs::write(done.join(n), n).unwrap();
+        }
+        take_back_parts(tmp);
+        assert!(["甲/乙/S.f137.mp4", "甲/乙/S.f140.m4a"].iter().all(|n| tmp.join(n).is_file() && !done.join(n).exists()));
+    }
+
+    #[test]
+    fn picked_stream() {
+        let r = |fmt: &str, id: &str| AddRequest { quality: Some("1080p".into()), format: Some(fmt.into()), stream: Some(id.into()), ..Default::default() };
+        let rest = "bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b";
+        assert_eq!(format_selector(&r("WebM", "248"), false, false), format!(r#"bv*[format_id="248"]+ba[ext=webm]/bv*[format_id="248"]+ba/bv*[format_id="248"]/{rest}"#));
+        assert_eq!(format_selector(&r("MP4", "399"), false, false), format!(r#"bv*[format_id="399"]+ba[ext=m4a]/bv*[format_id="399"]+ba/bv*[format_id="399"]/{rest}"#));
+        // 编号里有别的字符的不往选择器里拼；只要声音时不看它
+        assert_eq!(format_selector(&r("MP4", "1]/b[x"), false, false), rest);
+        assert_eq!(format_selector(&AddRequest { audio_only: true, ..r("MP3", "248") }, false, false), "ba/b");
+        assert!(stream_id_ok("140-drc") && stream_id_ok("hls-1080_a.b") && !stream_id_ok("") && !stream_id_ok("a+b") && !stream_id_ok(&"1".repeat(65)));
+        // 同一个视频的两路各用各的中间目录；没点名的和以前一样
+        let t = |s: Option<&str>| temp_dir(Path::new("/o"), "https://a.example/v", None, s);
+        assert!(t(Some("248")) != t(Some("399")) && t(Some("248")) != t(None));
+        assert_eq!(t(None), Path::new("/o/.captae-tmp").join(&crate::util::url_key("https://a.example/v")[..12]));
     }
 
     #[test]

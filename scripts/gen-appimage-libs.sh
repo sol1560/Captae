@@ -88,7 +88,7 @@ os="$(. /etc/os-release && echo "$PRETTY_NAME")"
     src="$(dpkg-query -W -f='${source:Package}' "$pkg" 2>/dev/null || echo "$pkg")"
     srcver="$(dpkg-query -W -f='${source:Version}' "$pkg" 2>/dev/null || echo "$ver")"
     cr="/usr/share/doc/${pkg%%:*}/copyright"
-    lic="$(grep -h -E '^License:' "$cr" 2>/dev/null | sed 's/^License:[[:space:]]*//' | sort -u | tr '\n' ';' | sed 's/;$//; s/;/；/g' || true)"
+    lic="$(grep -h -E '^License:' "$cr" 2>/dev/null | sed 's/^License:[[:space:]]*//; s/ | / or /g' | sort -u | tr '\n' ';' | sed 's/;$//; s/;/；/g' || true)"
     echo "| $pkg | $ver | [$src $srcver](https://launchpad.net/ubuntu/+source/$src/$srcver) | ${lic:-见 copyright 文件} | $files |"
   done
 } >"$out"

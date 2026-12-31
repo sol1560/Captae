@@ -6,7 +6,7 @@
 // - 不加动效：从构建时那一版换成浏览器里问到的那一版时直接换（docs/MOTION.md 1.4，大小、日期用等宽数字）。
 // 这块的小字（按钮、芯片、发行版、「更新说明和校验值」）是 2026-11-28 加的功能性说明，不是 Gemini 写的营销文案；
 // 不放进 locales/<语言>.json，因为那几份由维护者本机的 work/site/i18n/build-locales.py 整份重新生成，放进去会被冲掉。
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ArrowRight02Icon } from "@hugeicons/core-free-icons";
 import { lang, type Lang } from "@/i18n";
 import { bytes } from "@/lib/format";
@@ -98,17 +98,21 @@ function detailOf(x: Installer, l: Labels): string {
   return [hint, arch, FORMAT_NAME[x.format], bytes(x.size).replace(" ", " ")].filter(Boolean).join(" · ");
 }
 
-/** 发布日期，按这种语言的写法（「2026年11月26日」「November 26, 2026」） */
+/** 发布日期（按 UTC，构建时和浏览器里算出来一样），按这种语言的写法（「2026年11月26日」「November 26, 2026」） */
 function dateOf(iso: string, l: Lang): string {
   const d = new Date(iso);
-  return isNaN(d.getTime()) ? "" : new Intl.DateTimeFormat(l, { dateStyle: "long" }).format(d);
+  return isNaN(d.getTime()) ? "" : new Intl.DateTimeFormat(l, { dateStyle: "long", timeZone: "UTC" }).format(d);
 }
+
+/** 系统不会变，不用订阅 */
+const never = () => () => {};
 
 /* ---------------- 列表 ---------------- */
 
 export function Downloads(): ReactNode {
   const release = useLatestRelease();
-  const [os] = useState(detectOs);
+  // 构建时写进 HTML 的那一份不知道是什么系统（都用次按钮），接上以后再认
+  const os = useSyncExternalStore(never, detectOs, () => null);
   const list = release ? installersOf(release) : [];
   if (!release || !list.length) return <LinkButton href={RELEASES}>{copy.final.primary}</LinkButton>;
   const l = lang();
@@ -134,7 +138,7 @@ export function Downloads(): ReactNode {
         })}
       </ul>
       <p className="site-dl-foot">
-        <span>{meta}</span>
+        <span suppressHydrationWarning>{meta}</span>
         <a className="site-arrow-link" href={release.page} target="_blank" rel="noreferrer">
           {words.notes}
           <Icon icon={ArrowRight02Icon} size={14} />

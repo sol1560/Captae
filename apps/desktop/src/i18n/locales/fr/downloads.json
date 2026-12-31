@@ -169,6 +169,13 @@
   "选别的分 P": "Choisir d’autres parties",
   "下载全部分 P": "Télécharger toutes les parties",
   "下载整个列表": "Télécharger toute la playlist",
+  "下载整个合集": "Télécharger toute la collection",
+  "这个视频在合集「{title}」里（共{n}个），只下了这一个。": {
+    "one": "Cette vidéo est dans la collection « {title} » ({n} vidéo). Seule celle-ci a été téléchargée.",
+    "other": "Cette vidéo est dans la collection « {title} » ({n} vidéos). Seule celle-ci a été téléchargée."
+  },
+  "这个视频在合集「{title}」里，只下了这一个。": "Cette vidéo est dans la collection « {title} ». Seule celle-ci a été téléchargée.",
+  "这个视频在一个合集里，只下了这一个。": "Cette vidéo est dans une collection. Seule celle-ci a été téléchargée.",
   "就用{quality}": "Utiliser {quality}",
   "已经开始下载，清晰度不能再改了": "Le téléchargement a commencé, la qualité ne peut plus être modifiée",
   "计算中": "Calcul en cours",
@@ -328,5 +335,22 @@
   "把代理换成 http 的再试；只下一段的话，也可以整个下完再剪": "Passez à un proxy HTTP et réessayez. Pour une partie seulement, vous pouvez aussi tout télécharger puis rogner",
   "正在传到对象存储 · {pct}%": "Envoi vers le stockage objet · {pct} %",
   "传到对象存储的进度": "Progression de l’envoi vers le stockage objet",
-  "下载好了，正在传到对象存储": "Téléchargé, envoi vers le stockage objet en cours"
+  "下载好了，正在传到对象存储": "Téléchargé, envoi vers le stockage objet en cours",
+  "还没选保存位置": "Emplacement pas encore choisi",
+  "选好文件夹就开始下载": "Le téléchargement commence dès que vous choisissez un dossier",
+  "选好保存位置后开始": "Commence dès que l’emplacement est choisi",
+  "开播了自动录": "Enregistrer au début du direct",
+  "开播了会自动录，录好放进素材库": "Le direct sera enregistré dès son début et ajouté à la Bibliothèque",
+  "去掉赞助片段": "Retirer les passages sponsorisés",
+  "去掉了{time}赞助": "{time} de sponsors retirés",
+  "选清晰度和格式…": "Choisir la qualité et le format…",
+  "选清晰度和格式": "Choisir la qualité et le format",
+  "列出每一档的大小和码率": "Affiche la taille et le débit de chaque version",
+  "先粘贴一个视频链接": "Collez d’abord le lien d’une vidéo",
+  "正在读取这个视频有哪几档…": "Lecture des versions disponibles de cette vidéo…",
+  "这个链接里有{n}个视频。先点下载，选好要下哪几个；清晰度用「保存成」里选的": {
+    "one": "Ce lien contient {n} vidéo. Cliquez d’abord sur télécharger et choisissez. La qualité est celle de « Enregistrer en »",
+    "other": "Ce lien contient {n} vidéos. Cliquez d’abord sur télécharger et choisissez lesquelles. La qualité est celle de « Enregistrer en »"
+  },
+  "这个链接没有别的清晰度可选，直接下载就行": "Ce lien ne propose pas d’autre qualité. Téléchargez-le directement"
 }

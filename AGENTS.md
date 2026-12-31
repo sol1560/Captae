@@ -14,11 +14,15 @@
   改了重连以后对后台任务的那一段（`apps/desktop/src/lib/reconcile.ts`）跑 `node --test apps/desktop/src/lib/reconcile.test.mjs`（`docs/DESIGN.md` 9.3）。
 - 改了按字幕剪的规则（核心库 `edl.rs` 或界面的 `pages/library/player/edl.ts`，两边要一样，`docs/DESIGN.md` 6.2）：两边一起改，例子 `crates/captae-core/src/edl_cases.json` 一起改，
   跑 `cargo test -p captae-core edl` 和 `node --test apps/desktop/src/pages/library/player/edl.test.mjs`。
+- 改了自定义文件名的规则（核心库 `naming.rs` 和界面 `apps/desktop/src/lib/fileName.ts`，两边要一样，`docs/DESIGN.md` 4.1）：两边一起改，例子 `crates/captae-core/src/naming_cases.json` 一起改，
+  跑 `cargo test -p captae-core naming` 和 `node --test apps/desktop/src/lib/fileName.test.mjs`。
 - 改了插件的站点模块（`extension/lib/sites/`）、字幕语言代码（`extension/lib/subs.js`），或者设置消息、去向、连服务器的状态（`extension/lib/settings.js`、`server.js`、`vault.js`）
   跑 `node --test scripts/test-extension.mjs`；插件的 js 都过一遍 `node --check`。
 - 改了给人看的文字跑 `python3 scripts/i18n.py check`（英文词表必须齐）；发版前跑 `python3 scripts/i18n.py check --strict`（8 种语言都要齐）。
-- README 有中文 `README.md` 和英文 `README.en.md` 两份，改一份就同步改另一份（界面上的名字照 `docs/I18N.md` 第 8 节的术语表）。
+- README 有三份：首页 `README.md`（左边英文、右边中文，放简介、下载和各节的链接，也保留许可证、赞助和友情链接；赞助的中英全文和两份说明里的一样，一起改），完整说明 `README.zh-CN.md`（中文）和 `README.en.md`（英文）。
+  完整说明改一份就同步改另一份，行数保持一样（界面上的名字照 `docs/I18N.md` 第 8 节的术语表）；首页链接着两份里的小标题，改了小标题要一起改首页的链接。首页两栏的意思要一样，写短一点。
   部署文档 `docs/DEPLOY.md`、`docs/DEPLOY.en.md` 也是两份一起改，行数保持一样；界面里的链接指着文档里的锚点（`<a id="…">`），锚点的名字不要动。
+- 官网（`apps/desktop/src/site/`）的页面、对比文章的写法、构建和部署看 `docs/SITE.md`；改了 `src/site/` 或 `vite.site.*` 跑 `npm run build:site`。
 - Windows / Linux（`docs/DESIGN.md` 第 14 节）：改了 Rust 要过 `cargo check --target x86_64-pc-windows-gnu -p captae-core -p captae-cli -p captae-desktop --tests`（只查编译），再去掉 `--tests` 查一遍（只写在 dev-dependencies 里的包，带 `--tests` 和 `cargo test` 都查不出来，打正式包才报），和 Docker 里 Ubuntu 22.04 的 `cargo test`；
   真窗口、安装包、插件宿主这些只在真系统上看得出的，在 Devin 的 Windows / Linux 虚拟机上测，不在这台 Mac 上起测试版。打包：`scripts/build-release-windows.ps1`（Windows 上）、`scripts/build-release-linux.sh`（Ubuntu 22.04 上）。
 - 应用内更新（`docs/DESIGN.md` 第 15 节）：签名私钥 `keys/updater.key`（密码在维护者的钥匙串里），只在维护者的 Mac 上签，不要放进 CI。
@@ -40,6 +44,8 @@
   改了 iOS 上给人看的文字跑 `python3 apps/ios/scripts/check-strings.py`（先 `apps/ios/scripts/sync-strings.sh`）；改了笔画识别跑 `apps/ios/scripts/test-ink.sh`；
   改了 iOS 存到手机的起名、扫码页的再认规矩（`Model/SaveName.swift`、`Pairing/ScanGate.swift`）跑 `apps/ios/scripts/test-logic.sh`；
   iOS 归档以后跑 `python3 apps/ios/scripts/check-privacy.py <归档里的 Captae.app>`（隐私清单和实际用到的接口对不对得上）。Android 的 release 开着 R8：加了 JNI 入口、反射用法要补 `app/proguard-rules.pro`，装 release 包把主路走一遍。
+- 改了 iOS 快捷指令（`apps/shortcuts/build.py`）：跑 `python3 apps/shortcuts/build.py` 和 `python3 apps/shortcuts/test.py`，再在登录了 iCloud 的 Mac 上跑 `apps/shortcuts/sign.sh`，`unsigned/` 和 `dist/` 一起提交；
+  改了插件连服务器的接口或配对码的算法，快捷指令也要跟着改。
 - 版本号：手机 App、服务器镜像都只读仓库根 `Cargo.toml` 的 `[workspace.package] version`（`scripts/mobile/version.sh`、`deploy/docker/build.sh`），不要在别处另写；
   桌面端另有三处要跟着改（`apps/desktop/src-tauri/tauri.conf.json`、`apps/desktop/package.json`、`extension/manifest.json`），发版以外的时候都不要动。
 - 要上外面的平台测试（Railway、Cloudflare 这类按用量计费的）：先问用户；部署之前先把删除写成脚本、在本机起一个到点自己删的后台保险，测完当场删、列一遍核对，不靠自己记得。

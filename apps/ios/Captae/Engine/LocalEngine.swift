@@ -70,8 +70,9 @@ enum LocalEngine {
         // 传界面实际用的那种语言（系统替这个包选好的，一种都不支持时是英文），核心给的出错说法、任务记录才和界面是同一种
         platform: platform, language: systemLanguage(Bundle.main.preferredLocalizations), nativeLibDir: engine))
     #if CAPTAE_FULL
+      let os = ProcessInfo.processInfo.operatingSystemVersion
+      core.setWebHost(host: SiteWeb(), safari: "\(os.majorVersion).\(os.minorVersion)")
       HiddenPages.shared.userAgent = core.webUserAgent()
-      core.setWebHost(host: SiteWeb())
     #endif
     return core
   }

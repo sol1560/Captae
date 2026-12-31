@@ -82,10 +82,10 @@ pub async fn me(State(s): State<Srv>, Extension(ctx): Extension<Ctx>) -> Respons
     Json(json!({"id": d.id, "scope": d.scope, "server": {"version": crate::VERSION, "origin": ctx.origin, "free": disk.map(|x| x.0)}})).into_response()
 }
 
-/// 加任务能带的字段：链接、清晰度、格式、只要声音、来源页面和标题、请求头（过防盗链用）、浏览器的 User-Agent，
+/// 加任务能带的字段：链接、清晰度、格式、点名要的那一路、只要声音、来源页面和标题、请求头（过防盗链用）、浏览器的 User-Agent，
 /// 还有「从现在开始录」（正在直播的）和「多视频的帖子里只下第几个」（插件在网页上认出来的那一个）。
 /// 带了别的（保存位置、给底层工具的原始参数……）整个拒掉，不悄悄丢掉那几项
-const ADD_FIELDS: &[&str] = &["url", "quality", "format", "audio_only", "page_url", "page_title", "headers", "user_agent", "record_live", "playlist_item"];
+const ADD_FIELDS: &[&str] = &["url", "quality", "format", "stream", "audio_only", "page_url", "page_title", "headers", "user_agent", "record_live", "playlist_item"];
 
 pub async fn add(State(s): State<Srv>, Extension(ctx): Extension<Ctx>, Json(b): Json<Value>) -> Response {
     let Some(o) = b.as_object() else { return bad(tr!("请求的格式不对")) };
@@ -110,6 +110,7 @@ pub async fn add(State(s): State<Srv>, Extension(ctx): Extension<Ctx>, Json(b): 
         url,
         quality: st("quality"),
         format: st("format"),
+        stream: st("stream"),
         audio_only: o.get("audio_only").and_then(Value::as_bool).unwrap_or(false),
         page_url: st("page_url"),
         page_title: st("page_title"),

@@ -86,6 +86,15 @@ export function detect(input: string): Detected | null {
   return { url, host: h, kind: "page", label: t("网页"), note: t("会找出网页里的视频") };
 }
 
+/** 直播间的链接（和后端 live.rs 的 maybe 一样）：抖音、哔哩哔哩的直播间。抖音的短链、个人主页要联网才知道是哪个直播间，也算（抖音别的都不能订阅） */
+export function isRoom(input: string): boolean {
+  const url = normalizeUrl(input);
+  if (!url) return false;
+  const u = new URL(url);
+  if (u.hostname === "live.douyin.com" || u.hostname === "live.bilibili.com") return /^\/(h5\/|blanc\/)?\d+/.test(u.pathname);
+  return u.hostname === "v.douyin.com" || (/(^|\.)douyin\.com$/.test(u.hostname) && u.pathname.startsWith("/user/"));
+}
+
 /** 一段文字里的链接（抖音、小红书、B 站、快手、微博这些 App 的「分享」复制出来的是「3.85 复制打开抖音，看看【某某的作品】… https://v.douyin.com/abc/ …」）。
  *  规则和后端 detect.rs 的 extract_links 一样：只认 http(s)://，链接到第一个空白或全角字符为止，去掉结尾的英文标点；重复的只留一个。
  *  一个 http 链接都没有、整段本身像链接（youtube.com/watch?v=… 不带 https://）时返回它自己 */

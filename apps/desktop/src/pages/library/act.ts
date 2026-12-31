@@ -451,6 +451,29 @@ export function removeFromLibrary(a: Asset, onUndo?: () => void) {
   later(a, t("已从素材库移除"), () => invoke("library_remove", { id: a.id }), t("没有移除"), onUndo);
 }
 
+/** 一批文件已经不在了的，从素材库里去掉记录（确认之后调）。不碰任何文件：真做的时候后端再看一眼，
+ *  文件又回来了的（外置盘刚接上）留着。撤销、提示条和 trashMany 一样 */
+export function removeMissing(L: Asset[], onUndo?: () => void) {
+  if (!L.length) return;
+  const ids = L.map((a) => a.id);
+  const run = () => {
+    invoke<ManyResult & { back: number[] }>("library_remove_missing", { ids })
+      .then(
+        (r) => {
+          setHiddenMany([...r.back, ...r.failed.map((f) => f.id)], false);
+          if (r.back.length) notify(t("有{n}项的文件又找到了，留着没动", { n: r.back.length }));
+          if (r.failed.length) notify(t("有{n}项没有移除", { n: r.failed.length }), r.failed[0].err);
+        },
+        (e) => {
+          setHiddenMany(ids, false);
+          notify(t("没有移除"), errText(e));
+        },
+      )
+      .finally(() => window.setTimeout(() => setHiddenMany(ids, false), 1500));
+  };
+  deferUndoable(`batch:${++batchSeq}`, ids, t("已从素材库移除"), L.length === 1 ? L[0].title : t("{n}项素材", { n: ids.length }), run, onUndo);
+}
+
 /** 关窗口前：还在等的移除马上做掉（来得及的话） */
 addEventListener("pagehide", () => {
   for (const go of [...waiting.values()]) go();

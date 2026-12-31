@@ -1,4 +1,4 @@
-/* X 帖子做成图片：
+/* 帖子做成图片（X；Threads、Instagram 的数据由站点模块的 card 读，画法一样）：
  * - 数据：从用户正在看的网页上那条帖子的 DOM 读（readCard），新版、旧版（data-testid）两套标记都认。原来取的是 X 给网页嵌入帖子用的公开接口
  *   （cdn.syndication.twimg.com/tweet-result），2026-12 起没带签名的请求一律回 403，不用了。
  * - 出图：卡片是一段带内联样式的 HTML，放进 SVG 的 <foreignObject> 当图片画到 canvas 上，按 3 倍画（600 宽的卡片出 1800 宽的 PNG）。
@@ -245,8 +245,10 @@ function mediaHTML(media, imgs, orig = false, W = CARD_W - 56) {
 }
 function headHTML(p, imgs, small) {
   const av = `<img class="av${p.square ? ' sq' : ''}" src="${esc(imgs[p.avatar] || '')}" alt=""/>`;
+  // 只有用户名时（Threads 的网页上、没填名字的 Instagram 帐号）：名字下面不再写一遍，写是哪个网站（引用的小头里不写）
+  const under = p.from && p.name === p.handle ? (small ? '' : p.from) : '@' + p.handle;
   const badge = p.verified ? `<span class="bd" style="color:${BADGE_COLOR[p.verified]}">${svg(BADGE, small ? 15 : 19)}</span>` : '';
-  return `<div class="hd${small ? ' sm' : ''}">${av}<div class="who"><div class="nm"><b>${esc(p.name)}</b>${badge}</div><div class="hn">@${esc(p.handle)}</div></div></div>`;
+  return `<div class="hd${small ? ' sm' : ''}">${av}<div class="who"><div class="nm"><b>${esc(p.name)}</b>${badge}</div>${under ? `<div class="hn">${esc(under)}</div>` : ''}</div></div>`;
 }
 
 /** 样式都挂在 .xc-root 下面：卡片先放进网页部件的 Shadow DOM 里排版、量尺寸，不加前缀会套到部件自己的 .nm、.st 上 */
@@ -269,7 +271,8 @@ export function cardHTML(p, imgs, opts = {}) {
   }
   let nf;
   try { nf = new Intl.NumberFormat(lang, { notation: 'compact', maximumFractionDigits: 1 }); } catch { nf = new Intl.NumberFormat('en', { notation: 'compact' }); }
-  const stat = (ico, n) => n ? `<span class="st">${svg(ico, 18)}${esc(nf.format(n))}</span>` : '';
+  // Threads 上只有「10.6K」这种缩写：照网页上写的
+  const stat = (ico, n) => n ? `<span class="st">${svg(ico, 18)}${esc(typeof n === 'number' ? nf.format(n) : n)}</span>` : '';
   const stats = opts.stats !== false ? stat(HEART, p.likes) + stat(BUBBLE, p.replies) : '';
   const q = p.quote;
   const quote = q ? `<div class="qt">${headHTML(q, imgs, true)}${q.segs.length ? `<div class="tx sm">${textHTML(q.segs)}</div>` : ''}${q.media.length ? mediaHTML(q.media.slice(0, 1), imgs, orig, CARD_W - 90).replace('class="md', 'class="md qm') : ''}</div>` : '';

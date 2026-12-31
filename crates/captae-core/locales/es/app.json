@@ -9,7 +9,7 @@
   "开§命令行输出里设置项的状态": "sí",
   "关§命令行输出里设置项的状态": "no",
   "用法：captae probe <链接> [--json] [--header '名字: 值']": "Uso: captae probe <url> [--json] [--header 'Nombre: valor']",
-  "用法：captae download <链接> [--audio] [--format MP4] [--resolution 1080p] [--preset 名字] [--out 目录] [--items 1,3|all] [--section 1:23-4:56 [--precise]] [--json]\n      captae download <链接> --record-live [--max-minutes N] [--out 目录] [--json]\n      captae download <链接> --sample <MB> [--out 目录] [--header '名字: 值'] [--json]\n\n--section：只下一段（「开始-结束」，结束不写就下到最后），默认按关键帧快速截，加 --precise 精确到帧（慢）。\n--record-live：正在直播时从现在开始录。--max-minutes N：最多录 N 分钟（可以写小数），录满自动停止并保存；\n不写就一直录，按一次 Ctrl-C 停止并保存（录到的部分整理成能播放的文件，放进素材库），再按一次直接退出": "Uso: captae download <url> [--audio] [--format MP4] [--resolution 1080p] [--preset nombre] [--out carpeta] [--items 1,3|all] [--section 1:23-4:56 [--precise]] [--json]\n     captae download <url> --record-live [--max-minutes N] [--out carpeta] [--json]\n     captae download <url> --sample <MB> [--out carpeta] [--header 'Nombre: valor'] [--json]\n\n--section: descarga solo una parte (\"inicio-fin\"; sin fin, hasta el final). Por defecto corta rápido en fotogramas clave; añade --precise para un corte exacto (más lento).\n--record-live: si se está emitiendo en directo, graba desde ahora. --max-minutes N: graba como máximo N minutos (se admiten decimales) y, al llegar al límite, se detiene y guarda automáticamente;\nsin esta opción, graba hasta que pulses Ctrl-C una vez para detener y guardar (lo grabado se convierte en un archivo reproducible y se añade a la Biblioteca); si lo pulsas otra vez, sale de inmediato",
+  "用法：captae download <链接> [--audio] [--format MP4] [--resolution 1080p] [--preset 名字] [--out 目录] [--items 1,3|all] [--section 1:23-4:56 [--precise]] [--skip-sponsors] [--json]\n      captae download <链接> --record-live [--max-minutes N] [--out 目录] [--json]\n      captae download <链接> --sample <MB> [--out 目录] [--header '名字: 值'] [--json]\n\n--section：只下一段（「开始-结束」，结束不写就下到最后），默认按关键帧快速截，加 --precise 精确到帧（慢）。\n--skip-sponsors：去掉 YouTube 视频里的赞助片段（按 SponsorBlock 上观众标的时间，下完剪掉，不重新编码）。\n--record-live：正在直播时从现在开始录。--max-minutes N：最多录 N 分钟（可以写小数），录满自动停止并保存；\n不写就一直录，按一次 Ctrl-C 停止并保存（录到的部分整理成能播放的文件，放进素材库），再按一次直接退出": "Uso: captae download <url> [--audio] [--format MP4] [--resolution 1080p] [--preset nombre] [--out carpeta] [--items 1,3|all] [--section 1:23-4:56 [--precise]] [--skip-sponsors] [--json]\n     captae download <url> --record-live [--max-minutes N] [--out carpeta] [--json]\n     captae download <url> --sample <MB> [--out carpeta] [--header 'Nombre: valor'] [--json]\n\n--section: descarga solo una parte (\"inicio-fin\"; sin fin, hasta el final). Por defecto corta rápido en fotogramas clave; añade --precise para un corte exacto (más lento).\n--skip-sponsors: quita los segmentos de patrocinio de los vídeos de YouTube (con los tiempos que los espectadores marcaron en SponsorBlock; se cortan tras la descarga, sin recodificar).\n--record-live: si se está emitiendo en directo, graba desde ahora. --max-minutes N: graba como máximo N minutos (se admiten decimales) y, al llegar al límite, se detiene y guarda automáticamente;\nsin esta opción, graba hasta que pulses Ctrl-C una vez para detener y guardar (lo grabado se convierte en un archivo reproducible y se añade a la Biblioteca); si lo pulsas otra vez, sale de inmediato",
   "（没有标题）": "(sin título)",
   "这里有 {n} 个视频：": {
     "one": "Aquí hay {n} vídeo:",
@@ -19,6 +19,7 @@
   "类型：{kind}  时长：{dur}  来源：{site}": "Tipo: {kind}  Duración: {dur}  Origen: {site}",
   "文件大小 {size}": "Tamaño del archivo: {size}",
   "这是播放列表里的一个视频（整个列表：{url}）": "Este vídeo forma parte de una lista de reproducción (lista completa: {url})",
+  "这个视频在合集「{title}」里（整个合集：{url}）": "Este vídeo está en la colección “{title}” (colección completa: {url})",
   "用了 {sec} 秒": "Tardó {sec} s",
   "--sample 后面写要下多少 MB，比如 --sample 5": "--sample debe ir seguido de los MB que quieres descargar, por ejemplo --sample 5",
   "{bytes} 字节（{method}），ffprobe：{kind} {format} {dur} {size}{codecs}，用了 {sec} 秒": "{bytes} bytes ({method}), ffprobe: {kind} {format} {dur} {size}{codecs}, tardó {sec} s",
@@ -61,7 +62,7 @@
   "yt-dlp 来自：{source}": "Origen de yt-dlp: {source}",
   "直连§命令行 status 里没有用代理": "conexión directa",
   "代理：{via}（{mode}）": "Proxy: {via} ({mode})",
-  "Captae {version}\n\n  captae mcp --stdio\n  captae native-host\n  captae install-native-host [--extension-id ID]\n  captae probe <链接> [--json]\n  captae download <链接> [--audio] [--format F] [--resolution 1080p] [--preset 名字] [--out 目录] [--items 1,3|all] [--json]\n  captae download <链接> --section 1:23-4:56 [--precise] [--json]   只下一段\n  captae download <链接> --record-live [--max-minutes N] [--json]   录直播：录满 N 分钟自动停止并保存；不写就按 Ctrl-C 停止并保存，再按一次直接退出\n  captae download <链接> --sample <MB> [--json]\n  captae update [--force] [--json]\n  captae engine [--health] [--json]\n  captae query [关键词]\n  captae cues search <词>\n  captae cues get <编号> [--lang 语言]\n  captae status\n\n退出码：0 成功，1 失败，2 用法不对，3 要选条目（播放列表、多视频帖子）": "Captae {version}\n\n  captae mcp --stdio\n  captae native-host\n  captae install-native-host [--extension-id ID]\n  captae probe <url> [--json]\n  captae download <url> [--audio] [--format F] [--resolution 1080p] [--preset nombre] [--out carpeta] [--items 1,3|all] [--json]\n  captae download <url> --section 1:23-4:56 [--precise] [--json]   Descargar solo una parte\n  captae download <url> --record-live [--max-minutes N] [--json]   Grabar un directo: se detiene y guarda al llegar a N minutos. Sin --max-minutes, Ctrl-C detiene y guarda; un segundo Ctrl-C sale de inmediato\n  captae download <url> --sample <MB> [--json]\n  captae update [--force] [--json]\n  captae engine [--health] [--json]\n  captae query [términos]\n  captae cues search <términos>\n  captae cues get <id> [--lang código]\n  captae status\n\nCódigos de salida: 0 éxito, 1 error, 2 uso incorrecto, 3 hay que elegir qué descargar (listas de reproducción, publicaciones con varios vídeos)",
+  "Captae {version}\n\n  captae mcp --stdio\n  captae native-host\n  captae install-native-host [--extension-id ID]\n  captae probe <链接> [--json]\n  captae download <链接> [--audio] [--format F] [--resolution 1080p] [--preset 名字] [--out 目录] [--items 1,3|all] [--skip-sponsors] [--json]\n  captae download <链接> --section 1:23-4:56 [--precise] [--json]   只下一段\n  captae download <链接> --record-live [--max-minutes N] [--json]   录直播：录满 N 分钟自动停止并保存；不写就按 Ctrl-C 停止并保存，再按一次直接退出\n  captae download <链接> --sample <MB> [--json]\n  captae update [--force] [--json]\n  captae engine [--health] [--json]\n  captae query [关键词]\n  captae cues search <词>\n  captae cues get <编号> [--lang 语言]\n  captae status\n\n退出码：0 成功，1 失败，2 用法不对，3 要选条目（播放列表、多视频帖子）": "Captae {version}\n\n  captae mcp --stdio\n  captae native-host\n  captae install-native-host [--extension-id ID]\n  captae probe <url> [--json]\n  captae download <url> [--audio] [--format F] [--resolution 1080p] [--preset nombre] [--out carpeta] [--items 1,3|all] [--skip-sponsors] [--json]\n  captae download <url> --section 1:23-4:56 [--precise] [--json]   Descargar solo una parte\n  captae download <url> --record-live [--max-minutes N] [--json]   Grabar un directo: se detiene y guarda al llegar a N minutos. Sin --max-minutes, Ctrl-C detiene y guarda; un segundo Ctrl-C sale de inmediato\n  captae download <url> --sample <MB> [--json]\n  captae update [--force] [--json]\n  captae engine [--health] [--json]\n  captae query [términos]\n  captae cues search <términos>\n  captae cues get <id> [--lang código]\n  captae status\n\nCódigos de salida: 0 éxito, 1 error, 2 uso incorrecto, 3 hay que elegir qué descargar (listas de reproducción, publicaciones con varios vídeos)",
   "不认识的命令「{cmd}」，运行 captae help 看用法": "Comando desconocido “{cmd}”. Ejecuta captae help para ver cómo usarlo",
   "没整理完就退出了，录到的原始数据留在：{path}，{n} 天后会自动删掉（想留着就先挪到别处）": {
     "one": "Se salió antes de terminar de procesar la grabación. Los datos sin procesar están en {path} y se eliminarán automáticamente dentro de {n} día (si quieres conservarlos, muévelos antes a otra ubicación)",
@@ -119,6 +120,8 @@
   "隐藏其他§macOS 菜单栏": "Ocultar otros",
   "全部显示§macOS 菜单栏": "Mostrar todo",
   "退出 Captae§macOS 菜单栏": "Salir de Captae",
+  "打开 Captae§托盘菜单": "Abrir Captae",
+  "退出 Captae§托盘菜单": "Salir de Captae",
   "文件§macOS 菜单栏": "Archivo",
   "关闭窗口§macOS 菜单栏": "Cerrar ventana",
   "编辑§macOS 菜单栏": "Edición",
@@ -329,5 +332,11 @@
   "这个文件里的 cookie 都过期了。在浏览器里打开那个网站、重新导出一份再导入": "Todas las cookies de este archivo han caducado. Abre el sitio en el navegador, vuelve a exportar el archivo e impórtalo",
   "没能写进 Captae 的登录存储，原来的登录状态没有动": "No se pudo guardar en el almacén de sesiones de Captae. Las sesiones que ya había no cambiaron",
   "读不了这个文件：{err}": "No se puede leer este archivo: {err}",
-  "这个文件不是文本（要 Netscape 格式的 cookies.txt）": "Este archivo no es de texto (debe ser un cookies.txt en formato Netscape)"
+  "这个文件不是文本（要 Netscape 格式的 cookies.txt）": "Este archivo no es de texto (debe ser un cookies.txt en formato Netscape)",
+  "把「{title}」存到哪个文件夹？": "¿En qué carpeta guardar «{title}»?",
+  "这个下载存到哪个文件夹？": "¿En qué carpeta guardar esta descarga?",
+  "这{n}个下载存到哪个文件夹？": {
+    "one": "¿En qué carpeta guardar esta {n} descarga?",
+    "other": "¿En qué carpeta guardar estas {n} descargas?"
+  }
 }

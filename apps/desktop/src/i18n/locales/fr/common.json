@@ -243,7 +243,22 @@
   "QQ 群的二维码": "Code QR du groupe QQ",
   "用 QQ 扫一扫，或者搜群号": "À scanner avec QQ, ou cherchez le numéro",
   "以后可以在「设置 › 关于 Captae」里找到它们。": "Vous les retrouverez dans Réglages › À propos de Captae.",
+  "关闭窗口后，让 Captae 留在后台吗？": "Garder Captae ouvert après la fermeture de la fenêtre ?",
+  "留在后台时下载不会停，点程序坞里的图标就能回来。退出的话，没下完的下次打开可以接着下。": "Les téléchargements continuent en arrière-plan. Cliquez sur l’icône du Dock pour revenir. Si vous quittez, vous pourrez reprendre les téléchargements inachevés la prochaine fois.",
+  "留在后台时下载不会停，点托盘里的图标就能回来。退出的话，没下完的下次打开可以接着下。": "Les téléchargements continuent en arrière-plan. Cliquez sur l’icône de la zone de notification pour revenir. Si vous quittez, vous pourrez reprendre les téléchargements inachevés la prochaine fois.",
+  "留在后台时下载不会停。这个桌面没有托盘，窗口会最小化。退出的话，没下完的下次打开可以接着下。": "Les téléchargements continuent en arrière-plan. Ce bureau n’a pas de zone de notification, la fenêtre sera donc réduite. Si vous quittez, vous pourrez reprendre les téléchargements inachevés la prochaine fois.",
+  "退出 Captae": "Quitter Captae",
+  "留在后台": "Garder ouvert",
+  "以后都这样，不再问": "Toujours faire ainsi, ne plus demander",
+  "可以在「设置 › 通用」里改": "Modifiable dans « Réglages › Général »",
+  "没能退出 Captae": "Captae n’a pas été quitté",
+  "没有关上窗口": "La fenêtre ne s’est pas fermée",
   "复制群号{n}": "Copier le numéro de groupe {n}",
   "现在没有能加的群": "Aucun groupe à rejoindre pour le moment",
-  "没有读到交流群的信息": "Impossible de charger les infos du groupe"
+  "没有读到交流群的信息": "Impossible de charger les infos du groupe",
+  "选位置": "Choisir le dossier",
+  "正在自动录": "Enregistrement automatique en cours",
+  "想录的话，去「订阅」里点「从现在开始录」": "Pour l’enregistrer, allez dans « Abonnements » et cliquez sur « Enregistrer dès maintenant »",
+  "录好了": "Enregistrement terminé",
+  "收起": "Masquer"
 }

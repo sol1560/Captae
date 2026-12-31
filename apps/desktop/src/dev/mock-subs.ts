@@ -22,7 +22,8 @@ export type MockSub = {
   title: string;
   url: string;
   plat: string;
-  kind: "channel" | "playlist" | "podcast";
+  kind: "channel" | "playlist" | "podcast" | "live";
+  live?: boolean;
   thumb?: string;
   mode: "notify" | "auto";
   fmt: string;
@@ -37,7 +38,8 @@ export type MockSubItem = {
   thumb?: string;
   dur?: string;
   at: number;
-  state: "new" | "queued" | "done" | "skipped";
+  state: "new" | "queued" | "done" | "failed" | "skipped" | "over";
+  onAir?: boolean;
   jobId?: number;
   assetId?: number;
 };
@@ -48,6 +50,8 @@ const subs: MockSub[] = qs.get("subs") === "empty"
       { id: 1, title: "Blender Studio", url: "https://www.youtube.com/@BlenderStudio/videos", plat: "youtube", kind: "channel", thumb: IMG.bbb, mode: "notify", fmt: "best", lastCheck: NOW - 12 * MIN },
       { id: 2, title: "开放电影幕后", url: "https://space.bilibili.com/12345678/video", plat: "bilibili", kind: "channel", thumb: IMG.sintel1, mode: "notify", fmt: "best", lastCheck: NOW - 12 * MIN },
       { id: 3, title: "开放电影是怎么做出来的", url: "https://example.org/podcast/feed.xml", plat: "", kind: "podcast", thumb: IMG.edPlat, mode: "auto", fmt: "mp3", lastCheck: NOW - 12 * MIN },
+      { id: 5, title: "开放电影放映厅", url: "https://live.douyin.com/80000001", plat: "douyin", kind: "live", thumb: IMG.tos5, mode: "auto", fmt: "best", lastCheck: NOW - 30_000, live: true },
+      { id: 6, title: "三维课堂", url: "https://live.bilibili.com/1000001", plat: "bilibili", kind: "live", thumb: IMG.edEmo, mode: "notify", fmt: "mp3", lastCheck: NOW - 30_000, live: true },
       ...(qs.has("suberr") ? [{ id: 4, title: "已经不在的播放列表", url: "https://www.youtube.com/playlist?list=PLx", plat: "youtube", kind: "playlist" as const, mode: "notify" as const, fmt: "best", lastCheck: NOW - 3 * H, error: "这个播放列表已经没有了，或者变成了私密的" }] : []),
     ];
 
@@ -56,6 +60,10 @@ const items: MockSubItem[] = qs.get("subs") === "empty"
   : [
       { id: 101, sub: 1, title: "Sprite Fright · 幕后：怎么做毛茸茸的蘑菇", url: "https://www.youtube.com/watch?v=sf1", thumb: IMG.tos1, dur: "14:20", at: NOW - 2 * H, state: "new" },
       { id: 102, sub: 2, title: "Sintel 十五周年：重新调色以后的版本", url: "https://www.bilibili.com/video/BV1sintel15", thumb: IMG.sintel3, dur: "15:02", at: NOW - 5 * H, state: "new" },
+      { id: 107, sub: 5, title: "今晚连放三部，边看边聊", url: "https://live.douyin.com/80000001", thumb: IMG.tos5, at: NOW - 40 * MIN, state: "queued", jobId: 21, onAir: true },
+      { id: 108, sub: 6, title: "从零开始做一个角色", url: "https://live.bilibili.com/1000001", thumb: IMG.edEmo, at: NOW - 70 * MIN, state: "new", onAir: true },
+      { id: 109, sub: 5, title: "午间场：Sintel 幕后", url: "https://live.douyin.com/80000001", thumb: IMG.sintel3, dur: "1:42:08", at: NOW - 28 * H, state: "done", assetId: 128 },
+      { id: 110, sub: 6, title: "答疑：灯光怎么打", url: "https://live.bilibili.com/1000001", thumb: IMG.edEmo, at: NOW - 29 * H, state: "over" },
       { id: 103, sub: 1, title: "Charge · 开放电影正片", url: "https://www.youtube.com/watch?v=charge1", thumb: IMG.tos5, dur: "4:12", at: NOW - 9 * H, state: "queued", jobId: 21 },
       { id: 104, sub: 3, title: "第 42 期：配乐是怎么写出来的", url: "https://example.org/podcast/42.mp3", thumb: IMG.edPlat, dur: "52:10", at: NOW - 20 * H, state: "done", assetId: 113 },
       { id: 105, sub: 1, title: "Big Buck Bunny 4K 重制花絮", url: "https://www.youtube.com/watch?v=aqz-KE-bpKQ", thumb: IMG.bbb, dur: "10:34", at: NOW - 30 * H, state: "done", assetId: 128 },
@@ -73,7 +81,8 @@ export const subsHandlers: Record<string, MockHandler> = {
   subs_list: () => view(),
   sub_add: ({ url, mode, fmt }, ctx) => {
     const id = Math.max(0, ...subs.map((s) => s.id)) + 1;
-    subs.push({ id, title: "新订阅的频道", url: String(url), plat: "youtube", kind: "channel", mode: mode === "auto" ? "auto" : "notify", fmt: String(fmt ?? "best"), lastCheck: Date.now() });
+    const room = String(url).includes("live.");
+    subs.push({ id, title: room ? "新订阅的直播间" : "新订阅的频道", url: String(url), plat: room ? "douyin" : "youtube", kind: room ? "live" : "channel", mode: mode === "auto" ? "auto" : "notify", fmt: String(fmt ?? "best"), lastCheck: Date.now() });
     changed(ctx);
     return view();
   },

@@ -12,6 +12,7 @@
  *   或者桌面端分类过的错误码（need_login、drm……，这时 fail 里有 {code, message, raw, action}）。 */
 import { createSaves, sizeOf } from './lib/saves.js';
 import { classify, parseM3U8, pageSite, canonicalPage, fileName, mediaLinkIn, clock, estBytes, listCreds, variantCreds, isInternalHost, refererFor, scrambledHls, MAX_LIST_BYTES } from './lib/sniff.js';
+import { MAX_ITEMS, isWhole, findItem, mergePosts, mergeSmall } from './lib/found.js';
 import { tr, tAny, setLang, lang, parseLang, browserLang } from './lib/i18n.js';
 import { createCloner } from './lib/clone.js';
 import { createServer, isSrvJob, pickDest } from './lib/server.js';
@@ -43,7 +44,6 @@ async function syncLang(code) {
 }
 
 const HOST = 'app.captae.bridge';
-const MAX_ITEMS = 60;
 const VERSION = chrome.runtime.getManifest().version;
 
 /* ---------------- 标签页数据 ---------------- */
@@ -52,7 +52,7 @@ async function getTab(tabId) {
   const k = key(tabId);
   const v = (await chrome.storage.session.get(k))[k];
   // scrambled：这一页嗅探到过下下来是花的 HLS（lib/sniff.js 的 scrambledHls，央视网是 'cctv'），没列出来，网页上的菜单据此说明一句
-  return Object.assign({ url: '', title: '', items: [], dl: {}, qual: {}, scrambled: '' }, v || {});
+  return Object.assign({ url: '', title: '', items: [], small: [], dl: {}, qual: {}, scrambled: '' }, v || {});
 }
 /* 同一个标签页的写入排队，避免并发请求互相覆盖 */
 const locks = new Map();
@@ -115,7 +115,7 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
   if (info.url) {
     withTab(tabId, t => {
       if (t.url && sameDoc(t.url, info.url)) return;
-      t.url = info.url; t.title = tab.title || ''; t.items = []; t.dl = {}; t.qual = {}; t.scrambled = '';
+      t.url = info.url; t.title = tab.title || ''; t.items = []; t.small = []; t.dl = {}; t.qual = {}; t.scrambled = '';
       const site = pageSite(info.url);
       if (site && failedNav.get(tabId) !== info.url) t.items.push(pageItem(info.url, tab.title, site));
     }).then(() => badge(tabId));
@@ -247,6 +247,8 @@ async function onMedia(tabId, url, c, length, contentType, initiator) {
     if (t.items.some(i => i.url === clean)) return null;
     // 有整页下载的网站，只补收大图
     if (t.items.some(i => i.src === 'page') && c.kind !== 'image') return null;
+    // 网页上认出了一条条帖子（抖音推荐流）：视频按帖子列，直链不另外列（lib/found.js 的 mergePosts）
+    if (t.items.some(i => i.src === 'post') && c.kind !== 'image' && c.kind !== 'audio') return null;
     // 分段列表如果已经是某个主列表的一个清晰度，就不单独列
     if (hls && !hls.master && t.items.some(i => (i.variants || []).some(v => v.uri === clean))) return null;
     if (hls && hls.master) t.items = t.items.filter(i => !hls.variants.some(v => v.uri === i.url));
@@ -719,6 +721,7 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
 /* ---------------- 下载 / 发给 AI ---------------- */
 /* 清晰度选择 ch：
  *   {q:'best'|'1080p'|'720p'|'480p'}      整页交给 yt-dlp，或 M3U8 按高度找最接近的一路
+ *   {q:'1080p', stream:'303', fmt:'WebM'}  整页的：点名要「全部清晰度和格式」里的那一路
  *   {q:'audio'}                           只要声音
  *   {vi: k}                               M3U8 第 k 路
  *   {uri}                                 直链的另一个清晰度（<video> 里的 <source>） */
@@ -734,11 +737,14 @@ function pickVariant(it, ch) {
 function request(it, tab, ch = {}) {
   const q = ch.q || 'best';
   const r = {
-    url: ch.uri || it.url, page_url: tab.url || null, page_title: it.src === 'page' ? null : (tab.title || null),
-    headers: it.src !== 'page' ? refererFor(tab.url, ch.uri || it.url) : {},
+    url: ch.uri || it.url, page_url: tab.url || null, page_title: isWhole(it) ? null : (tab.title || null),
+    headers: !isWhole(it) ? refererFor(tab.url, ch.uri || it.url) : {},
   };
   if (q === 'audio') { r.audio_only = true; r.format = 'MP3'; }
-  else if (q !== 'best' && it.src === 'page') r.quality = q;
+  else if (q !== 'best' && isWhole(it)) {
+    r.quality = q;
+    if (ch.stream) { r.stream = ch.stream; r.format = ch.fmt; }
+  }
   // 正在直播：用户点了「从现在开始录」
   if (ch.live) r.record_live = true;
   // 多视频的帖子里只下网页上那一个（content.js 的 verify 对上的那一条，从 1 开始）
@@ -770,7 +776,7 @@ const DL_WAIT = 120000;
 async function download(tabId, itemId, ch) {
   const tab = await tabInfo(tabId);
   const t = await getTab(tabId);
-  const it = t.items.find(i => i.id === itemId);
+  const it = findItem(t, itemId);
   if (!it) throw new Error(tr('这个文件已经不在列表里了'));
   const req = request(it, tab, ch);
   // 交给我的服务器：不带浏览器里的登录状态（见「我的 Captae 服务器」一节）
@@ -790,7 +796,8 @@ async function downloadUrl(tabId, url, ch) {
   url = canonicalPage(url);
   const isPage = url === canonicalPage(tab.url || '');
   // 信息流里别的帖子（X 首页上的一条、小红书弹窗里的笔记）：也是整页交给下载引擎（清晰度按高度选），只是不算这个标签页那一行
-  const asPage = isPage || !!pageSite(url);
+  // 整个合集（ch.list）的地址不在 pageSite 里，也一样
+  const asPage = isPage || !!pageSite(url) || !!(ch && ch.list);
   const it = { url, src: asPage ? 'page' : 'link', hls: /\.m3u8(\?|$)/i.test(url), variants: [] };
   const req = request(it, tab, ch);
   if (!isPage) req.page_title = null;
@@ -853,9 +860,9 @@ async function check(tabId, itemId, url, urls) {
   if (Array.isArray(urls) && urls.length) {
     req = { urls: urls.filter(u => /^https?:/.test(u)).slice(0, 12), page_url: null };
   } else if (itemId) {
-    const it = (await getTab(tabId)).items.find(i => i.id === itemId);
+    const it = findItem(await getTab(tabId), itemId);
     if (!it) return { found: false };
-    req = { urls: [it.url, ...(it.variants || []).map(v => v.uri)], page_url: it.src === 'page' ? it.url : null };
+    req = { urls: [it.url, ...(it.variants || []).map(v => v.uri)], page_url: isWhole(it) ? it.url : null };
   } else {
     url = canonicalPage(url);
     req = { urls: [url], page_url: url === canonicalPage(tab.url || '') || pageSite(url) ? url : null };
@@ -895,7 +902,7 @@ async function probe(tabId, itemId, url) {
   if (it && it.probe) return it.probe;
   const tab = await tabInfo(tabId);
   const target = canonicalPage(it ? it.url : url);
-  const own = it ? it.src === 'page' : target === canonicalPage(tab.url || '') || !!pageSite(target);
+  const own = it ? isWhole(it) : target === canonicalPage(tab.url || '') || !!pageSite(target);
   const msg = { url: target, headers: own ? {} : refererFor(tab.url, target) };
   // 去向是服务器、这台电脑上的 Captae 又没连着（没装、没开）：不读，回一份空的，菜单和面板给常用的几档，服务器下载时挑最接近的。
   // 服务进程刚醒来时 conn 还是 null（还没打过招呼）：先问一次再看。原来拿 null 当成「没连着」，
@@ -922,6 +929,7 @@ async function tabMedia(tabId) {
   const t = await getTab(tabId);
   const vids = t.items.filter(i => i.kind === 'video');
   const item = vids.find(i => i.src === 'page')
+    || vids.find(i => i.src === 'post' && i.now)
     || vids.filter(i => i.hls).sort((a, b) => (b.variants || []).length - (a.variants || []).length || b.at - a.at)[0]
     || vids.sort((a, b) => (b.size || 0) - (a.size || 0))[0]
     || null;
@@ -934,7 +942,7 @@ async function share(tabId, itemId, url, item) {
   let target = url, title = tab.title;
   if (itemId) {
     const it = (await getTab(tabId)).items.find(i => i.id === itemId);
-    if (it) { target = it.url; title = it.src === 'page' ? it.name : tab.title; }
+    if (it) { target = it.url; title = isWhole(it) ? it.name : tab.title; }
   }
   const opts = { url: canonicalPage(target || tab.url), page_title: title, headers: refererFor(tab.url, target || tab.url) };
   if (Number.isInteger(item) && item > 0) opts.playlist_item = item;
@@ -958,13 +966,14 @@ async function subs(tabId, url, code, title, translate) {
  * 只补直链（http/https），blob: 播放器靠嗅探到的 M3U8；整页交给下载引擎的网站不补视频 */
 function addFromDom(t, media) {
   if (!Array.isArray(media)) return;
-  const pageSiteOn = t.items.some(i => i.src === 'page');
+  const pageSiteOn = t.items.some(i => i.src === 'page'), postsOn = t.items.some(i => i.src === 'post');
   for (const m of media.slice(0, 40)) {
     if (!m || !/^https?:/.test(m.url || '') || t.items.length >= MAX_ITEMS) continue;
     const clean = m.url.split('#')[0];
     if (t.items.some(i => i.url === clean || (i.variants || []).some(v => v.uri === clean))) continue;
     // 整页下载的网站：视频交给下载引擎，封面已经按网页声明的列了，网页元素里的图多半是同一张封面换了尺寸，不再补
     if (pageSiteOn) continue;
+    if (postsOn && m.kind === 'video') continue;
     const c = classify({ url: clean, type: m.kind === 'image' ? 'image' : 'media', contentType: '', length: m.kind === 'image' ? 1e6 : 0, status: 200 });
     if (!c || (m.kind === 'image' && c.kind !== 'image')) continue;
     let host = '';
@@ -1001,8 +1010,16 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     switch (m.t) {
       case 'state': {
         // 面板打开时让网页再报一次元素里的大图和媒体（懒加载的、浏览器缓存里的）
-        const media = tabId != null && tabId >= 0 ? await chrome.tabs.sendMessage(tabId, { t: 'collect' }).catch(() => null) : null;
-        if (media) { await withTab(tabId, t => addFromDom(t, media)); badge(tabId); }
+        // 顺便要这一刻的帖子（抖音：看过的、正在看的）和小图片（lib/found.js）；网页部件自己问 state 时不要
+        const seen = fromPanel && tabId != null && tabId >= 0 ? await chrome.tabs.sendMessage(tabId, { t: 'collect' }).catch(() => null) : null;
+        if (seen) {
+          await withTab(tabId, t => {
+            mergePosts(t, seen.posts, clock);
+            addFromDom(t, seen.media);
+            mergeSmall(t, seen.small, classify, fileName);
+          });
+          badge(tabId);
+        }
         // 服务器那几样只给面板（网页部件问 state 只为了看 Captae 连没连上）。和下面几样同时开始问，最多等 PANEL_WAIT
         const asked = fromPanel ? srv.soon(PANEL_WAIT) : null;
         if (asked) asked.catch(() => {});
@@ -1010,7 +1027,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
         const tab = await tabInfo(tabId);
         // stale：Captae 比插件新、重新加载也没换过来（插件是从别的文件夹装的），面板里提示
         const { stale } = await chrome.storage.local.get('stale');
-        return { ...c, stale: stale || '', version: VERSION, items: t.items, dl: t.dl, qual: t.qual, settings: s, login: await loginSetting(tabId), page: { title: tab.title || t.title, url: tab.url || t.url, favIconUrl: tab.favIconUrl || '' }, ...(asked ? await serverState(tabId, tab, await asked, true) : {}) };
+        return { ...c, stale: stale || '', version: VERSION, items: t.items, small: t.small, dl: t.dl, qual: t.qual, settings: s, login: await loginSetting(tabId), page: { title: tab.title || t.title, url: tab.url || t.url, favIconUrl: tab.favIconUrl || '' }, ...(asked ? await serverState(tabId, tab, await asked, true) : {}) };
       }
       // ---- 我的 Captae 服务器（只认面板发来的：网页里的部件不能替用户连服务器、交登录状态、改去向）
       case 'server-begin': case 'server-open': case 'server-cancel': case 'server-retry': case 'server-forget': case 'server-state': case 'dest': case 'cookies-send': {
@@ -1044,7 +1061,19 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
         badge(tabId);
         return true;
       }
-      case 'dims': await withTab(tabId, t => { const i = t.items.find(i => i.id === m.itemId); if (i) i.dims = m.dims; }); return true;
+      // 网页上的帖子变了（抖音推荐流划到了下一条）：站点模块的 posts() 读到的，最近看的在前
+      case 'posts': {
+        // 网址变了（弹窗换一条，modal_id 跟着换）会清空这一页的列表，和这条消息谁先到不一定：
+        // 列表还是上一个网址的就不并进去（并了马上被清掉），回 false，网页那边过一会儿再报
+        let stale = false;
+        const changed = await withTab(tabId, t => {
+          stale = !!(t.url && m.page && !sameDoc(t.url, m.page));
+          return stale ? false : mergePosts(t, m.posts, clock);
+        });
+        if (changed) badge(tabId);
+        return !stale;
+      }
+      case 'dims': await withTab(tabId, t => { const i = findItem(t, m.itemId); if (i) i.dims = m.dims; }); return true;
       case 'qual':
         await withTab(tabId, t => { t.qual[m.itemId] = m.ch; });
         if (m.ch && m.ch.q) await chrome.storage.local.set(settingsPatch({ qpref: m.ch.q }));
@@ -1255,10 +1284,11 @@ async function menus() {
   await chrome.contextMenus.removeAll();
   chrome.contextMenus.create({ id: 'captae-dl', title: tr('用 Captae 下载'), contexts: ['link', 'video', 'audio', 'image'] });
   chrome.contextMenus.create({ id: 'captae-ai', title: tr('用 Captae 发给 AI'), contexts: ['link', 'video', 'page'] });
-  // X 帖子：帖子的链接上、帖子页面上
+  // X、Threads、Instagram 的帖子：帖子的链接上、帖子页面上
   const X = ['*://x.com/*/status/*', '*://twitter.com/*/status/*', '*://mobile.x.com/*/status/*'];
-  chrome.contextMenus.create({ id: 'captae-ximg', title: tr('把这条帖子做成图片'), contexts: ['link'], targetUrlPatterns: X });
-  chrome.contextMenus.create({ id: 'captae-ximg-page', title: tr('把这条帖子做成图片'), contexts: ['page'], documentUrlPatterns: X });
+  const CARD = [...X, '*://*.threads.com/@*/post/*', '*://*.threads.net/@*/post/*', '*://www.instagram.com/p/*', '*://www.instagram.com/*/p/*', '*://www.instagram.com/reel/*', '*://www.instagram.com/*/reel/*'];
+  chrome.contextMenus.create({ id: 'captae-ximg', title: tr('把这条帖子做成图片'), contexts: ['link'], targetUrlPatterns: CARD });
+  chrome.contextMenus.create({ id: 'captae-ximg-page', title: tr('把这条帖子做成图片'), contexts: ['page'], documentUrlPatterns: CARD });
   // X 帖子的链接上存那条帖子；网页上存文章，X 上存点的那条帖子（content.js 的 saveFromMenu）
   chrome.contextMenus.create({ id: 'captae-md-post', title: tr('存成 Markdown'), contexts: ['link'], documentUrlPatterns: ['*://x.com/*', '*://twitter.com/*', '*://mobile.x.com/*'], targetUrlPatterns: X });
   chrome.contextMenus.create({ id: 'captae-md', title: tr('存成 Markdown'), contexts: ['page'], documentUrlPatterns: ['http://*/*', 'https://*/*'] });
@@ -1283,7 +1313,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   // 播放器里的 blob: 地址下载不了：换成这个页面嗅探到的视频，没有就交整页
   if (/^blob:/.test(url)) {
     const m = await tabMedia(tab.id).catch(() => null);
-    url = m ? m.url : tab.url;
+    url = m && m.item ? m.item.url : tab.url;
   }
   const act = info.menuItemId === 'captae-dl' ? { t: 'ctx-download', url } : { t: 'ctx-share', url };
   chrome.tabs.sendMessage(tab.id, act).catch(() => {

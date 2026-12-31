@@ -240,7 +240,22 @@
   "QQ 群的二维码": "QR code for the QQ group",
   "用 QQ 扫一扫，或者搜群号": "Scan with QQ, or search for the group number",
   "以后可以在「设置 › 关于 Captae」里找到它们。": "You can find them later in Settings › About Captae.",
+  "关闭窗口后，让 Captae 留在后台吗？": "Keep Captae running after you close the window?",
+  "留在后台时下载不会停，点程序坞里的图标就能回来。退出的话，没下完的下次打开可以接着下。": "Downloads keep going in the background. Click the Dock icon to come back. If you quit, you can resume unfinished downloads next time.",
+  "留在后台时下载不会停，点托盘里的图标就能回来。退出的话，没下完的下次打开可以接着下。": "Downloads keep going in the background. Click the tray icon to come back. If you quit, you can resume unfinished downloads next time.",
+  "留在后台时下载不会停。这个桌面没有托盘，窗口会最小化。退出的话，没下完的下次打开可以接着下。": "Downloads keep going in the background. This desktop has no system tray, so the window will be minimized. If you quit, you can resume unfinished downloads next time.",
+  "退出 Captae": "Quit Captae",
+  "留在后台": "Keep running",
+  "以后都这样，不再问": "Always do this and don't ask again",
+  "可以在「设置 › 通用」里改": "You can change this in “Settings › General”",
+  "没能退出 Captae": "Captae didn't quit",
+  "没有关上窗口": "The window didn't close",
   "复制群号{n}": "Copy group number {n}",
   "现在没有能加的群": "No groups to join right now",
-  "没有读到交流群的信息": "Couldn't load the user group info"
+  "没有读到交流群的信息": "Couldn't load the user group info",
+  "选位置": "Choose folder",
+  "正在自动录": "Recording automatically",
+  "想录的话，去「订阅」里点「从现在开始录」": "To record it, open Subscriptions and click “Record from now”",
+  "录好了": "Recorded",
+  "收起": "Hide"
 }

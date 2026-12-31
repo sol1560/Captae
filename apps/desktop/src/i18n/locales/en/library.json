@@ -22,7 +22,6 @@
   "搜标题、标签、字幕里的话": "Search titles, tags and subtitles",
   "筛选素材": "Filter items",
   "退出多选": "Stop selecting",
-  "多选：批量转换、拼接、加标签": "Select multiple to convert, combine or tag them together",
   "多选": "Select multiple",
   "素材的操作": "Item actions",
   "素材": "Items",
@@ -430,7 +429,10 @@
     "one": "{n} item is still uncategorized",
     "other": "{n} items are still uncategorized"
   },
-  "先在设置里填 AI 模型": "Set up an AI model in Settings first",
+  "要用 AI 模型翻译：在设置里选一家服务、填上密钥。连上「AI 助手」不算": "To translate you need an AI model: choose a service in Settings and add your key. Connecting an “AI assistant” is separate",
+  "识别模型只管把声音转成文字。翻译还要一个 AI 模型：在设置里选一家服务、填上密钥": "The speech model only turns audio into text. To translate you also need an AI model: choose a service in Settings and add your key",
+  "只把声音转成原文，不翻译；翻译用的是设置里的 AI 模型": "Turns speech into text in the original language; translation uses the AI model from Settings",
+  "还没填 AI 模型的密钥": "The AI model's key is missing",
   "用你在设置里填的 AI 模型翻译": "Uses the AI model from Settings",
   "没有放进分类": "Couldn't move to category",
   "{n}项放进了「{name}」": {
@@ -553,5 +555,33 @@
   "有{n}项没移到{trash}": {
     "one": "Couldn't move {n} item to the {trash}",
     "other": "Couldn't move {n} items to the {trash}"
+  },
+  "多选：批量转换、拼接、加标签、删除": "Select multiple to convert, combine, tag or delete them together",
+  "点素材来选，也可以按住拖动框选": "Click or drag to select items",
+  "全选": "Select All",
+  "取消全选": "Deselect All",
+  "只看文件不在了的": "Missing files only",
+  "文件不在了§素材库筛选按钮上，正在只看这样的素材": "Missing files",
+  "看看还有哪些文件不在了": "Show all missing files",
+  "没有失效的素材": "No missing files",
+  "文件都还在原来的地方": "Every file is still where it was",
+  "这{n}项的文件已经不在原来的地方了": {
+    "one": "{n} item's file is no longer where it was",
+    "other": "{n} items' files are no longer where they were"
+  },
+  "可能被移走、改名或删掉了。文件在外置硬盘或网络盘上的，先把盘接上再看": "They may have been moved, renamed or deleted. If they're on an external or network drive, connect it first",
+  "全部从素材库移除": "Remove All from Library",
+  "从素材库里移除这{n}项？": {
+    "one": "Remove {n} item from the Library?",
+    "other": "Remove {n} items from the Library?"
+  },
+  "它们的文件已经不在原来的地方了，这里只去掉素材库里的记录，不会删任何文件。几秒内可以撤销。文件在外置硬盘或网络盘上的，先不要移除，把盘接上就又能用了。": "Their files are no longer where they were. This only removes the Library entries and doesn't delete any files. You can undo it for a few seconds. If the files are on an external or network drive, don't remove them: connect the drive and they'll work again.",
+  "有{n}项的文件又找到了，留着没动": {
+    "one": "{n} item's file is back, so it was kept",
+    "other": "{n} items' files are back, so they were kept"
+  },
+  "有{n}项没有移除": {
+    "one": "Couldn't remove {n} item",
+    "other": "Couldn't remove {n} items"
   }
 }

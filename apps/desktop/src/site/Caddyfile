@@ -1,0 +1,39 @@
+# 官网的静态托管（Railway 的 Railpack 在上传的文件夹根目录找到它就用它）。构建时拷进 dist-site/（vite.site.pages.ts）。
+# 和 Railpack 自带的那份不一样的地方：没有的地址回真正的 404，不拿首页顶替（搜索引擎会当成一堆重复的页面）；/demo/ 不进搜索结果。
+{
+	admin off
+	persist_config off
+	auto_https off
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
+:{$PORT:80} {
+	root * .
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		Cache-Control "no-cache"
+		-Server
+	}
+	header /assets/* Cache-Control "public, max-age=31536000, immutable"
+	header /og/* Cache-Control "public, max-age=86400"
+	header /demo/* X-Robots-Tag noindex
+
+	# 目录地址少了结尾的 / 时，file_server 自己转到带 / 的那个
+	file_server {
+		hide Caddyfile .git .env*
+	}
+
+	handle_errors {
+		# 上面给 /assets/ 的一年缓存不能用在「没找到」上
+		header Cache-Control "no-store"
+		rewrite * /404.html
+		file_server {
+			status {err.status_code}
+		}
+	}
+}

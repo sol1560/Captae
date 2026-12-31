@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { openLayer } from "@/lib/topLayer";
 
 /*
  * Select – a single self-contained file.
@@ -142,7 +143,7 @@ export function Select({
     if (!open) return;
     const el = list.current;
     // The top layer, so no overflow cuts it and no z-index fights it
-    if (el && "showPopover" in el && !el.matches(":popover-open")) el.showPopover();
+    if (el) openLayer(el);
     measure();
     const update = () => measure();
     window.addEventListener("resize", update);

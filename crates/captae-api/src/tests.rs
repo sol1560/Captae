@@ -1,10 +1,10 @@
 //! 接口的测试：对着临时目录里的 `Core` 起一个只听 127.0.0.1 的服务，用 HTTP 客户端去调。
-//! 覆盖：68 条命令每条至少调一次、权限表（没登记的 403、手机调不了主人才能调的）、按入口多管的那层参数、
+//! 覆盖：70 条命令每条至少调一次、权限表（没登记的 403、手机调不了主人才能调的）、按入口多管的那层参数、
 //! `/files` 的越界路径、`/events` 收得到任务事件。
 //!
 //! 要外部工具的命令：本机有 ffmpeg / ffprobe 时真的跑（和核心库的端到端测试一样）；yt-dlp、Python 用假程序（sh 脚本），
 //! 不联网、不装东西。没有 ffmpeg 时那几条命令照样调一次，只核对它确实进到了命令里（回的是命令自己的失败，不是 403 / 参数不对）。
-//! 假程序是 sh 脚本，所以「68 条命令每条调一次」那一项只在 unix 跑（和核心库里写成大段 sh 的测试一样）；别的几项各平台都跑。
+//! 假程序是 sh 脚本，所以「70 条命令每条调一次」那一项只在 unix 跑（和核心库里写成大段 sh 的测试一样）；别的几项各平台都跑。
 
 // Windows 上那一项不编译，只给它用的几个帮手（假的登录存储、生成测试视频……）就没人用了，不为这个报警告
 #![cfg_attr(not(unix), allow(dead_code, unused_mut, unused_imports))]
@@ -26,7 +26,7 @@ struct T {
     http: reqwest::Client,
     /// `http://127.0.0.1:<端口>`
     base: String,
-    /// 调过哪些命令（最后核对 68 条都调过）
+    /// 调过哪些命令（最后核对 70 条都调过）
     called: Mutex<BTreeSet<String>>,
 }
 
@@ -227,9 +227,9 @@ fn cookie(domain: &str, name: &str) -> captae_core::login::Cookie {
     serde_json::from_value(json!({"domain": domain, "name": name, "value": "v", "path": "/", "secure": true, "expirationDate": 4102444800.0_f64})).unwrap()
 }
 
-// ------------------------------------------------------------------ 68 条命令
+// ------------------------------------------------------------------ 70 条命令
 
-/// 68 条命令每条至少调一次（`Web` 入口：主人，全部能调），能核对结果的核对结果
+/// 70 条命令每条至少调一次（`Web` 入口：主人，全部能调），能核对结果的核对结果
 #[cfg(unix)]
 #[tokio::test]
 async fn every_command_is_called() {
@@ -288,6 +288,10 @@ async fn every_command_is_called() {
     assert_eq!(px["mode"], "manual", "{px}");
 
     // ---------------- 下载任务
+    // 视频号没有几档可选，不去解析（别的链接要 yt-dlp 和网络，读格式表在核心库里测）
+    t.call("probe_link", json!({"url": "https://weixin.qq.com/sph/Abc123"})).await.failed();
+    // 有几条链接时不猜是哪一条
+    t.call("probe_link", json!({"url": "https://example.com/a https://example.com/b"})).await.failed();
     let job = t.call("add_job", json!({"req": {"url": "http://127.0.0.1:9/movie.mp4", "origin": "ui"}})).await.ok();
     let jid = job["id"].as_u64().unwrap();
     ws.next_where("新任务", |v| v["type"] == "job" && v["job"]["id"] == jid).await;
@@ -553,7 +557,10 @@ async fn every_command_is_called() {
     t.call("frame_index_set", json!({"action": "不认识的"})).await.failed();
     t.call("frame_index_set", json!({})).await.bad_request();
 
-    // ---------------- 最后：移除一条素材；68 条都调过
+    // ---------------- 最后：移除一条素材；70 条都调过
+    let r = t.call("library_remove_missing", json!({"ids": [did, 9999]})).await.ok();
+    assert_eq!(r, json!({"done": [9999], "back": [did], "failed": []}), "文件还在的不去掉");
+    t.call("library_remove_missing", json!({})).await.bad_request();
     t.call("library_remove", json!({"id": did})).await.ok();
     assert!(t.core.lib.get(did).unwrap().is_none() && dl.is_file(), "只去掉记录，不碰文件");
     t.call("library_remove", json!({"id": did})).await.failed();
@@ -589,7 +596,7 @@ async fn entries_and_allow_list() {
     let lan = setup(Entry::Lan).await;
     let desktop = setup(Entry::Desktop).await;
 
-    // 桌面端另外 60 条命令（加入 Apple Music：M2 6 条、M3 2 条；多选移到废纸篓 1 条；导入 cookies.txt 1 条；用户交流群 1 条）、随便编的名字：三个入口都是 403
+    // 桌面端另外 62 条命令（加入 Apple Music：M2 6 条、M3 2 条；多选移到废纸篓 1 条；导入 cookies.txt 1 条；用户交流群 1 条；每次下载都问存到哪 1 条；关窗口时留在后台 1 条）、随便编的名字：三个入口都是 403
     for t in [&web, &lan, &desktop] {
         for (cmd, _) in ELSEWHERE {
             t.call(cmd, json!({})).await.forbidden();
@@ -598,7 +605,7 @@ async fn entries_and_allow_list() {
             t.call(cmd, json!({})).await.forbidden();
         }
     }
-    // 表里的 68 条：手机只调得到登记了 Lan 的那 14 条，别的全是 403；连请求体不是 JSON 也先看权限
+    // 表里的 70 条：手机只调得到登记了 Lan 的那 14 条，别的全是 403；连请求体不是 JSON 也先看权限
     let mut lan_ok = vec![];
     for c in COMMANDS {
         let r = lan.http.post(format!("{}/api/{}", lan.base, c.name)).body("{不是 JSON").send().await.unwrap();
@@ -618,6 +625,7 @@ async fn entries_and_allow_list() {
     std::fs::write(&f, b"x").unwrap();
     let id = lan.asset("video", "一条素材", &f);
     lan.call("library_remove", json!({"id": id})).await.forbidden();
+    lan.call("library_remove_missing", json!({"ids": [id]})).await.forbidden();
     lan.call("library_tags", json!({"id": id, "add": "x"})).await.forbidden();
     lan.call("category_save", json!({"name": "手机建的"})).await.forbidden();
     lan.call("boot", json!({})).await.forbidden();

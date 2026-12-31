@@ -2,6 +2,8 @@
 // 功能窗口下面的旁白小字（stack）也由 Gemini 4 Argon 写（work/site/stack/）。desk 是之前桌面版的，现在没用到。
 // 读屏软件用的短标签（a11y）也由 Gemini 4 Argon 写。其他语言的版本在 locales/<语言>.json，也由它写，结构和这里一样。
 // 维护者 2026-11-24 亲自改的（原样用）：「免费公开」都改成「免费开源」；免费开源那张卡片的正文；「安心使用」那张换成「未来可期」和四条计划。
+// 2026-12-30：手机版还没发布，首屏小字和页脚里的「手机」「Android、iOS」去掉了，各语言一起改的（HANDOFF 里记着重新部署官网前要改）。
+// 网页标题、摘要和「常见问题」不用这里的 meta，写在 seo/<语言>.json（给搜索引擎和 AI 助手看的，照 README 的事实写）。
 // 不算文案、照桌面端真实界面写的：演示画面里的按钮、状态和失败说法（reasons.examples 来自 crates/captae-core/src/errors.rs）。
 
 export const GITHUB_REPO = "sol1560/Captae";
@@ -21,7 +23,7 @@ const written = {
     "download": "免费下载"
   },
   "hero": {
-    "eyebrow": "电脑和手机都能用的视频收集工具",
+    "eyebrow": "macOS、Windows、Linux 都能用的视频收集工具",
     "title": "看到好视频，存进设备随时用",
     "subtitle": "不管是网课、剪辑素材还是常看的视频，贴个链接就能挑画质存回设备，还能转字幕、按台词找片段。",
     "primary": "免费下载",
@@ -170,7 +172,7 @@ const written = {
     "primary": "免费下载"
   },
   "footer": {
-    "tagline": "支持 macOS、Windows、Linux、Android、iOS 的免费视频下载与素材整理工具",
+    "tagline": "支持 macOS、Windows、Linux 的免费视频下载与素材整理工具",
     "legal": "请只下载你有权保存和使用的内容，并遵守所在网站的使用规定与当地法律法规。",
     "credits": "页面演示画面来自 Blender 基金会的四部开放电影 Big Buck Bunny、Sintel、Tears of Steel、Elephants Dream，按 CC BY 3.0（Elephants Dream 是 CC BY 2.5）使用，© Blender Foundation。",
     "github": "GitHub 仓库"

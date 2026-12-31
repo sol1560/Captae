@@ -214,8 +214,12 @@ pub struct LoginPage {
 
 #[uniffi::export]
 impl MobileCore {
-    /// 接上 App 里的网页。`MobileCore.new` 之后马上调
-    pub fn set_web_host(&self, host: Arc<dyn WebHost>) {
+    /// 接上 App 里的网页。`MobileCore.new` 之后马上调。
+    /// `safari`：这台设备上 Safari 的版本（和系统版本一样，如「27.2」），网页报的 User-Agent 照它写：报的版本和内核对不上的话，有的网站当成机器人
+    pub fn set_web_host(&self, host: Arc<dyn WebHost>, safari: String) {
+        if !safari.is_empty() {
+            login::set_login_user_agent(login::safari_ua_for(&safari));
+        }
         let w = Web(host);
         self.core.set_login_store(Arc::new(w.clone()));
         webpage::set_reader(Arc::new(w.clone()));
@@ -362,7 +366,7 @@ mod tests {
         })
         .unwrap();
         let web = Arc::new(Fake::default());
-        m.set_web_host(web.clone());
+        m.set_web_host(web.clone(), String::new());
         let block = |f: BoxFuture<'_, Option<String>>| m.rt.block_on(f);
 
         // 打开哪个地址

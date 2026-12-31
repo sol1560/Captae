@@ -11,7 +11,7 @@
     "download": "Obtenir"
   },
   "hero": {
-    "eyebrow": "L’outil vidéo pour ordi et mobile",
+    "eyebrow": "L’outil vidéo pour macOS, Windows et Linux",
     "title": "Gardez vos vidéos sous la main",
     "subtitle": "Cours, rushs ou vidéos : collez un lien pour garder la qualité voulue, sous-titrer et chercher par parole.",
     "primary": "Obtenir",
@@ -182,7 +182,7 @@
     "primary": "Obtenir"
   },
   "footer": {
-    "tagline": "Outil gratuit de téléchargement et gestion vidéo pour macOS, Windows, Linux, Android et iOS",
+    "tagline": "Outil gratuit de téléchargement et gestion vidéo pour macOS, Windows et Linux",
     "legal": "Téléchargez uniquement les contenus autorisés selon les règles des sites et la loi.",
     "credits": "Images de démo issues des quatre films ouverts de la Blender Foundation : Big Buck Bunny, Sintel, Tears of Steel et Elephants Dream, utilisés sous CC BY 3.0 (CC BY 2.5 pour Elephants Dream), © Blender Foundation.",
     "github": "Dépôt GitHub"

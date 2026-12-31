@@ -21,6 +21,7 @@ import { SettingsDialog } from "@/dialogs/Settings";
 import { OnboardingHost } from "@/dialogs/Onboarding";
 import { getDialog, openDialog, subscribeDialog } from "./actions";
 import { AppUpdateHost } from "./AppUpdate";
+import { CloseAskHost } from "./CloseAsk";
 import { CommunityHost } from "./Community";
 import { DropZone, useDrop } from "./DropZone";
 import { Sidebar, WindowDots } from "./Sidebar";
@@ -141,6 +142,8 @@ export function Window() {
         setSubsNew(ev.fresh);
         // held：自动下载的一次查出太多（网站改了链接写法、播客换了托管时会整批算成新的），没有自动下载，让用户去挑
         for (const x of ev.news)
+          if (x.live) notify(t("{title}开播了", { title: x.title }), x.live === "rec" ? t("正在自动录") : t("想录的话，去「订阅」里点「从现在开始录」"), { label: t("查看"), run: () => go("subs") });
+          else
           notify(t("{title}有{n}个新视频", { title: x.title, n: x.n }), x.held ? t("一次太多，没有自动下载，去「订阅」里挑着下") : undefined, { label: t("查看"), run: () => go("subs") });
       }),
     [],
@@ -200,6 +203,7 @@ export function Window() {
       {!WEB && <OnboardingHost open={dialog === "onboarding"} onClose={() => openDialog(null)} />}
       {!WEB && <AppUpdateHost />}
       {!WEB && <CommunityHost />}
+      {!WEB && <CloseAskHost />}
       <DropZone drag={drag} />
       {WEB && <WebDropZone drag={webDrag} />}
       {WEB && <UploadTray offset={dockBelow ? 132 : 24} />}

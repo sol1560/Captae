@@ -352,6 +352,16 @@ body {
 }
 
 /* 全部下载：近黑胶囊，占满一行 */
+/* 列表下面：还有多少张小图片、「显示」 */
+.xp-small {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px 0;
+  font-size: 12px;
+  color: var(--ink-3);
+}
 .xp-all {
   padding: 10px 12px 4px;
 }

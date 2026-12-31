@@ -169,6 +169,13 @@
   "选别的分 P": "Andere Teile wählen",
   "下载全部分 P": "Alle Teile herunterladen",
   "下载整个列表": "Ganze Playlist herunterladen",
+  "下载整个合集": "Ganze Sammlung herunterladen",
+  "这个视频在合集「{title}」里（共{n}个），只下了这一个。": {
+    "one": "Dieses Video gehört zur Sammlung „{title}“ ({n} Video). Nur dieses wurde heruntergeladen.",
+    "other": "Dieses Video gehört zur Sammlung „{title}“ ({n} Videos). Nur dieses wurde heruntergeladen."
+  },
+  "这个视频在合集「{title}」里，只下了这一个。": "Dieses Video gehört zur Sammlung „{title}“. Nur dieses wurde heruntergeladen.",
+  "这个视频在一个合集里，只下了这一个。": "Dieses Video gehört zu einer Sammlung. Nur dieses wurde heruntergeladen.",
   "就用{quality}": "{quality} verwenden",
   "已经开始下载，清晰度不能再改了": "Der Download hat begonnen, die Qualität lässt sich nicht mehr ändern",
   "计算中": "Berechnung",
@@ -328,5 +335,22 @@
   "把代理换成 http 的再试；只下一段的话，也可以整个下完再剪": "Wechsle zu einem HTTP-Proxy und versuche es erneut. Für einen Abschnitt kannst du auch alles herunterladen und danach kürzen",
   "正在传到对象存储 · {pct}%": "Upload in den Objektspeicher · {pct} %",
   "传到对象存储的进度": "Fortschritt des Uploads in den Objektspeicher",
-  "下载好了，正在传到对象存储": "Heruntergeladen, Upload in den Objektspeicher läuft"
+  "下载好了，正在传到对象存储": "Heruntergeladen, Upload in den Objektspeicher läuft",
+  "还没选保存位置": "Noch kein Speicherort gewählt",
+  "选好文件夹就开始下载": "Der Download startet, sobald du einen Ordner wählst",
+  "选好保存位置后开始": "Startet, sobald der Speicherort gewählt ist",
+  "开播了自动录": "Aufnehmen, sobald live",
+  "开播了会自动录，录好放进素材库": "Wird aufgenommen, sobald es live geht, und zur Mediathek hinzugefügt",
+  "去掉赞助片段": "Sponsor-Abschnitte entfernen",
+  "去掉了{time}赞助": "{time} Sponsoren entfernt",
+  "选清晰度和格式…": "Qualität und Format wählen…",
+  "选清晰度和格式": "Qualität und Format wählen",
+  "列出每一档的大小和码率": "Zeigt Größe und Bitrate jeder Version",
+  "先粘贴一个视频链接": "Zuerst einen Videolink einfügen",
+  "正在读取这个视频有哪几档…": "Verfügbare Versionen dieses Videos werden gelesen…",
+  "这个链接里有{n}个视频。先点下载，选好要下哪几个；清晰度用「保存成」里选的": {
+    "one": "Dieser Link enthält {n} Video. Klicke zuerst auf Herunterladen und wähle aus. Die Qualität kommt aus „Speichern als“",
+    "other": "Dieser Link enthält {n} Videos. Klicke zuerst auf Herunterladen und wähle aus, welche du willst. Die Qualität kommt aus „Speichern als“"
+  },
+  "这个链接没有别的清晰度可选，直接下载就行": "Für diesen Link gibt es keine andere Qualität zur Auswahl. Lade ihn einfach herunter"
 }

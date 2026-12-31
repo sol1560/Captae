@@ -173,6 +173,14 @@ pub struct Settings {
     pub ytdlp_use_aria2: bool,
     /// 自定义保存位置；为空时按类型存到 影片 / 音乐 / 图片 › Captae
     pub save_dir: String,
+    /// 文件名怎么起（naming.rs）：`{author}/{title}` 这样的模板；为空就是标题
+    pub name_template: String,
+    /// 下完把标题、作者、日期、封面、章节写进文件（tagging.rs）。默认开
+    pub embed_info: bool,
+    /// 每次下载前都弹出文件夹窗口问存到哪（桌面端；只问用户自己点的下载，见 `Core::set_asks_dir`）。默认关
+    pub ask_dir: bool,
+    /// 上次在那个窗口里选的文件夹：下次打开时从这里开始
+    pub ask_dir_last: String,
     /// 上手引导里选的浏览器（chrome / edge / brave / arc），决定打开哪个扩展页
     pub browser: String,
     /// 自定义 JS 运行时（deno / node / bun 的路径），yt-dlp 解 YouTube 的验证要用；
@@ -194,11 +202,17 @@ pub struct Settings {
     pub language: String,
     /// 外观（桌面端）：空 = 跟随系统 / light / dark。网页版不看它，用浏览器自己记的（apps/desktop/src/lib/theme.ts）
     pub theme: String,
+    /// 关主窗口时做什么（桌面端 tray.rs）：空 = 还没选过，先问 / background 留在后台（托盘、程序坞）/ quit 退出
+    pub on_close: String,
     /// 不读这台机器上和内网里的地址（net.rs 的内网地址检查）。不写 = 按模式：桌面端不拦（有人用它下自己 NAS、路由器上的文件），
     /// 服务器模式拦；写了 true / false 就照写的。设置界面没有这个开关，要改直接改 settings.json。
     /// 浏览器插件交来的地址不看这一项，一律拦
     #[serde(skip_serializing_if = "Option::is_none")]
     pub block_internal: Option<bool>,
+    /// 下 YouTube 视频时去掉赞助片段（sponsor.rs，数据来自 SponsorBlock）。默认不去
+    pub skip_sponsors: bool,
+    /// 去掉哪几种（sponsor::KINDS）：默认只有赞助广告
+    pub sponsor_kinds: Vec<String>,
     /// 加入 Apple Music 时默认加成什么：audio 只要音频 / video 音乐视频（music/，弹窗里改了也改这里；插件、AI 助手没指定时用它）
     pub music_form: String,
     /// 加入 Apple Music 时用 Shazam 认歌（会把几段声音的指纹发给 Apple）。关掉只按视频标题搜
@@ -231,6 +245,10 @@ impl Default for Settings {
             python_path: String::new(),
             ytdlp_use_aria2: false,
             save_dir: String::new(),
+            name_template: String::new(),
+            embed_info: true,
+            ask_dir: false,
+            ask_dir_last: String::new(),
             browser: "chrome".into(),
             js_runtime_path: String::new(),
             auto_update: true,
@@ -240,7 +258,10 @@ impl Default for Settings {
             cookies_from_browser: String::new(),
             language: String::new(),
             theme: String::new(),
+            on_close: String::new(),
             block_internal: None,
+            skip_sponsors: false,
+            sponsor_kinds: vec!["sponsor".into()],
             music_form: "audio".into(),
             music_shazam: true,
         }

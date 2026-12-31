@@ -36,6 +36,22 @@ pub struct MediaInfo {
     /// yt-dlp 的 live_status（was_live / post_live 这类直播回放，时长本来就不准，下完不拿它核对）
     #[serde(default)]
     pub live_status: Option<String>,
+    /// 网站上的视频编号
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// 上传日期，`2026-12-30`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chapters: Vec<Chapter>,
+}
+
+/// 一章：从第几秒到第几秒
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Chapter {
+    pub start: f64,
+    pub end: f64,
+    pub title: String,
 }
 
 /// 引擎运行时需要的东西。

@@ -252,7 +252,7 @@ fn help_probe() -> String {
 }
 
 fn help_download() -> String {
-    tr!("用法：captae download <链接> [--audio] [--format MP4] [--resolution 1080p] [--preset 名字] [--out 目录] [--items 1,3|all] [--section 1:23-4:56 [--precise]] [--json]\n      captae download <链接> --record-live [--max-minutes N] [--out 目录] [--json]\n      captae download <链接> --sample <MB> [--out 目录] [--header '名字: 值'] [--json]\n\n--section：只下一段（「开始-结束」，结束不写就下到最后），默认按关键帧快速截，加 --precise 精确到帧（慢）。\n--record-live：正在直播时从现在开始录。--max-minutes N：最多录 N 分钟（可以写小数），录满自动停止并保存；\n不写就一直录，按一次 Ctrl-C 停止并保存（录到的部分整理成能播放的文件，放进素材库），再按一次直接退出")
+    tr!("用法：captae download <链接> [--audio] [--format MP4] [--resolution 1080p] [--preset 名字] [--out 目录] [--items 1,3|all] [--section 1:23-4:56 [--precise]] [--skip-sponsors] [--json]\n      captae download <链接> --record-live [--max-minutes N] [--out 目录] [--json]\n      captae download <链接> --sample <MB> [--out 目录] [--header '名字: 值'] [--json]\n\n--section：只下一段（「开始-结束」，结束不写就下到最后），默认按关键帧快速截，加 --precise 精确到帧（慢）。\n--skip-sponsors：去掉 YouTube 视频里的赞助片段（按 SponsorBlock 上观众标的时间，下完剪掉，不重新编码）。\n--record-live：正在直播时从现在开始录。--max-minutes N：最多录 N 分钟（可以写小数），录满自动停止并保存；\n不写就一直录，按一次 Ctrl-C 停止并保存（录到的部分整理成能播放的文件，放进素材库），再按一次直接退出")
 }
 
 async fn probe(args: &[String]) -> Result<i32> {
@@ -298,7 +298,10 @@ async fn probe(args: &[String]) -> Result<i32> {
         println!("  {}", tr!("文件大小 {size}", size = mb(Some(s))));
     }
     if let Some(pl) = &info.playlist {
-        println!("{}", tr!("这是播放列表里的一个视频（整个列表：{url}）", url = pl.url));
+        match &pl.title {
+            Some(t) => println!("{}", tr!("这个视频在合集「{title}」里（整个合集：{url}）", title = t, url = pl.url)),
+            None => println!("{}", tr!("这是播放列表里的一个视频（整个列表：{url}）", url = pl.url)),
+        }
     }
     eprintln!("{}", tr!("用了 {sec} 秒", sec = captae_core::i18n::decimal(ms as f64 / 1000.0, 1)));
     Ok(OK)
@@ -378,6 +381,10 @@ async fn download(args: &[String]) -> Result<i32> {
         a["precise"] = json!(sec.precise);
     } else if has(args, "--precise") {
         return Err(usage(tr!("--precise 要和 --section 一起用（只下一段时精确剪切）")));
+    }
+    // 去掉赞助片段：不写就照设置里的
+    if has(args, "--skip-sponsors") {
+        a["skip_sponsors"] = json!(true);
     }
     let mut max: Option<f64> = None;
     // 最多录几分钟：不写就一直录到 Ctrl-C（命令行不套用给 AI 助手的 10 分钟默认值和 180 分钟上限，见 agent::live_limit）
@@ -605,7 +612,7 @@ async fn run(args: &[String]) -> Result<i32> {
             Ok(OK)
         }
         "help" | "--help" | "-h" => {
-            println!("{}", tr!("Captae {version}\n\n  captae mcp --stdio\n  captae native-host\n  captae install-native-host [--extension-id ID]\n  captae probe <链接> [--json]\n  captae download <链接> [--audio] [--format F] [--resolution 1080p] [--preset 名字] [--out 目录] [--items 1,3|all] [--json]\n  captae download <链接> --section 1:23-4:56 [--precise] [--json]   只下一段\n  captae download <链接> --record-live [--max-minutes N] [--json]   录直播：录满 N 分钟自动停止并保存；不写就按 Ctrl-C 停止并保存，再按一次直接退出\n  captae download <链接> --sample <MB> [--json]\n  captae update [--force] [--json]\n  captae engine [--health] [--json]\n  captae query [关键词]\n  captae cues search <词>\n  captae cues get <编号> [--lang 语言]\n  captae status\n\n退出码：0 成功，1 失败，2 用法不对，3 要选条目（播放列表、多视频帖子）", version = env!("CARGO_PKG_VERSION")));
+            println!("{}", tr!("Captae {version}\n\n  captae mcp --stdio\n  captae native-host\n  captae install-native-host [--extension-id ID]\n  captae probe <链接> [--json]\n  captae download <链接> [--audio] [--format F] [--resolution 1080p] [--preset 名字] [--out 目录] [--items 1,3|all] [--skip-sponsors] [--json]\n  captae download <链接> --section 1:23-4:56 [--precise] [--json]   只下一段\n  captae download <链接> --record-live [--max-minutes N] [--json]   录直播：录满 N 分钟自动停止并保存；不写就按 Ctrl-C 停止并保存，再按一次直接退出\n  captae download <链接> --sample <MB> [--json]\n  captae update [--force] [--json]\n  captae engine [--health] [--json]\n  captae query [关键词]\n  captae cues search <词>\n  captae cues get <编号> [--lang 语言]\n  captae status\n\n退出码：0 成功，1 失败，2 用法不对，3 要选条目（播放列表、多视频帖子）", version = env!("CARGO_PKG_VERSION")));
             Ok(OK)
         }
         other => Err(usage(tr!("不认识的命令「{cmd}」，运行 captae help 看用法", cmd = other))),

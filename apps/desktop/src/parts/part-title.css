@@ -1,0 +1,18 @@
+/* 分 P 视频的一行标题：前面整套的标题先缩短，后面这一 P 的最多占七成（parts/PartTitle.tsx） */
+.cp-ptitle {
+  display: flex;
+  min-width: 0;
+}
+.cp-ptitle > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.cp-ptitle > .h {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.cp-ptitle > .p {
+  flex: none;
+  max-width: 70%;
+}

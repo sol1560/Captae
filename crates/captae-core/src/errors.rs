@@ -1027,6 +1027,10 @@ fn classify_detail(text: &str, url: &str) -> Detail {
     if has(&e, &["drm protected", "drm protection", "known to use drm", "widevine", "fairplay", "playready", "可能是 drm", "sample-aes"]) {
         return plain(Drm);
     }
+    // B 站 UP 主的投稿列表：没登录（或者请求多了）时常被风控拦下，回 352、412。归到要登录：存着登录状态的会自动带上再读一次
+    if e.contains("[bilibilispace") && has(&e, &["(352)", "(412)"]) {
+        return Detail::says(NeedLogin, tr!("哔哩哔哩这次没给这个 UP 主的投稿列表。登录哔哩哔哩以后再试，还不行就过几分钟"));
+    }
     // 4. 人机验证（要在「登录」前面：YouTube 两种都写着 Sign in）
     if has(
         &e,
@@ -1676,6 +1680,16 @@ mod tests {
         let tt = "ERROR: [TikTok] 7300000000000000000: Unable to download webpage: HTTP Error 429: Too Many Requests (caused by <HTTPError 429: Too Many Requests>)";
         assert_eq!(code(tt, "https://www.tiktok.com/@a/video/7300000000000000000"), ErrorCode::RateLimited);
         assert_eq!(http_status(429, "https://a.com").code, ErrorCode::RateLimited);
+    }
+
+    #[test]
+    fn bilibili_space() {
+        for raw in ["ERROR: [BilibiliSpaceVideo] 2142762: Request is rejected by server (352)", "ERROR: [BilibiliSpaceVideo] 946974: Request is blocked by server (412), please wait and try later."] {
+            let f = classify(raw, "https://space.bilibili.com/946974");
+            assert_eq!((f.code, f.code.action(), f.site.as_deref()), (ErrorCode::NeedLogin, "login", Some("哔哩哔哩")), "{raw}");
+        }
+        // 单个视频的 412 不归到这里
+        assert_ne!(code("ERROR: [BiliBili] 1: Unable to download webpage: HTTP Error 412: Precondition Failed", "https://www.bilibili.com/video/BV1GJ411x7h7"), ErrorCode::NeedLogin);
     }
 
     #[test]

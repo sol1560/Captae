@@ -82,6 +82,8 @@ export type Job = {
   fail?: Failure;
   /** 只下一段（任务的 fmt 后面也写着「只下 1:23–4:56」） */
   section?: Section;
+  /** 下完以后去掉了几处赞助片段、一共多少秒 */
+  sponsor?: { n: number; secs: number };
   /** 图集（小红书图文、抖音图集）：一共几张、下好几张、其中几张实况、几张没下成 */
   gallery?: { n: number; done: number; live?: number; failed?: number };
   /** 停在选条目时，这个列表是什么：频道、播放列表、播客能订阅；多视频帖子是 post */
@@ -89,8 +91,13 @@ export type Job = {
   /** 播放列表 / 多视频帖子：停在 state=pause、phase=probe，等用户选条目 */
   choose?: boolean;
   entries?: Entry[];
-  /** 这个视频属于哪个播放列表（YouTube watch?v=…&list=…，默认只下这一个）。B 站分 P：index 是第几 P，count 是一共几 P（读不到就没有） */
-  playlist?: { id: string; url: string; count?: number; index?: number };
+  /** 还没选存到哪（设置里开了「每次下载都问我存到哪」）：停在 state=pause，选好文件夹才开始 */
+  askDir?: boolean;
+  /** 单独给这个任务选的文件夹；没有就是照设置里的保存位置 */
+  outDir?: string;
+  /** 这个视频属于哪个播放列表（YouTube watch?v=…&list=…，默认只下这一个）。B 站分 P：index 是第几 P，count 是一共几 P（读不到就没有）。
+   *  合集（B 站、抖音）有 title；怎么区分是哪一种见 pages/downloads/model.ts 的 groupOf */
+  playlist?: { id: string; url: string; title?: string; count?: number; index?: number };
   /** 读取时认出来是正在进行的直播，而且要从现在开始录（record_live） */
   live?: boolean;
   /** 录直播（model.rs 的 Rec）：since 开始录的时刻；until 停下的时刻；secs 录了几秒（整理好以后才有）；
@@ -134,6 +141,12 @@ export type Settings = {
   pythonPath: string;
   ytdlpUseAria2?: boolean;
   saveDir: string;
+  /** 文件名的写法（{author}/{title} 这样）：空 = 只有标题（lib/fileName.ts） */
+  nameTemplate?: string;
+  /** 下完把标题、作者、日期、封面、章节写进文件，默认开 */
+  embedInfo?: boolean;
+  /** 每次下载前都弹出文件夹窗口问存到哪（只有桌面端，src-tauri/src/ask_dir.rs），默认关 */
+  askDir?: boolean;
   browser: string;
   jsRuntimePath?: string;
   autoUpdate?: boolean;
@@ -147,6 +160,11 @@ export type Settings = {
   language?: string;
   /** 外观：空 = 跟随系统；light / dark。网页版不用它（lib/theme.ts） */
   theme?: string;
+  /** 去掉 YouTube 视频里的赞助片段（sponsor.rs），默认关；sponsorKinds 是去掉哪几种（SettingsSponsor.tsx 的 KINDS） */
+  skipSponsors?: boolean;
+  sponsorKinds?: string[];
+  /** 关主窗口时做什么：空 = 还没选过，先问 / background 留在后台 / quit 退出（src-tauri/src/tray.rs）。网页版不用它 */
+  onClose?: string;
   /** M4 加入 Apple Music（只在 Mac 版桌面端）：形式是只要音频还是音乐视频，默认 audio；弹窗里改了也改这里，插件和 AI 助手也用它（PLAN 2.8） */
   musicForm?: MusicForm;
   /** 加入 Apple Music：用 Shazam 认歌，默认开；关掉以后只按视频标题搜 */
@@ -176,6 +194,8 @@ export type AddRequest = {
   url: string;
   quality?: string | null;
   format?: string | null;
+  /** 「选清晰度和格式」里点的那一路（Stream.id）；quality、format 照样带着 */
+  stream?: string | null;
   audio_only?: boolean;
   preset?: string | null;
   output_dir?: string | null;
@@ -191,10 +211,17 @@ export type AddRequest = {
   user_agent?: string | null;
   /** 只下一段（issue #4） */
   section?: Section | null;
+  /** 去掉赞助片段（只有 YouTube）：不写就照设置里的 */
+  skip_sponsors?: boolean;
 };
 
 /** 只下视频里的一段（秒）：end 不写就下到最后；precise 精确到帧（重新编码，慢） */
 export type Section = { start: number; end?: number | null; precise?: boolean };
+
+/** 能下的一路画面（核心库 probe.rs 的 Stream）：kbps、bytes 是画面加声音，估算的 */
+export type Stream = { id: string; label: string; height: number; fmt: string; codec?: string; kbps?: number | null; bytes?: number | null; hdr?: boolean; premium?: boolean };
+/** probe_link：下载前看一眼这个链接（核心库的 ProbeInfo，这里只写用到的） */
+export type LinkInfo = { title?: string | null; streams?: Stream[]; audio?: number | null; choose?: boolean; entries?: unknown[] };
 
 /** 后台任务（转换、字幕、剪辑、预设、安装语音识别）的进度 */
 export type TaskStatus = {
@@ -246,7 +273,7 @@ export type Boot = {
 export type CaptaeEvent =
   | { type: "job"; job: Job }
   | { type: "job_removed"; id: number }
-  | { type: "subs"; fresh: number; news: { id: number; title: string; n: number; held?: boolean }[] }
+  | { type: "subs"; fresh: number; news: { id: number; title: string; n: number; held?: boolean; live?: "rec" | "on" }[] }
   | { type: "finished"; id: number; title: string; path: string; asset_id?: number | null }
   | { type: "library" }
   | { type: "agent_call"; call: CallRecord }
@@ -264,6 +291,10 @@ export type CaptaeEvent =
   | { type: "remote" }
   /** Captae 自己的更新状态变了（src-tauri/src/app_update.rs） */
   | { type: "app_update"; status: AppUpdateStatus }
+  /** 主窗口点了关闭、还没选过做什么：问一句（shell/CloseAsk.tsx）。tray 是这个桌面有没有托盘 */
+  | { type: "close_ask"; tray: boolean }
+  /** 主窗口藏起来了，留在后台 */
+  | { type: "window_hidden" }
   /** 搜画面的状态变了：模型下载的进度、看到第几条素材、暂停 / 继续（core vision/） */
   | { type: "frame_index"; status: FrameIndex };
 

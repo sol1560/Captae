@@ -2,7 +2,7 @@
 // 回的结构和 extension/background.js 一样（state / jobs / probe / check / download / stop / qual / settings / open / share / dims）。
 // 网址参数：
 //   conn=off|nohost|broken   没开、没装、连不上（broken 时 reason=exited|forbidden）
-//   scene=design|empty|page|many   design 照设计稿的三条；empty 这个页面什么都没有；page 整页交给下载引擎的网站（YouTube）；many 很多条
+//   scene=design|empty|page|many|posts   design 照设计稿的三条；empty 这个页面什么都没有；page 整页交给下载引擎的网站（YouTube）；many 很多条；posts 一页好几个视频的网站（抖音推荐流），下面有小图片
 //   still                    进度停住（截图用）
 //   loginoff                 「带上这个网站的登录状态」关着
 //   rec / rec=saving         多一条正在录的直播（已录 12:34，「停止并保存」「取消录制」）/ 正在保存录到的部分
@@ -28,6 +28,7 @@ export function createMock(q: URLSearchParams) {
   const conn = (q.get("conn") as State["conn"]) || "ok";
   const settings: Settings = { inj: true, intro: true, qpref: "" };
   let items: Item[] = [];
+  let small: Item[] = [];
   const dl: Record<string, Dl> = {};
   const checks: Record<string, Check> = {};
   const jobs: Record<number, JobLite> = {};
@@ -107,6 +108,12 @@ export function createMock(q: URLSearchParams) {
       { id: "page", src: "page", kind: "video", q: true, name: "Big Buck Bunny 60fps 4K - Official Blender Foundation Short Film", url: page.url, site: "YouTube", host: "www.youtube.com", img: bbb },
       { id: "cover", src: "cover", kind: "image", name: "视频封面", url: bbb, ext: "jpg", host: "i.ytimg.com", dims: [1280, 720] },
     ];
+  } else if (scene === "posts") {
+    page = { title: "抖音-记录美好生活", url: "https://www.douyin.com/?recommend=1", favIconUrl: "" };
+    const post = (k: number, name: string, dur: string, img: string): Item => ({ id: "p" + k, src: "post", kind: "video", q: true, name, url: `https://www.douyin.com/video/77000000000000000${10 + k}`, site: "抖音", host: "www.douyin.com", dur, img, now: k === 0 });
+    items = [post(0, "第 3 集：雪山里的最后一段路", "13:31", sintel1), post(1, "机械手和旧城区，十分钟看完", "9:48", tos5), post(2, "兔子今天也不想起床", "0:15", bbb), post(3, "桥上那场对话，原来是这么拍的", "2:06", tos1)];
+    checks.p2 = { found: true, assetId: 9, title: "兔子今天也不想起床", kind: "video" };
+    small = [sintel3, bbb, tos5].map((url, k) => ({ id: "s" + k, src: "sniff", kind: "image", small: true, name: `cover-${k + 1}.jpeg`, url, ext: "jpg", dims: [360, 202] }));
   } else {
     page = { title: "关于我们 · Example", url: "https://example.org/about", favIconUrl: "" };
   }
@@ -126,6 +133,7 @@ export function createMock(q: URLSearchParams) {
           conn,
           reason: conn === "broken" ? q.get("reason") || "exited" : undefined,
           items,
+          small,
           dl,
           qual: {},
           settings,
@@ -201,10 +209,10 @@ export function createMock(q: URLSearchParams) {
       case "download": {
         if (conn !== "ok" && where() !== "server") throw err("APP_NOT_RUNNING");
         const id = ++seq;
-        const it = items.find((i) => i.id === m.itemId);
+        const it = [...items, ...small].find((i) => i.id === m.itemId);
         jobs[id] = { id, title: it?.name || "", state: "run", phase: "probe", got: 0, size: 0, fmt: "MP4" };
         dl[m.itemId as string] = { job: id, ch: (m.ch as Dl["ch"]) || {} };
-        setTimeout(() => Object.assign(jobs[id], { phase: "dl", size: 120 }), 1200);
+        setTimeout(() => Object.assign(jobs[id], { phase: "dl", size: it?.small ? 0.1 : 120 }), 1200);
         return jobs[id];
       }
       case "save": {

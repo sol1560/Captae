@@ -68,6 +68,7 @@ import { CookiesAsk, CookiesRow, normalizeServer, ServerAdd, ServerCard, ServerE
 import type { Dest, ServerLink } from "./model";
 
 type Filter = "all" | Item["kind"];
+const NONE: Item[] = [];
 const HOST_DOWN = /HOST_MISSING|HOST_BROKEN|APP_NOT_RUNNING|HOST_GONE|TIMEOUT/;
 /** 交给我的服务器没成：连不上、服务器上撤销了这个浏览器（extension/lib/server.js 的 srvError） */
 const SRV_DOWN = /SRV_OFFLINE|SRV_REVOKED/;
@@ -177,7 +178,10 @@ export function Popup() {
   }, [load]);
 
   const conn: Conn | null = st?.conn ?? null;
-  const items = useMemo(() => st?.items ?? [], [st]);
+  /** 小图片：默认不列，只写有多少张；点了「显示」和别的一起列、一起全部下载，下次打开还记得 */
+  const small = st?.small ?? NONE;
+  const showSmall = !!st?.settings.small;
+  const items = useMemo(() => [...(st?.items ?? []), ...(showSmall ? small : [])], [st, small, showSmall]);
   /** 下载现在交给我的服务器（后台算好的） */
   const toServer = st?.dest === "server" && st.server?.st === "ok";
   /** 有地方可以下：这台电脑上的 Captae 连着，或者去向是服务器 */
@@ -190,6 +194,8 @@ export function Popup() {
     for (const it of items) {
       if (asked.current.has(it.id)) continue;
       asked.current.add(it.id);
+      // 小图片一页能有上百张，不一张张查素材库
+      if (it.small) continue;
       send<Check>({ t: "check", itemId: it.id })
         .then((c) => c.found && setChecks((m) => ({ ...m, [it.id]: c })))
         .catch(() => undefined);
@@ -360,7 +366,7 @@ export function Popup() {
   }, []);
 
   const setOpt = useCallback(
-    (k: "inj", v: boolean) => {
+    (k: "inj" | "small", v: boolean) => {
       setSt((s) => s && { ...s, settings: { ...s.settings, [k]: v } });
       send({ t: "settings", patch: { [k]: v } }).catch(() => undefined);
     },
@@ -622,6 +628,7 @@ export function Popup() {
                   />
                 ))}
               </ul>
+              {small.length > 0 && (filter === "all" || filter === "image") && <SmallLine n={small.length} on={showSmall} onToggle={() => setOpt("small", !showSmall)} />}
               <div className="xp-all">
                 <Button
                   className="cp-pill"
@@ -636,20 +643,23 @@ export function Popup() {
               </div>
             </>
           ) : (
-            <EmptyState
-              className="xp-empty"
-              bare
-              icon={Video01Icon}
-              title={t("这个页面没找到能下载的视频或图片")}
-              text={local ? t("有的网站要先点播放，视频才会出现。手上有链接的话，也可以直接交给 Captae。") : t("有的网站要先点播放，视频才会出现。手上有链接的话，也可以打开服务器的网页，粘贴进去下载。")}
-              action={
-                local ? (
-                  <Button variant="secondary" size="sm" icon={<Icon icon={Link01Icon} size={15} />} onClick={() => open({ paste: true })}>
-                    {t("粘贴链接下载")}
-                  </Button>
-                ) : undefined
-              }
-            />
+            <>
+              <EmptyState
+                className="xp-empty"
+                bare
+                icon={Video01Icon}
+                title={small.length ? t("这个页面只找到小图片") : t("这个页面没找到能下载的视频或图片")}
+                text={local ? t("有的网站要先点播放，视频才会出现。手上有链接的话，也可以直接交给 Captae。") : t("有的网站要先点播放，视频才会出现。手上有链接的话，也可以打开服务器的网页，粘贴进去下载。")}
+                action={
+                  local ? (
+                    <Button variant="secondary" size="sm" icon={<Icon icon={Link01Icon} size={15} />} onClick={() => open({ paste: true })}>
+                      {t("粘贴链接下载")}
+                    </Button>
+                  ) : undefined
+                }
+              />
+              {small.length > 0 && <SmallLine n={small.length} on={showSmall} onToggle={() => setOpt("small", !showSmall)} />}
+            </>
           )}
           {/* D2：连着服务器（或者连过）时，这里是服务器的名字、状态和下载去向 */}
           {card}
@@ -1044,6 +1054,18 @@ function Row({ it, view, err, loginOff, canAI = true, qual, qpref, onDownload, o
   );
 }
 
+/** 列表下面的一行：网页上还有多少张小图片，点「显示」和别的一起列 */
+function SmallLine({ n, on, onToggle }: { n: number; on: boolean; onToggle: () => void }) {
+  return (
+    <div className="xp-small">
+      <span>{on ? t("列出了{n}张小图片", { n }) : t("还有{n}张小图片没列出来", { n })}</span>
+      <button type="button" className="xp-link" aria-pressed={on} onClick={onToggle}>
+        {on ? t("收起") : t("显示")}
+      </button>
+    </div>
+  );
+}
+
 const GLYPH: Record<Item["kind"], HugeIcon> = { video: Video01Icon, audio: MusicNote01Icon, image: Image01Icon };
 
 /** 缩略图：已经在缓存里的直接显示；要等的读到后 150ms 淡入（面板里取下限，配方 l4） */
@@ -1064,6 +1086,7 @@ function Thumb({ it }: { it: Item }) {
           ref={ref}
           src={src}
           alt=""
+          loading="lazy"
           referrerPolicy="no-referrer"
           data-ok={ok || undefined}
           onLoad={(e) => {

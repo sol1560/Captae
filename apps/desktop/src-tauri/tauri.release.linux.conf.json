@@ -23,7 +23,7 @@
     "linux": {
       "deb": {
         "depends": ["xdg-utils", "ca-certificates", "libstdc++6", "gstreamer1.0-plugins-good", "gstreamer1.0-libav"],
-        "recommends": ["gstreamer1.0-plugins-bad"],
+        "recommends": ["gstreamer1.0-plugins-bad", "libayatana-appindicator3-1"],
         "section": "video",
         "priority": "optional",
         "desktopTemplate": "linux/captae.desktop",

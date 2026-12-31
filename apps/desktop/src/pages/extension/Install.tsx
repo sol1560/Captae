@@ -1,5 +1,6 @@
 // 「安装插件」：插件还没上架商店，要「加载已解压的扩展程序」。四步，第一步打开所选浏览器的扩展程序页（extension_install_help），
-// 第三步给出插件文件夹（extension_path），能复制、能在访达里显示。选的浏览器存在设置 browser 里。
+// 第三步给出插件文件夹（extension_path），能复制、能在访达里显示。macOS 上第三步先教从访达拖进去：选文件夹的窗口默认停在上次的位置，
+// 群友在那里找 Captae.app（灰的、点不进去），文件夹拷到「影片 › Captae」以后还是走不通（2026-12-30）。选的浏览器存在设置 browser 里。
 // 插件已经连上时，步骤收起来（Collapse），需要时再展开。
 import { ArrowDown01Icon, Copy01Icon, Folder01Icon, LinkSquare02Icon } from "@hugeicons/core-free-icons";
 import { useState } from "react";
@@ -19,14 +20,15 @@ export function Install({ st, path }: { st: ExtStatus | null; path: string | nul
   // 用户自己点过就听用户的；没点过：连上了就收起，没连上就展开
   const [open, setOpen] = useState<boolean | null>(null);
   const shown = open ?? !connected;
-  // macOS：.app 里的东西浏览器选不了，后端拷了一份到「影片 › Captae」；没拷成时给的还是 .app 里的位置，叫人从访达拖
+  // macOS：.app 里的东西浏览器选不了，后端拷了一份到「影片 › Captae」；没拷成时给的还是 .app 里的位置。两种都能从访达拖进去
   const copied = inMovies(path);
+  const drag = copied || inApp(path);
 
   return (
     <section className="cp-sec">
       <div className="cp-sec-h">
         <h2>{t("安装插件§插件页的分节标题")}</h2>
-        <p>{t("插件还没上架商店，要用「加载已解压的扩展程序」装")}</p>
+        <p>{t("插件还没上架商店，照下面的步骤装")}</p>
         <span className="end">
           <Select size="sm" aria-label={t("你用的浏览器")} className="cp-brsel" value={b.id} onChange={chooseBrowser} options={browserOptions(st?.host ?? null)} />
         </span>
@@ -67,15 +69,28 @@ export function Install({ st, path }: { st: ExtStatus | null; path: string | nul
             <li>
               <span className="n num">3</span>
               <div>
-                <b>{t("点「加载已解压的扩展程序」，选中这个文件夹")}</b>
-                <p>{copied ? t("在「影片 › Captae」里。侧边栏没有「影片」的话，把它从访达直接拖进扩展程序页") : inApp(path) ? t("选文件夹的窗口点不进 Captae，把它从访达直接拖进扩展程序页") : t("插件就在 Captae 里，不用另外下载")}</p>
+                <b>{drag ? t("把这个文件夹从访达拖进扩展程序页") : t("点「加载已解压的扩展程序」，选中这个文件夹")}</b>
+                <p>
+                  {copied
+                    ? t("点「在访达中显示」，访达里选中的就是它，直接拖过去。也可以点「加载已解压的扩展程序」，到「影片 › Captae」里选它")
+                    : drag
+                      ? t("点「在访达中显示」，访达里选中的就是它，直接拖过去。从选文件夹的窗口里点不进 Captae")
+                      : t("插件就在 Captae 里，不用另外下载")}
+                </p>
                 <div className="cp-path">
                   <span className="mono" title={path || undefined}>
                     {path === null ? "…" : path || t("找不到插件文件夹，重新安装 Captae 试试")}
                   </span>
                   <TipIcon size="sm" icon={Copy01Icon} label={t("复制位置")} disabled={!path} onClick={() => path && copyWithToast(path, t("已复制"), copied ? t("在选文件夹的窗口里按 ⇧⌘G，再粘贴这个位置") : t("在「加载已解压的扩展程序」里粘贴这个位置"))} />
-                  <TipIcon size="sm" icon={Folder01Icon} label={t(REVEAL)} disabled={!path} onClick={() => path && revealPath(path)} />
+                  {!drag && <TipIcon size="sm" icon={Folder01Icon} label={t(REVEAL)} disabled={!path} onClick={() => path && revealPath(path)} />}
                 </div>
+                {drag && path && (
+                  <div className="acts">
+                    <Button size="sm" className="cp-pill" icon={<Icon icon={Folder01Icon} size={14} />} onClick={() => revealPath(path)}>
+                      {t(REVEAL)}
+                    </Button>
+                  </div>
+                )}
               </div>
             </li>
             <li>

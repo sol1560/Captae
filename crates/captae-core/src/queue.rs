@@ -66,6 +66,8 @@ pub struct Inner {
     held: Mutex<std::collections::HashSet<JobId>>,
     /// `held` 里从 queue.json 恢复出来的那些（恢复时省掉了「点继续接着下」，不接着下时 release_held 补上）
     restored: Mutex<std::collections::HashSet<JobId>>,
+    /// 有人能弹窗口问用户存到哪（`set_asks_dir`，只有桌面端开）
+    asks_dir: AtomicBool,
     /// 每个任务结束时通知等待者（agent 的同步下载调用）
     done: Mutex<HashMap<JobId, Vec<tokio::sync::oneshot::Sender<Job>>>>,
     /// 登录窗口的存储（桌面端接上；命令行、MCP 自己起的进程没有）
@@ -74,6 +76,9 @@ pub struct Inner {
     logins: Mutex<login::Logins>,
     /// 素材库 AI 分类：等用户确认的整理结果、自动归类排队（categorize.rs）
     pub(crate) categorize: crate::categorize::State,
+    /// 订阅里正在查的那几个、直播间上次看到的样子（subs.rs、live.rs）
+    pub(crate) subs_busy: Arc<Mutex<std::collections::HashSet<i64>>>,
+    pub(crate) live: crate::live::State,
     /// 搜画面：模型下载的进度、读进内存的向量、后台队列的把手（vision/）
     pub(crate) vision: crate::vision::State,
     /// 设置、队列、登录记录、预设存在哪：数据目录里的文件，还是素材库里（服务器模式，state.rs）
@@ -136,13 +141,14 @@ const CHANNELS: &str = "wechat_channels";
 const CHANNELS_URL_FRESH_SECS: u64 = 1800;
 
 /// 素材库里的这条素材是不是这个任务要下的那条视频（见 `same_download`）：
-/// 来源是同一个链接，而且时长对得上（多视频帖子里的几条是同一个链接，时长两边都知道时差在 1.5 秒以内才算）
-fn same_video(a: &crate::library::Asset, job: &Job) -> bool {
+/// 来源是同一个链接，而且时长对得上（多视频帖子里的几条是同一个链接，时长两边都知道时差在 1.5 秒以内才算）。
+/// `full`：去掉过赞助片段的素材，原来的视频多长
+fn same_video(a: &crate::library::Asset, job: &Job, full: Option<f64>) -> bool {
     let norm = |u: &str| detect::canonical(u).trim_end_matches('/').to_string();
     let want = norm(&job.url);
     let same_url = [a.url.as_str(), a.page.as_str()].into_iter().any(|u| !u.is_empty() && norm(u) == want);
     let dur = job.meta.as_ref().and_then(|m| m.duration);
-    same_url && !matches!((a.duration, dur), (Some(x), Some(y)) if (x - y).abs() > 1.5)
+    same_url && !matches!((full.or(a.duration), dur), (Some(x), Some(y)) if (x - y).abs() > 1.5)
 }
 
 /// 素材的清晰度是不是这个任务要的那一档。`side` 是这次该拿到的画面短边（`ytdlp::wanted_side`），两边有一边不知道就不比。
@@ -152,6 +158,19 @@ fn same_quality(a: &crate::library::Asset, req: &AddRequest, side: Option<u32>) 
     let (Some(w), Some(h), Some(want)) = (a.width, a.height, side.filter(|_| !req.audio_only)) else { return true };
     let have = w.min(h) as i64;
     have + 8 >= want as i64 && ytdlp::picked_side(req).map_or(true, |q| have <= q.max(want) as i64 + 8)
+}
+
+/// 这个任务要去掉的赞助片段：查到的标注，和查的是哪几种（`Core::sponsor_marks`）
+struct Skip {
+    marks: Vec<crate::sponsor::Mark>,
+    kinds: Vec<String>,
+}
+
+/// 任务上记下去掉了几处、多少秒（界面照着写「去掉了 1:32 赞助」，`preview_after` 核对时长也看它）。一处都没剪的不记
+fn note_sponsor(h: &JobHandle, c: &crate::sponsor::Cuts) {
+    if c.count() > 0 {
+        h.update(|j| j.sponsor = Some(crate::model::SponsorCut { n: c.count(), secs: c.removed() }));
+    }
 }
 
 /// 视频号重新解析以后：和上次解析的是同一个文件（同一个视频、同一档）就留着上次没下完的，接着下；
@@ -305,10 +324,13 @@ impl Core {
             restoring: AtomicBool::new(false),
             held: Mutex::new(std::collections::HashSet::new()),
             restored: Mutex::new(std::collections::HashSet::new()),
+            asks_dir: AtomicBool::new(false),
             done: Mutex::new(HashMap::new()),
             login_store: RwLock::new(None),
             logins: Mutex::new(logins),
             categorize: Default::default(),
+            subs_busy: Default::default(),
+            live: Default::default(),
             vision: Default::default(),
             state,
             storage,
@@ -526,7 +548,15 @@ impl Core {
             None => None,
         };
         if let Some(p) = &preset {
+            let had = (req.quality.clone(), req.format.clone(), req.audio_only);
             p.apply_download(&mut req);
+            // 预设自己定了清晰度、格式：照预设的，不再是界面上点的那一路
+            if had != (req.quality.clone(), req.format.clone(), req.audio_only) {
+                req.stream = None;
+            }
+        }
+        if req.stream.as_deref().is_some_and(|id| !ytdlp::stream_id_ok(id)) {
+            bail!(tr!("不认识的格式编号"));
         }
         // 格式、清晰度只收认得的（2026-10 安全扫描 F1：这两样原样拼进任务的格式那一栏，AI 助手传什么就是什么）
         if let Some(f) = req.format.as_deref().filter(|f| *f != "保持原格式") {
@@ -575,12 +605,15 @@ impl Core {
             None => fmt,
         };
         let from_sniff = req.from_sniff;
+        let out_dir = req.output_dir.clone();
         let origin = req.origin.clone().unwrap_or_else(|| "ui".into());
         // 只有用户在界面上亲手开始的才插队；插件、AI 助手、命令行加进来的按顺序排
         // 手机上点的「发到电脑」（captae-remote 加进来的，origin 是 `remote:<手机名>`）也是用户亲手开始的
         let remote = origin.strip_prefix("remote:").map(str::to_string);
         let manual = !from_sniff && (origin == "ui" || origin == "extension" || remote.is_some());
         let untitled = d.kind == Kind::Page && req.page_title.is_none();
+        // 只问用户自己点的（Captae 里、浏览器插件里）。订阅、AI 助手、手机、命令行加的没有人在窗口前面等着选，照设置里的保存位置
+        let ask_dir = self.asks_dir.load(Ordering::SeqCst) && out_dir.is_none() && matches!(origin.as_str(), "ui" | "extension" | "clipboard") && self.settings.read().unwrap().ask_dir;
         let mut job = Job {
             id,
             untitled,
@@ -609,6 +642,8 @@ impl Core {
             fail: None,
             choose: false,
             entries: vec![],
+            ask_dir,
+            out_dir,
             playlist: None,
             retry_at: None,
             auto_retries: 0,
@@ -632,13 +667,14 @@ impl Core {
             asset_id: None,
             tmp: None,
             section: req.section,
+            sponsor: None,
             gallery: None,
             list_kind: None,
             req,
             meta: None,
         };
-        // 队列状态由调度器决定，这里先放进排队
-        job.state = JobState::Queue;
+        // 队列状态由调度器决定，这里先放进排队；要先问存到哪的停着，选好了再排
+        job.state = if ask_dir { JobState::Pause } else { JobState::Queue };
         job.log(match origin.as_str() {
             "extension" => tr!("来自浏览器插件：{url}", url = job.url),
             "clipboard" => tr!("来自剪贴板：{url}", url = job.url),
@@ -646,11 +682,17 @@ impl Core {
             o if o.starts_with("remote:") => tr!("来自{name}：{url}", name = &o[7..], url = job.url),
             _ => tr!("添加链接：{url}", url = job.url),
         });
+        if let Some(f) = &job.req.folder {
+            job.log(tr!("放进文件夹「{name}」", name = crate::util::safe_dir_name(f)));
+        }
         if !job.req.cookies.is_empty() {
             job.log(tr!("浏览器插件带来了这个网站的登录状态（只给这次下载用，不保存）"));
         }
         self.jobs.lock().unwrap().insert(id, job.clone());
         self.emit(Event::Job { job: Box::new(job.clone()) });
+        if ask_dir {
+            self.emit(Event::AskDir { ids: vec![id], new: true });
+        }
         self.persist_queue();
         self.wake.notify_one();
         if let Some(item) = job.req.sub_item {
@@ -678,7 +720,12 @@ impl Core {
 
     pub fn act(&self, id: JobId, a: JobAction) -> Result<()> {
         let h = self.handle(id);
-        let st = self.job(id).ok_or_else(|| anyhow!(tr!("没有这个任务")))?.state;
+        let (st, ask_dir) = self.job(id).map(|j| (j.state, j.ask_dir)).ok_or_else(|| anyhow!(tr!("没有这个任务")))?;
+        // 还没选存到哪：继续、马上开始都是再问一次，选好了才开始
+        if ask_dir && matches!(a, JobAction::Toggle | JobAction::Resume | JobAction::Now) {
+            self.emit(Event::AskDir { ids: vec![id], new: false });
+            return Ok(());
+        }
         match a {
             JobAction::Toggle => return self.act(id, if st == JobState::Pause { JobAction::Resume } else { JobAction::Pause }),
             JobAction::Pause if st.is_active() => {
@@ -797,7 +844,15 @@ impl Core {
                     r.pick.notify_one();
                 }
             }
-            JobAction::Stop => self.stop_recording(id, None)?,
+            JobAction::Stop => {
+                self.stop_recording(id, None)?;
+                // 人点的停止：自动录直播间的，这一场不再接着录（live.rs）
+                self.handle(id).update(|j| {
+                    if let Some(r) = j.rec.as_mut() {
+                        r.by_user = true;
+                    }
+                });
+            }
             _ => {}
         }
         self.persist_queue();
@@ -837,6 +892,14 @@ impl Core {
         Ok(())
     }
 
+    /// 自动录的直播间下播了、或者直播流卡住不动了（live.rs）：停止并保存。和人点的不一样，还在播的话下次照样接着录
+    pub fn stop_stalled(&self, id: JobId) {
+        if self.stop_recording(id, None).is_ok() {
+            self.persist_queue();
+            self.wake.notify_one();
+        }
+    }
+
     pub fn set_variant(&self, id: JobId, idx: usize) -> Result<()> {
         self.handle(id).update(|j| {
             if idx < j.vars.len() && j.phase == Phase::Pick {
@@ -844,6 +907,47 @@ impl Core {
                 j.size = j.vars[idx].mb;
             }
         });
+        Ok(())
+    }
+
+    /// 桌面端启动时调一次：能弹窗口问用户存到哪（收 `Event::AskDir`）。没人收的话（命令行、服务器、手机）任务会一直停着等，所以默认不问
+    pub fn set_asks_dir(&self, on: bool) {
+        self.asks_dir.store(on, Ordering::SeqCst);
+    }
+
+    /// 问存到哪的窗口从哪个文件夹打开：上次选的，没有（或者不在了）就是平时存这一类东西的地方
+    pub fn ask_dir_start(&self, id: JobId) -> PathBuf {
+        let s = self.settings();
+        let audio = self.job(id).is_some_and(|j| j.req.audio_only);
+        let usual = self.paths.dir_for_kind(if audio { "audio" } else { "video" }).to_path_buf();
+        [PathBuf::from(s.ask_dir_last), PathBuf::from(s.save_dir)].into_iter().find(|p| p.is_absolute() && p.is_dir()).unwrap_or(usual)
+    }
+
+    /// 给这几个任务单独选了保存的文件夹：还在等着选的开始下，失败了的（「换保存位置」）换过去重试。别的状态的不动
+    pub fn set_job_dir(&self, ids: &[JobId], dir: &Path) -> Result<()> {
+        if !dir.is_absolute() || !dir.is_dir() {
+            bail!(tr!("没有这个文件夹：{path}", path = dir.display()));
+        }
+        for &id in ids {
+            let Some((asking, st)) = self.job(id).map(|j| (j.ask_dir, j.state)) else { continue };
+            if !asking && st != JobState::Failed {
+                continue;
+            }
+            self.handle(id).update(|j| {
+                j.req.output_dir = Some(dir.to_path_buf());
+                j.out_dir = Some(dir.to_path_buf());
+                j.log(tr!("保存位置：{dir}", dir = dir.display()));
+                if asking {
+                    j.ask_dir = false;
+                    j.state = JobState::Queue;
+                }
+            });
+            if !asking {
+                self.act(id, JobAction::Retry)?;
+            }
+        }
+        self.persist_queue();
+        self.wake.notify_one();
         Ok(())
     }
 
@@ -981,7 +1085,7 @@ impl Core {
             let s = self.settings();
             let dirs = [j.req.output_dir.clone(), Some(PathBuf::from(&s.save_dir)).filter(|p| !p.as_os_str().is_empty()), Some(self.paths.movies.clone()), Some(self.paths.music.clone()), Some(self.paths.pictures.clone())];
             for d in dirs.into_iter().flatten() {
-                let t = ytdlp::temp_dir(&d, &j.url, j.req.playlist_item);
+                let t = ytdlp::temp_dir(&d, &j.url, j.req.playlist_item, j.req.stream.as_deref());
                 if t.is_dir() {
                     let _ = std::fs::remove_dir_all(&t);
                     let _ = std::fs::remove_dir(d.join(".captae-tmp"));
@@ -1004,6 +1108,10 @@ impl Core {
                 } else {
                     let _ = std::fs::remove_file(p);
                     let _ = std::fs::remove_file(format!("{}.aria2", p.display()));
+                }
+                // 合集的文件夹：里面什么都没有了才删得掉
+                if let (Some(_), Some(d)) = (&j.req.folder, p.parent()) {
+                    let _ = std::fs::remove_dir(d);
                 }
             }
         }
@@ -1163,6 +1271,9 @@ impl Core {
             }
             // 订阅加进来的：订阅页那一条跟着改成下完了 / 没下成（按条目编号认，任务编号每次打开都重新排）
             if let Some((item, j)) = core.job(id).and_then(|j| j.req.sub_item.map(|i| (i, j))) {
+                if j.req.record_live && matches!(j.state, JobState::Done | JobState::Failed) {
+                    crate::live::on_job_end(&core, item, &j);
+                }
                 match j.state {
                     JobState::Done => crate::subs::on_job_end(&core, item, j.asset_id, true),
                     JobState::Failed => crate::subs::on_job_end(&core, item, None, false),
@@ -1211,9 +1322,11 @@ impl Core {
         if picked.is_empty() {
             return Err(anyhow!(tr!("没有选中任何条目")));
         }
+        let folder = folder_of(&parent, &picked);
         let mut out = vec![];
         for e in picked {
             let mut req = parent.req.clone();
+            req.folder = folder.clone();
             match e.item {
                 Some(n) => {
                     req.url = parent.url.clone();
@@ -1222,6 +1335,8 @@ impl Core {
                 None => {
                     req.url = e.url.clone();
                     req.playlist_item = None;
+                    // 合集里的一条自己又分 P：选的时候就是要它，不再一条一条停下来问（AI 助手、命令行在等这个任务的结果，照旧交回去让它选）
+                    req.all_parts = ytdlp::bilibili_parts(&e.url) && !req.origin.as_deref().is_some_and(|o| o.starts_with("agent:"));
                 }
             }
             req.page_title = Some(e.title.clone()).filter(|t| !t.is_empty());
@@ -1419,6 +1534,15 @@ impl Core {
                                 j.untitled = false;
                                 j.log(tr!("这里有 {n} 个视频，选好要下载的再开始", n = n));
                             });
+                            if req.all_parts {
+                                // 选条目会把这个任务自己拿掉，不能在它自己的流程里做
+                                let c = self.clone();
+                                tokio::spawn(async move {
+                                    if let Err(e) = c.choose(id, &["all".to_string()]) {
+                                        tracing::warn!("任务 {id}：分 P 没有自动展开：{e:#}");
+                                    }
+                                });
+                            }
                             return Ok(());
                         }
                         ytdlp::Probed::Video { info, mut raw, playlist, extra } => {
@@ -1449,6 +1573,8 @@ impl Core {
                                             (Some(i), Some(n)) => tr!("这是分 P 视频里的第 {index} P（共 {n} P），只下载这一 P（全部分 P：{url}）", index = i, n = n, url = p.url),
                                             _ => tr!("这是分 P 视频里的一 P，只下载这一 P（全部分 P：{url}）", url = p.url),
                                         });
+                                    } else if let Some(t) = &p.title {
+                                        j.log(tr!("这个视频在合集「{title}」里，只下载这一个（整个合集：{url}）", title = t, url = p.url));
                                     } else {
                                         j.log(tr!("这是播放列表里的一个视频，只下载这一个（整个列表：{url}）", url = p.url));
                                     }
@@ -1569,6 +1695,12 @@ impl Core {
             .or_else(|| Some(PathBuf::from(&ctx.settings.save_dir)).filter(|p| !p.as_os_str().is_empty()))
             .unwrap_or_else(|| self.paths.dir_for_kind(kind_hint).to_path_buf());
         tokio::fs::create_dir_all(&out_dir).await?;
+        // 合集里选出来的：放进合集名字的文件夹。yt-dlp 的中间文件还在保存位置下面，下好了挪进去时才建这个文件夹
+        let save_dir = out_dir;
+        let out_dir = req.dest(&save_dir);
+        if eng != Engine::YtDlp {
+            tokio::fs::create_dir_all(&out_dir).await?;
+        }
         // 只下一段：知道视频多长时先核对，开始时间超过了长度就不下；结束时间超过了就下到最后
         let section = match req.section {
             Some(mut sec) if kind_hint != "image" => {
@@ -1633,19 +1765,24 @@ impl Core {
                 return Err(crate::net::no_socks(&step, &job.url).into());
             }
         }
+        let raw = if eng == Engine::YtDlp { std::fs::read(&info_json).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()) } else { None };
+        // 去掉赞助片段：先查好标注，下完再剪。素材库里已有的那一份是不是按同样的要求剪过的，也靠它分
+        let skip = self.sponsor_marks(&h, &ctx, raw.as_ref()).await;
         // 同一条视频、同一档清晰度以前下过，文件还在保存位置里：直接用它，不重新下
         let have = if eng == Engine::YtDlp {
-            let raw = std::fs::read(&info_json).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
             let snap = h.snapshot();
             let side = raw.and_then(|v| ytdlp::wanted_side(&req, &v, no_watermark)).or_else(|| {
                 let m = snap.meta.as_ref()?;
                 let best = m.width?.min(m.height?);
                 Some(ytdlp::picked_side(&req).map_or(best, |q| q.min(best)))
             });
-            self.same_download(&snap, &out_dir, side)
+            self.same_download(&snap, &out_dir, side, skip.as_ref().map(|s| s.kinds.as_slice()))
         } else {
             None
         };
+        if let Some(c) = have.as_ref().and_then(|a| crate::sponsor::of(self, a.id)) {
+            note_sponsor(&h, &c);
+        }
         let ready = match &have {
             Some(a) if a.path.is_file() => self.still_good(&h.snapshot(), &ctx.tools, &a.path).await,
             _ => false,
@@ -1653,7 +1790,7 @@ impl Core {
         let out = match eng {
             Engine::YtDlp if ready => {
                 ytdlp::note_reused(&h);
-                crate::engine::Output { path: have.map(|a| a.path).unwrap_or_default(), format_done: true, reused: true }
+                crate::engine::Output { path: have.as_ref().map(|a| a.path.clone()).unwrap_or_default(), format_done: true, reused: true }
             }
             Engine::YtDlp => {
                 let mut ij = info_json.exists().then_some(info_json.as_path()).filter(|p| {
@@ -1661,13 +1798,13 @@ impl Core {
                     std::fs::metadata(p).and_then(|m| m.modified()).map(|t| t.elapsed().map(|e| e.as_secs() < 1800).unwrap_or(false)).unwrap_or(false)
                 });
                 // 抖音：信息太旧（排队、暂停久了）时 yt-dlp 自己重新解析会失败，从看不见的网页重新读一次（douyin.rs）
-                if ij.is_none() && crate::douyin::handles(&ctx.tools, &job.url) {
+                if ij.is_none() && (crate::douyin::handles(&ctx.tools, &job.url) || crate::douyin::live::is_link(&job.url) || (req.record_live && crate::douyin::is_short(&job.url))) {
                     h.update(|j| j.log(tr!("正在读取视频信息")));
                     let nh = h.clone();
                     let note = move |s: String| {
                         nh.update(|j| j.warn(s));
                     };
-                    let pr = ytdlp::ProbeReq { url: &job.url, headers: &req.headers, item: req.playlist_item, record_live: false, note: &note, auth: None, extra: vec![] };
+                    let pr = ytdlp::ProbeReq { url: &job.url, headers: &req.headers, item: req.playlist_item, record_live: req.record_live, note: &note, auth: None, extra: vec![] };
                     if let ytdlp::Probed::Video { info, mut raw, .. } = ytdlp::probe_url(&ctx.tools, &ctx.http, &pr).await? {
                         ytdlp::prepare_info(&mut raw);
                         tokio::fs::write(&info_json, serde_json::to_vec(&raw).unwrap_or_default()).await?;
@@ -1675,9 +1812,9 @@ impl Core {
                         ij = Some(info_json.as_path());
                     }
                 }
-                let tmp = ytdlp::temp_dir(&out_dir, &job.url, req.playlist_item);
+                let tmp = ytdlp::temp_dir(&save_dir, &job.url, req.playlist_item, req.stream.as_deref());
                 h.update(|j| j.tmp = Some(tmp));
-                let mut out = match ytdlp::download(&ctx, &job.url, ij, &out_dir, no_watermark).await {
+                match ytdlp::download(&ctx, &job.url, ij, &out_dir, no_watermark).await {
                     // YouTube 下载时偶发 403：读取阶段有「换一组客户端」，下载阶段也来一次，还不行才说要验证（FIXES 第 17 项）
                     Err(e) if ytdlp::is_youtube(&job.url) && !h.snapshot().probe_args.iter().any(|a| a.contains("player_client")) && crate::errors::failure_in(&e).is_some_and(|f| f.code == crate::errors::ErrorCode::NeedVerify && f.raw.contains("403")) => {
                         h.update(|j| j.warn(tr!("YouTube 拒绝了下载（403），换一组客户端（{clients}）重新读取，再下一次", clients = ytdlp::YT_ALT_CLIENTS)));
@@ -1699,14 +1836,7 @@ impl Core {
                         ytdlp::download(&ctx, &job.url, Some(&info_json), &out_dir, no_watermark).await?
                     }
                     r => r?,
-                };
-                // 对象存储：同一条视频以前下的那一份在存储里、本地没有。新下的和它一样大就还用原来的名字（还是那条素材），不多出一条
-                if let Some(s) = have.as_ref().and_then(|a| Some((a.path.clone(), self.stored(&a.path)?.size))).filter(|(p, n)| !p.exists() && std::fs::metadata(&out.path).is_ok_and(|m| m.len() == *n)) {
-                    if tokio::fs::rename(&out.path, &s.0).await.is_ok() {
-                        out.path = s.0;
-                    }
                 }
-                out
             }
             Engine::Aria2 => {
                 let name = aria_name.ok_or_else(|| anyhow!(tr!("没有拿到文件名")))?;
@@ -1720,7 +1850,22 @@ impl Core {
                 let (media, audio) = hls_pick.ok_or_else(|| anyhow!(tr!("没有可用的清晰度")))?;
                 let snap = h.snapshot();
                 let base = snap.req.page_title.clone().or(snap.meta.as_ref().and_then(|m| m.title.clone())).unwrap_or_else(|| snap.title.trim_end_matches(".m3u8").to_string());
-                let target = crate::util::unique_path(out_dir.join(format!("{}.mp4", crate::util::safe_name(&base))));
+                let tpl = &ctx.settings.name_template;
+                let name = if crate::naming::custom(tpl) {
+                    let mut f = crate::naming::Fields::of(snap.meta.as_ref(), &base, snap.req.page_url.as_deref().unwrap_or(&snap.url));
+                    // 选好的那一档（读取时记的是最高那档）；没写多大的（「默认」）就空着
+                    if let Some(v) = snap.vars.get(snap.v_idx) {
+                        f.quality = Some(v.p.clone()).filter(|p| p.strip_suffix('p').is_some_and(|n| n.parse::<u32>().is_ok())).unwrap_or_default();
+                    }
+                    let p = crate::naming::render(tpl, &f, "");
+                    if let Some(d) = p.parent() {
+                        tokio::fs::create_dir_all(out_dir.join(d)).await?;
+                    }
+                    format!("{}.mp4", p.display())
+                } else {
+                    format!("{}.mp4", crate::util::safe_name(&base))
+                };
+                let target = crate::util::unique_path(out_dir.join(name));
                 if snap.live {
                     hls::record(&ctx, &media, audio.as_deref(), &target).await?
                 } else {
@@ -1734,6 +1879,12 @@ impl Core {
         // ---- 2.5 只下一段：直链和 M3U8 没法只下一段，整个下完以后截出这一段（同素材库的剪辑），只留片段 ----
         if let (Some(sec), false) = (section, eng == Engine::YtDlp) {
             path = self.cut_section(&h, &ctx.tools, &path, sec).await?;
+        }
+
+        // ---- 2.6 去掉赞助片段。剪不了时整个保存，不让下好的视频白下 ----
+        let mut cuts = None;
+        if let (Some(s), false) = (&skip, out.reused) {
+            cuts = self.cut_sponsors(&h, &path, s).await?;
         }
 
         // ---- 3. 后处理：格式 ----
@@ -1764,10 +1915,31 @@ impl Core {
             }
         }
 
+        // ---- 3.2 把标题、封面、章节写进文件。直链下的是网站给的原文件，不动它 ----
+        if !out.reused && eng != Engine::Aria2 && kind_hint != "image" {
+            let snap = h.snapshot();
+            // M3U8 自己没有标题：插件带来了网页标题才写
+            let title = snap.req.page_title.as_deref().filter(|_| eng == Engine::Hls);
+            // 这时候暂停、取消，任务上还没记着这个文件：不删的话留在保存位置里没人管，接着下又会多出一份
+            let mine = crate::tasks::Partial::new(&path);
+            crate::tagging::apply(&ctx, &path, title, cuts.as_ref()).await;
+            mine.keep();
+        }
+        // 对象存储：同一条视频以前下的那一份在存储里、本地没有。新下的和它一样大就还用原来的名字（还是那条素材），不多出一条
+        if let Some(old) = have.as_ref().filter(|a| !out.reused && !a.path.exists() && self.stored(&a.path).is_some_and(|s| std::fs::metadata(&path).is_ok_and(|m| m.len() == s.size))) {
+            if tokio::fs::rename(&path, &old.path).await.is_ok() {
+                path = old.path.clone();
+            }
+        }
+
         // ---- 3.5 核对、4. 入库 ----
         // 对象存储：下载工具自己定的文件名可能落在别的素材还用着的名字上（storage/ 的 settle_name）
         let path = if out.reused { path } else { self.settle_name(&path).await };
         let (asset_id, media) = self.check_and_ingest(&h, &ctx.tools, &path, !out.reused).await?;
+        // 剪了哪些跟着素材记下来：网站字幕靠它对时间（sponsor.rs）。同一个文件名重新下过的，以前记的要换掉
+        if !out.reused {
+            crate::sponsor::remember(self, asset_id, cuts.as_ref());
+        }
 
         // ---- 5. 预设里下载之后的步骤 ----
         if let Some(p) = preset {
@@ -1807,10 +1979,19 @@ impl Core {
         };
         let n = g.items.len();
         let base = snap.req.output_dir.clone().or_else(|| Some(PathBuf::from(&ctx.settings.save_dir)).filter(|p| !p.as_os_str().is_empty())).unwrap_or_else(|| self.paths.dir_for_kind("image").to_path_buf());
+        let base = snap.req.dest(&base);
         // 重试：接着放进上次的文件夹
         let dir = match snap.path.clone().filter(|p| p.is_dir()) {
             Some(d) => d,
-            None => crate::util::unique_path(base.join(crate::util::safe_name(&snap.title))),
+            None => {
+                let tpl = &ctx.settings.name_template;
+                let name = if crate::naming::custom(tpl) {
+                    crate::naming::render(tpl, &crate::naming::Fields::of(snap.meta.as_ref(), &snap.title, &snap.url), "")
+                } else {
+                    PathBuf::from(crate::util::safe_name(&snap.title))
+                };
+                crate::util::unique_path(base.join(name))
+            }
         };
         tokio::fs::create_dir_all(&dir).await?;
         h.update(|j| {
@@ -1914,6 +2095,7 @@ impl Core {
         // 存哪：和普通视频一样（选了「只要声音」也是整段 MP4，不放进「音乐」）
         let req = &snap.req;
         let out_dir = req.output_dir.clone().or_else(|| Some(PathBuf::from(&ctx.settings.save_dir)).filter(|p| !p.as_os_str().is_empty())).unwrap_or_else(|| self.paths.dir_for_kind("video").to_path_buf());
+        let out_dir = req.dest(&out_dir);
         tokio::fs::create_dir_all(&out_dir).await?;
         // 转格式、只要声音、只下一段、预设里下载之后的步骤：视频号照原样存成 MP4，不做，说一句
         if req.audio_only || req.section.is_some() || req.preset.is_some() || req.format.as_deref().is_some_and(|f| !f.eq_ignore_ascii_case("mp4") && f != "保持原格式") {
@@ -1921,8 +2103,18 @@ impl Core {
         }
         // 接着下：上次的文件还在（暂停、让出位置、重开 Captae、重新解析出的是同一个文件）就用同一个名字，
         // aria2 和 Rust 自己下载都认旁边的 .aria2 标记接着下。换了文件的在 channels_keep_or_drop 里已经删了、清了 path
-        let name = format!("{}.mp4", crate::util::safe_name(&v.title));
-        let target = snap.path.clone().filter(|p| p.parent() == Some(out_dir.as_path()) && p.extension().is_some_and(|e| e == "mp4")).unwrap_or_else(|| crate::util::unique_path(out_dir.join(&name)));
+        let tpl = &ctx.settings.name_template;
+        let name = if crate::naming::custom(tpl) {
+            let mut f = crate::naming::Fields::of(snap.meta.as_ref(), &v.title, &snap.url);
+            f.quality = crate::naming::quality(v.width, v.height);
+            format!("{}.mp4", crate::naming::render(tpl, &f, "").display())
+        } else {
+            format!("{}.mp4", crate::util::safe_name(&v.title))
+        };
+        let target = snap.path.clone().filter(|p| p.starts_with(&out_dir) && p.extension().is_some_and(|e| e == "mp4")).unwrap_or_else(|| crate::util::unique_path(out_dir.join(&name)));
+        // 自定义的名字可能带子文件夹
+        let dir = target.parent().unwrap_or(&out_dir).to_path_buf();
+        tokio::fs::create_dir_all(&dir).await?;
         let ctl = PathBuf::from(format!("{}.aria2", target.display()));
         // 上次已经下完（没有 .aria2 标记了），只是没来得及解开、入库：不再下
         let done_before = snap.path.as_deref() == Some(target.as_path()) && target.is_file() && !ctl.exists();
@@ -1940,7 +2132,7 @@ impl Core {
                 j.log(tr!("开始下载§任务记录"));
             });
             self.persist_queue();
-            let got = if aria { aria2::download(ctx, &v.url, &out_dir, &fname, snap.path.as_deref() == Some(target.as_path())).await } else { crate::engine::direct::run(ctx, &v.url, &target).await };
+            let got = if aria { aria2::download(ctx, &v.url, &dir, &fname, snap.path.as_deref() == Some(target.as_path())).await } else { crate::engine::direct::run(ctx, &v.url, &target).await };
             // 视频地址过期（CDN 回 400 / 401 / 403 / 404）：说清楚；存的解析结果标成旧的，点「重试」会重新解析
             got.map_err(|e| {
                 let f = crate::errors::from_anyhow(&e, &snap.url);
@@ -1967,6 +2159,7 @@ impl Core {
             }
         }
         let _ = tokio::fs::remove_file(info_json).await;
+        crate::tagging::apply(ctx, &path, None, None).await;
         let (asset_id, media) = self.check_and_ingest(h, &ctx.tools, &path, true).await?;
         self.stash_for_job(h, asset_id).await;
         self.finish_done(h, &path, asset_id, media.as_ref());
@@ -2081,24 +2274,129 @@ impl Core {
         }
     }
 
+    /// 这个任务要去掉的赞助片段。None：不用去（没开、不是 YouTube、没人标过、查不到）。查不到时在任务上说明，照常下整个视频
+    async fn sponsor_marks(&self, h: &JobHandle, ctx: &Ctx, raw: Option<&serde_json::Value>) -> Option<Skip> {
+        let job = h.snapshot();
+        // 重试、接着下时重新算
+        h.update(|j| j.sponsor = None);
+        if !job.req.skip_sponsors.unwrap_or(ctx.settings.skip_sponsors) || job.live || job.req.record_live || job.eng != Engine::YtDlp {
+            return None;
+        }
+        let id = match raw {
+            Some(r) if r["extractor_key"].is_string() => (r["extractor_key"] == "Youtube").then(|| r["id"].as_str().map(str::to_string)).flatten(),
+            _ => ytdlp::youtube_id(&job.url),
+        };
+        let Some(id) = id else {
+            // 设置里一直开着的，下别的网站时不用每次都说
+            if job.req.skip_sponsors == Some(true) {
+                h.update(|j| j.warn(tr!("只有 YouTube 的视频能去掉赞助片段，这个整个下载")));
+            }
+            return None;
+        };
+        // 只下一段：标注是整条视频的时间，这一段又是照用户选的，不动它。自己写的参数可能已经在剪（--sponsorblock-remove、--download-sections）
+        if job.req.section.is_some() || job.req.raw_args.as_ref().is_some_and(|a| a.iter().any(|x| ["sponsorblock", "section", "remove-chapters"].iter().any(|k| x.contains(k)))) {
+            return None;
+        }
+        let kinds = crate::sponsor::kinds(&ctx.settings.sponsor_kinds);
+        if kinds.is_empty() {
+            return None;
+        }
+        match crate::sponsor::lookup(&ctx.http, &id, job.meta.as_ref().and_then(|m| m.duration).filter(|d| *d > 0.0), &kinds).await {
+            Ok(m) if m.is_empty() => {
+                h.update(|j| j.log(tr!("SponsorBlock 上没有人标过这个视频的赞助片段，整个下载")));
+                None
+            }
+            Ok(marks) => Some(Skip { marks, kinds }),
+            Err(e) => {
+                tracing::warn!("SponsorBlock 查不到：{e:#}");
+                h.update(|j| j.warn(tr!("连不上 SponsorBlock，查不到哪里是赞助片段，整个下载")));
+                None
+            }
+        }
+    }
+
+    /// 把下好的文件里的赞助片段剪掉，还叫原来的名字。剪不了时整个保存并说明
+    async fn cut_sponsors(&self, h: &JobHandle, full: &Path, s: &Skip) -> Result<Option<crate::sponsor::Cuts>> {
+        h.update(|j| {
+            j.phase = Phase::Post;
+            j.merge = 0.0;
+            j.speed = 0.0;
+            j.log(tr!("下载完了，正在剪掉赞助片段"));
+            j.sponsor = None;
+        });
+        // 剪的时候任务被取消、Captae 退出：这个文件还没记到任务上，靠它删掉，不留在保存位置里
+        let guard = crate::tasks::Partial::new(full);
+        let page = h.snapshot().meta.as_ref().and_then(|m| m.duration);
+        let h2 = h.clone();
+        match crate::sponsor::cut(self, full, page, &s.marks, &s.kinds, move |p| {
+            h2.update(|j| j.merge = p * 100.0);
+        })
+        .await
+        {
+            Ok(c) => {
+                guard.keep();
+                if c.count() == 0 {
+                    h.update(|j| j.log(tr!("标出来的赞助片段都太短，没有剪")));
+                } else {
+                    h.update(|j| j.log(tr!("去掉了 {n} 处赞助片段，一共 {dur}", n = c.count(), dur = crate::util::clock(c.removed()))));
+                }
+                note_sponsor(h, &c);
+                Ok(Some(c))
+            }
+            // Captae 正在退出：ffmpeg 是被结束的，照旧算没下完（下次打开重新下）
+            Err(e) if crate::tools::quitting() => Err(e),
+            Err(e) => {
+                guard.keep();
+                tracing::warn!("赞助片段剪不掉，整个保存：{e:#}");
+                h.update(|j| j.warn(tr!("赞助片段剪不掉（{err}），整个保存", err = crate::errors::from_anyhow(&e, "").message)));
+                Ok(None)
+            }
+        }
+    }
+
     /// 保存位置里已经有这个任务要下的那条视频（素材库里记着：同一个链接、时长对得上、格式和清晰度一样、还叫原来的名字）：以前下好的那条素材。
     /// 只认素材库里有记录的：光是文件名一样的可能是另一条视频，也可能是用户自己的文件。
-    /// 对象存储下文件可能不在本地。只下一段的、录直播、自己加了参数的不认，照常下
-    fn same_download(&self, job: &Job, out_dir: &Path, side: Option<u32>) -> Option<crate::library::Asset> {
+    /// 对象存储下文件可能不在本地。只下一段的、录直播、自己加了参数的不认，照常下；
+    /// 点名要了某一路的（`stream`）也不认：素材库不记编码和码率，分不出是不是同一路。
+    /// `skip`：这次要去掉哪几种赞助片段，只认按同样几种剪过的；不用去的只认完整的
+    fn same_download(&self, job: &Job, out_dir: &Path, side: Option<u32>, skip: Option<&[String]>) -> Option<crate::library::Asset> {
         let req = &job.req;
-        if job.live || req.record_live || req.section.is_some() || req.raw_args.as_ref().is_some_and(|a| !a.is_empty()) {
+        if job.live || req.record_live || req.section.is_some() || req.stream.is_some() || req.raw_args.as_ref().is_some_and(|a| !a.is_empty()) {
             return None;
         }
         let meta = job.meta.as_ref()?;
         let title = meta.title.as_deref()?;
         let ext = ytdlp::final_ext(req, Some(meta))?;
+        let tpl = self.settings().name_template;
+        let by_tpl = Some(crate::naming::Fields::of(Some(meta), title, &job.url)).filter(|f| crate::naming::needed(&tpl, f));
+        // 自定义了文件名、标题太长留住分集名的：按模板算出来就是这个名字的（可能在子文件夹里）也算
+        let named = |p: &Path, a: &crate::library::Asset| {
+            let Some(mut f) = by_tpl.clone() else { return false };
+            f.quality = crate::naming::quality(a.width, a.height);
+            crate::naming::is_named(p.strip_prefix(out_dir).unwrap_or(p), &crate::naming::render(&tpl, &f, ""))
+        };
+        let direct = |p: &Path| p.parent() == Some(out_dir) && p.file_stem().is_some_and(|s| ytdlp::named_after(&s.to_string_lossy(), title));
         self.lib
-            .files_in(out_dir)
+            .files_under(out_dir)
             .unwrap_or_default()
             .into_iter()
-            .filter(|(_, p)| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(&ext)) && p.file_stem().is_some_and(|s| ytdlp::named_after(&s.to_string_lossy(), title)))
+            .filter(|(_, p)| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(&ext)) && (by_tpl.is_some() || direct(p)))
             .filter_map(|(id, _)| self.lib.get(id).ok().flatten())
-            .find(|a| a.parent_id.is_none() && !a.live && !a.clip && same_video(a, job) && same_quality(a, req, side))
+            .filter(|a| direct(&a.path) || named(&a.path, a))
+            .find(|a| {
+                if a.parent_id.is_some() || a.live || a.clip || !same_quality(a, req, side) {
+                    return false;
+                }
+                let cuts = crate::sponsor::of(self, a.id);
+                match (&cuts, skip) {
+                    (Some(c), Some(k)) if c.kinds == k => {}
+                    // 查到了标注但是都太短、没剪的，就是完整的视频
+                    (Some(c), None) if c.count() == 0 => {}
+                    (None, None) => {}
+                    _ => return false,
+                }
+                same_video(a, job, cuts.map(|c| c.dur))
+            })
     }
 
     /// 以前下好的文件还能用：读得出来、不是只有试看的一小段（ffprobe 不在、启动不了时没法核对，当成能用）
@@ -2362,6 +2660,7 @@ impl Core {
         let tools = self.toolbox();
         let probe = crate::ffmpeg::probe(&tools, path).await?;
         let parent_asset = parent.and_then(|p| self.lib.get(p).ok().flatten());
+        let parent_dur = parent_asset.as_ref().and_then(|p| p.duration);
         let thumb = if probe.kind == "video" || probe.kind == "image" {
             let t = self.paths.thumbs.join(format!("{}.jpg", crate::util::stamp()));
             crate::ffmpeg::thumbnail(&tools, path, &probe.kind, probe.duration, &t).await.ok().map(|_| t)
@@ -2390,6 +2689,10 @@ impl Core {
             parent_id: parent,
         };
         let id = self.lib.add(&a)?;
+        // 去掉过赞助片段的视频转成别的格式：还是一样长，网站字幕照样要对时间
+        if let Some(c) = parent.and_then(|p| crate::sponsor::of(self, p)).filter(|_| matches!((parent_dur, probe.duration), (Some(x), Some(y)) if (x - y).abs() < 1.5)) {
+            crate::sponsor::remember(self, id, Some(&c));
+        }
         // 转换、剪辑出来的跟着原素材的分类；导入的本地文件照新下载的办（拖进窗口的一批除外）
         if categorize {
             crate::categorize::on_added(self, id);
@@ -2745,6 +3048,7 @@ impl Core {
                         j.retry_at = saved["retryAt"].as_i64();
                         j.playlist = serde_json::from_value(saved["playlist"].clone()).ok();
                         j.gallery = serde_json::from_value(saved["gallery"].clone()).ok();
+                        j.sponsor = serde_json::from_value(saved["sponsor"].clone()).ok();
                     } else if let Some(rec) = serde_json::from_value::<Rec>(saved["rec"].clone()).ok().filter(|r| r.raw.is_some()) {
                         // 退出时还在录直播（或者正在保存录到的部分）：这次不重新录，开始以后把录到的部分整理好（recover_recording）
                         let raw = rec.raw.clone().unwrap_or_default();
@@ -2765,6 +3069,10 @@ impl Core {
                         j.entries = serde_json::from_value(saved["entries"].clone()).unwrap_or_default();
                         j.thumb = saved["thumb"].as_str().map(str::to_string);
                         j.list_kind = saved["listKind"].as_str().map(str::to_string);
+                    } else if saved["askDir"].as_bool() == Some(true) && j.out_dir.is_none() {
+                        // 退出时还没选存到哪：照旧停着，等用户点「选位置」，不一打开就弹窗口
+                        j.state = JobState::Pause;
+                        j.ask_dir = true;
                     } else if st != "pause" && saved["phase"].as_str().unwrap_or("probe") == "probe" {
                         // 退出时还在读取视频信息：重新排队，自动再读一次，不留在暂停状态。
                         // 暂停着的不算：恢复出来的暂停任务 phase 还是 probe，不看 state 的话再重开一次它就自己开始下了
@@ -2881,6 +3189,18 @@ fn remove_busy_dir(d: &Path) {
     }
 }
 
+/// 从列表里选了这几个，要不要放进一个用列表名字起名的文件夹（2026-12-30 群里提的）。
+/// 不放的：只选了一个；多视频帖子（一条推文里的几个视频，条目没有自己的地址）；AI 助手、命令行指定了保存位置的，就放在它说的地方。
+/// 合集里的一条自己又分 P、再选一次时，还放在合集的文件夹里
+fn folder_of(list: &Job, picked: &[&Entry]) -> Option<String> {
+    if list.req.folder.is_some() {
+        return list.req.folder.clone();
+    }
+    let post = list.list_kind.as_deref().is_none_or(|k| k == "post") && picked.iter().all(|e| e.item.is_some());
+    let told = list.req.output_dir.is_some() && list.req.origin.as_deref().is_some_and(|o| o.starts_with("agent:"));
+    (picked.len() > 1 && !post && !told).then(|| list.title.clone())
+}
+
 /// yt-dlp 这个任务的中间文件目录整个删掉（失败了重试也接不上、或者取消了）
 fn remove_tmp(j: &Job) {
     if let Some(t) = &j.tmp {
@@ -2916,7 +3236,8 @@ fn preview_after(job: &Job, p: &crate::ffmpeg::Probe) -> Option<crate::errors::F
     if meta.live_status.as_deref().is_some_and(|s| s != "not_live") {
         return None;
     }
-    let want = meta.duration.filter(|d| *d >= 60.0)?;
+    // 去掉了赞助片段的：剩下的本来就该短这么多
+    let want = meta.duration.filter(|d| *d >= 60.0)? - job.sponsor.map_or(0.0, |s| s.secs);
     let got = p.duration.filter(|d| *d > 0.0)?;
     (got < want * 0.6 && want - got >= 30.0).then(|| ytdlp::preview_failure(&job.url, Some(got), p.kind == "audio", format!("downloaded file is {got:.1}s, the page says {want:.0}s")))
 }
@@ -3207,7 +3528,7 @@ mod tests {
         assert!(usable(&Probe { kind: "audio".into(), has_audio: true, duration: Some(30.0), ..Default::default() }));
         assert_eq!(not_media("x").code, crate::errors::ErrorCode::NoMedia);
         // mgtv-55e8de：网页说 80 分钟，下到的只有 5 分钟
-        let mut j = Job { id: 1, title: "我家那闺女2026".into(), src: String::new(), url: "https://www.mgtv.com/b/899395/24812225.html".into(), plat: None, eng: Engine::YtDlp, fmt: String::new(), dur: String::new(), thumb: None, audio: false, size: 0.0, got: 0.0, speed: 0.0, state: JobState::Run, phase: Phase::Dl, pri: 0, boost: false, err: None, fail: None, choose: false, entries: vec![], playlist: None, retry_at: None, auto_retries: 0, probe_args: vec![], needs_login: false, after_verify: false, live: false, rec: None, when: None, untitled: false, probe_at: None, from: None, done_at: None, log: vec![], segs: vec![], tries: vec![], vars: vec![], v_idx: 0, pick_until: None, merge: 0.0, storing: false, path: None, asset_id: None, tmp: None, section: None, gallery: None, list_kind: None, req: AddRequest::default(), meta: Some(crate::engine::MediaInfo { duration: Some(4849.0), ..Default::default() }) };
+        let mut j = Job { id: 1, title: "我家那闺女2026".into(), src: String::new(), url: "https://www.mgtv.com/b/899395/24812225.html".into(), plat: None, eng: Engine::YtDlp, fmt: String::new(), dur: String::new(), thumb: None, audio: false, size: 0.0, got: 0.0, speed: 0.0, state: JobState::Run, phase: Phase::Dl, pri: 0, boost: false, err: None, fail: None, choose: false, ask_dir: false, out_dir: None, entries: vec![], playlist: None, retry_at: None, auto_retries: 0, probe_args: vec![], needs_login: false, after_verify: false, live: false, rec: None, when: None, untitled: false, probe_at: None, from: None, done_at: None, log: vec![], segs: vec![], tries: vec![], vars: vec![], v_idx: 0, pick_until: None, merge: 0.0, storing: false, path: None, asset_id: None, tmp: None, section: None, sponsor: None, gallery: None, list_kind: None, req: AddRequest::default(), meta: Some(crate::engine::MediaInfo { duration: Some(4849.0), ..Default::default() }) };
         let got = Probe { kind: "video".into(), width: Some(1280), height: Some(720), duration: Some(300.0), ..Default::default() };
         let f = preview_after(&j, &got).unwrap();
         assert_eq!((f.code, f.message.as_str()), (crate::errors::ErrorCode::NeedLogin, "这是会员内容，没登录只能下到 5 分钟的试看片段，完整版要登录开了会员的芒果TV 账号"));
@@ -3465,7 +3786,7 @@ mod tests {
         std::fs::write(&half, b"partial").unwrap();
         std::fs::write(p3.movies.join("half.mp4.aria2"), b"ctl").unwrap();
         let page = "https://example.invalid/watch/9";
-        let ytmp = crate::engine::ytdlp::temp_dir(&p3.movies, page, None);
+        let ytmp = crate::engine::ytdlp::temp_dir(&p3.movies, page, None, None);
         std::fs::create_dir_all(&ytmp).unwrap();
         std::fs::write(ytmp.join("x.mp4.part"), b"partial").unwrap();
         // 下完、进了素材库、正在执行预设里后面的步骤时退出：取消只停掉预设，素材文件不能删
@@ -3513,7 +3834,7 @@ mod tests {
         std::fs::write(&half, b"partial").unwrap();
         std::fs::write(p.movies.join("half.mp4.aria2"), b"ctl").unwrap();
         let page = "https://example.invalid/watch/9";
-        let ytmp = crate::engine::ytdlp::temp_dir(&p.movies, page, None);
+        let ytmp = crate::engine::ytdlp::temp_dir(&p.movies, page, None, None);
         std::fs::create_dir_all(&ytmp).unwrap();
         std::fs::write(ytmp.join("x.mp4.part"), b"partial").unwrap();
         let done = p.movies.join("done.mp4");
@@ -3744,6 +4065,107 @@ mod tests {
         assert!(!dirs[0].exists() && dirs[1].exists());
     }
 
+    /// 要不要放进列表名字的文件夹：一次选了几个才放；多视频帖子、AI 助手指定了位置的不放；合集里的一条又分 P 时还在合集的文件夹里
+    #[tokio::test]
+    async fn folder_only_for_lists() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = offline_core(dir.path()).await;
+        let e = |n: u32, item: Option<u32>| Entry { id: n.to_string(), title: format!("第 {n} 集"), dur: None, thumb: None, url: format!("https://www.bilibili.com/video/BV1jRNkz5Eo8?p={n}"), n, item };
+        let mut list = core.add(AddRequest { url: "https://www.bilibili.com/video/BV1jRNkz5Eo8".into(), ..Default::default() }).unwrap();
+        list.title = "一套课".into();
+        list.list_kind = Some("post".into());
+        let (a, b) = (e(1, None), e(2, None));
+        let want = Some("一套课".to_string());
+        assert_eq!(folder_of(&list, &[&a, &b]), want);
+        assert_eq!(folder_of(&list, &[&a]), None);
+        // 条目没有自己的地址：帖子里的几个视频不放，播放列表照样放
+        let (x, y) = (e(1, Some(1)), e(2, Some(2)));
+        assert_eq!(folder_of(&list, &[&x, &y]), None);
+        list.list_kind = Some("playlist".into());
+        assert_eq!(folder_of(&list, &[&x, &y]), want);
+        // 自己挑了保存位置：界面上挑的照样分，AI 助手、命令行写明的不分
+        list.req.output_dir = Some("/tmp/x".into());
+        assert_eq!(folder_of(&list, &[&a, &b]), want);
+        list.req.origin = Some("agent:Claude".into());
+        assert_eq!(folder_of(&list, &[&a, &b]), None);
+        list.req.folder = Some("外面的合集".into());
+        assert_eq!(folder_of(&list, &[&a]).as_deref(), Some("外面的合集"));
+    }
+
+    /// 从列表里选几个：都进列表名字的文件夹，再选一次直接用那里面的；只选一个还放在保存位置；中间目录不留下
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn chosen_items_share_a_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let clip = dir.path().join("clip.mp4");
+        if !make_media(&["-f", "lavfi", "-i", "testsrc2=size=160x90:rate=10", "-t", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p"], &clip) || crate::tools::which("ffprobe").is_none() {
+            eprintln!("没有 ffmpeg（或者不带 libx264），跳过");
+            return;
+        }
+        let calls = dir.path().join("calls");
+        // 假的 yt-dlp：/list 是一个列表，/v/<n> 是里面的视频
+        let list = r#"{"_type":"playlist","id":"L","title":"一套课：上/下","entries":[{"_type":"url","id":"v1","title":"1","url":"https://1.1.1.1/v/1"},{"_type":"url","id":"v2","title":"2","url":"https://1.1.1.1/v/2"},{"_type":"url","id":"v3","title":"3","url":"https://1.1.1.1/v/3"}]}"#;
+        let one = r#"{"id":"v'$n'","title":"第 '$n' 集","duration":1,"ext":"mp4","width":160,"height":90,"formats":[{"format_id":"0","url":"https://1.1.1.1/f","ext":"mp4","width":160,"height":90,"vcodec":"avc1","acodec":"none"}]}"#;
+        let fake = crate::tools::testkit::fake(
+            dir.path(),
+            "yt-dlp",
+            &format!(
+                "home=''; prev=''; probe=''; info=''; last=''\nfor a; do\n  [ \"$a\" = \"-J\" ] && probe=1\n  if [ \"$prev\" = \"-P\" ]; then case \"$a\" in temp:*) ;; *) home=\"$a\";; esac; fi\n  [ \"$prev\" = \"--load-info-json\" ] && info=\"$a\"\n  prev=\"$a\"; last=\"$a\"\ndone\n\
+                 if [ -n \"$probe\" ]; then\n  case \"$last\" in */list) echo '{list}';; *) n=\"${{last##*/}}\"; echo '{one}';; esac\n  exit 0\nfi\n\
+                 n=$(sed -n 's/.*\"id\":\"v\\([0-9]\\)\".*/\\1/p' \"$info\")\necho $n >> '{calls}'; mkdir -p \"$home\"; cp '{clip}' \"$home/第 $n 集.mp4\"\necho \"CAPTAE|I|v$n\"; echo \"CAPTAE|F|$home/第 $n 集.mp4\"\n",
+                calls = calls.display(),
+                clip = clip.display()
+            ),
+            "",
+        );
+        let core = offline_core(dir.path()).await;
+        core.patch_settings(&serde_json::json!({"ytdlpPath": fake.display().to_string(), "proxyMode": "none", "ytdlpUseAria2": false})).unwrap();
+        let out = dir.path().join("out");
+        let pick = |ids: &'static [&'static str]| {
+            let (core, out) = (core.clone(), out.clone());
+            async move {
+                let j = run_job(&core, AddRequest { url: "https://1.1.1.1/list".into(), output_dir: Some(out), ..Default::default() }).await;
+                assert!(j.choose, "{:?}", j.fail);
+                let ids: Vec<String> = ids.iter().map(|s| s.to_string()).collect();
+                let mut got = vec![];
+                for n in core.choose(j.id, &ids).unwrap() {
+                    let d = core.wait(n.id).await.unwrap();
+                    assert_eq!(d.state, JobState::Done, "{:?}", d.fail);
+                    got.push(d.path.unwrap());
+                }
+                got
+            }
+        };
+        let folder = out.join("一套课：上_下");
+        assert_eq!(pick(&["v1", "v2"]).await, [folder.join("第 1 集.mp4"), folder.join("第 2 集.mp4")]);
+        assert_eq!(pick(&["v3"]).await, [out.join("第 3 集.mp4")]);
+        assert_eq!(pick(&["v1", "v2"]).await, [folder.join("第 1 集.mp4"), folder.join("第 2 集.mp4")]);
+        assert_eq!(std::fs::read_to_string(&calls).unwrap().lines().count(), 3, "已经有的不重新下");
+        assert!(!out.join(".captae-tmp").exists() && !folder.join(".captae-tmp").exists());
+    }
+
+    /// 取消一个直接写进合集文件夹的（直链、播客）：半截删掉，文件夹空了也删，还有别的文件就留着
+    #[tokio::test]
+    async fn cancelled_items_leave_no_empty_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = offline_core(dir.path()).await;
+        let folder = dir.path().join("播客");
+        let add = |n: u32| {
+            let j = core.add(AddRequest { url: format!("https://127.0.0.1:9/{n}.mp3"), folder: Some("播客".into()), output_dir: Some(dir.path().into()), ..Default::default() }).unwrap();
+            core.stop(j.id);
+            let p = folder.join(format!("{n}.mp3"));
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(&p, "半截").unwrap();
+            core.handle(j.id).update(|j| (j.path, j.state) = (Some(p.clone()), JobState::Pause));
+            j.id
+        };
+        let (a, b) = (add(1), add(2));
+        core.act(a, JobAction::Cancel).unwrap();
+        assert!(!folder.join("1.mp3").exists() && folder.join("2.mp3").exists());
+        core.act(b, JobAction::Cancel).unwrap();
+        assert!(!folder.exists());
+    }
+
     /// 删中间目录时还有程序在往里写（取消录直播，yt-dlp 还没结束）：照样删干净
     #[cfg(unix)]
     #[test]
@@ -3773,6 +4195,113 @@ mod tests {
     fn make_media(args: &[&str], out: &Path) -> bool {
         let Some(ff) = crate::tools::which("ffmpeg") else { return false };
         std::process::Command::new(ff).args(["-hide_banner", "-loglevel", "error", "-y"]).args(args).arg(out).status().is_ok_and(|s| s.success()) && out.exists()
+    }
+
+    /// 去掉赞助片段走一遍（sponsor.rs）：查标注（只发编号哈希的前 4 位）、下完剪掉、文件名不变、网站字幕对上剪完以后的时间；
+    /// 同样的要求再下直接用那一份，不去的和去掉的各是各的；查不到时整个下载并说明
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn skips_sponsors() {
+        use std::io::{Read, Write};
+        let dir = tempfile::tempdir().unwrap();
+        let (src, calls) = (dir.path().join("src.mp4"), dir.path().join("calls"));
+        // 0–20 秒红、20–40 秒蓝（赞助）、40–90 秒绿，2 秒一个关键帧
+        let graph = "color=red:s=160x90:r=25:d=20[a];color=blue:s=160x90:r=25:d=20[b];color=green:s=160x90:r=25:d=50[c];[a][b][c]concat=n=3";
+        if crate::tools::which("ffprobe").is_none() || !make_media(&["-f", "lavfi", "-i", graph, "-f", "lavfi", "-i", "sine=duration=90", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "50", "-sc_threshold", "0", "-c:a", "aac", "-shortest"], &src) {
+            eprintln!("没有 ffmpeg / ffprobe，跳过");
+            return;
+        }
+        // 标注服务：jNQXAC9IVRw 有一段 20–41 秒的（41 收到关键帧 40）；别的视频报 500
+        let id = "jNQXAC9IVRw";
+        let srv = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let api = format!("http://{}", srv.local_addr().unwrap());
+        let asked = Arc::new(Mutex::new(Vec::<String>::new()));
+        let asked2 = asked.clone();
+        std::thread::spawn(move || {
+            for c in srv.incoming() {
+                let Ok(mut c) = c else { continue };
+                let mut b = [0u8; 4096];
+                let n = c.read(&mut b).unwrap_or(0);
+                let line = String::from_utf8_lossy(&b[..n]).lines().next().unwrap_or("").to_string();
+                let ok = !line.contains("intro");
+                asked2.lock().unwrap().push(line);
+                let body = if ok { format!(r#"[{{"videoID":"other","segments":[{{"category":"sponsor","actionType":"skip","segment":[0,80],"videoDuration":90}}]}},{{"videoID":"{id}","segments":[{{"category":"sponsor","actionType":"skip","segment":[20,41],"videoDuration":90}}]}}]"#) } else { String::new() };
+                let _ = write!(c, "HTTP/1.1 {}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", if ok { "200 OK" } else { "500 Oops" }, body.len());
+            }
+        });
+        std::env::set_var("CAPTAE_SPONSORBLOCK_API", &api);
+        let info = format!(r#"{{"id":"{id}","title":"With ads","duration":90,"ext":"mp4","extractor_key":"Youtube","width":160,"height":90,"uploader":"Me","chapters":[{{"start_time":0,"end_time":20,"title":"open"}},{{"start_time":20,"end_time":40,"title":"ad"}},{{"start_time":40,"end_time":90,"title":"main"}}],"formats":[{{"format_id":"18","width":160,"height":90,"vcodec":"avc1","acodec":"mp4a","ext":"mp4"}}]}}"#);
+        let fake = dir.path().join("yt-dlp");
+        // 读信息、下字幕（写进 -P / -o 给的地方）、下视频
+        crate::tools::testkit::write_script(
+            &fake,
+            &format!(
+                "#!/bin/sh\nfor a; do if [ \"$a\" = \"-J\" ]; then echo '{info}'; exit 0; fi; done\nhome=''; prev=''; o=''\nfor a; do\n  if [ \"$prev\" = \"-P\" ]; then case \"$a\" in temp:*) ;; *) home=\"${{a#home:}}\";; esac; fi\n  if [ \"$prev\" = \"-o\" ]; then o=\"$a\"; fi\n  prev=\"$a\"\ndone\n\
+                 case \"$*\" in *--skip-download*) d=$(dirname \"$o\"); [ -n \"$home\" ] && d=\"$home\"; mkdir -p \"$d\"; printf '1\\n00:00:10,000 --> 00:00:12,000\\nbefore\\n\\n2\\n00:00:25,000 --> 00:00:28,000\\nbuy now\\n\\n3\\n00:00:50,000 --> 00:00:52,000\\nafter\\n' > \"$d/sub.en-orig.srt\"; exit 0;; esac\n\
+                 echo x >> '{c}'; mkdir -p \"$home\"; cp '{s}' \"$home/With ads.mp4\"\necho 'CAPTAE|I|{id}'; echo \"CAPTAE|F|$home/With ads.mp4\"\n",
+                c = calls.display(),
+                s = src.display(),
+            ),
+        );
+        let paths = Paths::portable(&dir.path().join("home"));
+        paths.ensure().unwrap();
+        let core = Core::open(Options { paths, sidecar_dir: None, restore: false }).await.unwrap();
+        core.patch_settings(&serde_json::json!({"ytdlpPath": fake.display().to_string(), "proxyMode": "none", "ytdlpUseAria2": false})).unwrap();
+        let out = dir.path().join("out");
+        let url = format!("https://www.youtube.com/watch?v={id}");
+        let req = |skip: Option<bool>| AddRequest { url: url.clone(), output_dir: Some(out.clone()), skip_sponsors: skip, ..Default::default() };
+        let ran = || std::fs::read_to_string(&calls).map(|s| s.lines().count()).unwrap_or(0);
+
+        let j = run_job(&core, req(Some(true))).await;
+        assert_eq!(j.state, JobState::Done, "{:?} {:?}", j.fail, j.log);
+        let cut = j.sponsor.expect("任务上记着去掉了多少");
+        assert!(cut.n == 1 && (cut.secs - 20.0).abs() < 0.2, "{cut:?}");
+        let p = j.path.clone().unwrap();
+        assert_eq!(p, out.join("With ads.mp4"), "还叫原来的名字");
+        assert_eq!(std::fs::read_dir(&out).unwrap().filter(|e| e.as_ref().unwrap().path().is_file()).count(), 1, "不留下完整的那一份");
+        let a = core.lib.get(j.asset_id.unwrap()).unwrap().unwrap();
+        assert!((a.duration.unwrap() - 70.0).abs() < 0.5 && !a.clip, "{:?}", a.duration);
+        // 接缝前是红的、接缝后是绿的，蓝的一帧都没有
+        let color = |at: &str| {
+            let o = std::process::Command::new(crate::tools::which("ffmpeg").unwrap()).args(["-v", "error", "-ss", at, "-i"]).arg(&p).args(["-frames:v", "1", "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]).output().unwrap().stdout;
+            ["red", "green", "blue"][(0..3).max_by_key(|i| o[*i]).unwrap()]
+        };
+        assert_eq!([color("19"), color("20.6"), color("60")], ["red", "green", "green"]);
+        // 编号没发出去，只有哈希的前 4 位
+        let q = asked.lock().unwrap().clone();
+        assert!(q.len() == 1 && q[0].starts_with("GET /api/skipSegments/") && !q[0].contains(id), "{q:?}");
+
+        // 网站字幕：赞助里的那句不要，后面的往前挪 20 秒
+        let o = crate::subtitle::SubOpts { source: crate::subtitle::Source::Platform, language: Some("en-orig".into()), ..Default::default() };
+        let s = crate::subtitle::run(&core, a.id, &a.url, &a.path, &o, |_| {}).await.unwrap();
+        let got: Vec<(i64, &str)> = s.list.iter().map(|c| (c.start.round() as i64, c.text.as_str())).collect();
+        assert_eq!(got, vec![(10, "before"), (30, "after")]);
+
+        // 再要一次同样的：直接用那一份，任务上照样写着去掉了多少
+        let again = run_job(&core, req(Some(true))).await;
+        assert_eq!((ran(), again.asset_id, again.sponsor.map(|s| s.n)), (1, j.asset_id, Some(1)));
+        // 这次要完整的：重新下，剪过的那一份还在
+        let full = run_job(&core, req(None)).await;
+        assert!(ran() == 2 && full.asset_id != j.asset_id && full.sponsor.is_none(), "{full:?}");
+        let fa = core.lib.get(full.asset_id.unwrap()).unwrap().unwrap();
+        assert!((fa.duration.unwrap() - 90.0).abs() < 0.5 && p.exists() && crate::sponsor::of(&core, fa.id).is_none());
+
+        // 和自定义文件名、写进文件的章节一起用：名字照模板，章节跟着往前挪，整章被剪掉的不写
+        core.patch_settings(&serde_json::json!({"nameTemplate": "{author}/{title}"})).unwrap();
+        let named = run_job(&core, AddRequest { output_dir: Some(dir.path().join("named")), ..req(Some(true)) }).await;
+        let np = named.path.clone().unwrap();
+        assert_eq!(np, dir.path().join("named/Me/With ads.mp4"), "{:?}", named.log);
+        let o = std::process::Command::new(crate::tools::which("ffprobe").unwrap()).args(["-v", "error", "-show_chapters", "-of", "json"]).arg(&np).output().unwrap().stdout;
+        let v: serde_json::Value = serde_json::from_slice(&o).unwrap();
+        let ch: Vec<(String, i64)> = v["chapters"].as_array().unwrap().iter().map(|c| (c["tags"]["title"].as_str().unwrap().into(), c["start_time"].as_str().unwrap().parse::<f64>().unwrap().round() as i64)).collect();
+        assert_eq!(ch, [("open".to_string(), 0), ("main".to_string(), 20)]);
+        core.patch_settings(&serde_json::json!({"nameTemplate": ""})).unwrap();
+
+        // 设置里打开，任务不用写；查不到时整个下载，说明原因（这里用「片头」让假服务报错）
+        core.patch_settings(&serde_json::json!({"skipSponsors": true, "sponsorKinds": ["intro"]})).unwrap();
+        let e = run_job(&core, AddRequest { output_dir: Some(dir.path().join("out2")), ..req(None) }).await;
+        assert!(e.state == JobState::Done && e.sponsor.is_none() && e.log.iter().any(|l| l.2 == "warn" && l.1.contains("SponsorBlock")), "{:?}", e.log);
+        std::env::remove_var("CAPTAE_SPONSORBLOCK_API");
     }
 
     /// 同一个链接选了不同的清晰度（2026-12-24 发 1.0 前补测发现）：各下各的，不拿以前下的另一档交差；同一档再下才直接用。
@@ -4226,6 +4755,102 @@ mod tests {
         let j = run_job(&core, AddRequest { url: "https://example.com/watch/3".into(), section: Some(Section { start: 5.0, end: Some(10.0), precise: false }), output_dir: Some(out.clone()), ..Default::default() }).await;
         assert!(vod_ran.exists() && !no_socks(&j), "{:?}", j.fail);
     }
+
+    /// 「每次下载都问我存到哪」：只有桌面端问、只问用户自己点的；没选之前不开始，选好了存过去；重开还停着；失败了能单独换
+    #[tokio::test]
+    async fn asks_where_to_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let core = offline_core(dir.path()).await;
+        let mut rx = core.subscribe();
+        let mut asked = move || {
+            let mut v = vec![];
+            while let Ok(ev) = rx.try_recv() {
+                if let Event::AskDir { ids, new } = ev {
+                    v.push((ids, new));
+                }
+            }
+            v
+        };
+        let req = |n: u32, origin: &str| AddRequest { url: format!("https://example.com/watch/{n}"), origin: Some(origin.into()), ..Default::default() };
+        let waiting = |id: JobId| core.job(id).is_some_and(|j| j.ask_dir && j.state == JobState::Pause);
+
+        // 没有人能弹窗口（命令行、服务器）：开着设置也照常下
+        core.patch_settings(&serde_json::json!({"askDir": true})).unwrap();
+        assert!(!core.add(req(1, "ui")).unwrap().ask_dir);
+        core.set_asks_dir(true);
+        // 没有人在窗口前面等着选的、自己说了存到哪的：不问
+        for o in ["subs", "agent:claude", "remote:iPhone", "share", "api"] {
+            assert!(!core.add(req(2, o)).unwrap().ask_dir, "{o}");
+        }
+        assert!(!core.add(AddRequest { output_dir: Some(a.clone()), ..req(3, "ui") }).unwrap().ask_dir);
+        assert!(asked().is_empty());
+
+        // 用户自己点的：停着等，调度器不碰它；点「继续」「马上开始」是再问一次
+        let ids: Vec<JobId> = ["ui", "extension", "clipboard"].into_iter().map(|o| core.add(req(4, o)).unwrap().id).collect();
+        assert_eq!(asked(), ids.iter().map(|i| (vec![*i], true)).collect::<Vec<_>>());
+        core.schedule_once();
+        core.act(ids[0], JobAction::Resume).unwrap();
+        core.act(ids[1], JobAction::Now).unwrap();
+        assert_eq!(asked(), [(vec![ids[0]], false), (vec![ids[1]], false)]);
+        assert!(ids.iter().all(|i| waiting(*i)));
+
+        // 从哪个文件夹打开：平时存的地方 → 上次选的；上次选的不在了就退回去
+        assert_eq!(core.ask_dir_start(ids[0]), core.paths.movies);
+        core.patch_settings(&serde_json::json!({"askDirLast": b})).unwrap();
+        assert_eq!(core.ask_dir_start(ids[0]), b);
+        core.patch_settings(&serde_json::json!({"askDirLast": dir.path().join("gone")})).unwrap();
+        assert_eq!(core.ask_dir_start(ids[0]), core.paths.movies);
+
+        // 选了不存在的文件夹：不动
+        assert!(core.set_job_dir(&ids, &dir.path().join("gone")).is_err());
+        assert!(ids.iter().all(|i| waiting(*i)));
+        // 选好了：两个一起存过去、开始（这里没有 yt-dlp，马上失败）。第三个还等着，列表里已经拿掉的跳过
+        core.set_job_dir(&[ids[0], ids[1], 9999], &a).unwrap();
+        for i in &ids[..2] {
+            let j = core.wait(*i).await.unwrap();
+            assert!(!j.ask_dir && j.state == JobState::Failed);
+            assert_eq!((j.out_dir.as_deref(), j.req.output_dir.as_deref()), (Some(a.as_path()), Some(a.as_path())));
+        }
+        assert!(waiting(ids[2]));
+        // 重试还存到选好的地方，不再问；「换保存位置」换过去再重试
+        core.act(ids[0], JobAction::Retry).unwrap();
+        assert_eq!(core.wait(ids[0]).await.unwrap().out_dir.as_deref(), Some(a.as_path()));
+        core.set_job_dir(&ids[..1], &b).unwrap();
+        let j = core.wait(ids[0]).await.unwrap();
+        assert_eq!((j.state, j.req.output_dir.as_deref()), (JobState::Failed, Some(b.as_path())));
+        assert!(asked().is_empty());
+    }
+
+    /// 还没选存到哪就退出：重开以后照旧停着等，不自己开始；选过的记得选了哪
+    #[tokio::test]
+    async fn asking_where_to_save_survives_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::portable(&dir.path().join("home"));
+        paths.ensure().unwrap();
+        let open = || Core::open(Options { paths: paths.clone(), sidecar_dir: None, restore: true });
+        let core = open().await.unwrap();
+        core.patch_settings(&serde_json::json!({"askDir": true, "ytdlpPath": dir.path().join("none").display().to_string(), "autoUpdate": false})).unwrap();
+        core.set_asks_dir(true);
+        let (x, y) = (core.add(AddRequest { url: "https://example.com/watch/1".into(), ..Default::default() }).unwrap().id, core.add(AddRequest { url: "https://example.com/watch/2".into(), ..Default::default() }).unwrap().id);
+        core.set_job_dir(&[y], dir.path()).unwrap();
+        core.wait(y).await.unwrap();
+        assert!(core.job(x).unwrap().ask_dir);
+        drop(core);
+
+        let core = open().await.unwrap();
+        core.set_asks_dir(true);
+        core.schedule_once();
+        let find = |u: &str| core.jobs().into_iter().find(|j| j.url.ends_with(u)).unwrap();
+        let j = find("/1");
+        assert!(j.ask_dir && j.state == JobState::Pause && j.out_dir.is_none(), "{:?}", j.state);
+        assert_eq!(find("/2").out_dir.as_deref(), Some(dir.path()));
+        core.set_job_dir(&[j.id], dir.path()).unwrap();
+        assert_eq!(core.wait(j.id).await.unwrap().state, JobState::Failed, "选好以后接着开始");
+    }
+
     // ---------------------------------------------------------------- 2026-10 安全扫描里的几条（F1、F5、F7 / F9、F13 / F14）
 
     /// 不联网的 Core：yt-dlp 指到一个不存在的程序，加进去的任务马上失败，不会真去读网站

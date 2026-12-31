@@ -41,6 +41,30 @@ pub struct Quality {
     pub separate_audio: bool,
 }
 
+/// 能下的一路画面（「选清晰度和格式」里的一行）。同一档清晰度常有几路：H.264、VP9、AV1 各一份，大小能差一倍
+#[derive(Debug, Clone, Serialize, Default, PartialEq)]
+pub struct Stream {
+    /// yt-dlp 的格式编号，下载时原样给回来（`AddRequest::stream`）
+    pub id: String,
+    /// 1080p、1080p60
+    pub label: String,
+    pub height: u32,
+    /// 存成什么：MP4 / WebM（VP8、VP9 装 WebM，其余装 MP4）
+    pub fmt: String,
+    /// H.264 / H.265 / VP9 / AV1；网站没说时是空的
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub codec: String,
+    /// 整个文件的码率（画面加声音），kbps
+    pub kbps: Option<u32>,
+    /// 估算的字节数（画面加声音）
+    pub bytes: Option<u64>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hdr: bool,
+    /// YouTube 的「1080p Premium」（同样是 1080p，码率高一些）
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub premium: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct ProbeInfo {
     /// page / hls / file
@@ -57,6 +81,9 @@ pub struct ProbeInfo {
     pub height: Option<u32>,
     /// 从高到低
     pub qualities: Vec<Quality>,
+    /// 每一路画面，清晰度从高到低，同一档里 MP4 在前。只有交给 yt-dlp 的网页有
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub streams: Vec<Stream>,
     /// 「只要声音」大概多大
     pub audio: Option<u64>,
     /// 直链文件的大小
@@ -118,7 +145,7 @@ pub async fn probe_ext(tools: &Toolbox, http: &reqwest::Client, url: &str, heade
     }
 }
 
-async fn probe_with(tools: &Toolbox, http: &reqwest::Client, url: &str, headers: &BTreeMap<String, String>, auth: &Auth) -> Result<ProbeInfo> {
+pub(crate) async fn probe_with(tools: &Toolbox, http: &reqwest::Client, url: &str, headers: &BTreeMap<String, String>, auth: &Auth) -> Result<ProbeInfo> {
     // 跳转包装、B 站语言前缀、Dropbox 分享页、Commons 文件页先理顺（detect::canonical）
     let url = &crate::detect::canonical(url);
     // 内网地址：要拦时（`tools.block_internal`，调用方按模式和来源填）先查，查在缓存前面——
@@ -212,7 +239,11 @@ pub fn from_ytdlp(v: &Value) -> ProbeInfo {
             *e = (tbr, bytes);
         }
     }
-    let mut qualities: Vec<Quality> = best.into_iter().rev().map(|(h, (_, bytes))| Quality { label: format!("{h}p"), height: Some(h), bytes, ..Default::default() }).collect();
+    // 这几档都存成 MP4（ytdlp::MP4_SORT：同一档里先要 MP4 容器、H.264），大小按那时会拿到的那一路写，和 streams 里的对得上；
+    // 原来写码率最高的那一路，YouTube 4K 写着 1.5 GB（VP9 的），下到的是 700 MB 的 AV1
+    let streams = streams_of(&formats, dur);
+    let mp4 = |h: u32| streams.iter().find(|s| s.height == h && s.fmt == "MP4").and_then(|s| s.bytes);
+    let mut qualities: Vec<Quality> = best.into_iter().rev().map(|(h, (_, bytes))| Quality { label: format!("{h}p"), height: Some(h), bytes: mp4(h).or(bytes), ..Default::default() }).collect();
     if qualities.is_empty() {
         // 没有格式表（直链网页之类）：至少给出整体大小
         if let Some(h) = short_edge(v) {
@@ -229,6 +260,7 @@ pub fn from_ytdlp(v: &Value) -> ProbeInfo {
         width: v.get("width").and_then(Value::as_u64).map(|x| x as u32),
         height: qualities.first().and_then(|q| q.height).or_else(|| short_edge(v)),
         qualities,
+        streams,
         audio: audio_bytes,
         size: None,
         is_live: v.get("live_status").and_then(Value::as_str) == Some("is_live"),
@@ -236,6 +268,84 @@ pub fn from_ytdlp(v: &Value) -> ProbeInfo {
         lang: s("language"),
         ..Default::default()
     }
+}
+
+/// 编码的叫法和要装进什么容器。`vcodec` 是 yt-dlp 给的（`avc1.640028`、`vp09.00.40.08`、`av01.0.08M.08`……）
+fn codec_name(vcodec: &str) -> (&'static str, &'static str) {
+    let c = vcodec.to_ascii_lowercase();
+    let is = |p: &[&str]| p.iter().any(|x| c.starts_with(x));
+    if is(&["avc", "h264"]) {
+        ("H.264", "MP4")
+    } else if is(&["hev", "hvc", "h265", "bytevc1"]) {
+        ("H.265", "MP4")
+    } else if is(&["av01", "av1"]) {
+        ("AV1", "MP4")
+    } else if is(&["vp9", "vp09"]) {
+        ("VP9", "WebM")
+    } else if is(&["vp8", "vp08"]) {
+        ("VP8", "WebM")
+    } else {
+        ("", "MP4")
+    }
+}
+
+/// 格式表 → 能选的每一路。同样的清晰度、编码只留一路：能整个下的（https）比分片列表（m3u8）优先，再比码率
+fn streams_of(formats: &[Value], dur: Option<f64>) -> Vec<Stream> {
+    let s = |f: &Value, k: &str| f.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    let n = |f: &Value, k: &str| f.get(k).and_then(Value::as_f64).filter(|x| *x > 0.0);
+    let bytes_of = |f: &Value| n(f, "filesize").or_else(|| n(f, "filesize_approx")).or_else(|| Some(n(f, "tbr")? * 125.0 * dur?));
+    let rate_of = |f: &Value| n(f, "tbr").or_else(|| Some(bytes_of(f)? / 125.0 / dur.filter(|d| *d > 0.0)?));
+    let ok = |f: &&Value| f.get("has_drm") != Some(&Value::Bool(true));
+    let marked = |f: &Value| s(f, "format_note").contains("watermark");
+    let video: Vec<&Value> = formats.iter().filter(ok).filter(|f| s(f, "vcodec") != "none").collect();
+    let clean = video.iter().any(|f| !marked(f));
+    // 配上的那一路声音：和下载时一样，先找装得进这个容器的（engine::ytdlp::format_selector）
+    let sound = |fmt: &str| {
+        let ext = if fmt == "WebM" { "webm" } else { "m4a" };
+        let all: Vec<&Value> = formats.iter().filter(ok).filter(|f| s(f, "vcodec") == "none" && s(f, "acodec") != "none").collect();
+        let best = |v: Vec<&Value>| v.into_iter().max_by(|a, b| rate_of(a).unwrap_or(0.0).total_cmp(&rate_of(b).unwrap_or(0.0))).map(|f| (rate_of(f), bytes_of(f)));
+        best(all.iter().copied().filter(|f| s(f, "ext") == ext).collect()).or_else(|| best(all))
+    };
+    let (mp4, webm) = (sound("MP4"), sound("WebM"));
+    let no_webm_sound = mp4.is_some() && !formats.iter().filter(ok).any(|f| s(f, "vcodec") == "none" && s(f, "acodec") != "none" && s(f, "ext") == "webm");
+    let mut best: HashMap<(u32, u32, &str, &str, bool, bool), ((bool, f64), Stream)> = HashMap::new();
+    for f in video {
+        let id = s(f, "format_id");
+        let Some(h) = short_edge(f).filter(|h| *h >= 144 && crate::engine::ytdlp::stream_id_ok(&id) && !(clean && marked(f))) else { continue };
+        let (codec, mut fmt) = codec_name(&s(f, "vcodec"));
+        // WebM 装不下 AAC：VP9 只配得上 AAC 的（自己带的，或者没有 WebM 的声音可配）存成 MP4，不然合不成文件
+        let aac = |f: &Value| s(f, "acodec").starts_with("mp4a") || s(f, "acodec").starts_with("aac");
+        if codec == "VP9" && (aac(f) || (s(f, "acodec") == "none" && no_webm_sound)) {
+            fmt = "MP4";
+        }
+        let fps = n(f, "fps").unwrap_or(0.0).round() as u32;
+        let hdr = !matches!(s(f, "dynamic_range").as_str(), "" | "SDR");
+        let premium = s(f, "format_note").contains("Premium");
+        let add = if s(f, "acodec") == "none" { if fmt == "WebM" { webm } else { mp4 } } else { None };
+        let (ar, ab) = add.unwrap_or_default();
+        let rate = rate_of(f);
+        let rank = (!s(f, "protocol").contains("m3u8"), rate.unwrap_or(0.0));
+        let st = Stream {
+            id,
+            label: if fps > 30 { format!("{h}p{fps}") } else { format!("{h}p") },
+            height: h,
+            fmt: fmt.into(),
+            codec: codec.into(),
+            kbps: rate.map(|r| (r + ar.unwrap_or(0.0)).round() as u32),
+            bytes: bytes_of(f).map(|b| (b + ab.unwrap_or(0.0)) as u64),
+            hdr,
+            premium,
+        };
+        let e = best.entry((h, if fps > 30 { fps } else { 0 }, codec, fmt, hdr, premium)).or_insert_with(|| (rank, st.clone()));
+        if rank > e.0 {
+            *e = (rank, st);
+        }
+    }
+    let mut v: Vec<Stream> = best.into_values().map(|x| x.1).collect();
+    // 兼容性好的在前：H.264、H.265、AV1、VP9
+    let order = |s: &Stream| ["H.264", "H.265", "AV1", "", "VP9", "VP8"].iter().position(|c| *c == s.codec).unwrap_or(9);
+    v.sort_by(|a, b| b.height.cmp(&a.height).then(a.hdr.cmp(&b.hdr)).then(order(a).cmp(&order(b))).then(b.kbps.cmp(&a.kbps)).then(a.id.cmp(&b.id)));
+    v
 }
 
 /// 格式的清晰度数字：宽高都有时取短边，只有高度时用高度
@@ -322,6 +432,66 @@ mod tests {
         // 没有 id、字幕、语言的结果不带这几个字段
         let j = serde_json::to_value(&p).unwrap();
         assert!(p.id.is_none() && j.get("id").is_none() && j.get("subs").is_none() && j.get("lang").is_none());
+    }
+
+    /// 每一路都列出来：编码、容器、码率、大小。格式表是 2026-12-30 从 YouTube 的 aqz-KE-bpKQ 读到的（只留了几档）
+    #[test]
+    fn youtube_streams() {
+        let v = json!({"duration": 635.0, "formats": [
+            {"format_id": "sb0", "ext": "mhtml", "vcodec": "none", "acodec": "none", "width": 320, "height": 180, "protocol": "mhtml"},
+            {"format_id": "234", "ext": "mp4", "vcodec": "none", "protocol": "m3u8_native"},
+            {"format_id": "139", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.5", "tbr": 48.792, "filesize": 3_871_021, "protocol": "https"},
+            {"format_id": "140", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "tbr": 129.481, "filesize": 10_271_496, "protocol": "https"},
+            {"format_id": "251", "ext": "webm", "vcodec": "none", "acodec": "opus", "tbr": 128.668, "filesize": 10_206_682, "protocol": "https"},
+            {"format_id": "135", "ext": "mp4", "vcodec": "avc1.4D401F", "acodec": "none", "width": 854, "height": 480, "fps": 30, "tbr": 405.673, "filesize": 32_178_329, "dynamic_range": "SDR", "protocol": "https"},
+            {"format_id": "312", "ext": "mp4", "vcodec": "avc1.64002A", "acodec": "none", "width": 1920, "height": 1080, "fps": 60.0, "tbr": 7206.106, "dynamic_range": "SDR", "protocol": "m3u8_native"},
+            {"format_id": "299", "ext": "mp4", "vcodec": "avc1.64002A", "acodec": "none", "width": 1920, "height": 1080, "fps": 60, "tbr": 3557.822, "filesize": 282_209_171, "dynamic_range": "SDR", "protocol": "https"},
+            {"format_id": "617", "ext": "mp4", "vcodec": "vp09.00.41.08", "acodec": "none", "width": 1920, "height": 1080, "fps": 60.0, "tbr": 5511.18, "dynamic_range": "SDR", "protocol": "m3u8_native"},
+            {"format_id": "303", "ext": "webm", "vcodec": "vp9", "acodec": "none", "width": 1920, "height": 1080, "fps": 60, "tbr": 3289.564, "filesize": 260_930_709, "dynamic_range": "SDR", "protocol": "https"},
+            {"format_id": "399", "ext": "mp4", "vcodec": "av01.0.09M.08", "acodec": "none", "width": 1920, "height": 1080, "fps": 60, "tbr": 1713.382, "filesize": 135_906_768, "dynamic_range": "SDR", "protocol": "https"},
+            {"format_id": "315", "ext": "webm", "vcodec": "vp9", "acodec": "none", "width": 3840, "height": 2160, "fps": 60, "tbr": 18517.889, "filesize": 1_468_852_876, "dynamic_range": "SDR", "protocol": "https"},
+            {"format_id": "401", "ext": "mp4", "vcodec": "av01.0.13M.08", "acodec": "none", "width": 3840, "height": 2160, "fps": 60, "tbr": 8844.395, "filesize": 701_544_095, "dynamic_range": "SDR", "protocol": "https"}]});
+        let p = from_ytdlp(&v);
+        // 上面几档存成 MP4，大小是 MP4 里会拿到的那一路（4K 是 AV1 的 712 MB，不是 VP9 的 1.5 GB）
+        assert_eq!(p.qualities.iter().map(|q| q.bytes.unwrap()).collect::<Vec<_>>(), [711_815_591, 292_480_667, 42_449_825]);
+        let got: Vec<_> = p.streams.iter().map(|s| (s.id.as_str(), s.label.as_str(), s.fmt.as_str(), s.codec.as_str(), s.kbps.unwrap(), s.bytes.unwrap())).collect();
+        assert_eq!(
+            got,
+            [
+                ("401", "2160p60", "MP4", "AV1", 8974, 711_815_591),
+                ("315", "2160p60", "WebM", "VP9", 18647, 1_479_059_558),
+                ("299", "1080p60", "MP4", "H.264", 3687, 292_480_667),
+                ("399", "1080p60", "MP4", "AV1", 1843, 146_178_264),
+                ("303", "1080p60", "WebM", "VP9", 3418, 271_137_391),
+                ("135", "480p", "MP4", "H.264", 535, 42_449_825),
+            ]
+        );
+    }
+
+    /// 别的网站：自己带声音的不再加声音；带水印的、加密的、编号写不进选择器的不列；没给编码、大小的照样列；HDR 单独一行
+    #[test]
+    fn other_streams() {
+        let v = json!({"duration": 100.0, "formats": [
+            {"format_id": "a", "ext": "m4a", "vcodec": "none", "acodec": "aac", "tbr": 100.0},
+            {"format_id": "http-720", "ext": "mp4", "vcodec": "h264", "acodec": "aac", "height": 720, "tbr": 2000.0},
+            {"format_id": "raw", "ext": "mp4", "height": 480},
+            {"format_id": "wm", "ext": "mp4", "vcodec": "h264", "acodec": "aac", "height": 1080, "format_note": "watermarked"},
+            {"format_id": "drm", "ext": "mp4", "vcodec": "h264", "acodec": "aac", "height": 1080, "has_drm": true},
+            {"format_id": "a+b", "ext": "mp4", "vcodec": "h264", "acodec": "aac", "height": 1080},
+            {"format_id": "337", "ext": "webm", "vcodec": "vp09.02.51.10", "acodec": "none", "height": 720, "tbr": 3000.0, "dynamic_range": "HDR10"}]});
+        let s = from_ytdlp(&v).streams;
+        assert_eq!(s.iter().map(|x| (x.id.as_str(), x.kbps, x.bytes, x.hdr)).collect::<Vec<_>>(), [("http-720", Some(2000), Some(25_000_000), false), ("337", Some(3100), Some(38_750_000), true), ("raw", None, None, false)]);
+        // 编码不知道时不带这个字段
+        assert!(serde_json::to_value(&s[2]).unwrap().get("codec").is_none());
+        // 只有 AAC 可配的 VP9 存成 MP4（WebM 装不下 AAC）；有 WebM 的声音就还是 WebM
+        assert_eq!((s[1].fmt.as_str(), s[1].codec.as_str()), ("MP4", "VP9"));
+        let mut v = v;
+        v["formats"].as_array_mut().unwrap().push(json!({"format_id": "o", "ext": "webm", "vcodec": "none", "acodec": "opus", "tbr": 90.0}));
+        assert_eq!(from_ytdlp(&v).streams[1].fmt, "WebM");
+        // 50 帧和 60 帧是两行；30 帧以下的算一行，留码率高的
+        let f = |id: &str, fps: f64, tbr: f64| json!({"format_id": id, "ext": "mp4", "vcodec": "avc1", "acodec": "mp4a", "height": 720, "fps": fps, "tbr": tbr});
+        let v = json!({"duration": 100.0, "formats": [f("a", 24.0, 900.0), f("b", 30.0, 1000.0), f("c", 50.0, 1500.0), f("d", 59.94, 1400.0)]});
+        assert_eq!(from_ytdlp(&v).streams.iter().map(|x| (x.id.as_str(), x.label.as_str())).collect::<Vec<_>>(), [("c", "720p50"), ("d", "720p60"), ("b", "720p")]);
     }
 
     /// 插件比对用的编号：X 的帖子 yt-dlp 回的 `id` 是媒体编号（和网页上封面地址 amplify_video_thumb/<编号>/ 里的一样，2026-11-28 实测）

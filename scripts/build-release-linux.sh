@@ -123,6 +123,17 @@ case "$(uname -m)" in x86_64) darch=amd64 aarch=amd64 ;; aarch64) darch=arm64 aa
 deb="$TARGET_DIR/release/bundle/deb/Captae_${ver}_${darch}.deb"
 appimage="$TARGET_DIR/release/bundle/appimage/Captae_${ver}_${aarch}.AppImage"
 
+# 开了 tray-icon，cargo tauri 会自己给 deb 的「依赖」加上托盘图标用的库，关不掉。应用内更新是 dpkg -i，不会补装，多一个依赖老用户就更新不了：
+# 从「依赖」里去掉，配置里已经写进「推荐」（没有它时 Captae 不用托盘，src/tray.rs 的 available）。压缩用 gzip，和 Tauri 打的一样，旧的 dpkg 也认
+[[ -f "$deb" ]] || { echo "没找到打出来的 $deb" >&2; exit 1; }
+debwork="$TARGET_DIR/release/bundle/deb/repack"
+rm -rf "$debwork"
+dpkg-deb -R "$deb" "$debwork"
+sed -i -E '/^Depends:/{s/(, *)?lib(ayatana-)?appindicator3-1//; s/^Depends: *, */Depends: /}' "$debwork/DEBIAN/control"
+dpkg-deb --root-owner-group -Zgzip -b "$debwork" "$deb.new" >/dev/null
+mv -f "$deb.new" "$deb"
+rm -rf "$debwork"
+
 # ---------- AppImage：先打不带附带程序的，再放进去重新打包（原因见开头第 3 条） ----------
 # Tauri 不清空打 AppImage 用的中间目录 bundle/appimage_deb，上一次放进去的附带程序会留在里面，先删掉
 rm -rf "$TARGET_DIR/release/bundle/appimage_deb"

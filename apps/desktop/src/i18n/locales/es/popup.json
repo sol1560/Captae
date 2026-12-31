@@ -61,7 +61,6 @@
   "正在保存录到的部分": "Guardando lo grabado",
   "停止下载": "Detener descarga",
   "{status}，点一下停止": "{status}; haz clic para detener",
-  "录好了": "Grabado",
   "下载过了": "Descargado",
   "录好了，在 Captae 里打开": "Grabado; abrir en Captae",
   "下载过了，在 Captae 里打开": "Descargado; abrir en Captae",
@@ -213,5 +212,17 @@
   "这台电脑上没有 Captae，{host} 连上以前下载不了": "Captae no está en este equipo: no se puede descargar hasta que se conecte con {host}",
   "这台电脑上没有 Captae，重新连上 {host} 以前下载不了": "Captae no está en este equipo: no se puede descargar hasta que vuelvas a conectar con {host}",
   "重新连接": "Reconectar",
-  "正在交给服务器…": "Enviando al servidor…"
+  "正在交给服务器…": "Enviando al servidor…",
+  "在 Captae 里选保存位置": "Elige dónde guardar en Captae",
+  "正在看": "Ahora",
+  "还有{n}张小图片没列出来": {
+    "one": "{n} imagen pequeña sin mostrar",
+    "other": "{n} imágenes pequeñas sin mostrar"
+  },
+  "列出了{n}张小图片": {
+    "one": "{n} imagen pequeña mostrada",
+    "other": "{n} imágenes pequeñas mostradas"
+  },
+  "显示": "Mostrar",
+  "这个页面只找到小图片": "En esta página solo hay imágenes pequeñas"
 }

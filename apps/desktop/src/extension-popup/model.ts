@@ -24,7 +24,8 @@ export type Probe = {
 /** 这个页面能下载的一条（后台嗅探到的，或者整页交给下载引擎的「页面」那一条） */
 export type Item = {
   id: string;
-  src: "page" | "sniff" | "cover" | "link";
+  /** page 这个标签页的网页；post 网页上的一条帖子（抖音推荐流里的一个视频）：都是整页交给下载引擎 */
+  src: "page" | "post" | "sniff" | "cover" | "link";
   kind: "video" | "audio" | "image";
   hls?: boolean;
   ext?: string;
@@ -40,7 +41,13 @@ export type Item = {
   probe?: Probe;
   dims?: [number, number];
   named?: boolean;
+  /** 帖子：正在看的那一条 */
+  now?: boolean;
+  /** 小图片（State.small 里的） */
+  small?: boolean;
 };
+/** 整页交给下载引擎的（按档位选清晰度）：同 extension/lib/found.js 的 isWhole */
+export const isWhole = (it: Item) => it.src === "page" || it.src === "post";
 /** 清晰度选择：q 整页的档位或 best / audio；vi 是 M3U8 的第几路 */
 export type Choice = { q?: string; vi?: number; uri?: string; label?: string };
 export type Dl = { job: number; ch: Choice };
@@ -62,12 +69,14 @@ export type JobLite = {
   fail?: Fail | null;
   choose?: boolean;
   entries?: { id: string; title: string }[] | null;
+  /** 还没选存到哪（Captae 弹着选文件夹的窗口） */
+  askDir?: boolean | null;
   live?: boolean | null;
   rec?: Rec | null;
   /** 这个任务在我的服务器上（编号是加过偏移的，extension/lib/server.js 的 SRV_BASE） */
   srv?: boolean;
 };
-export type Settings = { inj: boolean; intro: boolean; qpref: string };
+export type Settings = { inj: boolean; intro: boolean; qpref: string; small?: boolean };
 export type Page = { title: string; url: string; favIconUrl: string };
 export type State = {
   conn: Conn;
@@ -77,6 +86,8 @@ export type State = {
   /** 面板开关「带上这个网站的登录状态」：site 是这个网页的主域名（不是网页时是空的） */
   login?: { site: string; on: boolean };
   items: Item[];
+  /** 网页上的小图片：不算进数量，点了「显示」才列（extension/lib/found.js 的 mergeSmall） */
+  small?: Item[];
   dl: Record<string, Dl>;
   qual: Record<string, Choice>;
   settings: Settings;
@@ -114,7 +125,7 @@ export function options(it: Item): Opt[] {
     o.push({ ch: { q: "audio" }, label: t("只要声音"), size: "" });
     return o;
   }
-  if (it.src === "page") {
+  if (isWhole(it)) {
     const qs: Quality[] = [];
     for (const q of it.probe?.qualities ?? []) if (q.height && !qs.some((x) => x.height === q.height)) qs.push(q);
     if (!qs.length) {
@@ -145,7 +156,7 @@ const same = (a?: Choice | null, b?: Choice | null) => !!a && !!b && a.q === b.q
 /** 这一行现在选的是第几档：面板里选过的 > 记住的偏好（只对整页的） > 推荐的那档 */
 export function chosen(it: Item, opts: Opt[], qual: Record<string, Choice>, qpref?: string): number {
   if (!opts.length) return -1;
-  const c = qual[it.id] ?? (qpref && it.src === "page" ? { q: qpref } : null);
+  const c = qual[it.id] ?? (qpref && isWhole(it) ? { q: qpref } : null);
   const k = c ? opts.findIndex((x) => same(x.ch, c)) : -1;
   if (k >= 0) return k;
   const rec = opts.findIndex((x) => x.rec);
@@ -175,6 +186,7 @@ export function rowView(it: Item, dl: Record<string, Dl>, jobs: Record<number, J
     if (j.state === "done") return { k: "done", job: j };
     if (j.state === "failed") return { k: "failed", job: j };
     if (j.choose) return { k: "choose", job: j };
+    if (j.askDir) return { k: "run", p: 0, busy: true, text: t("在 Captae 里选保存位置") };
     if (recording(j)) return { k: "rec", job: j };
     if (j.rec && (j.state === "run" || j.state === "queue")) return { k: "saving", job: j };
     const p = j.size > 0 ? Math.min(0.99, j.got / j.size) : 0;
@@ -198,7 +210,7 @@ export function recording(j: JobLite): boolean {
 
 /** 一行的小字（不含状态）：视频 · 14:48 / 图片 · 1920×1080 / 声音 · MP3 · 约 4 MB */
 export function metaBits(it: Item): string[] {
-  const b: string[] = [t(KIND[it.kind])];
+  const b: string[] = [it.now ? t("正在看") : t(KIND[it.kind])];
   if (it.kind === "image" && it.dims) b.push(`${it.dims[0]}×${it.dims[1]}`);
   const dur = it.dur || (it.probe?.duration ? clock(it.probe.duration) : "");
   if (dur) b.push(dur);
@@ -207,7 +219,7 @@ export function metaBits(it: Item): string[] {
 
 /** 这一行不带下拉时显示的大小 */
 export function plainSize(it: Item): string {
-  if (it.src === "page" || it.hls) return "";
+  if (isWhole(it) || it.hls) return "";
   return sizeOf(it.size);
 }
 

@@ -345,6 +345,8 @@
   "AI 模型回的不是要的格式": "Die Antwort des KI-Modells hatte nicht das erwartete Format",
   "还没有设置 AI 模型，在设置里填一个 OpenAI 兼容的地址（本地 Ollama 也可以）": "Noch kein KI-Modell eingerichtet. Gib in den Einstellungen eine OpenAI-kompatible URL ein (ein lokales Ollama geht auch)",
   "还没有填 AI 模型的名字，在设置里填上（比如 deepseek-flash、qwen2.5）": "Noch kein Modellname angegeben. Trag ihn in den Einstellungen ein (zum Beispiel deepseek-flash oder qwen2.5)",
+  "还没有填 AI 模型的密钥，在设置里填上": "Für das KI-Modell fehlt noch der Schlüssel. Trag ihn in den Einstellungen ein",
+  "AI 模型没有按要求回译文，换一个模型再试": "Das KI-Modell hat keine brauchbare Übersetzung geliefert. Versuch es mit einem anderen Modell",
   "要从 Captae 打开": "Aus Captae öffnen",
   "复刻的网站只给从 Captae 打开的浏览器看。在 Captae 的素材库里找到它，点「在浏览器中打开」。": "Eine geklonte Website wird nur in einem Browser angezeigt, der aus Captae geöffnet wurde. Suche sie in der Captae-Mediathek und klicke auf „Im Browser öffnen“.",
   "这条帖子里有 {n} 个视频，不知道要发给 AI 的是哪一个。在网页上那个视频自己的「发给 AI」再点一次，或者先在 Captae 里选好下载，再从素材库发给 AI": {
@@ -524,6 +526,13 @@
   "没能下载网站上的译文（YouTube 自动翻译常常要过几分钟才能再下），可以过一会儿再试，或者在设置里填 AI 模型来翻译": "Die Übersetzung der Website konnte nicht heruntergeladen werden (automatische YouTube-Übersetzungen lassen sich oft erst nach ein paar Minuten erneut herunterladen). Versuche es später noch einmal oder richte in den Einstellungen ein KI-Modell zum Übersetzen ein",
   "这台电脑上的 Python {version} 太旧了，语音识别要 Python 3.9 或更新的版本。请装 Python 3.12（python.org），装好后再试": "Python {version} auf diesem Computer ist zu alt. Die Spracherkennung braucht Python 3.9 oder neuer. Installiere Python 3.12 (python.org) und versuche es dann erneut",
   "网站给的字幕文件太大（{size} MB），没有读": "Die Untertiteldatei der Website ist zu groß ({size} MB) und wurde nicht gelesen",
+  "没有这个文件夹：{path}": "Ordner nicht gefunden: {path}",
+  "保存位置：{dir}": "Speicherort: {dir}",
+  "{name}现在没在直播。订阅这个直播间，开播了会自动录": "{name} ist gerade nicht live. Abonniere diesen Livestream-Raum, dann wird automatisch aufgenommen, sobald es losgeht",
+  "直播": "Livestream",
+  "这个抖音账号现在没在直播，从分享链接和主页认不出直播间。填直播间的链接（live.douyin.com/数字），或者等开播了再填": "Dieses Douyin-Konto ist gerade nicht live, daher lässt sich der Livestream-Raum über Freigabelink oder Profil nicht finden. Gib den Link zum Raum ein (live.douyin.com/Nummer) oder versuche es, wenn es live ist",
+  "这场直播已经在录了": "Dieser Livestream wird bereits aufgenommen",
+  "这场直播已经结束了": "Dieser Livestream ist beendet",
   "这台电脑缺少微软的 Visual C++ 运行库。装上以后重新打开 Captae 再试：{url}": "Auf diesem Computer fehlt die Visual C++-Laufzeit von Microsoft. Installieren Sie sie, öffnen Sie Captae neu und versuchen Sie es erneut: {url}",
   "ONNX Runtime 的库加载不了：{error}": "Die Bibliothek ONNX Runtime konnte nicht geladen werden: {error}"
 }

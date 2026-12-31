@@ -11,7 +11,7 @@
     "download": "Kostenlos laden"
   },
   "hero": {
-    "eyebrow": "Videos sammeln auf PC und Smartphone",
+    "eyebrow": "Videos sammeln auf macOS, Windows und Linux",
     "title": "Videos sichern, jederzeit parat",
     "subtitle": "Kurse, Material oder Videos per Link in Wunschqualität speichern, Untertitel erstellen und Szenen finden.",
     "primary": "Kostenlos laden",
@@ -182,7 +182,7 @@
     "primary": "Kostenlos laden"
   },
   "footer": {
-    "tagline": "Kostenloses Werkzeug zum Laden und Verwalten von Videos für macOS, Windows, Linux, Android und iOS",
+    "tagline": "Kostenloses Werkzeug zum Laden und Verwalten von Videos für macOS, Windows und Linux",
     "legal": "Lade nur Inhalte herunter, die du nutzen darfst, und beachte die Regeln sowie Gesetze.",
     "credits": "Die Vorschaubilder stammen aus den vier offenen Filmen Big Buck Bunny, Sintel, Tears of Steel und Elephants Dream der Blender Foundation, genutzt unter CC BY 3.0 (Elephants Dream unter CC BY 2.5), © Blender Foundation.",
     "github": "Auf GitHub"

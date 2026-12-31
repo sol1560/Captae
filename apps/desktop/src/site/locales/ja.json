@@ -11,7 +11,7 @@
     "download": "無料で入手"
   },
   "hero": {
-    "eyebrow": "PCでもスマホでも使える動画保存ツール",
+    "eyebrow": "macOS、Windows、Linuxで使える動画保存ツール",
     "title": "見つけた動画を端末へ、いつでも使える",
     "subtitle": "講義や編集素材、よく見る動画も、リンクを貼るだけで画質を選んで端末に保存。字幕作成や発言からの場面検索もできます。",
     "primary": "無料で入手",
@@ -182,7 +182,7 @@
     "primary": "無料で入手"
   },
   "footer": {
-    "tagline": "macOS、Windows、Linux、Android、iOS対応の無料動画ダウンロード・素材整理ツール",
+    "tagline": "macOS、Windows、Linux対応の無料動画ダウンロード・素材整理ツール",
     "legal": "保存・利用の権利がある動画のみを対象とし、各サイトの規約および現地の法令を遵守してください。",
     "credits": "デモ映像は Blender 財団のオープン映画4作 Big Buck Bunny、Sintel、Tears of Steel、Elephants Dream を CC BY 3.0（Elephants Dream は CC BY 2.5）に基づき使用しています。© Blender Foundation。",
     "github": "GitHubリポジトリ"

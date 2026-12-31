@@ -95,11 +95,11 @@ export function note(box, loc = location) {
   return p ? mk(p, box, [], null) : null;
 }
 
-const OWN = 'captae-nb';
-const hasButton = el => el.localName !== OWN && (el.matches('[role=button]') ? !!el.querySelector('svg') : !!el.querySelector('[role=button] svg'));
-/** 操作栏和里面的最后一项（分享） */
+const OWN = /^captae-/; // 我们自己的按钮：<captae-nb> 下载、<captae-ximg> 做成图片
+const hasButton = el => !OWN.test(el.localName) && (el.matches('[role=button]') ? !!el.querySelector('svg') : !!el.querySelector('[role=button] svg'));
+/** 操作栏、里面的几项（赞、评论、转发、分享）和最后一项（分享） */
 function actionBar(box) {
-  let bar = null, item = null;
+  let bar = null, all = [];
   const tried = new Set();
   for (const b of box.querySelectorAll('[role=button]')) {
     if (!mine(b, box)) continue;
@@ -109,11 +109,11 @@ function actionBar(box) {
       const items = [...e.children].filter(hasButton);
       if (items.length < 3) continue;
       const h = e.getBoundingClientRect().height;
-      if (h > 0 && h <= BAR_MAX) { bar = e; item = items[items.length - 1]; }
+      if (h > 0 && h <= BAR_MAX) { bar = e; all = items; }
       break;
     }
   }
-  return bar ? { bar, item } : null;
+  return bar ? { bar, items: all, item: all[all.length - 1] } : null;
 }
 
 export function slots(doc = document, loc = location) {
@@ -127,6 +127,17 @@ export function slots(doc = document, loc = location) {
     if (!a) continue;
     const ref = a.item.querySelector('svg');
     out.push({ bar: a.bar, parent: a.bar, after: a.item, videos, style: 'x', ref, align: 'left', multi: !image && ts.length > 1, image, box: image ? box : null });
+  }
+  return out;
+}
+
+/** 操作栏里的「做成图片」：每条帖子都有（只有文字的也有），分享后面；有下载按钮时排在它后面（content.js 的 scanTools）。
+ *  引用的帖子有自己的操作栏，做的是引用的那一条 */
+export function toolSlots(doc = document, loc = location) {
+  const out = [];
+  for (const box of doc.querySelectorAll(BOX)) {
+    const p = idOf(box, loc), a = p && actionBar(box);
+    if (a) out.push({ bar: a.bar, parent: a.bar, after: a.item, ref: a.item.querySelector('svg'), style: 'x', post: box, id: p.code });
   }
   return out;
 }
@@ -160,4 +171,85 @@ export function imageMeta(box, loc = location) {
   const e = [...box.querySelectorAll('span[dir=auto]')].find(s => mine(s, box) && !s.closest('a, button, [role=button]') && !s.querySelector('time') && (s.textContent || '').trim());
   const text = [...(e ? e.textContent : '').replace(/\s+/g, ' ').trim()].slice(0, 40).join('').trim();
   return { title: text || (p ? `@${p.user} ${p.code}` : 'Threads'), author: p ? '@' + p.user : '' };
+}
+
+/* ---------------- 做成图片（2026-12-30） ----------------
+ * 全从网页上那条帖子读，出来的样子和 X 的一样（lib/xcard.js 的 cardHTML 画）。网页上只有用户名，没有显示名。 */
+
+/** 正文的一段 → 片段：文字，和蓝色的（@某人、#话题、链接，网页上显示的字） */
+function runs(el, out) {
+  const push = (s, link) => { if (!s) return; const last = out[out.length - 1]; if (last && last.link === link) last.s += s; else out.push({ s, link }); };
+  const walk = (n, link) => {
+    for (const c of n.childNodes) {
+      if (c.nodeType === 3) push(c.nodeValue, link);
+      else if (c.localName === 'br') push('\n', link);
+      else if (c.nodeType === 1 && c.localName !== 'svg' && c.getAttribute('role') !== 'button') walk(c, link || c.localName === 'a');
+    }
+  };
+  walk(el, false);
+}
+const before = (a, b) => !!(a.compareDocumentPosition(b) & 4);
+/** 正文：每一段一个 span[dir=auto]，各包一层，并排在同一个父元素里。在时间后面、图片和操作栏前面；视频上标着的人名、「已置顶」这些也是 span，不算 */
+function textOf(box, time, ends) {
+  const p = box.querySelectorAll('span[dir="auto"]');
+  const first = [...p].find(s => {
+    const a = s.closest('a[href]');
+    // 引用的帖子整块在指向它自己的链接里
+    return mine(s, box) && !s.closest('[role=button]') && (!a || !!postOf(a.getAttribute('href'))) && !s.querySelector('time') && !s.closest('time') && before(time, s) && ends.every(e => before(s, e)) && s.textContent.trim();
+  });
+  const out = [];
+  if (!first) return out;
+  const wrap = first.parentElement, list = wrap.parentElement ? [...wrap.parentElement.children].map(w => [...w.children].find(c => c.localName === 'span' && c.getAttribute('dir') === 'auto')).filter(Boolean) : [];
+  for (const s of list.includes(first) ? list : [first]) {
+    if (out.length) out.push({ s: '\n\n', link: false });
+    runs(s, out);
+  }
+  // 两段中间的空行并到前一段文字里
+  return out.reduce((r, x) => { const l = r[r.length - 1]; if (l && l.link === x.link) l.s += x.s; else r.push({ ...x }); return r; }, []);
+}
+/** 链接卡片：去外面的链接里有一张大图或者一块标题。里面第一行是网站，第二行是标题 */
+function linkOf(box) {
+  for (const a of box.querySelectorAll('a[href]')) {
+    if (!mine(a, box) || a.closest('span[dir="auto"]') || postOf(a.getAttribute('href')) || !/^https?:/.test(a.getAttribute('href'))) continue;
+    const s = [...a.querySelectorAll('span[dir="auto"]')].map(e => e.textContent.trim()).filter(Boolean);
+    if (!s.length) continue;
+    const img = a.querySelector('img[height="100%"]');
+    return { el: a, card: { domain: s.length > 1 ? s[0] : '', title: s.length > 1 ? s[1] : s[0], desc: '', img: img ? img.currentSrc || img.src : '' } };
+  }
+  return null;
+}
+/** 操作栏上的数：「127」是数，「46.1万」「10.6K」照网页上写的 */
+export function countOf(item) {
+  const s = [...(item ? item.querySelectorAll('span') : [])].filter(e => !e.children.length).map(e => e.textContent.trim()).find(t => /\d/.test(t)) || '';
+  return /^\d+$/.test(s) ? +s : s || 0;
+}
+
+/** 一条帖子 → 卡片要的样子（和 xcard.js 的 readCard 一样）；读不出时 null */
+export function card(box, loc = location, quoted = false) {
+  const p = idOf(box, loc);
+  const time = p && [...box.querySelectorAll('time')].find(t => mine(t, box));
+  if (!time) return null;
+  const ts = tiles(box), a = actionBar(box), link = linkOf(box);
+  const inner = quoted ? null : [...box.querySelectorAll(BOX)].find(b => b.parentElement.closest(BOX) === box);
+  const px = (e, k) => { const n = +(e.getAttribute(k) || ''); return n > 0 ? n : 0; };
+  const media = ts.map(t => ({
+    kind: t.cover ? 'video' : 'photo',
+    url: !t.img ? '' : t.cover ? t.img.currentSrc || t.img.src : biggest(t.img.getAttribute('srcset')) || t.img.currentSrc || t.img.src,
+    w: t.img ? px(t.img, 'width') : 0, h: t.img ? px(t.img, 'height') : 0,
+  })).filter(m => m.url).slice(0, 20);
+  const face = [...box.querySelectorAll('a[href] img')].find(i => mine(i, box) && !postOf(i.closest('a').getAttribute('href')) && before(i, time));
+  // 认证的标记：名字和时间之间、不在按钮里的图标（话题前面的「›」没有 role）
+  const tick = [...box.querySelectorAll('svg[role="img"]')].some(s => mine(s, box) && !s.closest('[role=button]') && before(s, time));
+  const post = {
+    id: p.code, url: `https://www.threads.com/@${p.user}/post/${p.code}`, from: 'Threads',
+    name: p.user, handle: p.user, verified: tick ? 'blue' : '', square: false,
+    avatar: face ? face.currentSrc || face.src : '',
+    created: time.getAttribute('datetime') || '',
+    segs: textOf(box, time, [...ts.map(t => t.video || t.img), a && a.bar, link && link.el, inner].filter(Boolean)),
+    truncated: false, media,
+    linkCard: media.length || !link ? null : link.card,
+    quote: inner ? card(inner, loc, true) : null,
+    likes: a ? countOf(a.items[0]) : 0, replies: a ? countOf(a.items[1]) : 0,
+  };
+  return post.segs.length || media.length || post.linkCard || post.quote ? post : null;
 }

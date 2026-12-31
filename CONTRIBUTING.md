@@ -1,6 +1,6 @@
 # 参与 Captae
 
-欢迎提 Issue 和 PR。开发、测试的做法见 `README.md`「开发」和 `AGENTS.md`。
+欢迎提 Issue 和 PR。开发、测试的做法见 `README.zh-CN.md`「开发」和 `AGENTS.md`。
 
 ## 贡献者协议（CLA）
 

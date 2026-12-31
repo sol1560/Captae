@@ -11,7 +11,7 @@
     "download": "Download"
   },
   "hero": {
-    "eyebrow": "Video saver for desktop and mobile",
+    "eyebrow": "Video saver for macOS, Windows, and Linux",
     "title": "Save good videos to your device",
     "subtitle": "Paste a link to save courses, clips, or favorite videos in any quality, get subtitles, and search by line.",
     "primary": "Download",
@@ -182,7 +182,7 @@
     "primary": "Download"
   },
   "footer": {
-    "tagline": "Free video downloader and media library for macOS, Windows, Linux, Android, and iOS",
+    "tagline": "Free video downloader and media library for macOS, Windows, and Linux",
     "legal": "Only download content you have rights to use and follow site terms and local laws.",
     "credits": "Demo footage from four Blender Foundation open movies: Big Buck Bunny, Sintel, Tears of Steel, and Elephants Dream, used under CC BY 3.0 (CC BY 2.5 for Elephants Dream), © Blender Foundation.",
     "github": "GitHub Repository"

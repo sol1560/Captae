@@ -33,7 +33,7 @@ import { t } from "@/i18n";
 import { fileSrc, invoke, native, platform } from "@/lib/bridge";
 import { bare, home } from "@/lib/format";
 import { getPref, setPref } from "@/lib/prefs";
-import { useApp } from "@/lib/store";
+import { onEvent, useApp } from "@/lib/store";
 import { Tooltip } from "@/components/ui/tooltip";
 import { Collapse, Icon, IconSwap, TipIcon } from "@/parts";
 import { addTag, convert, copyLink, moveToTrash, openFile, openProject, openSnapshot, openSource, redownload, removeTag, REVEAL, revealFile, revealProject, shareToAI, useOp } from "./act";
@@ -71,6 +71,8 @@ export type DetailProps = {
   onOpenAsset: (id: number) => void;
   /** 每变一次，「处理」那一节就打开一次（右键菜单里点了「字幕…」之类） */
   openTools?: number;
+  /** 文件不在了的说明旁边：只看这样的素材（已经在只看了就不给） */
+  onShowGone?: () => void;
   /** 窄窗口的浮卡有关闭按钮 */
   onClose?: () => void;
   /** 从某一秒开始播（搜台词时点了一句）：n 每次不同，同一句再点一次也会再跳过去。用完调 onSeeked 清掉，
@@ -131,6 +133,11 @@ export function Detail(p: DetailProps) {
               {t("文件已经不在了")}
               {/* 路径以「~」开头不会自动空格，原文里的空格要留着 */}
               <small>{t("原来放在 {path}，可能被移走或删掉了", { path: home(a.path) })}</small>
+              {p.onShowGone && (
+                <button className="cp-link" onClick={p.onShowGone}>
+                  {t("看看还有哪些文件不在了")}
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -219,6 +226,16 @@ export function LegacyPreview({ a, seek, onSeeked, onConvert, onBig }: { a: Asse
     }
     onSeeked?.();
   }, [seek?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 主窗口藏到后台了（shell/CloseAsk.tsx）：放着的停下；还没读出来的退回封面，免得读好了又放起来
+  useEffect(
+    () =>
+      onEvent("window_hidden", () => {
+        const m = media.current;
+        if (m && m.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) m.pause();
+        else setPlay(false);
+      }),
+    [],
+  );
   const onMeta = (e: { currentTarget: HTMLMediaElement }) => {
     if (pending.current != null) {
       e.currentTarget.currentTime = pending.current;

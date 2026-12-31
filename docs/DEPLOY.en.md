@@ -302,7 +302,7 @@ under Variables add `RAILWAY_RUN_UID=0`, `PORT=8787` and `CAPTAE_TRUST_PROXY=1`;
   Data and sign-in live in the volume and are unaffected; downloads in progress continue.
 - **The outbound address belongs to a data center.** In that test it was in Singapore and could read and download from YouTube directly. Other sites, or other times, may differ; when a site asks for verification, see [Proxy](#proxy).
 - **Uploads**: a file uploaded from the browser has to finish within 5 minutes (Railway's rule), so large files break on slow connections. Having the server download things itself is not limited this way.
-- **Don't turn on Serverless (sleep when idle)**: asleep, subscriptions aren't checked on time and running downloads stop.
+- **Don't turn on Serverless (sleep when idle)**: asleep, subscriptions aren't checked on time, live streams go unnoticed and running downloads stop.
 - **Deploy button**: Railway templates are created and published in its dashboard; they can't be generated from files in a repository. Once Captae's template is published the button will be in the README; until then the steps above get you the same result.
 
 <a id="cloudflare"></a>
@@ -338,7 +338,7 @@ The instance type, sleep time, bucket name and using an image you built yourself
 **Things to know on Cloudflare** (measured on a real account, instance type `standard-1`):
 
 - **Sleeping and waking**: while the page is open and its tab is visible the container stays awake and is billed; it sleeps once you switch tabs or minimize the browser. It doesn't sleep while a download, conversion or upload is running (a 5-minute download was not interrupted in testing).
-  The first visit after it sleeps waits 1.4–9.7 seconds, usually under 2. Subscriptions are watched by a cron trigger (every 15 minutes by default), which wakes the container only when one is due.
+  The first visit after it sleeps waits 1.4–9.7 seconds, usually under 2. Subscriptions are watched by a cron trigger (every 15 minutes by default), which wakes the container only when one is due. Live rooms don't count: while it sleeps, streams going live aren't noticed (waking every minute would mean paying around the clock). To record streams automatically, deploy another way.
 - **One file is limited by the scratch disk**: downloads, merges and conversions happen on the container's temporary disk and are then uploaded to R2. `standard-1` had 7.46 GB free in testing; merging audio and video needs room for the separate parts and the result together. When there isn't enough, the task says how much it needs and how much is left.
 - **Browser uploads up to 95 MB**: Cloudflare caps a request body at 100 MB, so the page stops larger files before sending. Having the server download from a link is not limited this way.
 - **Passkeys are bound to the domain**: after moving from the `workers.dev` address to your own domain, sign in with a recovery code and add a passkey under the new domain. Save the recovery codes during first-run setup. (Changing domains was not tested.)

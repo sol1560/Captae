@@ -52,6 +52,7 @@ Resources: `captae://share/<folder>/context.md` and `transcript.srt` are the mat
 
 - When the link is a playlist, a post with several videos, or a Bilibili video with several parts, `download` doesn't download everything right away. It returns `status: "choose"` and `entries` (each with `id`, number `n`, title and duration).
   Ask the user which ones they want (unless they already said), then call it again with the same `url` plus `items`: `items` takes `entries[].id` values or numbers, and `["all"]` means all of them.
+  When several items are picked from a playlist or a video with several parts, they go into a subfolder named after it; pass `output_dir` to save them directly in that folder instead.
 - While a live stream is in progress, `download` fails with `code` `live`. If the user wants to record it, add `record_live: true` to record from now on, with `max_minutes` as the maximum length in minutes:
   it defaults to 10 minutes and can be at most 180, and decimals are allowed (more than 180, or a value that isn't positive, fails with `BAD_ARGS`). Recording stops automatically when the limit is reached, and the recorded part is saved as a playable file in the library.
   It returns `path` and `asset_id`, plus `recording`: `seconds` (how many seconds were recorded), `max_seconds` (the maximum number of seconds) and `note` (why it stopped: the limit was reached, the live stream ended, or the user clicked “Stop and save” in Captae).

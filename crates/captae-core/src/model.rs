@@ -104,9 +104,16 @@ pub struct AddRequest {
     pub quality: Option<String>,
     /// MP4 / WebM / MKV / MP3 / AAC / FLAC / 保持原格式
     pub format: Option<String>,
+    /// 「选清晰度和格式」里点的那一路：yt-dlp 的格式编号（`probe::Stream::id`）。`quality`、`format` 照样带着：
+    /// 界面上写的是它们，下载时这一路没有了也按它们挑最接近的
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stream: Option<String>,
     pub audio_only: bool,
     pub preset: Option<String>,
     pub output_dir: Option<PathBuf>,
+    /// 从合集、播放列表里一次选了几个的：合集的名字，存到保存位置下面这个名字的文件夹里（`Core::choose` 填，用的时候再清理成文件夹名，见 `dest`）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
     /// 来源页面（插件嗅探时带上）
     pub page_url: Option<String>,
     pub page_title: Option<String>,
@@ -122,6 +129,9 @@ pub struct AddRequest {
     pub threads: Option<u32>,
     /// 多视频帖子里的第几个（从 1 开始）：yt-dlp `--playlist-items`。选条目时生成的任务用
     pub playlist_item: Option<u32>,
+    /// 从列表里选出来的一条，自己又是 B 站的分 P 视频时：不再停下来问，各 P 全部下（`Core::choose` 填）
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub all_parts: bool,
     /// 正在直播时从现在开始录（不传时遇到直播会停下来，错误码 live）
     pub record_live: bool,
     /// 录直播最多录多少秒：录满了自动「停止并保存」（AI 助手默认 10 分钟、命令行 `--max-minutes`）；不传就一直录到有人点停止
@@ -137,6 +147,9 @@ pub struct AddRequest {
     /// 直链和 M3U8 整个下完再截出这一段（同素材库的剪辑），只留片段
     #[serde(skip_serializing_if = "Option::is_none")]
     pub section: Option<Section>,
+    /// 去掉赞助片段（sponsor.rs，只有 YouTube）：不写就照设置里的
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skip_sponsors: Option<bool>,
     /// 订阅加进来的（subs.rs）：订阅里那一条的编号。跟着任务存进 queue.json：任务编号每次打开 Captae 都重新排，
     /// 任务结束、被取消时按它回写订阅（选条目拆出来的任务也带着）
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -151,6 +164,14 @@ impl AddRequest {
     /// 这个地址是不是网页给的（经浏览器插件来的）。是的话一律查内网地址：网页不该能让 Captae 去读本机和内网
     pub fn from_web(&self) -> bool {
         self.web || self.from_sniff || self.origin.as_deref() == Some("extension")
+    }
+
+    /// 文件最后放在哪：保存位置，或者它下面那个合集名字的文件夹（只会是一层，名字写什么都跑不到保存位置外面）
+    pub fn dest(&self, save_dir: &std::path::Path) -> PathBuf {
+        match &self.folder {
+            Some(f) => save_dir.join(crate::util::safe_dir_name(f)),
+            None => save_dir.to_path_buf(),
+        }
     }
 }
 
@@ -267,8 +288,8 @@ pub struct Entry {
     pub item: Option<u32>,
 }
 
-/// YouTube `watch?v=…&list=…`：默认只下这一个，记下它属于哪个播放列表。
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+/// 这个视频属于哪个列表：YouTube `watch?v=…&list=…`、B 站的分 P 和合集、番剧的一季、抖音的合集。默认只下这一个，记下来给「下载整个」用。
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct PlaylistRef {
     pub id: String,
     /// 整个列表的地址：界面「改成下载整个列表」时拿它新建任务
@@ -279,6 +300,9 @@ pub struct PlaylistRef {
     /// 这一个是第几个（B 站链接里的 `?p=`）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index: Option<u32>,
+    /// 列表的名字（B 站、抖音的合集读视频时就知道；播放列表、分 P 没有）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 /// 录直播：什么时候开始录、录到哪里。存进 queue.json：Captae 在录制中途退出（或者崩溃）时，下次打开据此把录到的部分整理好
@@ -311,6 +335,16 @@ pub struct Rec {
     /// 录满了设定的时长、自动停下的（不是有人点了「停止并保存」）
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub full: bool,
+    /// 有人点了「停止并保存」（录满、直播自己结束、中断的都不是）：自动录的直播间，这一场不再接着录
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub by_user: bool,
+}
+
+/// 下完以后去掉了几处赞助片段、一共多少秒（sponsor.rs）
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct SponsorCut {
+    pub n: usize,
+    pub secs: f64,
 }
 
 fn ser_fail<S: serde::Serializer>(f: &Option<crate::errors::Failure>, s: S) -> Result<S::Ok, S::Error> {
@@ -391,6 +425,12 @@ pub struct Job {
     pub choose: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub entries: Vec<Entry>,
+    /// 还没选存到哪（设置里开了「每次下载都问我存到哪」）：停在 state=pause、phase=probe，选好文件夹才开始（`Core::set_job_dir`）
+    #[serde(rename = "askDir", skip_serializing_if = "std::ops::Not::not")]
+    pub ask_dir: bool,
+    /// 单独给这个任务选的文件夹（请求里的 `output_dir`）；没有就是照设置里的保存位置
+    #[serde(rename = "outDir", skip_serializing_if = "Option::is_none")]
+    pub out_dir: Option<PathBuf>,
     /// 这个视频属于哪个播放列表（YouTube `watch?v=…&list=…`）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub playlist: Option<PlaylistRef>,
@@ -459,6 +499,9 @@ pub struct Job {
     /// 只下一段（请求里的 `section`，界面上写「只下 1:23–4:56」）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub section: Option<Section>,
+    /// 去掉了赞助片段：几处、一共多少秒
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sponsor: Option<SponsorCut>,
     /// 图集：第几张了（界面上写「第 4/9 张」「9 张，其中 1 张实况」「2 张没下成 · 重试这 2 张」）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gallery: Option<GalleryState>,
@@ -502,6 +545,9 @@ pub enum Event {
     Job { job: Box<Job> },
     /// 任务被移除
     JobRemoved { id: JobId },
+    /// 要问用户存到哪（桌面端弹文件夹窗口，src-tauri/src/ask_dir.rs）。
+    /// `new`：刚加进来的，窗口里点取消就是不下了；不是的话（重开以后点「继续」）取消了任务还留着
+    AskDir { ids: Vec<JobId>, new: bool },
     /// 订阅查出新东西了：fresh 是还没处理的新条目一共几个（侧栏的数字），news 是只提醒的订阅这次出的（弹提示条）
     Subs { fresh: i64, news: Vec<crate::subs::News> },
     /// 任务完成并入库

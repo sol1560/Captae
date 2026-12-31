@@ -91,6 +91,13 @@ pub fn library_remove(app: State<App>, id: i64) -> R<()> {
     ops::library::remove(&app.core, id).map_err(e)
 }
 
+/// 把文件已经不在了的一批从素材库里去掉，不碰文件；文件又回来了的留着。回 `{done, back, failed}`
+#[tauri::command]
+pub async fn library_remove_missing(app: State<'_, App>, ids: Vec<i64>) -> R<ops::library::RemovedMissing> {
+    let core = app.core.clone();
+    tokio::task::spawn_blocking(move || ops::library::remove_missing(&core, &ids)).await.map_err(e)
+}
+
 /// 把文件移到废纸篓，再从素材库里去掉
 #[tauri::command]
 pub async fn library_trash(app: State<'_, App>, id: i64) -> R<()> {

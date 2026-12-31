@@ -8,7 +8,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { decimal, t, tx } from "@/i18n";
 import { errText, openUrl } from "@/lib/bridge";
-import { host, mb } from "@/lib/format";
+import { clock, host, mb } from "@/lib/format";
 import { notify } from "@/lib/notify";
 import { REVEAL } from "@/lib/os";
 import { getPref, setPref } from "@/lib/prefs";
@@ -17,8 +17,8 @@ import { addJob, jobAction, setVariant, useApp } from "@/lib/store";
 import type { Job, SegState, Settings } from "@/lib/types";
 import { Collapse, Elapsed, FileIcon, Icon, IconSwap, ProgressBar, StepTimeline, Thumb, TipIcon } from "@/parts";
 import { copyWithToast } from "@/shell/actions";
-import { removeJob, revealJob, runFail, stopRecording } from "./act";
-import { errorText, etaOf, failInfo, formatPair, isHls, logText, progress, recBusy, recLimit, saveDirOf, segCount, stepIndex, stepsOf, untitled, variantName, variantNote, type View } from "./model";
+import { addGroup, chooseDir, removeJob, revealJob, runFail, stopRecording } from "./act";
+import { errorText, etaOf, failInfo, formatPair, groupLabel, groupOf, isHls, logText, progress, recBusy, recLimit, saveDirOf, segCount, stepIndex, stepsOf, untitled, variantName, variantNote, type View } from "./model";
 
 const EASE = [0.23, 1, 0.32, 1] as const;
 
@@ -47,7 +47,7 @@ export function Detail({ job: j, view, onAskCancel, onClose, instant }: { job: J
         <button className="cp-dsrc" title={t("在浏览器里打开")} onClick={() => openUrl(j.url).catch(() => undefined)}>
           {j.src}
         </button>
-        {j.playlist && <PlaylistNote url={j.playlist.url} count={j.playlist.count} index={j.playlist.index} />}
+        {j.playlist && <PlaylistNote p={j.playlist} />}
         <Actions j={j} view={view} onAskCancel={onAskCancel} />
 
         <Section id="steps" title={t("进行到哪一步")}>
@@ -91,22 +91,25 @@ function Live({ children }: { children: ReactNode }) {
   return <div inert={!present || undefined}>{children}</div>;
 }
 
-/** YouTube 的 watch?v=…&list=…、B 站带 ?p= 的分 P：默认只下这一个，这里给一个「整个列表都下」的入口（加进来以后会让你选条目） */
-function PlaylistNote({ url, count, index }: { url: string; count?: number; index?: number }) {
-  const all = () =>
-    addJob({ url, origin: "ui" })
-      .then((n) => go("downloads", { t: n.id }))
-      .catch((e) => notify(t("没有开始下载"), errText(e)));
-  const parts = /(^|\.)bilibili\.com$/.test(host(url));
+/** 这个视频旁边还有一串（合集、播放列表、分 P）：默认只下这一个，这里给一个「整个都下」的入口（加进来以后会让你选条目） */
+function PlaylistNote({ p }: { p: NonNullable<Job["playlist"]> }) {
+  const { index, title, count: n } = p;
+  const kind = groupOf(p.url);
   return (
     <p className="cp-dplaylist">
-      {parts
-        ? count && index
-          ? t("这是分 P 视频里的第{index} P，共{n} P，只下了这一 P。", { index, n: count })
+      {kind === "parts"
+        ? n && index
+          ? t("这是分 P 视频里的第{index} P，共{n} P，只下了这一 P。", { index, n })
           : t("这是分 P 视频里的一 P，只下了这一 P。")
-        : t("这个视频在一个播放列表里，只下了这一个。")}
-      <button className="cp-link" onClick={all}>
-        {parts ? (count ? t("选别的分 P") : t("下载全部分 P")) : t("下载整个列表")}
+        : kind === "set"
+          ? title && n
+            ? t("这个视频在合集「{title}」里（共{n}个），只下了这一个。", { title, n })
+            : title
+              ? t("这个视频在合集「{title}」里，只下了这一个。", { title })
+              : t("这个视频在一个合集里，只下了这一个。")
+          : t("这个视频在一个播放列表里，只下了这一个。")}
+      <button className="cp-link" onClick={() => addGroup(p)}>
+        {groupLabel(p)}
       </button>
     </p>
   );
@@ -186,9 +189,14 @@ function Actions({ j, view, onAskCancel }: { j: Job; view: View; onAskCancel: (j
         </span>
       </div>
     );
-  if (view === "choose")
+  if (view === "choose" || view === "askdir")
     return (
       <div className="cp-dactions">
+        {view === "askdir" && (
+          <Button size="sm" className="cp-pill" icon={<Icon icon={Folder01Icon} size={14} />} onClick={() => chooseDir(j)}>
+            {t("选位置")}
+          </Button>
+        )}
         <span className="end">
           <Button variant="ghost" size="sm" icon={<Icon icon={Delete02Icon} size={14} />} onClick={() => removeJob(j)}>
             {t("移除")}
@@ -399,6 +407,7 @@ function SaveAs({ j, view, settings }: { j: Job; view: View; settings: Settings 
           <span>
             {saveDirOf(j, settings)}
             {size}
+            {j.sponsor && ` · ${t("去掉了{time}赞助", { time: clock(j.sponsor.secs) })}`}
           </span>
         </div>
       </div>

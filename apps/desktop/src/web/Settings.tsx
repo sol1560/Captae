@@ -1,6 +1,6 @@
 // 网页版的设置（1.0 设计稿 D2）：还是系统设置式的分组、白卡里一行一项（dialogs/Settings.tsx 的写法），只是组不一样。
 // 网页版特有或变了的：保存位置（只读）、通行密钥、已登录的网站（上传 cookies.txt、插件交上来）、网络（代理带测试）、手机（不在同一个 Wi-Fi 也能用）、关于（镜像版本，怎么更新）。
-// 和桌面端一样的直接用桌面端的那几块：语言、同时下载、下载加速、Captae Engine、AI 模型。
+// 和桌面端一样的直接用桌面端的那几块：语言、同时下载、下载加速、文件名、Captae Engine、AI 模型。
 // 桌面端有、这里没有的：复制链接时问我（剪贴板在用户的电脑上）、更改保存位置、用显卡加速转换、也读取浏览器里的登录状态、
 // AI 助手的总开关、自动更新 Captae、上手引导（换成「上手清单 › 重新查看」，把侧栏关掉的清单放回来）。
 // 字幕 › 语音转文字：默认镜像不带（要 Python，做成可选的镜像变体）。服务器说没有（server_status 的 whisper）时只写一句
@@ -28,6 +28,8 @@ import type { Settings } from "@/lib/types";
 import { Collapse, Icon, SiteIcon } from "@/parts";
 import { showChecklist } from "@/dialogs/onboarding/state";
 import { SetAiModel, SetAppearance, SetLanguage, SetRow as Row, SetWhisper } from "@/dialogs/Settings";
+import { FileNameSettings } from "@/dialogs/SettingsFileName";
+import { SponsorSettings } from "@/dialogs/SettingsSponsor";
 import { EngineCard } from "@/dialogs/SettingsEngine";
 import { Phones } from "@/dialogs/SettingsPhones";
 import { PHONES_ENABLED } from "@/lib/phones";
@@ -87,6 +89,8 @@ export function WebSettingsBody({ s, open }: { s: Settings; open: boolean }) {
             ]}
           />
         </Row>
+        <FileNameSettings s={s} />
+        <SponsorSettings s={s} />
       </div>
 
       <Storage />

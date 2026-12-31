@@ -17,6 +17,44 @@ async fn file_done(core: &Core, out: Value, parent: i64) -> Result<Value> {
     Ok(json!({"path": out, "assetId": nid}))
 }
 
+/// `probe_link`：下载页的「选清晰度和格式」：读这个链接有哪几路、各多大（`probe::ProbeInfo`）。登录状态的规矩和下载时一样：
+/// 已登录的网站直接带上，YouTube 报要登录 / 要验证才带
+pub async fn probe_link(core: &Core, url: &str) -> Result<crate::probe::ProbeInfo> {
+    use crate::errors::{failure_in, from_anyhow, ErrorCode};
+    // 有几条链接时不猜是哪一条，和 Core::add 一样
+    let links = crate::detect::pick_links(url);
+    if links.len() > 1 {
+        return Err(anyhow!(tr!("这段文字里有{n}个链接，一次给一个", n = links.len())));
+    }
+    let url = crate::detect::canonical(&links.into_iter().next().unwrap_or_default());
+    // 视频号要先看过说明才解析（Core::add 也是这样），它也没有几档可选
+    if crate::channels::is_share(&url) {
+        return Err(anyhow!(tr!("这个链接没有别的清晰度可选，直接下载就行")));
+    }
+    let (tools, http, none) = (core.toolbox(), core.http(), Default::default());
+    let req = crate::model::AddRequest::default();
+    let read = |auth: crate::login::Auth| {
+        let (tools, http, url, none) = (&tools, &http, &url, &none);
+        async move { crate::probe::probe_with(tools, http, url, none, &auth).await }
+    };
+    let auth = core.auth_for_url(&url, &req, true, false).await;
+    let (had, mut browser) = (!auth.is_empty(), auth.browser.clone());
+    let mut r = read(auth).await;
+    if !had && r.as_ref().err().and_then(failure_in).is_some_and(|f| matches!(f.code, ErrorCode::NeedLogin | ErrorCode::NeedVerify)) {
+        let a = core.auth_for_url(&url, &req, true, true).await;
+        if !a.is_empty() {
+            browser = a.browser.clone();
+            r = read(a).await;
+        }
+    }
+    // 浏览器里的登录状态读不出来时整个读取都会失败：不带它再读一次（下载时也是这样，queue.rs）
+    let unreadable = |b: &String| r.as_ref().err().and_then(failure_in).is_some_and(|f| crate::login::browser_failure_hint(&format!("{}\n{}", f.raw, f.message), b).is_some());
+    if browser.as_ref().is_some_and(unreadable) {
+        r = read(Default::default()).await;
+    }
+    r.map_err(|e| anyhow!(from_anyhow(&e, &url).message))
+}
+
 /// `task_convert`：转格式（`format` 如 MP4 / MP3，`height` 只缩小不放大，`quality` 是 high / small 这几档）
 pub async fn convert(core: &Core, id: i64, format: String, height: Option<u32>, quality: Option<String>) -> Result<Value> {
     let (a, p) = asset_path(core, id)?;
@@ -42,6 +80,8 @@ pub async fn subtitle(core: &Core, id: i64, opts: SubOpts, embed: Option<Embed>,
     let title = tr!("{title} 的字幕", title = a.title);
     // 进度：放字幕轨只是照搬，几秒钟；烧进画面要重新编码，占四成
     let k = match embed {
+        // 要翻译时一共五步，取字幕、翻译、导出是前四步（subtitle::run 按四步报），放进视频是最后一步：正好对上界面的步骤
+        Some(_) if opts.translate_to.is_some() => 0.8,
         Some(Embed::Burn) => 0.6,
         Some(Embed::Track) => 0.9,
         None => 1.0,

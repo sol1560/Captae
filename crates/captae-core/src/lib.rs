@@ -22,6 +22,8 @@ pub mod ffmpeg;
 pub mod i18n;
 pub mod isaac64;
 pub mod library;
+// 直播间：隔一会儿看一次有没有开播，开播了自动录（订阅的一种，和 subs.rs 一起用）
+pub mod live;
 pub mod live_photo;
 pub mod llm;
 pub mod login;
@@ -37,6 +39,8 @@ pub mod music;
 // 只有桌面端用（desktop feature），手机端不编进去，见 Cargo.toml
 #[cfg(feature = "desktop")]
 pub mod native_host;
+// 自定义文件名（设置里的「文件名」）
+pub mod naming;
 pub mod net;
 // 各个入口（Tauri 命令、captae-api、captae-remote）共用的操作和后台工作，不依赖 desktop 特性
 pub mod ops;
@@ -52,12 +56,16 @@ pub mod sites;
 #[cfg(feature = "desktop")]
 pub mod site;
 pub mod sniff;
+// 去掉 YouTube 视频里的赞助片段（SponsorBlock 的标注）
+pub mod sponsor;
 // 服务器模式下设置、队列、登录记录、预设存进素材库（别的模式照旧是文件）
 pub mod state;
 // 「存到哪」：本地卷，或者 S3 兼容的对象存储（服务器模式下由环境变量打开）
 pub mod storage;
 pub mod subs;
 pub mod subtitle;
+// 下好的文件里写标题、作者、封面、章节
+pub mod tagging;
 pub mod tasks;
 pub mod timeline;
 pub mod tools;

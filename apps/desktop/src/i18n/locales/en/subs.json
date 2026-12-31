@@ -3,7 +3,6 @@
     "one": "Captae checks every {n} hour while it's open. When it's closed, it checks once you open it",
     "other": "Captae checks every {n} hours while it's open. When it's closed, it checks once you open it"
   },
-  "YouTube、哔哩哔哩的频道和播放列表，播客的 RSS 都可以。Captae 开着时每 6 小时查一次": "YouTube and Bilibili channels and playlists, and podcast RSS feeds all work. Captae checks every 6 hours while it's open",
   "{n}个 · {when}查过": {
     "one": "{n} · Checked {when}",
     "other": "{n} · Checked {when}"
@@ -33,17 +32,29 @@
   "看哪些": "Show",
   "自动下载": "Download automatically",
   "自动下载 · {fmt}": "Download automatically · {fmt}",
-  "订阅一个频道": "Subscribe to a channel",
-  "订阅一个频道…": "Subscribe to a channel…",
   "订阅的频道": "Subscriptions",
   "订阅频道，有新视频时告诉你": "Subscribe to channels and hear about new videos",
   "这一条的更多操作": "More actions for this item",
-  "频道、播放列表或播客 RSS 的链接": "Link to a channel, playlist, or podcast RSS feed",
   "没下成": "Didn't download",
   "不要了§订阅里不想下的那一条": "Not interested",
   "{n}个订阅没查成": {
     "one": "{n} subscription couldn't be checked",
     "other": "{n} subscriptions couldn't be checked"
   },
-  "订阅§订阅页「订阅一个频道…」弹层里的提交按钮，动词": "Subscribe"
+  "订阅§订阅页「订阅一个频道…」弹层里的提交按钮，动词": "Subscribe",
+  "YouTube、哔哩哔哩的频道和播放列表、播客的 RSS 每 6 小时查一次；抖音、哔哩哔哩的直播间每分钟看一次，开播了可以自动录": "YouTube and Bilibili channels and playlists and podcast RSS feeds are checked every 6 hours. Douyin and Bilibili live rooms are checked every minute and can be recorded automatically when they go live",
+  "{title}开播了": "{title} is live",
+  "下播了，没有录": "Ended, not recorded",
+  "开播时": "When it goes live",
+  "接着录": "Keep recording",
+  "正在录": "Recording",
+  "正在直播": "Live now",
+  "每分钟看一次有没有开播。正在播的话，从现在开始录": "Captae checks every minute. If it's live now, recording starts right away",
+  "没录成": "Couldn't record",
+  "直播间每分钟看一次。Captae 关着、电脑睡着时看不到开播，也录不了": "Live rooms are checked every minute. Captae can't notice or record a live stream while it's closed or your computer is asleep",
+  "自动录 · {fmt}": "Record automatically · {fmt}",
+  "自动录": "Record automatically",
+  "订阅频道或直播间…": "Subscribe to a channel or live room…",
+  "订阅频道或直播间": "Subscribe to a channel or live room",
+  "频道、播放列表、直播间或播客 RSS 的链接": "Link to a channel, playlist, live room, or podcast RSS feed"
 }

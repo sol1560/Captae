@@ -194,7 +194,11 @@ function open(a: Asset, start?: Start) {
       .then((info) => {
         if (g !== gen) return;
         if (info.status !== "ready") set({ status: "cant", info });
-        else set({ status: "ready", info, dur: info.dur || live.dur, sid: info.sid, aid: info.aid, subs: info.subs, audio: info.audio });
+        else {
+          set({ status: "ready", info, dur: info.dur || live.dur, sid: info.sid, aid: info.aid, subs: info.subs, audio: info.audio });
+          // 打开的时候窗口藏起来了（pause）：后端是按「打开就播」开的，让它停下
+          if (start?.play && !live.playing) void cmd({ op: "pause", on: true });
+        }
       })
       .catch(() => g === gen && set({ status: "cant", info: cantInfo(a) }));
     return;
@@ -223,6 +227,12 @@ export function toggle() {
   set({ playing: play });
   if (BACKEND === "native") void cmd({ op: "pause", on: !play });
   else if (media) play ? void media.play().catch(() => set({ playing: false })) : media.pause();
+}
+
+/** 正在放就停下（主窗口藏到后台时，shell/CloseAsk.tsx）。还在打开的也别等打开了又放起来：把「打开就播」取消掉 */
+export function pause() {
+  if (live.status === "loading") set({ playing: false });
+  else if (live.playing) toggle();
 }
 
 let scrubTo: number | null = null;

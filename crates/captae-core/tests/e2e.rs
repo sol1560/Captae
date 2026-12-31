@@ -458,3 +458,99 @@ async fn same_title_videos_do_not_share_a_file() {
     assert!(std::fs::read(&m4a).is_ok_and(|b| b == kept) && mp3.exists());
     assert!(!m4a.parent().unwrap().join(".captae-tmp").exists() && !mine.parent().unwrap().join(".captae-tmp").exists(), "中间目录删掉了");
 }
+
+/// 自定义文件名（带子文件夹）、下好的文件里写标题、作者、日期、封面、章节（naming.rs、tagging.rs）
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn custom_names_and_file_info() {
+    if !(have("ffmpeg") && have("yt-dlp")) {
+        eprintln!("skip: ffmpeg/yt-dlp not installed");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let www = tmp.path().join("www");
+    std::fs::create_dir_all(&www).unwrap();
+    fixtures(&www);
+    ffmpeg(&["-f", "lavfi", "-i", "testsrc=size=640x360", "-frames:v", "1", &www.join("cover.jpg").display().to_string()]);
+    let ld = |cover: &str| {
+        json!({"@context": "https://schema.org", "@type": "VideoObject", "name": "标题: 一/二", "contentUrl": "clip.mp4", "thumbnailUrl": cover, "uploadDate": "2026-05-06T12:00:00Z", "author": {"@type": "Person", "name": "某某工作室"},
+               "hasPart": [{"@type": "Clip", "name": "开头", "startOffset": 0, "endOffset": 2}, {"@type": "Clip", "name": "正片", "startOffset": 2, "endOffset": 6}]})
+    };
+    let app = axum::Router::new().route("/{*p}", get(serve_file)).with_state(www.clone());
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    for (page, cover) in [("v.html", "cover.jpg"), ("w.html", "missing.jpg")] {
+        let mut v = ld(&format!("{base}/{cover}"));
+        v["contentUrl"] = json!(format!("{base}/clip.mp4"));
+        std::fs::write(www.join(page), format!("<html><head><title>x</title><script type=\"application/ld+json\">{v}</script></head><body></body></html>")).unwrap();
+    }
+    let paths = Paths::portable(&tmp.path().join("home"));
+    paths.ensure().unwrap();
+    Settings { pick_seconds: 1, threads: 4, language: "zh-CN".into(), ..Default::default() }.save(&paths.settings()).unwrap();
+    let core = Core::open(Options { paths: paths.clone(), sidecar_dir: None, restore: false }).await.unwrap();
+    core.patch_settings(&json!({"hwEncode": false, "nameTemplate": "{author}/{date} {title} {quality}"})).unwrap();
+    let run = |r: AddRequest| {
+        let core = core.clone();
+        async move {
+            let j = core.add(r).unwrap();
+            let j = done(&core, j.id).await;
+            assert_eq!(j.state, JobState::Done, "{:?} {:?}", j.err, j.log);
+            j
+        }
+    };
+    let page = |p: &str| AddRequest { url: format!("{base}/{p}"), ..Default::default() };
+    // 标签、封面、章节
+    let look = |p: &Path| -> serde_json::Value {
+        let o = Command::new("ffprobe").args(["-v", "error", "-show_format", "-show_streams", "-show_chapters", "-of", "json"]).arg(p).output().unwrap();
+        serde_json::from_slice(&o.stdout).unwrap()
+    };
+    let covers = |v: &serde_json::Value| v["streams"].as_array().unwrap().iter().filter(|s| s["disposition"]["attached_pic"] == 1).count();
+    let marks = |v: &serde_json::Value| v["chapters"].as_array().unwrap().iter().map(|c| c["tags"]["title"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+
+    let a = run(page("v.html")).await;
+    let pa = a.path.clone().unwrap();
+    assert_eq!(pa, paths.movies.join("某某工作室/2026-05-06 标题： 一⧸二 360p.mp4"), "{:?}", a.log);
+    let v = look(&pa);
+    let tags = &v["format"]["tags"];
+    assert_eq!((tags["title"].as_str(), tags["artist"].as_str(), tags["date"].as_str()), (Some("标题: 一/二"), Some("某某工作室"), Some("2026-05-06")));
+    assert_eq!((covers(&v), marks(&v)), (1, vec!["开头".to_string(), "正片".to_string()]));
+    // 只留成品，没有临时文件
+    let files = |d: &Path| std::fs::read_dir(d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect::<Vec<_>>();
+    assert_eq!(files(pa.parent().unwrap()).len(), 1, "{:?}", files(pa.parent().unwrap()));
+
+    // 同一条再下一次：认得子文件夹里的那个，直接用
+    let again = run(page("v.html")).await;
+    assert_eq!((again.path.clone(), again.asset_id), (Some(pa.clone()), a.asset_id), "{:?}", again.log);
+
+    // 只下后半段：时间接在名字最后，章节挪到这一段自己的时间上
+    let s = run(AddRequest { section: Some(model::Section { start: 1.0, end: Some(5.0), precise: true }), ..page("v.html") }).await;
+    let ps = s.path.clone().unwrap();
+    assert_eq!(ps.file_name().unwrap().to_string_lossy(), "2026-05-06 标题： 一⧸二 360p 0.01-0.05.mp4");
+    let v = look(&ps);
+    let at: f64 = v["chapters"][1]["start_time"].as_str().unwrap().parse().unwrap();
+    assert!(marks(&v).len() == 2 && (at - 1.0).abs() < 0.05, "{}", v["chapters"]);
+
+    // 封面下不到：照样下完，只是没有封面。同名的另一条带上编号，不覆盖
+    let w = run(page("w.html")).await;
+    let pw = w.path.clone().unwrap();
+    let v = look(&pw);
+    assert!(pw != pa && pw.parent() == pa.parent() && covers(&v) == 0 && v["format"]["tags"]["title"] == "标题: 一/二", "{pw:?}");
+
+    // M3U8：插件带来的网页标题写进文件，清晰度是选的那档
+    let m = run(AddRequest { page_title: Some("一集".into()), quality: Some("180p".into()), ..page("hls/master.m3u8") }).await;
+    let pm = m.path.clone().unwrap();
+    assert_eq!(pm, paths.movies.join("一集 180p.mp4"));
+    assert_eq!(look(&pm)["format"]["tags"]["title"], "一集");
+
+    // 直链：名字和内容都是网站给的，一个字节不动
+    let d = run(page("clip.mp4")).await;
+    let pd = d.path.clone().unwrap();
+    assert_eq!((pd.clone(), std::fs::read(&pd).unwrap() == std::fs::read(www.join("clip.mp4")).unwrap()), (paths.movies.join("clip.mp4"), true));
+
+    // 关掉「写进文件」、名字换回默认：和以前一样
+    core.patch_settings(&json!({"embedInfo": false, "nameTemplate": ""})).unwrap();
+    let n = run(AddRequest { audio_only: true, format: Some("M4A".into()), ..page("v.html") }).await;
+    let pn = n.path.clone().unwrap();
+    assert_eq!(pn.file_name().unwrap().to_string_lossy(), "标题： 一⧸二.m4a");
+    assert_eq!(covers(&look(&pn)), 0);
+}

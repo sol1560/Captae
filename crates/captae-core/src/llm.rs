@@ -24,9 +24,10 @@ pub struct Llm {
 }
 
 impl Llm {
-    /// 设置里填了地址和模型才算有（密钥可以没有：本地的 Ollama、LM Studio 不要）
+    /// 设置里填了地址和模型才算有。密钥可以没有（本地的 Ollama、LM Studio 不要），但几家一定要密钥的（[`missing_key`]）没填也不算：
+    /// 在设置里选一下「DeepSeek」地址和模型就都有了，原来这时翻译的开关已经能开，点了才报 401
     pub fn from_settings(s: &crate::Settings) -> Option<Llm> {
-        if s.llm_base_url.trim().is_empty() || s.llm_model.trim().is_empty() {
+        if s.llm_base_url.trim().is_empty() || s.llm_model.trim().is_empty() || missing_key(s) {
             return None;
         }
         Some(Llm { base_url: s.llm_base_url.trim().into(), model: s.llm_model.trim().into(), api_key: s.llm_api_key.trim().into() })
@@ -51,6 +52,15 @@ impl Llm {
     fn is_deepseek(&self) -> bool {
         self.host().ends_with("deepseek.com")
     }
+}
+
+/// 一定要密钥的几家（设置里的预设，界面 lib/llm.ts 的 `keyUrl` 那几条，两边一起改）
+const KEY_HOSTS: &[&str] = &["api.deepseek.com", "api.openai.com", "openrouter.ai", "generativelanguage.googleapis.com"];
+
+/// 选的是一定要密钥的那几家、密钥还空着
+pub fn missing_key(s: &crate::Settings) -> bool {
+    let host = reqwest::Url::parse(s.llm_base_url.trim()).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase));
+    s.llm_api_key.trim().is_empty() && host.is_some_and(|h| KEY_HOSTS.contains(&h.as_str()))
 }
 
 /// 地址的「哪一家」：协议、主机、端口（没写端口按协议的默认端口算）。解析不了的按原样（去掉首尾空白和结尾的 /）比
@@ -397,6 +407,19 @@ mod tests {
         assert!(!l.is_deepseek());
         let s = crate::Settings { llm_base_url: " ".into(), llm_model: "x".into(), ..Default::default() };
         assert!(Llm::from_settings(&s).is_none());
+    }
+
+    /// 选了 DeepSeek 这几家、没填密钥：不算设置好了；本地的和自己填的地址没有密钥照样能用
+    #[test]
+    fn cloud_presets_need_a_key() {
+        let s = |url: &str, key: &str| crate::Settings { llm_base_url: url.into(), llm_model: "m".into(), llm_api_key: key.into(), ..Default::default() };
+        for url in ["https://api.deepseek.com", " https://API.openai.com/v1/ ", "https://openrouter.ai/api/v1", "https://generativelanguage.googleapis.com/v1beta/openai"] {
+            assert!(missing_key(&s(url, " ")) && Llm::from_settings(&s(url, " ")).is_none(), "{url}");
+            assert!(Llm::from_settings(&s(url, "sk-x")).is_some(), "{url}");
+        }
+        for url in ["http://localhost:11434/v1", "http://192.168.1.5:8000/v1", "https://llm.example.com/v1"] {
+            assert!(Llm::from_settings(&s(url, "")).is_some(), "{url}");
+        }
     }
 
     /// 服务不认 response_format（回 400）：去掉再问一次；思考档位只发给 DeepSeek；图片按 data URL 发

@@ -180,7 +180,11 @@ fn lang() -> &'static str {
 }
 
 fn need_model(core: &Core) -> Result<Llm> {
-    Llm::from_settings(&core.settings()).ok_or_else(|| anyhow!("NO_MODEL: {}", tr!("还没有设置 AI 模型：在设置 › AI 模型里填上地址和模型名")))
+    let s = core.settings();
+    if llm::missing_key(&s) {
+        return Err(anyhow!("NO_MODEL: {}", tr!("还没有填 AI 模型的密钥，在设置里填上")));
+    }
+    Llm::from_settings(&s).ok_or_else(|| anyhow!("NO_MODEL: {}", tr!("还没有设置 AI 模型：在设置 › AI 模型里填上地址和模型名")))
 }
 
 /* ---------------- 看封面 ---------------- */

@@ -1,10 +1,11 @@
 // 首屏：标题、一句说明、下载按钮。窄屏下面再放一张这种语言的下载页截图。
 // 下面紧接着是一串 Captae 真实窗口（stack.tsx），鼠标在里面带着点一遍。
 // （2026-11-25 之前这里是一张钉住的「电脑桌面」，维护者画了示意图以后改成 stack.tsx 那种竖着排的窗口。）
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { GithubIcon } from "@hugeicons/core-free-icons";
 import { LinkButton } from "./bits";
 import { copy, GITHUB } from "./copy";
+import { WIDE } from "./media";
 import { shotOf } from "./shots";
 
 function Hello() {
@@ -34,33 +35,21 @@ function Hello() {
   );
 }
 
-/** 窄屏、矮屏：标题 + 这种语言的下载页截图 */
-function Narrow() {
+/** 1×1 的透明图：宽屏上不下载那张截图 */
+const BLANK = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+
+/** 标题；窄屏、矮屏再加一张这种语言的下载页截图（宽屏由 site.css 藏掉）。
+ *  不按屏幕宽度画两种结构：正文是构建时写进 HTML 的，那时不知道屏幕多宽 */
+export function Desk(): ReactNode {
   return (
     <section className="site-hero" id="top">
       <Hello />
       <div className="desk-narrow-shot site-in" style={{ "--d": "400ms" } as CSSProperties}>
-        <img src={shotOf("downloads")} alt={copy.a11y.screenAlt.replace("{page}", "Captae")} decoding="async" />
+        <picture>
+          <source media={WIDE} srcSet={BLANK} />
+          <img src={shotOf("downloads")} alt={copy.a11y.screenAlt.replace("{page}", "Captae")} decoding="async" />
+        </picture>
       </div>
     </section>
-  );
-}
-
-const WIDE = "(min-width: 1001px) and (min-height: 640px)";
-
-export function Desk(): ReactNode {
-  const [wide, setWide] = useState(() => matchMedia(WIDE).matches);
-  useEffect(() => {
-    const m = matchMedia(WIDE);
-    const on = () => setWide(m.matches);
-    m.addEventListener("change", on);
-    return () => m.removeEventListener("change", on);
-  }, []);
-  return wide ? (
-    <section className="site-hero" id="top">
-      <Hello />
-    </section>
-  ) : (
-    <Narrow />
   );
 }

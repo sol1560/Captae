@@ -7,11 +7,11 @@ Linux（x86_64 GNU）上真正编进去的第三方 crate，合成一张表，�
 把这个 crate 自带的许可证文件原样附在文末。所有 crate 都没有改过，源码在各自的仓库和 crates.io 上对应的版本里
 （MPL-2.0 的几个也一样：没有改动，源码见表里的仓库地址）。
 
-一共 611 个。许可证表达式的分布：
+一共 615 个。许可证表达式的分布：
 
-- MIT OR Apache-2.0：274
+- MIT OR Apache-2.0：275
 - MIT：139
-- Apache-2.0 OR MIT：74
+- Apache-2.0 OR MIT：76
 - MIT/Apache-2.0：21
 - Unicode-3.0：18
 - Zlib OR Apache-2.0 OR MIT：14
@@ -19,10 +19,10 @@ Linux（x86_64 GNU）上真正编进去的第三方 crate，合成一张表，�
 - BSD-3-Clause：7
 - Apache-2.0：7
 - MPL-2.0：5
+- ISC：4
 - BSL-1.0：3
 - Apache-2.0/MIT：3
 - Apache-2.0 OR ISC OR MIT：3
-- ISC：3
 - MIT OR Apache-2.0 OR Zlib：3
 - CC0-1.0 OR MIT-0 OR Apache-2.0：2
 - Zlib：2
@@ -305,8 +305,11 @@ Linux（x86_64 GNU）上真正编进去的第三方 crate，合成一张表，�
 | keccak | 0.1.6 | 全部 | Apache-2.0 OR MIT | MIT | https://github.com/RustCrypto/sponges/tree/master/keccak | Copyright (c) 2018-2022 RustCrypto Developers |
 | keyboard-types | 0.8.3 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/rust-windowing/keyboard-types | Copyright (c) 2017 Pyfisch |
 | lazy_static | 1.5.0 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/rust-lang-nursery/lazy-static.rs | Copyright (c) 2010 The Rust Project Developers |
+| libappindicator | 0.9.0 | Linux | Apache-2.0 OR MIT | MIT | https://crates.io/crates/libappindicator | Copyright (c) 2017-2021 qDot；Copyright (c) 2021 Tauri Apps Contributors |
+| libappindicator-sys | 0.9.0 | Linux | Apache-2.0 OR MIT | MIT | https://crates.io/crates/libappindicator-sys | — |
 | libc | 0.2.189 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/rust-lang/libc | Copyright (c) The Rust Project Developers |
 | libdbus-sys | 0.2.7 | Linux | Apache-2.0/MIT | MIT | https://github.com/diwic/dbus-rs | Copyright 2014-2018 David Henningsson <diwic@ubuntu.com> and other contributors；Copyright (c) 2014-2018 David Henningsson <diwic@ubuntu.com> and other contributors |
+| libloading | 0.7.4 | Linux | ISC | ISC | https://github.com/nagisa/rust_libloading/ | Copyright © 2015, Simonas Kazlauskas |
 | libloading | 0.9.1 | 全部 | ISC | ISC | https://github.com/nagisa/rust_libloading/ | Copyright © 2015, Simonas Kazlauskas |
 | libm | 0.2.16 | 全部 | MIT | MIT | https://github.com/rust-lang/compiler-builtins | Copyright (c) 2018 Jorge Aparicio；copyright:；Copyright © 2005-2020 Rich Felker, et al.；Copyright © 1993,2004 Sun Microsystems or；Copyright © 2003-2011 David Schultz or；Copyright © 2003-2009 Steven G. Kargl or；Copyright © 2003-2009 Bruce D. Evans or；Copyright © 2008 Stephen L. Moshier or；Copyright © 2017-2018 Arm Limited |
 | libsqlite3-sys | 0.39.1 | 全部 | MIT | MIT | https://github.com/rusqlite/rusqlite | Copyright (c) 2014 The rusqlite developers |
@@ -564,6 +567,7 @@ Linux（x86_64 GNU）上真正编进去的第三方 crate，合成一张表，�
 | tracing-log | 0.2.0 | 全部 | MIT | MIT | https://github.com/tokio-rs/tracing | Copyright (c) 2019 Tokio Contributors |
 | tracing-subscriber | 0.3.23 | 全部 | MIT | MIT | https://github.com/tokio-rs/tracing | Copyright (c) 2019 Tokio Contributors |
 | trash | 5.4.0 | 全部 | MIT | MIT | https://github.com/ArturKovacs/trash | Copyright 2019 Artúr Barnabás Kovács |
+| tray-icon | 0.25.1 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/tauri-apps/tray-icon | Copyright (c) 2022-2022 Tauri Programme within The Commons Conservancy |
 | try-lock | 0.2.5 | 全部 | MIT | MIT | https://github.com/seanmonstar/try-lock | Copyright (c) 2018-2023 Sean McArthur；Copyright (c) 2016 Alex Crichton |
 | tungstenite | 0.29.0 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/snapview/tungstenite-rs | Copyright (c) 2017 Alexey Galakhov；Copyright (c) 2016 Jason Housley |
 | twofish | 0.7.1 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/RustCrypto/block-ciphers | Copyright (c) 2017 Alexander Krotov |
@@ -637,8 +641,8 @@ Linux（x86_64 GNU）上真正编进去的第三方 crate，合成一张表，�
 | yasna | 0.6.0 | 全部 | MIT OR Apache-2.0 | MIT | https://github.com/qnighy/yasna.rs | Copyright (c) 2016 Masaki Hara |
 | yoke | 0.8.3 | 全部 | Unicode-3.0 | Unicode-3.0 | https://github.com/unicode-org/icu4x | Copyright © 2020-2024 Unicode, Inc. |
 | yoke-derive | 0.8.4 | 全部 | Unicode-3.0 | Unicode-3.0 | https://github.com/unicode-org/icu4x | Copyright © 2020-2024 Unicode, Inc. |
-| zbus | 5.19.1 | Linux | MIT | MIT | https://github.com/z-galaxy/zbus/ | Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors |
-| zbus_macros | 5.19.1 | Linux | MIT | MIT | https://github.com/z-galaxy/zbus/ | Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors |
+| zbus | 5.19.2 | Linux | MIT | MIT | https://github.com/z-galaxy/zbus/ | Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors |
+| zbus_macros | 5.19.2 | Linux | MIT | MIT | https://github.com/z-galaxy/zbus/ | Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors |
 | zbus_names | 4.3.4 | Linux | MIT | MIT | https://github.com/z-galaxy/zbus/ | Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors |
 | zcheapstr | 1.1.0 | Linux | MIT | MIT | https://github.com/z-galaxy/zcheapstr/ | Copyright (c) 2026 Zeeshan Ali Khan & zcheapstr contributors |
 | zerocopy | 0.8.59 | 全部 | BSD-2-Clause OR Apache-2.0 OR MIT | MIT | https://github.com/google/zerocopy | Copyright 2023 The Fuchsia Authors；Copyright 2019 The Fuchsia Authors. |
@@ -656,9 +660,9 @@ Linux（x86_64 GNU）上真正编进去的第三方 crate，合成一张表，�
 | zopfli | 0.8.4 | 全部 | Apache-2.0 | Apache-2.0 | https://github.com/zopfli-rs/zopfli | Copyright 2011 Google Inc. |
 | zune-core | 0.5.3 | 全部 | MIT OR Apache-2.0 OR Zlib | MIT | https://github.com/etemesi254/zune-image | Copyright (c) zune-image developers |
 | zune-jpeg | 0.5.15 | 全部 | MIT OR Apache-2.0 OR Zlib | MIT | https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg | Copyright (c) zune-image developers |
-| zvariant | 5.15.0 | Linux | MIT | MIT | https://github.com/z-galaxy/zbus/ | Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors |
+| zvariant | 5.15.2 | Linux | MIT | MIT | https://github.com/z-galaxy/zbus/ | Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors |
 | zvariant_derive | 5.15.0 | Linux | MIT | MIT | https://github.com/z-galaxy/zbus/ | Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors |
-| zvariant_utils | 4.2.0 | Linux | MIT | MIT | https://github.com/z-galaxy/zbus/ | 作者：Zeeshan Ali Khan、turbocooler |
+| zvariant_utils | 4.2.1 | Linux | MIT | MIT | https://github.com/z-galaxy/zbus/ | 作者：Zeeshan Ali Khan、turbocooler |
 
 ## MIT 许可原文
 
@@ -1517,7 +1521,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ```
 
-### libloading 0.9.1（LICENSE）
+### libloading 0.7.4（LICENSE）、libloading 0.9.1（LICENSE）
 
 ```
 Copyright © 2015, Simonas Kazlauskas
