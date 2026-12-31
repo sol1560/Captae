@@ -54,6 +54,11 @@ FFmpeg 静态链接的各个库的源码地址见 `ffmpeg/SOURCE.md` 里的构�
 | QuickJS | 2026-06-04 | MIT | `quickjs/` |
 | FFmpeg / ffprobe（LGPL 构建，链进 LAME 3.100、dav1d 1.5.5） | 9.1 | LGPL-3.0-or-later（链接 OpenSSL 3 的缘故）；LAME 是 LGPL-2.0-or-later，dav1d 是 BSD-2-Clause。对应源码和编译方法见目录里的 `SOURCE.md` | `ffmpeg-android/` |
 
+## iOS 完整版的下载引擎
+
+只在 iOS 完整版（TestFlight 内部测试、GitHub 上的 IPA，`apps/ios/project-full.yml`）里：Python 3.14.11、yt-dlp 2026.11.23、QuickJS 2026-06-04、FFmpeg 9.1（LGPL-2.1-or-later 构建，https 用系统的 Secure Transport）、
+LAME 3.100、dav1d 1.5.5、certifi。各自的许可证、来源、在 App 里的位置和许可证原文都在 `ios-engine.md` 这一个文件里，它也随 App 发（关于 › 开源许可 › 下载引擎）。
+
 ## 手机 App 的第三方库
 
 | 是什么 | 许可证 | 文件 |

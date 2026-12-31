@@ -79,9 +79,15 @@ Android App 打进 APK 的 Maven 依赖见 `licenses/android-libraries.md`（同
 
 这些许可证的全文随 App 一起发，在「设置 › 关于 › 开源许可」里能看（怎么收进包的见 `licenses/README.md`）。
 
+### iOS 完整版的下载引擎（`apps/ios/Engine`）
+
+只在 iOS 完整版（TestFlight 内部测试、GitHub 上的 IPA）里，上架版不带。iOS 不让 App 起子进程，所以这些是链进 `CaptaeEngine.framework` 或者当框架嵌进 App 的：
+Python（PSF License）、yt-dlp（Unlicense）、QuickJS（MIT）、FFmpeg（LGPL-2.1-or-later 构建，不带 GPL 组件）、LAME（LGPL-2.0-or-later）、dav1d（BSD-2-Clause）、OpenSSL（Apache-2.0，只有 Python 用）、certifi（MPL-2.0）。
+版本、来源、源码获取和替换办法、许可证原文见 `licenses/ios-engine.md`；编译脚本在 `scripts/mobile/ios-engine/`。
+
 ### Android 完整版的下载引擎（`apps/android/engine`）
 
-只在 Android 完整版（F-Droid、GitHub Releases）的 APK 里，iOS 和桌面端不带。都是独立的程序或库，Captae 以子进程方式调用 yt-dlp、ffmpeg、ffprobe、qjs，
+只在 Android 完整版（F-Droid、GitHub Releases）的 APK 里，桌面端不带。都是独立的程序或库，Captae 以子进程方式调用 yt-dlp、ffmpeg、ffprobe、qjs，
 不链接它们；文件改名成 `lib*.so` 放在原生库目录，只是因为 Android 10 起只有那里的文件能执行。编译和打包脚本在 `scripts/mobile/android-engine/`。
 
 | 组件 | 版本 | 许可证 | 来源 | 详情 |

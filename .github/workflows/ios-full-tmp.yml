@@ -11,6 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   engine:
+    if: contains(github.event.head_commit.message, '[core]')
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -58,6 +59,7 @@ jobs:
           retention-days: 5
 
   core:
+    if: contains(github.event.head_commit.message, '[core]')
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -83,7 +85,14 @@ jobs:
 
   app:
     needs: [engine, core]
-    runs-on: macos-26
+    if: ${{ !cancelled() && !failure() }}
+    runs-on: xcode-27
+    permissions:
+      contents: read
+      actions: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      PREV: '53019011411'
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -92,6 +101,9 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: art
+          run-id: ${{ needs.core.result == 'success' && github.run_id || env.PREV }}
+          github-token: ${{ github.token }}
+          pattern: '{engine,core}'
       - run: |
           mkdir -p target/ios-engine && tar -xzf art/core/core.tgz -C target && tar -xzf art/engine/engine.tgz -C target/ios-engine
           brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
