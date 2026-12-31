@@ -24,7 +24,8 @@ fn open_unlocked(dir: &Path, platform: Platform, language: &str) -> Arc<MobileCo
         data_dir: dir.join("data").display().to_string(),
         downloads_dir: dir.join("dl").display().to_string(),
         platform,
-        language: language.into(),
+        // 空着是「跟随系统」：英文的机器上会把别的测试正核对的中文说法改掉，没指定时固定用中文
+        language: if language.is_empty() { "zh-CN" } else { language }.into(),
         native_lib_dir: None,
     })
     .unwrap()
@@ -97,7 +98,7 @@ fn android_allows_auto_update_and_finds_tools() {
         data_dir: d.path().join("data").display().to_string(),
         downloads_dir: d.path().join("dl").display().to_string(),
         platform: Platform::Android,
-        language: String::new(),
+        language: "zh-CN".into(),
         native_lib_dir: Some(lib.display().to_string()),
     })
     .unwrap();

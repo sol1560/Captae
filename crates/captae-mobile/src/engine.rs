@@ -162,8 +162,8 @@ mod tests {
             data_dir: dir.join("data").display().to_string(),
             downloads_dir: dir.join("dl").display().to_string(),
             platform,
-            // 空 = 跟随系统
-            language: String::new(),
+            // 和 remote 的测试同一种：写成跟随系统的话，英文的机器上会把它们正核对的中文说法改掉
+            language: "zh-CN".into(),
             native_lib_dir: lib.map(|p| p.display().to_string()),
         })
         .unwrap()
