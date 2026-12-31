@@ -126,22 +126,6 @@
 
     func close(_ id: UInt64) {
       guard let page = pages.removeValue(forKey: id) else { return }
-      #if DEBUG
-        // 临时：看看这一页到底开成什么样
-        let dir = URL.applicationSupportDirectory.appending(path: "Captae/pages", directoryHint: .isDirectory)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let web = page.web
-        web.evaluateJavaScript("JSON.stringify({u:location.href,t:document.title,b:(document.body?document.body.innerText:'').slice(0,600),v:document.visibilityState,r:performance.getEntriesByType('resource').map(e=>e.name.slice(0,140)).filter(n=>/aweme|captcha|verify/.test(n)).slice(-30),n:performance.getEntriesByType('resource').length})") { v, e in
-          try? "\(v ?? "") \(e.map { "\($0)" } ?? "")".write(to: dir.appending(path: "\(id).txt"), atomically: true, encoding: .utf8)
-          web.takeSnapshot(with: nil) { image, _ in
-            try? image?.pngData()?.write(to: dir.appending(path: "\(id).png"))
-            web.stopLoading()
-            web.navigationDelegate = nil
-            web.removeFromSuperview()
-          }
-        }
-        return
-      #endif
       page.web.stopLoading()
       page.web.navigationDelegate = nil
       page.web.removeFromSuperview()

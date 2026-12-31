@@ -3256,6 +3256,7 @@ Android 的面板和对话框的表面只吃掉点按（`swallowTaps`），不�
 
 **App 里的网页**（`crates/captae-mobile/src/web.rs`，Swift 是 `Full/SiteWeb.swift`）。登录网站、人机验证用一张 WKWebView 的 sheet；读抖音用一块看不见的 WKWebView（放在窗口最底下，不放进窗口的话系统会让脚本停下来）。
 两样用同一份网页存储、同一个 User-Agent（`login_user_agent`）。有登录规则的网站登录好了自己关上（登录 cookie 的指纹变了就算），别的网站和验证要点「完成」。
+B 站的登录页例外，报手机的 User-Agent（`LoginWeb.phonePages`）：电脑版登录页有 1100 点宽，手机上先看到的是一张要用手机扫的二维码。User-Agent 里 Safari 的版本照系统版本写。
 
 **挑哪种编码**。手机解不了 AV1（iPhone 15 Pro 以前的）时先要 H.264，再比清晰度：YouTube 的 1440p、4K 只有 AV1，下回来存不进相册也放不了。
 
