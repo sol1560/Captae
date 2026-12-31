@@ -44,6 +44,12 @@ pub fn install_engine(bin_dir: String, host: std::sync::Arc<dyn EngineHost>) {
     inproc::install(bin_dir, std::sync::Arc::new(Bridge(host)));
 }
 
+/// 这台设备解不了 AV1 时传 true：要 MP4 时先挑 H.264（`MobileCore.new` 之前调）
+#[uniffi::export]
+pub fn prefer_h264(on: bool) {
+    captae_core::engine::ytdlp::prefer_h264(on);
+}
+
 /// 检查更新的结果
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct EngineUpdate {

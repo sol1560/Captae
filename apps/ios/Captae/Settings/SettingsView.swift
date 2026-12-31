@@ -71,6 +71,14 @@ struct SettingsView: View {
   @ViewBuilder
   private var otherSections: some View {
     @Bindable var model = model
+      #if CAPTAE_FULL
+        Section {
+          NavigationLink("已登录的网站", value: Route.logins)
+        } header: {
+          Text("网站").font(.cpMeta)
+        }
+      #endif
+
       Section {
         // 打开「管理设备」sheet（和标题菜单里的「管理设备…」是同一张）
         Button {

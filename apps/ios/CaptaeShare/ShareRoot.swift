@@ -83,7 +83,7 @@ struct ShareRoot: View {
     finish()
   }
 
-  /// 扩展自己的核心：临时目录、上架版规则、系统语言
+  /// 扩展自己的核心：临时目录、系统语言
   private static func openCore() throws -> MobileCore {
     let root = URL.temporaryDirectory.appending(path: "captae-share", directoryHint: .isDirectory)
     let data = root.appending(path: "data"), dl = root.appending(path: "Downloads")
@@ -91,9 +91,18 @@ struct ShareRoot: View {
     try FileManager.default.createDirectory(at: dl, withIntermediateDirectories: true)
     return try MobileCore(
       o: InitOptions(
-        dataDir: data.path(percentEncoded: false), downloadsDir: dl.path(percentEncoded: false), platform: .iosStore,
+        dataDir: data.path(percentEncoded: false), downloadsDir: dl.path(percentEncoded: false), platform: platform,
         // 界面实际用的那种语言（系统替这个包选好的，一种都不支持时是英文），核心给的出错说法才和界面是同一种
         language: Bundle.main.preferredLocalizations.first.map(languageCode) ?? "en", nativeLibDir: nil))
+  }
+
+  /// 和 App 是同一种。完整版里 YouTube 这类网站也在手机上下：扩展里内存小，不带下载引擎，信息等打开 App 以后再读
+  private static var platform: Platform {
+    #if CAPTAE_FULL
+      .iosFull
+    #else
+      .iosStore
+    #endif
   }
 
   private static func languageCode(_ tag: String) -> String {

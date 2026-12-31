@@ -74,6 +74,10 @@ enum NoteAct: Hashable {
   case handOver
   /// 去配对
   case pair
+  #if CAPTAE_FULL
+    /// 完整版：在这台设备上登录这个网站、过人机验证
+    case login, verify
+  #endif
 }
 
 /// 失败、提示时状态行上写什么、按钮是什么
@@ -137,7 +141,7 @@ enum JobText {
     }
     switch f?.act {
     case .login, .verify:
-      // 手机上不做登录窗口（计划 1「不做」）。已经在电脑 / 服务器上的：要去那一头登录，这里只能重试
+      // 上架版不做登录窗口（计划 1「不做」）。已经在电脑 / 服务器上的：要去那一头登录，这里只能重试
       if !here {
         let hint =
           server
@@ -147,10 +151,19 @@ enum JobText {
             : named(site) { String(localized: "在电脑上的 Captae 里登录一次\($0)，再重试") }
         return NoteInfo(tone: .warn, icon: "lock.fill", title: title, hint: hint, label: retry, act: .retry)
       }
+      #if CAPTAE_FULL
+        // 完整版：就在这里登录、验证（Full/SiteLogin.swift）
+        let verify = f?.act == .verify
+        return NoteInfo(
+          tone: .warn, icon: "lock.fill", title: title,
+          hint: verify ? String(localized: "在网页里完成验证，回来接着下") : String(localized: "登录状态只留在这台设备上"),
+          label: verify ? String(localized: "去验证") : String(localized: "登录"), act: verify ? .verify : .login)
+      #else
       return handOver(
         .warn, "lock.fill",
         paired: server ? String(localized: "这里登录不了，交给服务器下") : String(localized: "电脑上有登录状态，交给电脑下"),
         unpaired: named(site) { String(localized: "配对一台电脑，在电脑上登录\($0)以后就能下") })
+      #endif
     case .some(.none):
       return NoteInfo(tone: .err, icon: err, title: title, hint: f?.code == .drm ? String(localized: "受版权保护的视频，所有下载工具都下不了") : nil, label: nil)
     case .retry:

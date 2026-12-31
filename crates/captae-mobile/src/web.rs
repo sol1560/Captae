@@ -356,7 +356,8 @@ mod tests {
             data_dir: d.path().join("data").display().to_string(),
             downloads_dir: d.path().join("dl").display().to_string(),
             platform: Platform::IosFull,
-            language: "en".into(),
+            // 和 remote 的测试同一种：语言是进程全局的，它们核对中文说法时没拿着锁
+            language: "zh-CN".into(),
             native_lib_dir: None,
         })
         .unwrap();

@@ -26,4 +26,29 @@ cp "$ENGINE_C/python/captae_host.py" "$S/app/"
 # 占位的程序：核心库和 yt-dlp 按文件在不在判断有没有这个工具，真正运行时走进程里的引擎
 for n in yt-dlp ffmpeg ffprobe qjs; do printf 'Captae: 这个工具在 App 的进程里运行\n' >"$S/bin/$n"; chmod 755 "$S/bin/$n"; done
 echo "$YTDLP_VERSION" >"$S/bin/version.txt"
+
+# Python 标准库，真机和模拟器各一份（编译 App 时由 apps/ios/scripts/embed-python.sh 放进去）：
+# 去掉用不到的（测试、编辑器、安装工具），预先编成字节码
+PYX="$WORK/src/python-ios/Python.xcframework"
+if [[ -d "$PYX" ]]; then
+  for t in device sim; do
+    case "$t" in
+      device) slice=ios-arm64 ;;
+      sim) slice=ios-arm64_x86_64-simulator ;;
+    esac
+    L="$WORK/stage/python/$t/lib/python3.14"
+    rm -rf "$WORK/stage/python/$t"
+    mkdir -p "$L"
+    cp -R "$PYX/lib/python3.14/." "$L/"
+    cp -R "$PYX/$slice/lib-arm64/python3.14/." "$L/"
+    (
+      cd "$L"
+      rm -rf test idlelib tkinter turtledemo ensurepip pydoc_data venv _pyrepl site-packages config-* turtle.py
+      rm -f lib-dynload/_test*.so lib-dynload/_ctypes_test*.so lib-dynload/_xxtestfuzz*.so lib-dynload/xx*.so
+      find . -name __pycache__ -type d -prune -exec rm -rf {} +
+    )
+    "$PYHOST" -I -m compileall -q --invalidation-mode unchecked-hash -s "$L" -p python3.14 -j 0 "$L"
+    echo "Python 标准库（${t}）：$(du -sh "$L" | cut -f1)"
+  done
+fi
 echo "准备好了：${S}（$(du -sh "$S" | cut -f1)）"

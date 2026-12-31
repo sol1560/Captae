@@ -2,7 +2,7 @@
 // 目录（都在 App 沙盒里）：
 //   Application Support/Captae/data       素材库、设置、queue.json、中间文件
 //   Application Support/Captae/Downloads  下完的文件（不在「文件」里显示；存相册、存「文件」由 SaveService 做，见 PLAN 5.4「保存」）
-// 平台：上架版 iosStore（只下直链、M3U8、网页里直接写着的媒体地址）；以后的完整版用编译条件 CAPTAE_FULL 换成 iosFull。
+// 平台：上架版 iosStore（只下直链、M3U8、网页里直接写着的媒体地址）；完整版用编译条件 CAPTAE_FULL 换成 iosFull，带着自己的下载引擎（Full/）。
 import CaptaeKit
 import Foundation
 
@@ -57,11 +57,23 @@ enum LocalEngine {
     let fm = FileManager.default
     try fm.createDirectory(at: dataDir, withIntermediateDirectories: true)
     try fm.createDirectory(at: downloadsDir, withIntermediateDirectories: true)
-    return try MobileCore(
+    #if CAPTAE_FULL
+      // 打开核心时会接着下上次没下完的，引擎要先登记好
+      EngineBridge.install()
+      let engine: String? = EngineBridge.binDir
+    #else
+      let engine: String? = nil
+    #endif
+    let core = try MobileCore(
       o: InitOptions(
         dataDir: dataDir.path(percentEncoded: false), downloadsDir: downloadsDir.path(percentEncoded: false),
         // 传界面实际用的那种语言（系统替这个包选好的，一种都不支持时是英文），核心给的出错说法、任务记录才和界面是同一种
-        platform: platform, language: systemLanguage(Bundle.main.preferredLocalizations), nativeLibDir: nil))
+        platform: platform, language: systemLanguage(Bundle.main.preferredLocalizations), nativeLibDir: engine))
+    #if CAPTAE_FULL
+      HiddenPages.shared.userAgent = core.webUserAgent()
+      core.setWebHost(host: SiteWeb())
+    #endif
+    return core
   }
 
   /// 系统语言 → 核心库支持的语言代码（docs/I18N.md 第 1 节）。中文带 Hant / TW / HK / MO 的算繁体；都不支持时用英文
