@@ -120,26 +120,38 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 7
         run: python3 .github/ios-full-tmp.py boot
-      - name: 直链和 M3U8
-        if: ${{ !cancelled() }}
-        timeout-minutes: 3
-        run: python3 .github/ios-full-tmp.py direct 60 https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4 https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8
-      - name: B 站
+      - name: 直链和 Streamable
         if: ${{ !cancelled() }}
         timeout-minutes: 4
-        run: python3 .github/ios-full-tmp.py bili 100 https://www.bilibili.com/video/BV1xx411c7mD
-      - name: YouTube
-        if: ${{ !cancelled() }}
-        timeout-minutes: 4
-        run: python3 .github/ios-full-tmp.py yt 100 "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
-      - name: 别的网站
-        if: ${{ !cancelled() }}
-        timeout-minutes: 4
-        run: python3 .github/ios-full-tmp.py more 120 https://streamable.com/moo https://www.ted.com/talks/bill_gates_the_next_outbreak_we_re_not_ready
+        run: python3 .github/ios-full-tmp.py direct 60 https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4 https://streamable.com/moo
       - name: 抖音
         if: ${{ !cancelled() }}
         timeout-minutes: 4
-        run: python3 .github/ios-full-tmp.py douyin 90 https://www.douyin.com/video/7468893892453207348
+        run: python3 .github/ios-full-tmp.py douyin 80 https://www.douyin.com/video/7468893892453207348
+      - name: 抖音验证页
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: python3 .github/ios-full-tmp.py dyverify 35 login=https://www.douyin.com/video/7468893892453207348
+      - name: 抖音再来一次
+        if: ${{ !cancelled() }}
+        timeout-minutes: 4
+        run: python3 .github/ios-full-tmp.py douyin2 80 https://www.douyin.com/video/7527583849201683749
+      - name: 小红书登录页
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: python3 .github/ios-full-tmp.py xhslogin 30 login=xiaohongshu
+      - name: 小红书
+        if: ${{ !cancelled() }}
+        timeout-minutes: 4
+        run: python3 .github/ios-full-tmp.py xhs 50 "https://www.xiaohongshu.com/explore/6a30069f000000001702dbed?xsec_token=ABrRUTHaxiMXUdhnO8jvfpIsQm9k3gFdY-stu0Rq6rAEE=&xsec_source=pc_feed" "https://www.xiaohongshu.com/explore/6a7d38ed0000000022031a34?xsec_token=ABOR08W0Ijvnzkx0eOsODbuJobmFBvZARfdQmLWuuOWEk=&xsec_source=pc_feed"
+      - name: B 站登录页
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: python3 .github/ios-full-tmp.py bililogin 20 login=bilibili
+      - name: 已登录的网站
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: python3 .github/ios-full-tmp.py logins 12 logins
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

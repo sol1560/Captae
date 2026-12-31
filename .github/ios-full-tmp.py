@@ -20,10 +20,14 @@ if sys.argv[1] == 'boot':
     sim('boot', u); print(sim('bootstatus', u, '-b', t=240).stdout[-300:])
     print(sim('install', u, APP, t=120).stderr); sim('privacy', u, 'grant', 'photos-add', ID)
     open('udid', 'w').write(u); print(run('vm_stat').stdout[:400], run('df', '-h', '.').stdout); sys.exit()
-name, limit, urls = sys.argv[1], int(sys.argv[2]), sys.argv[3:]
+name, limit, urls = sys.argv[1], int(sys.argv[2]), [a for a in sys.argv[3:] if '://' in a and not a.startswith('login=')]
+extra = []
+for a in sys.argv[3:]:
+    if a.startswith('login='): extra += ['-captaeLogin', a[6:]]
+    if a == 'logins': extra += ['-captaeLogins', 'YES']
 u = open('udid').read(); D = OUT / name; D.mkdir(exist_ok=True)
 con = open(D / 'console.log', 'w')
-r = subprocess.run(['xcrun', 'simctl', 'launch', '--terminate-running-process', f'--stdout={os.path.abspath(D)}/stdout.log', f'--stderr={os.path.abspath(D)}/stderr.log', u, ID, *(['-captaeAdd', ' '.join(urls)] if urls else []), '-AppleLanguages', '(zh-Hans)'], capture_output=True, text=True, timeout=60)
+r = subprocess.run(['xcrun', 'simctl', 'launch', '--terminate-running-process', f'--stdout={os.path.abspath(D)}/stdout.log', f'--stderr={os.path.abspath(D)}/stderr.log', u, ID, *(['-captaeAdd', ' '.join(urls)] if urls else []), *extra, '-AppleLanguages', '(zh-Hans)'], capture_output=True, text=True, timeout=60)
 print(r.stdout, r.stderr); pid = int(r.stdout.split(':')[1])
 data = pathlib.Path(sim('get_app_container', u, ID, 'data').stdout.strip()) / 'Library/Application Support/Captae'
 def jobs():
@@ -31,7 +35,8 @@ def jobs():
     except Exception: return []
     q = q if isinstance(q, list) else q.get('jobs', [])
     q = q.values() if isinstance(q, dict) else q
-    return [j for j in q if j.get('url') in urls] or list(q)
+    q = [j.get('job') or j for j in q]
+    return [j for j in q if j.get('url') in urls]
 last = ''; t0 = time.time(); n = 0; peak = 0
 while time.time() - t0 < limit:
     time.sleep(3)
@@ -42,11 +47,14 @@ while time.time() - t0 < limit:
     js = jobs()
     line = ' | '.join(f"{j.get('url','')[8:34]}:{j.get('state')}/{j.get('phase')}" for j in js)
     if line != last: print(int(time.time() - t0), f'{mb}MB cpu{ps[1]}', line); last = line
-    if urls and time.time() - t0 > n * 30: sim('io', u, 'screenshot', str(D / f's{n}.png'), t=20); n += 1
-    if len(js) >= len(urls) and all(j.get('state') in ('done', 'failed', 'fail', 'error') for j in js): break
+    if time.time() - t0 > n * 20: sim('io', u, 'screenshot', str(D / f's{n}.png'), t=20); n += 1
+    if urls and len(js) >= len(urls) and all(j.get('state') in ('done', 'failed', 'fail', 'error') for j in js): break
 print('最多用内存', peak, 'MB')
 sim('io', u, 'screenshot', str(D / 'end.png'), t=20)
-for j in jobs(): print(json.dumps(j, ensure_ascii=False)[:1500])
+for j in jobs(): print(json.dumps({k: j.get(k) for k in ('title', 'url', 'state', 'fmt', 'size', 'err', 'fail', 'log')}, ensure_ascii=False)[:1800])
+if (data / 'pages').exists():
+    for f in sorted((data / 'pages').glob('*.txt')): print(f.name, f.read_text()[:2500])
+    shutil.move(data / 'pages', D / 'pages')
 for f in sorted(data.rglob('*')):
     if f.is_file() and 'Downloads' in str(f): print(f.relative_to(data), f.stat().st_size)
 if (data / 'data/queue.json').exists(): shutil.copy(data / 'data/queue.json', D)

@@ -68,6 +68,13 @@ extension AppModel {
           Self.log.error("加不了 \(url, privacy: .public)：\(error.userMessage, privacy: .public)")
         }
       }
+      #if CAPTAE_FULL
+        // `-captaeLogins YES`：打开「已登录的网站」；`-captaeLogin <网站代号或链接>`：打开就弹登录页（链接的话当成要过验证）
+        if UserDefaults.standard.bool(forKey: "captaeLogins") { downloadsPath = [.settings, .logins] }
+        if let site = UserDefaults.standard.string(forKey: "captaeLogin") {
+          site.contains("://") ? openLogin(site: nil, url: site, verify: true) : openLogin(site: site)
+        }
+      #endif
     #endif
   }
 

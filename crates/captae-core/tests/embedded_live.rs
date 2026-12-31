@@ -1,6 +1,6 @@
 //! iOS 完整版的引擎真的接起来跑一遍（在 Linux 上）：核心库 → `inproc` → 引擎的动态库里的 Python / yt-dlp / ffmpeg → 真的网站。
 //! 先 `scripts/mobile/ios-engine/{fetch,build-libs,build-engine,stage}.sh`，再
-//!   CAPTAE_TEST_ENGINE=target/ios-engine cargo test -p captae-core --test embedded_live -- --nocapture --ignored
+//!   CAPTAE_TEST_ENGINE="$PWD/target/ios-engine" cargo test -p captae-core --test embedded_live -- --nocapture --ignored
 //! 要联网，没设环境变量就失败（不悄悄跳过）。换链接：CAPTAE_TEST_URLS="网址 网址"
 #![cfg(target_os = "linux")]
 
