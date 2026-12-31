@@ -16,7 +16,7 @@ fetch "$DAV1D_URL" "$DL/dav1d/dav1d-$DAV1D_VERSION.tar.xz" "$DAV1D_SHA256"
 echo "certifi $CERTIFI_VERSION"
 fetch "$CERTIFI_URL" "$DL/certifi/certifi.whl" "$CERTIFI_SHA256"
 if [[ "$(uname -s)" == Darwin ]]; then
-  echo "Python $PYIOS_VERSION（iOS，$PYIOS_BUILD）"
+  echo "Python ${PYIOS_VERSION}（iOS，${PYIOS_BUILD}）"
   fetch "$PYIOS_URL" "$DL/python-ios/python-ios.tar.gz" "$PYIOS_SHA256"
 fi
 

@@ -157,5 +157,5 @@ for t in "${TARGETS[@]}"; do
   build_codecs "$t"
   build_ffmpeg "$t"
   build_fftools "$t"
-  echo "FFmpeg $t：$T/prefix、$T/fftools"
+  echo "FFmpeg ${t}：$T/prefix、$T/fftools"
 done

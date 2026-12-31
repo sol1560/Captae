@@ -36,7 +36,7 @@ for t in "${TARGETS[@]}"; do
       $PY_CFLAGS -I"$T/prefix/include" -isystem "$QJS_SRC" -I"$ENGINE_C" -c -o "$O/$f.o" "$ENGINE_C/$f.c" &
   done
   wait
-  [[ "$(find "$O" -name '*.o' | wc -l)" -eq 7 ]] || { echo "引擎没编完（$t）" >&2; exit 1; }
+  [[ "$(find "$O" -name '*.o' | wc -l)" -eq 7 ]] || { echo "引擎没编完（${t}）" >&2; exit 1; }
   AVLIBS=(-L"$T/prefix/lib" -lavfilter -lavformat -lavcodec -lswresample -lswscale -lavutil -lmp3lame -ldav1d -lz)
   if [[ -n "$SDK_NAME" ]]; then
     FW="$T/CaptaeEngine.framework"
