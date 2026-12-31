@@ -45,8 +45,13 @@ if [[ -d "$PYX" ]]; then
       cd "$L"
       rm -rf test idlelib tkinter turtledemo ensurepip pydoc_data venv _pyrepl site-packages config-* turtle.py
       rm -f lib-dynload/_test*.so lib-dynload/_ctypes_test*.so lib-dynload/_xxtestfuzz*.so lib-dynload/xx*.so
+      # 看别的进程用的（asyncio 的命令行工具），引用的系统接口 iOS 上用不了
+      rm -f lib-dynload/_remote_debugging*.so
       find . -name __pycache__ -type d -prune -exec rm -rf {} +
     )
+    # 隐私清单：读文件时间、磁盘空间、开机时间的接口要报上（check-privacy.py 核对）。扩展模块的放在旁边，utils.sh 会收进框架
+    for n in _hashlib _ssl mmap; do cp "$ENGINE_C/privacy/module.xcprivacy" "$L/lib-dynload/$n.xcprivacy"; done
+    cp "$ENGINE_C/privacy/python.xcprivacy" "$PYX/$slice/Python.framework/PrivacyInfo.xcprivacy"
     "$PYHOST" -I -m compileall -q --invalidation-mode unchecked-hash -s "$L" -p python3.14 -j 0 "$L"
     echo "Python 标准库（${t}）：$(du -sh "$L" | cut -f1)"
   done

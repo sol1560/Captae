@@ -12,7 +12,13 @@ URLS = [
     'https://www.ted.com/talks/bill_gates_the_next_outbreak_we_re_not_ready',
     'https://www.douyin.com/video/7468893892453207348',
 ]
-def run(*a, **k): return subprocess.run(a, capture_output=True, text=True, **k)
+import functools; print = functools.partial(print, flush=True); T0 = time.time()
+def run(*a, **k):
+    k.setdefault('timeout', 60); t = time.time()
+    try: r = subprocess.run(a, capture_output=True, text=True, **k)
+    except subprocess.TimeoutExpired: print('超时', a[:4]); return subprocess.CompletedProcess(a, 1, '', '')
+    if time.time() - t > 10: print('慢', a[1:4], int(time.time() - t))
+    return r
 sims = json.loads(run('xcrun', 'simctl', 'list', 'devices', 'available', '-j').stdout)['devices']
 pick = [(rt, d) for rt, ds in sims.items() if 'iOS-26' in rt or 'iOS-27' in rt for d in ds if d['name'].startswith('iPhone 17')]
 rt, dev = pick[0]; u = dev['udid']; print(rt, dev['name'])

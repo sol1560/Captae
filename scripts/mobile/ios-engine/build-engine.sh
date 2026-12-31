@@ -49,6 +49,7 @@ for t in "${TARGETS[@]}"; do
       -framework Security -framework CoreFoundation
     "$STRIP" -x "$FW/CaptaeEngine"
     cp "$ENGINE_C/captae_engine.h" "$FW/Headers/"
+    cp "$ENGINE_C/privacy/engine.xcprivacy" "$FW/PrivacyInfo.xcprivacy"
     printf 'framework module CaptaeEngine {\n  umbrella header "captae_engine.h"\n  export *\n}\n' >"$FW/Modules/module.modulemap"
     plat=iPhoneOS
     [[ "$t" == sim ]] && plat=iPhoneSimulator

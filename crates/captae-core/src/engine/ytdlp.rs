@@ -1534,6 +1534,15 @@ mod tests {
         assert!(matches!(parse_line("[download] foo"), Line::Other(_)));
     }
     #[test]
+    fn h264_first_switch() {
+        // 只比两种排法本身，不动全局开关（别的测试同时在用）
+        assert!(MP4_SORT.starts_with("res,"));
+        assert!(MP4_SORT_H264.starts_with("vcodec:h264,res"));
+        let same = |s: &str| { let mut v: Vec<_> = s.split(',').map(str::to_string).collect(); v.sort(); v };
+        assert_eq!(same(MP4_SORT), same(MP4_SORT_H264));
+        assert_eq!(mp4_sort(), MP4_SORT);
+    }
+    #[test]
     fn selectors() {
         let mut r = AddRequest::default();
         assert_eq!(format_selector(&r, false, false), "bv*+ba/b");

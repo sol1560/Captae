@@ -3121,5 +3121,9 @@ Android 的面板和对话框的表面只吃掉点按（`swallowTaps`），不�
 
 编法：`scripts/mobile/ios-engine/` 里依次 `fetch.sh`、`build-libs.sh`、`build-engine.sh`、`stage.sh`（要 Python 3.14，用 `CAPTAE_HOST_PYTHON` 指），再 `scripts/mobile/build-rust-ios.sh`，
 然后 `cd apps/ios && xcodegen generate --spec project-full.yml`。引擎在 Linux 上也能编（`build-libs.sh host`），`crates/captae-core/tests/embedded_live.rs` 用它真下一遍，改引擎时先在这里测。
+出包用 `scripts/mobile/build-ipa.sh`：不带参数出给用户自己签名的 IPA（不用开发者账号；带一份写着 App Groups 的临时签名，签名工具照着去申请），
+带 `testflight` 出能传 TestFlight 的包，标成只能内部测试（`testFlightInternalTestingOnly`），传上去以后加不进外部测试、也交不了审核。两种都只出包，不上传。
+AltStore 一类的工具会把 App Group 改名，改成的名字写在 `Info.plist` 的 `ALTAppGroups`，`SharedStore.groupID` 优先用它，不然分享扩展存的任务 App 看不到。
+
 同步界面文字（`sync-strings.sh`）要用完整版的编译结果：用上架版的话，只在完整版里的那些会被标成过期。
 
