@@ -26,12 +26,14 @@ mod page;
 mod relocate;
 mod remote;
 mod types;
+mod web;
 
 pub use edit::*;
 pub use engine::*;
 pub use import::*;
 pub use remote::*;
 pub use types::*;
+pub use web::*;
 
 use captae_core::detect::{self, Kind};
 use captae_core::errors;
@@ -100,6 +102,8 @@ pub struct MobileCore {
     core: Core,
     platform: Platform,
     listener: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// App 里的网页（登录、读抖音），iOS 完整版才有
+    web: Mutex<Option<web::Web>>,
     rt: Rt,
 }
 
@@ -238,7 +242,7 @@ impl MobileCore {
             Platform::IosStore => Arc::new(InProcessRunner),
         };
         let core = rt.block_on(Core::open_with(Options { paths, sidecar_dir: None, restore: true }, runner))?;
-        Ok(Arc::new(MobileCore { core, platform: o.platform, listener: Mutex::new(None), rt: Rt(Some(rt)) }))
+        Ok(Arc::new(MobileCore { core, platform: o.platform, listener: Mutex::new(None), web: Mutex::new(None), rt: Rt(Some(rt)) }))
     }
 
     // ------------------------------------------------------------------ 任务

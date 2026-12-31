@@ -33,7 +33,8 @@ build_codecs() {
   mkdir -p "$T/lame"
   (
     cd "$T/lame"
-    CC="$CC" AR="$AR" RANLIB="$RANLIB" CFLAGS="-O2 -fPIC $CFLAGS_T $PREFIX_MAP" LDFLAGS="$LDFLAGS_T" \
+    # 交叉编译时它的 configure 查不出有标准头文件，会把 memcpy 换成 bcopy，新的 clang 不认：直接告诉它有
+    ac_cv_header_stdc=yes ac_cv_func_memcpy=yes CC="$CC" AR="$AR" RANLIB="$RANLIB" CFLAGS="-O2 -fPIC $CFLAGS_T $PREFIX_MAP" LDFLAGS="$LDFLAGS_T" \
       "$WORK/src/lame-$LAME_VERSION/configure" --host="$CONFIG_HOST" --prefix="$P" --enable-static --disable-shared \
       --disable-frontend --disable-decoder --disable-gtktest >configure.log 2>&1 || { tail -30 configure.log; exit 1; }
     make -j"$JOBS" >make.log 2>&1 || { tail -40 make.log; exit 1; }

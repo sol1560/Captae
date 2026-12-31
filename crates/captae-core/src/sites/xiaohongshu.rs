@@ -341,9 +341,9 @@ impl crate::sites::Site for Xiaohongshu {
         crate::sites::Login::Required("小红书")
     }
 
-    /// 手机端不读：手机上下好的图集现在只会把第一张存进相册，先不做（原来靠「只有桌面端有隐藏网页」挡着）
+    /// 桌面端和 iOS 完整版。Android 不读：下好的图集只会把第一张存进相册，先不做（原来靠「只有桌面端有隐藏网页」挡着）
     fn ready(&self, tools: &crate::tools::Toolbox) -> bool {
-        tools.runner.kind() == "desktop"
+        matches!(tools.runner.kind(), "desktop" | "embedded")
     }
 
     fn probe<'a>(&'a self, cx: &'a crate::sites::Cx<'a>, url: &'a str) -> futures_util::future::BoxFuture<'a, Option<Result<crate::engine::ytdlp::Probed, Failure>>> {

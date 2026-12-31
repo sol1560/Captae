@@ -36,6 +36,8 @@ tracing.workspace = true
 # 上架版读网页：找网页里直接写着的媒体地址（page.rs）
 regex = "1"
 url = "2"
+# App 里的网页（web.rs）：登录状态和隐藏网页两个 trait 用的 BoxFuture，和 captae-core 同一个版本
+futures-util = "0.3"
 # 遥控电脑（remote/）：只要客户端（按指纹钉死证书、配对、事件、断点续传），不要电脑端的服务；Bonjour 发现交给 App（NWBrowser / NSD）
 captae-remote = { path = "../captae-remote", default-features = false, features = ["client"] }
 
@@ -47,6 +49,8 @@ rustls-platform-verifier = "0.7.1"
 
 [dev-dependencies]
 tempfile = "3"
+# web.rs 的测试：假装网页交内容
+base64 = "0.22"
 # 测试里在本机起一个电脑端的服务（只听 127.0.0.1、不广播），让 remote/ 去连
 captae-remote = { path = "../captae-remote", default-features = false, features = ["client", "server", "test-roots"] }
 # 测试里起一个「服务器」（寄在里面的那份路由加一个配对的地址），让 remote/ 经 https 去连

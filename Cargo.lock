@@ -967,8 +967,10 @@ version = "1.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "base64 0.22.1",
  "captae-core",
  "captae-remote",
+ "futures-util",
  "jni 0.22.4",
  "regex",
  "reqwest 0.12.28",

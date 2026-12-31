@@ -25,5 +25,5 @@ cp "$ENGINE_C/python/captae_host.py" "$S/app/"
 "$PYHOST" -I -m compileall -q --invalidation-mode unchecked-hash -s "$S/app" -p engine -j 0 "$S/app"
 # 占位的程序：核心库和 yt-dlp 按文件在不在判断有没有这个工具，真正运行时走进程里的引擎
 for n in yt-dlp ffmpeg ffprobe qjs; do printf 'Captae: 这个工具在 App 的进程里运行\n' >"$S/bin/$n"; chmod 755 "$S/bin/$n"; done
-echo "$YTDLP_VERSION" >"$S/bin/yt-dlp.version"
+echo "$YTDLP_VERSION" >"$S/bin/version.txt"
 echo "准备好了：${S}（$(du -sh "$S" | cut -f1)）"
