@@ -112,8 +112,10 @@ build_ffmpeg() {
 # 每个命令行编一遍 fftools：带上 captae_fftools.h，再合成一个目标文件，只露出 captae_* 那几个入口。
 # 两个命令行里有很多同名的函数和变量，合并时都变成各自私有的
 build_fftools() {
-  local B="$T/ffmpeg" O="$T/fftools" prog tag probe f o objs list cc
+  local B="$T/ffmpeg" O="$T/fftools" prog tag probe f o objs list cc stdbit=""
   mkdir -p "$O"
+  # 这个 SDK 没有 C23 的 stdbit.h 时用 FFmpeg 自带的那份（configure 查出来的，记在 config.mak）
+  if grep -q 'compat/stdbit' "$B/ffbuild/config.mak"; then stdbit="-I$FF_SRC/compat/stdbit"; fi
   for prog in ffmpeg ffprobe; do
     if [[ $prog == ffmpeg ]]; then tag=ffm; probe=0; else tag=ffp; probe=1; fi
     rm -rf "${O:?}/$prog"
@@ -123,7 +125,7 @@ build_fftools() {
     [[ -n "$list" ]] || { echo "没问到 $prog 要编哪些文件" >&2; exit 1; }
     cc="$CC $CFLAGS_T $PREFIX_MAP -O2 -fPIC -fvisibility=hidden -fno-common -std=c17 -D_ISOC11_SOURCE -D_FILE_OFFSET_BITS=64 -D_LARGEFILE_SOURCE \
       -D_POSIX_C_SOURCE=200809L -D_XOPEN_SOURCE=700 -D_GNU_SOURCE -D_DARWIN_C_SOURCE -DCAPTAE_PROG=$tag -DCAPTAE_IS_FFPROBE=$probe \
-      -I$B -I$B/fftools -I$FF_SRC -I$FF_SRC/fftools -I$ENGINE_C -I$T/prefix/include \
+      $stdbit -I$B -I$B/fftools -I$FF_SRC -I$FF_SRC/fftools -I$ENGINE_C -I$T/prefix/include \
       -include $ENGINE_C/captae_fftools.h -Wno-everything"
     objs=()
     for f in $list; do
