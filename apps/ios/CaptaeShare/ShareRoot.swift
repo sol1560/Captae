@@ -66,6 +66,9 @@ struct ShareRoot: View {
       content = ShareCardContent(url: url, reading: false, computerOnlySite: f.site ?? Site.label(plat: nil, url: url))
     } catch MobileError.Failed(let f) where f.code == "cancelled" {
       return
+    } catch MobileError.Failed(let f) where f.code == "tool" && Self.platform == .iosFull {
+      // 完整版：扩展里没有下载引擎，读不到标题和封面。链接照样收下，打开 App 以后由 App（或电脑）去读
+      content = ShareCardContent(url: url, reading: false)
     } catch MobileError.Failed(let f) {
       content = ShareCardContent(url: url, reading: false, failure: f.message)
     } catch {

@@ -6,7 +6,7 @@ name: iOS 完整版
 
 on:
   workflow_dispatch:
-  push: # 临时：合并前在分支上试一次
+  push: # 临时：合并前在分支上试（分享扩展、图集改过以后再编一次）
     branches: [claude/project-thread-cwifcm]
     paths: ['.github/workflows/ios-full.yml']
 

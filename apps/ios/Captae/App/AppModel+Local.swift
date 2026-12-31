@@ -488,7 +488,14 @@ extension AppModel {
     let photos = settings.saveTo == .photosAndFiles
     let place = await saver.save(asset, photos: photos)
     // 图集（小红书图文、抖音图集）：`path` 是放着全部图的文件夹，`assetID` 是第一张，剩下的也一起存
-    for rest in galleryRest(path, after: asset.path) { await saver.saveExtra(rest, photos: photos) }
+    // 每张在素材库里各是一条：按自己的编号记存到了哪，删掉那一条时「文件」里那份才跟着删
+    for rest in galleryRest(path, after: asset.path) {
+      if let r = try? core.assetAt(path: rest.path(percentEncoded: false)) {
+        _ = await saver.save(Asset(r), photos: photos)
+      } else {
+        await saver.saveExtra(rest, photos: photos)
+      }
+    }
     if place == nil {
       notice = AppNotice(title: String(localized: "没能存好"), text: String(localized: "文件在素材库里，可以在素材详情里分享出去"))
     } else if photos && asset.kind != .audio && place?.kind == .files {
@@ -505,7 +512,9 @@ extension AppModel {
       let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
     else { return [] }
     let known = URL(filePath: first).lastPathComponent
-    return files.filter { $0.lastPathComponent != known && SaveService.kind(of: $0) != nil }
+    // 列出来的地址前面可能多一段 /private，和素材库里记的路径对不上：用文件夹的路径自己接
+    return files.map { dir.appending(path: $0.lastPathComponent) }
+      .filter { $0.lastPathComponent != known && SaveService.kind(of: $0) != nil }
       .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
   }
 

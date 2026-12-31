@@ -380,6 +380,11 @@ impl MobileCore {
         Ok(self.core.lib.get(id)?.as_ref().map(MobileAsset::from))
     }
 
+    /// 按文件路径找素材（图集一次下好几张，「下完」只带第一张的编号）
+    pub fn asset_at(&self, path: String) -> Result<Option<MobileAsset>, MobileError> {
+        Ok(self.core.lib.by_path(std::path::Path::new(&path))?.as_ref().map(MobileAsset::from))
+    }
+
     /// 从素材库里去掉。`delete_file`：同时删掉文件和缩略图（已经存进相册的不受影响）
     pub fn delete_asset(&self, id: i64, delete_file: bool) -> Result<(), MobileError> {
         let a = self.core.lib.get(id)?;

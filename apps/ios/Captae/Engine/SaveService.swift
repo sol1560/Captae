@@ -60,7 +60,7 @@ final class SaveService {
     return type.conforms(to: .image) ? .image : type.conforms(to: .movie) ? .movie : nil
   }
 
-  /// 图集里除了第一张以外的：和第一张存到同一种地方，不单独记（记的是整个任务的那一条）
+  /// 图集里在素材库中找不到的文件：和第一张存到同一种地方，没有编号可记
   func saveExtra(_ file: URL, photos: Bool) async {
     guard let kind = Self.kind(of: file) else { return }
     if photos, await Self.addToPhotos(file, image: kind == .image) { return }

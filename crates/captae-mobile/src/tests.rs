@@ -142,6 +142,9 @@ fn ios_store_rules() {
         assert!(t0.elapsed() < Duration::from_secs(20), "任务没有失败：{j:?}");
         std::thread::sleep(Duration::from_millis(50));
     }
+    // 分享扩展里的完整版核心不带引擎：读信息失败成 tool，扩展认这个代码，照样收下链接（ShareRoot.swift）
+    let e = block(full.probe("https://www.youtube.com/watch?v=aqz-KE-bpKQ".into(), None)).unwrap_err();
+    assert_eq!(code(&e), "tool");
 }
 
 /// 上架版读网页：找到网页里写着的 M3U8，信息是它的，标题用网页的
