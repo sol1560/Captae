@@ -25,7 +25,9 @@ static void log_line(void *avcl, int level, const char *fmt, va_list vl) {
   if (level >= 0) level &= 0xff;
   pthread_mutex_lock(&log_mu);
   captae_prog *p = tl_prog ? tl_prog : def_prog;
-  if (p && p->err && level <= p->level) {
+  if (p && p->to_out && p->out) {
+    vfprintf(p->out, fmt, vl);
+  } else if (p && p->err && level <= p->level) {
     av_log_format_line2(avcl, level, fmt, vl, line, sizeof line, &p->print_prefix);
     // 控制字符换成问号（退格、换行这些 0x08 到 0x0d 留着），和 FFmpeg 自己打印时一样
     for (unsigned char *c = (unsigned char *)line; *c; c++)

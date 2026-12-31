@@ -43,7 +43,8 @@ _Noreturn void captae_fftools_exit(int code);
 
 // 只换 fftools 里直接调用的这几个；头文件里的声明在这之前就读过了
 #include "libavutil/log.h"
-#define av_log_set_callback(cb) ((void)(cb))
+// -version、-bsfs 这些：FFmpeg 换成 log_callback_help，把日志原样写到标准输出
+#define av_log_set_callback(cb) ((void)(cb), captae_self.to_out = !strcmp(#cb, "log_callback_help"))
 #define av_log_get_level() (captae_self.level)
 #define av_log_set_level(l) ((void)(captae_self.level = (l)))
 #define av_log_get_flags() (captae_self.flags)

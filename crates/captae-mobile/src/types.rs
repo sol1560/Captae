@@ -11,7 +11,7 @@ use captae_core::{i18n, Job, JobState};
 pub enum Platform {
     /// iOS 上架版：只下直链、M3U8、网页里直接写着的媒体地址；YouTube 这类网站说「在电脑上下」
     IosStore,
-    /// iOS 完整版（自己编译安装）：和桌面一样交给 yt-dlp。M6 才接上进程内的 Python，现在 yt-dlp 的网站报 `tool`
+    /// iOS 完整版（TestFlight 内部测试、自己签名安装）：和桌面一样交给 yt-dlp，在 App 自己的进程里运行（`install_engine`）
     IosFull,
     /// Android 完整版：yt-dlp、ffmpeg 是原生库目录里的 `lib*.so`（M3 打包进去），子进程运行
     Android,
@@ -40,7 +40,8 @@ pub struct InitOptions {
     pub platform: Platform,
     /// 界面语言：空 = 跟随系统；zh-CN / en / zh-TW / ja / ko / es / fr / de（docs/I18N.md）
     pub language: String,
-    /// Android：`ApplicationInfo.nativeLibraryDir`（yt-dlp、ffmpeg 等打包成 `lib*.so` 放在这里）。iOS 传 nil
+    /// Android：`ApplicationInfo.nativeLibraryDir`（yt-dlp、ffmpeg 等打包成 `lib*.so` 放在这里）。
+    /// iOS 完整版：App 里放引擎占位文件的目录（`install_engine` 的那个）。iOS 上架版传 nil
     pub native_lib_dir: Option<String>,
 }
 

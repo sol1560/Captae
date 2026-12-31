@@ -10,7 +10,8 @@
 //! - 设置：`settings`、`set_settings`、`set_language`；`info`（版本、语言、证书校验、外部程序）
 //! - 失败：`MobileError.Failed(detail)`，`detail` 是和桌面端同一套的错误码、说法、按钮、网站名
 //!
-//! 外部程序（yt-dlp、ffmpeg……）按平台找：Android 在原生库目录里找 `lib*.so`，iOS 一个都没有（`tools::Runner`）。
+//! 外部程序（yt-dlp、ffmpeg……）按平台找（`tools::Runner`）：Android 在原生库目录里找 `lib*.so`；iOS 完整版在 App 的进程里运行
+//! （`install_engine`）；iOS 上架版一个都没有。
 //! 没有 aria2c 时直链用 Rust 自己下（engine/direct.rs），没有 ffmpeg 时 M3U8 用 Rust 封装成 MP4（engine/remux.rs）。
 //! tokio 的 Runtime 由这里持有。回调在 Rust 的后台线程上调，界面那边自己切回主线程。
 
@@ -34,7 +35,7 @@ pub use types::*;
 
 use captae_core::detect::{self, Kind};
 use captae_core::errors;
-use captae_core::tools::{AndroidRunner, InProcessRunner, Runner};
+use captae_core::tools::{AndroidRunner, EmbeddedRunner, InProcessRunner, Runner};
 use captae_core::{i18n, tr, AddRequest, Core, Event, Options, Paths, Settings};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -229,7 +230,12 @@ impl MobileCore {
         }
         let runner: Arc<dyn Runner> = match o.platform {
             Platform::Android => Arc::new(AndroidRunner::new(o.native_lib_dir.clone().unwrap_or_default())),
-            Platform::IosStore | Platform::IosFull => Arc::new(InProcessRunner),
+            // 完整版：引擎由 App 先用 install_engine 登记好。没给目录就和上架版一样什么工具都没有
+            Platform::IosFull => match &o.native_lib_dir {
+                Some(d) => Arc::new(EmbeddedRunner::new(d)),
+                None => Arc::new(InProcessRunner),
+            },
+            Platform::IosStore => Arc::new(InProcessRunner),
         };
         let core = rt.block_on(Core::open_with(Options { paths, sidecar_dir: None, restore: true }, runner))?;
         Ok(Arc::new(MobileCore { core, platform: o.platform, listener: Mutex::new(None), rt: Rt(Some(rt)) }))

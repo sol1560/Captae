@@ -14,6 +14,7 @@ typedef struct {
   int level;
   int flags;
   int print_prefix;
+  int to_out;
 } captae_prog;
 
 /// 装上共用的日志回调（多调几次没关系）

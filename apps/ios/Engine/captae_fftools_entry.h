@@ -84,6 +84,7 @@ static int captae_enter(int (*volatile fn)(int, char **), int argc, char **argv,
   captae_self.level = AV_LOG_INFO;
   captae_self.flags = 0;
   captae_self.print_prefix = 1;
+  captae_self.to_out = 0;
   if (!captae_self.out || !captae_self.err) return 1;
   setvbuf(captae_self.err, NULL, _IONBF, 0);
   // ffmpeg 会就地改参数里的字符串，每次给它一份新的
