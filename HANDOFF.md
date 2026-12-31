@@ -4,7 +4,7 @@
 2026-12-05 补了 1.0 这一轮：七块的开发都合在本地分支 `rc/1.0` 上，**还没发版、没推送**，见「1.0（2026-12-03 — 12-05…）」那一节。
 2026-12-08 补了「加入 Apple Music」和 1.0 候选版发版前的审查：都在本地分支 `apple-music` 上（从 `rc/1.0` 开出、比它多 44 个提交），**同样没发版、没推送、版本号没改**，见「加入 Apple Music，和 1.0 候选版发版前的审查」那一节。
 2026-12-17 起修 issue、推迟手机版、修安全扫描的 23 条、准备发 1.0：都在 `release-1.0`（从 `apple-music` 开出，1.0 从这个分支发），12-26 发布了 v1.0.0，12-27 加了入群邀请、修了两个问题以后**原地覆盖了一次**（版本号还是 1.0.0），见「修 issue、推迟手机版、准备发 1.0」那一节，以它为准。
-2026-12-29 把 PR #34 到 #40 合到一起测过，同一天发布了 v1.1.0，见「1.1.0 发版前的合并、测试和修复」和「公开发布」两节。
+2026-12-29 把 PR #34 到 #40 合到一起测过，发 1.1.0，见「1.1.0 发版前的合并、测试和修复」那一节。
 下面是真实状态：做了什么、怎么构建和测试、测到什么程度、还有什么没做。
 设计和架构看 `docs/DESIGN.md`，界面规范看 `docs/design/README.md`，动效看 `docs/MOTION.md`，多语言看 `docs/I18N.md`，自己部署看 `docs/DEPLOY.md`，许可证看 `docs/LICENSING.md` 和 `THIRD_PARTY_NOTICES.md`。
 
@@ -757,7 +757,7 @@ Linux r1 做完了：U8、V2、V4 没过，S1 做不了，其余必测都过（K
   - 入群邀请（DESIGN 15.8）。
   - deb 的依赖改成推荐，检查脚本多查一条「没有 0.5.0 里没有的依赖」（DESIGN 14.7）。
   - #32：小红书登录以后网页要验证时，不带登录状态再读一次（DESIGN 4.10）。没有用真账号测过，只有用假 yt-dlp 的单元测试。
-- **换微信群的二维码**：码 7 天过期，现在这个写着 1 月 2 日前有效。拿到新码以后改 `apps/desktop/community.json` 的 `url`（二维码里的 `https://weixin.qq.com/g/…`）和 `until`，推上公开仓库的 `main` 就行，不用发版，已经装好的 Captae 下次显示时读到新的。
+- **换微信群的二维码**：码 7 天过期，现在这个（2026-12-31 换的，「Captae 中文区用户交流-2」群）写着 1 月 8 日前有效。拿到新码以后改 `apps/desktop/community.json` 的 `url`（二维码里的 `https://weixin.qq.com/g/…`）和 `until`，推上公开仓库的 `main` 就行，不用发版，已经装好的 Captae 下次显示时读到新的。
   没换的话，到日子那天微信群自己不显示，只剩 QQ 群。微信群满 200 人以后扫码进不去（微信的规矩，只能拉人），那时把 `wechat` 改成 `null`。
 - 覆盖前后测了什么：
   - 本机整套检查、Windows 交叉检查、Ubuntu 22.04 容器、GitHub 上的 CI（51974736412）都过；容器里还是那 2 个 `engine::remux` 老问题。手机端两边只重编、跑单元测试，没起模拟器。
@@ -774,7 +774,7 @@ Linux r1 做完了：U8、V2、V4 没过，S1 做不了，其余必测都过（K
 ### 还欠的、要人做的
 
 - 用户在场的检查 2026-12-25 过了：真键盘撤销、全屏过渡、磨砂菜单都没问题；拖窗口时画面边上的细缝、没东西可撤销时菜单不变灰，用户都接受。
-- **1 月 2 日前换微信群的二维码**（见上面）。
+- **1 月 8 日前换微信群的二维码**（见上面）。
 - #33（登录 YouTube 时打开的浏览器没走代理，建议按网站设代理）是发布那天开的，还没回。#13 托盘、#29 抖音图文按钮这一版不做，留着。
 - README 里 Railway、Cloudflare 的一键部署按钮没放（没有真上去测过，要花钱）。
 - CLA 检查（`.github/workflows/cla.yml`）从 2026-12-03 起对外来的 PR 都没启动（`startup_failure`），原因没查（12-27 提了一张单独的任务）：合别人的 PR 之前要手动确认对方签过。
@@ -828,8 +828,7 @@ Linux r1 做完了：U8、V2、V4 没过，S1 做不了，其余必测都过（K
 - Windows 上「浏览器插件」页给的文件夹路径带 `\\?\` 前缀，粘进浏览器的选文件夹窗口认不出来（`main.rs` 的 `plain_path`）。1.0.0 就有。
 - Instagram 图片视频混着的帖子：看图片时鼠标移到作者栏，会冒出旁边那条没露出来的视频的按钮（`content.js` 的 `clippedAway`）。#37 带进来的，没发出去过。
 - 同一处还有两个小的：X 上鼠标停在引用帖上做图，只有引用那条，现在是外面整条；轮播翻走再翻回视频，按钮不出来（`showBox` 里重新量一次位置）。
-- 取消正在下的 M3U8 时整个 Captae 退出（`queue.rs` 的 `JobHandle::snapshot`）：任务已经从列表拿掉，正在下分片的线程又来问它，握着队列的锁 `expect`，锁坏掉，界面线程下一次读队列就中止。1.0.0 就有，三个系统都会，分片下得越快越容易碰上。现在问得到拿掉那一刻的样子；真停下来以后再清一次中间目录（`sweep_cancelled`）。改前随机时间取消 0.1 秒就崩，改后连着取消 600 次没事、不留文件。正式打的 Windows 安装程序上又自动取消了 20 次，也都没事。
-- 中间目录按播放列表的地址算：主列表和它里面某一档分别加进来是同一个目录，以前取消一个会删掉另一个正在下的分片，1.0.0 就有。现在清理时留着别的未完成任务还在用的目录（`queue.rs` 的 `own_playlists`，测试 `cancel_keeps_playlist_of_other_job`）。
+- 取消正在下的 M3U8 时整个 Captae 退出（`queue.rs` 的 `JobHandle::snapshot`）：任务已经从列表拿掉，正在下分片的线程又来问它，握着队列的锁 `expect`，锁坏掉，界面线程下一次读队列就中止。1.0.0 就有，三个系统都会，分片下得越快越容易碰上。现在问得到拿掉那一刻的样子；真停下来以后再清一次中间目录（`sweep_cancelled`）。改前随机时间取消 0.1 秒就崩，改后连着取消 600 次没事、不留文件。
 - macOS 跟随系统、中途换了深浅色以后，打开预览或者播放器，窗口边上和侧边栏露出旧颜色：tao 的 `ThemeChanged` 会漏，改成页面定下外观时告诉窗口（`theme.rs` 的 `theme_shown`）。#40 带进来的。
 - 审查机器人提的里面对的几处：引用框里的长帖做图只有开头；取消录直播时 Windows 上要多等一会儿文件才放开；X 图片旧地址的 avif、gif。
 
@@ -964,7 +963,7 @@ scripts/render-dmg-background.sh              # 改了安装包窗口的背景�
 - 多语言的小缺口：后端已经生成的文字（下载记录、错误说法、任务标题、通知）按生成那一刻的语言，换语言以后旧的不变；换语言时正显示的提示条会消失（界面整个重新挂一次）；
   macOS 菜单栏里系统自己加的几项（开始听写、表情与符号）跟系统给 Captae 选的语言，在 Captae 里另选语言时不跟着换。手机端（`apps/ios`、`apps/android`）的界面文字不在这次范围里。
 - 自己从源码打、没有 Developer ID 证书的包没有公证：第一次打开要到「系统设置 › 隐私与安全性」点「仍要打开」。正式发布的包签名、公证见上面「打包」。
-- macOS 到 1.0.0 只有 Apple Silicon 的包。Intel 版的打包流程 2026-12-28 做好了（没有搜画面，做法见 DESIGN 第 12 节），1.1.0 是第一个带 Intel 包的版本：签名、公证（`release-macos-intel.sh`）走通了，在 GitHub 的 Intel 机器（macOS 15）上全新装、打开、退出都正常。Intel 上的播放器、登录窗口、应用内更新还没测过。Windows、Linux 见上面「Windows / Linux 版」。Firefox 不做。
+- macOS 到 1.0.0 只有 Apple Silicon 的包。Intel 版的打包流程 2026-12-28 做好了（没有搜画面，做法见 DESIGN 第 12 节），从下一个版本起发。同一天在 GitHub 的 Intel 机器上编过一遍（运行 52326654519，1.0.0 的代码），dmg 207.3 MB，`check-bundle.sh` 全过；签名、公证那一段（`release-macos-intel.sh`）还没真的走过，第一次发之前先演练。Windows、Linux 见上面「Windows / Linux 版」。Firefox 不做。
 - 附带的 aria2c 由 `scripts/fetch-sidecars.sh` 从官方源码包编（和 Linux 版同一组源码包，按 `fetch-sidecars.sh` 的 `MACOS_MIN` 编：0.4.0、0.5.0 是 macOS 12.0，1.0 起是 12.3；需要 `brew install pkg-config`）；0.3.0 及以前拷的是 Homebrew 版，只能在 macOS 26 以上运行（issue #3）。ffmpeg 来自 ffmpeg.martin-riedl.de（带 libass；Homebrew 的 ffmpeg 没有 libass）。
 - GPL 源码（2026-11-26 定）：每个版本的 Release 页附上 FFmpeg、aria2、yt-dlp 对应版本的源码包，`licenses/README.md` 里「三年内可索取」的书面承诺也保留，兜底 FFmpeg 静态链接的各个库。
 - 打赏入口没加。CI 在 `.github/workflows/`：`ci.yml`（核心库测试、界面类型检查、词表、插件面板产物）、`release-winlinux.yml`（手动运行，打 Windows / Linux 包并挂到 Release）、`cla.yml`（贡献者协议）。
@@ -1026,13 +1025,6 @@ scripts/render-dmg-background.sh              # 改了安装包窗口的背景�
   看到但不改的小地方（以前就这样）：`captae --version` 不认（`captae help` 第一行是版本）；超过 1 GiB 的直链下载中总大小按 aria2 的读数算，aria2 只给一位小数（1.1GiB），比真实大小少几个百分点，下完写真实大小。
 - 2026-12-26 发布了 v1.0.0，2026-12-27 原地换过一次：https://github.com/sol1560/Captae/releases/tag/v1.0.0 （标签指向 4d17ab8；dmg、Windows 安装程序、deb、AppImage，四个平台的更新包和 `.sig`、`latest.json`，
   9 个源码包、SHA256SUMS.txt，共 20 个文件；服务器镜像 `ghcr.io/sol1560/captae-server`）。打包、测试、为什么换过，见上面「发布第一段」「发布第二段和覆盖」，过程记在维护者本机 `work/release-1.0/PLAN.md`。
-- 2026-12-29 发布了 v1.1.0（16:26:42Z）：https://github.com/sol1560/Captae/releases/tag/v1.1.0 （标签指向 ed42a8f；两个 dmg、Windows 安装程序、deb、AppImage，五个平台的更新包和 `.sig`、`latest.json`，
-  9 个源码包（附带程序版本没变，沿用 1.0.0 的）、SHA256SUMS.txt，共 23 个文件；服务器镜像 `1.1.0`、`latest`、`1.1.0-full`、`full`，`server-image.yml` 52556317640，这次没有拉下来起过）。
-  Apple 芯片的包在维护者的 Mac 上打，Intel 的取 `release-winlinux.yml` 52460404542 编的回来签名，四个公证都是 Accepted、0 条提醒；Windows 是 52556290998，Linux 是 52556304588，都从标签打。
-  `release-sign-updates.sh v1.1.0` 先 `--no-upload` 演练再上传。草稿上的 Windows 安装程序又自动取消了 20 次 M3U8，没有退出、没有残留。
-  发布后在 GitHub 的干净机器上从公开的 1.0.0 应用内更新到公开的 1.1.0（52563784650）：Windows 两种（重新打开、退出时装）、AppImage 两种、deb、macOS 两种都过，下到一半的任务更新后接着下完（Windows、AppImage、deb 测了，macOS 没测）；
-  Intel 包全新装过了；Release 上的文件按公开地址下载，校验值都对。实测脚本是 1.0.0 那次的，改了版本号和说明条数，在提交 27cd2c6 的 `.github/e2e-tmp/up/`。
-  云端的 Claude 会话推不了标签、建不了 Release，这几步在维护者的 Mac 上用 `gh` 做。
 - 1.0 起在本地分支 `release-1.0` 上开发，它和公开仓库的 `main` 是同一个提交，推送用 `git push origin release-1.0:main`（`public-main`、`rc/1.0`、`apple-music` 都是 1.0 以前的，不再用）。旧历史在本地 `round3` 等分支和远端 `archive`（`Captae-archive`），不要推到公开仓库。
 - 发新版（1.0 多出来的步骤和先后见「1.0 发版的顺序」）：先写这一版的更新说明 `apps/desktop/release-notes/<版本>.json`（8 种语言，应用里更新前后都显示它，发版脚本没有它就停）→ 改四处版本号 → macOS 用 `scripts/build-release.sh`（也打出应用内更新用的 `.app.tar.gz` 和签名）→ 推标签、建草稿 Release 传 dmg 和源码包 → 手动运行 `release-winlinux.yml`（填标签、勾上传）
   → `scripts/release-macos-intel.sh <标签>`（取 Intel 版回来签名、公证，打好的 `_x64.dmg` 也传到草稿上）→ `scripts/release-sign-updates.sh <标签>`（签 Windows / Linux 的更新签名、生成 `latest.json`、补 `SHA256SUMS.txt`，见 DESIGN 15.6）→ 发布。点「发布」那一刻，装着 0.3.0 以后版本的用户就会收到更新。
