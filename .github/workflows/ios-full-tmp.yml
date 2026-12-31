@@ -6,9 +6,6 @@ on:
     paths: ['apps/ios/**', 'scripts/mobile/**', 'crates/**', '.github/workflows/ios-full-tmp.yml']
 permissions:
   contents: read
-concurrency:
-  group: ios-full-tmp
-  cancel-in-progress: true
 jobs:
   engine:
     if: contains(github.event.head_commit.message, '[core]')
@@ -84,6 +81,9 @@ jobs:
           retention-days: 3
 
   app:
+    concurrency:
+      group: ios-tmp-app
+      cancel-in-progress: true
     needs: [engine, core]
     if: ${{ !cancelled() && !failure() }}
     runs-on: xcode-27
@@ -116,8 +116,30 @@ jobs:
           xcodebuild -project Captae.xcodeproj -scheme Captae -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' ARCHS=arm64 \
             -derivedDataPath ../../target/ios-dd CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO build >../../sim.log 2>&1 || { grep -E "error:|warning: .*Full/" ../../sim.log | sort -u | head -60; tail -30 ../../sim.log; exit 1; }
           du -sh ../../target/ios-dd/Build/Products/Debug-iphonesimulator/Captae.app
-      - name: 模拟器上下载
-        run: python3 .github/ios-full-tmp.py
+      - name: 启动模拟器
+        if: ${{ !cancelled() }}
+        timeout-minutes: 7
+        run: python3 .github/ios-full-tmp.py boot
+      - name: 直链和 M3U8
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: python3 .github/ios-full-tmp.py direct 60 https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4 https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8
+      - name: B 站
+        if: ${{ !cancelled() }}
+        timeout-minutes: 4
+        run: python3 .github/ios-full-tmp.py bili 100 https://www.bilibili.com/video/BV1xx411c7mD
+      - name: YouTube
+        if: ${{ !cancelled() }}
+        timeout-minutes: 4
+        run: python3 .github/ios-full-tmp.py yt 100 "https://www.youtube.com/watch?v=aqz-KE-bpKQ"
+      - name: 别的网站
+        if: ${{ !cancelled() }}
+        timeout-minutes: 4
+        run: python3 .github/ios-full-tmp.py more 120 https://streamable.com/moo https://www.ted.com/talks/bill_gates_the_next_outbreak_we_re_not_ready
+      - name: 抖音
+        if: ${{ !cancelled() }}
+        timeout-minutes: 4
+        run: python3 .github/ios-full-tmp.py douyin 90 https://www.douyin.com/video/7468893892453207348
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -128,6 +150,9 @@ jobs:
           retention-days: 5
 
   ipa:
+    concurrency:
+      group: ios-tmp-ipa
+      cancel-in-progress: true
     needs: [engine, core]
     if: ${{ !cancelled() && !failure() }}
     runs-on: xcode-27
