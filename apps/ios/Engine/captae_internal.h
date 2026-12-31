@@ -24,11 +24,14 @@ void captae_log_bind(captae_prog *p);
 void captae_log_default(captae_prog *p);
 
 // 两个入口分别在 captae_ffmpeg.c、captae_ffprobe.c（各自连同 fftools 编成一个只露出这几个名字的目标文件）
+// 用 ld -r 合成一个目标文件时，隐藏的名字变成文件私有，只有这几个要留给引擎（最后的动态库另有一张露出去的名单，不会露到外面）
+#pragma GCC visibility push(default)
 /// 每次运行之前调：把全局变量还原。返回 0 表示好了
 int captae_ffmpeg_prepare(void);
 int captae_ffmpeg_main(int argc, char **argv, int in, int out, int err);
 void captae_ffmpeg_stop(int hard);
 int captae_ffprobe_main(int argc, char **argv, int in, int out, int err);
+#pragma GCC visibility pop
 
 int captae_qjs_main(int argc, char **argv, int out, int err, volatile int *stop);
 

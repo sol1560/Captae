@@ -144,8 +144,7 @@ build_fftools() {
     for o in "${objs[@]}"; do [[ -f "$o" ]] || { echo "没编出来：$o" >&2; exit 1; }; done
     if [[ -n "$SDK_NAME" ]]; then
       # -r 合并时，隐藏的符号默认变成文件私有；留下的是 captae_* 入口
-      $CC $CFLAGS_T -nostdlib -Wl,-r -Wl,-exported_symbol,_captae_${prog}_main -Wl,-exported_symbol,_captae_ffmpeg_stop \
-        -Wl,-exported_symbol,_captae_ffmpeg_prepare -o "$O/$prog.o" "${objs[@]}"
+      $CC $CFLAGS_T -nostdlib -Wl,-r -o "$O/$prog.o" "${objs[@]}"
     else
       ld -r -o "$O/$prog.o" "${objs[@]}"
       objcopy --keep-global-symbol=captae_${prog}_main --keep-global-symbol=captae_ffmpeg_stop --keep-global-symbol=captae_ffmpeg_prepare "$O/$prog.o"

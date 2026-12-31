@@ -1,0 +1,51 @@
+# 临时的：编 iOS 完整版的引擎。只在这个分支上推送时执行，做完删掉
+name: ios-full-tmp
+on:
+  push:
+    branches: [claude/project-thread-cwifcm]
+    paths: ['apps/ios/**', 'scripts/mobile/**', 'crates/**', '.github/workflows/ios-full-tmp.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ios-full-tmp
+  cancel-in-progress: true
+jobs:
+  engine:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - id: key
+        run: echo "k=libs-${{ hashFiles('scripts/mobile/ios-engine/build-libs.sh', 'scripts/mobile/ios-engine/env.sh', 'scripts/mobile/android-engine/env.sh', 'scripts/mobile/android-engine/build-ffmpeg.sh') }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            target/ios-engine/build
+            target/ios-engine/dl
+            target/ios-engine/src
+          key: ${{ steps.key.outputs.k }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - run: |
+          brew list ninja >/dev/null 2>&1 || brew install ninja
+          xcodebuild -version; clang --version | head -1
+          echo "CAPTAE_HOST_PYTHON=$(python3 -c 'import sys; print(sys.executable)')" >> "$GITHUB_ENV"
+      - run: scripts/mobile/ios-engine/fetch.sh
+      - run: rm -rf target/ios-engine/build/*/fftools; scripts/mobile/ios-engine/build-libs.sh
+      - if: failure()
+        run: tail -n 60 target/ios-engine/build/*/ffmpeg/configure.log target/ios-engine/build/*/*.log || true
+      - run: scripts/mobile/ios-engine/build-engine.sh
+      - run: scripts/mobile/ios-engine/stage.sh
+      - run: |
+          nm -gU target/ios-engine/build/device/CaptaeEngine.framework/CaptaeEngine
+          otool -L target/ios-engine/build/device/CaptaeEngine.framework/CaptaeEngine
+          tar -czf engine.tgz -C target/ios-engine CaptaeEngine.xcframework stage src/python-ios
+          ls -la engine.tgz
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: engine
+          path: engine.tgz
+          retention-days: 5
