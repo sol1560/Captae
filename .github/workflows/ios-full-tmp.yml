@@ -92,7 +92,7 @@ jobs:
       actions: read
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      PREV: '53019011411'
+      PREV: '53026751674'
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -120,34 +120,26 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 7
         run: python3 .github/ios-full-tmp.py boot
-      - name: 直链和 Streamable
+      - name: 抖音视频
         if: ${{ !cancelled() }}
         timeout-minutes: 4
-        run: python3 .github/ios-full-tmp.py direct 60 https://download.blender.org/durian/trailer/sintel_trailer-480p.mp4 https://streamable.com/moo
-      - name: 抖音
+        run: python3 .github/ios-full-tmp.py douyin 80 https://www.douyin.com/video/7704278089505695333 https://www.douyin.com/video/7707257961332215091
+      - name: 抖音图集
         if: ${{ !cancelled() }}
         timeout-minutes: 4
-        run: python3 .github/ios-full-tmp.py douyin 80 https://www.douyin.com/video/7468893892453207348
-      - name: 抖音验证页
-        if: ${{ !cancelled() }}
-        timeout-minutes: 3
-        run: python3 .github/ios-full-tmp.py dyverify 35 login=https://www.douyin.com/video/7468893892453207348
-      - name: 抖音再来一次
-        if: ${{ !cancelled() }}
-        timeout-minutes: 4
-        run: python3 .github/ios-full-tmp.py douyin2 80 https://www.douyin.com/video/7527583849201683749
-      - name: 小红书登录页
-        if: ${{ !cancelled() }}
-        timeout-minutes: 3
-        run: python3 .github/ios-full-tmp.py xhslogin 30 login=xiaohongshu
-      - name: 小红书
-        if: ${{ !cancelled() }}
-        timeout-minutes: 4
-        run: python3 .github/ios-full-tmp.py xhs 50 "https://www.xiaohongshu.com/explore/6a30069f000000001702dbed?xsec_token=ABrRUTHaxiMXUdhnO8jvfpIsQm9k3gFdY-stu0Rq6rAEE=&xsec_source=pc_feed" "https://www.xiaohongshu.com/explore/6a7d38ed0000000022031a34?xsec_token=ABOR08W0Ijvnzkx0eOsODbuJobmFBvZARfdQmLWuuOWEk=&xsec_source=pc_feed"
+        run: python3 .github/ios-full-tmp.py dynote 70 https://www.douyin.com/note/7714497066131233706
       - name: B 站登录页
         if: ${{ !cancelled() }}
         timeout-minutes: 3
         run: python3 .github/ios-full-tmp.py bililogin 20 login=bilibili
+      - name: 小红书打开一次
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: python3 .github/ios-full-tmp.py xhslogin 40 login=xiaohongshu done
+      - name: 小红书
+        if: ${{ !cancelled() }}
+        timeout-minutes: 4
+        run: python3 .github/ios-full-tmp.py xhs 60 "https://www.xiaohongshu.com/explore/6a30069f000000001702dbed?xsec_token=ABrRUTHaxiMXUdhnO8jvfpIsQm9k3gFdY-stu0Rq6rAEE=&xsec_source=pc_feed" "https://www.xiaohongshu.com/explore/6a7d38ed0000000022031a34?xsec_token=ABOR08W0Ijvnzkx0eOsODbuJobmFBvZARfdQmLWuuOWEk=&xsec_source=pc_feed"
       - name: 已登录的网站
         if: ${{ !cancelled() }}
         timeout-minutes: 3
@@ -173,7 +165,7 @@ jobs:
       actions: read
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      PREV: '53019011411'
+      PREV: '53026751674'
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

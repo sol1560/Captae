@@ -24,6 +24,7 @@ name, limit, urls = sys.argv[1], int(sys.argv[2]), [a for a in sys.argv[3:] if '
 extra = []
 for a in sys.argv[3:]:
     if a.startswith('login='): extra += ['-captaeLogin', a[6:]]
+    if a == 'done': extra += ['-captaeLoginDone', 'YES']
     if a == 'logins': extra += ['-captaeLogins', 'YES']
 u = open('udid').read(); D = OUT / name; D.mkdir(exist_ok=True)
 con = open(D / 'console.log', 'w')

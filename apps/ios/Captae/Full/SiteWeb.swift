@@ -62,18 +62,23 @@
   }
 
   enum SiteWebView {
-    /// 登录页和看不见的网页用同一种设置：同一份存储、同一个 User-Agent（下载时带的也是它，网站才认）
-    static func make(userAgent: String, frame: CGRect = .zero, script: String? = nil) -> WKWebView {
+    /// 登录页和看不见的网页用同一种设置：同一份存储、同一个 User-Agent（下载时带的也是它，网站才认）。
+    /// `phone`：照手机的 Safari 报，网站给手机版的网页（见 LoginWeb.phonePages）
+    static func make(userAgent: String, phone: Bool = false, frame: CGRect = .zero, script: String? = nil) -> WKWebView {
       let c = WKWebViewConfiguration()
       c.websiteDataStore = .default()
       c.allowsInlineMediaPlayback = true
       c.mediaTypesRequiringUserActionForPlayback = .all
-      c.defaultWebpagePreferences.preferredContentMode = .desktop
+      c.defaultWebpagePreferences.preferredContentMode = phone ? .mobile : .desktop
+      if phone {
+        let os = ProcessInfo.processInfo.operatingSystemVersion
+        c.applicationNameForUserAgent = "Version/\(os.majorVersion).\(os.minorVersion) Mobile/15E148 Safari/604.1"
+      }
       if let script {
         c.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
       }
       let w = WKWebView(frame: frame, configuration: c)
-      w.customUserAgent = userAgent
+      if !phone { w.customUserAgent = userAgent }
       return w
     }
 

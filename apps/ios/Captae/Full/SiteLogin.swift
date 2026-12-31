@@ -59,8 +59,13 @@
     @ObservationIgnored private let start: URL?
     @ObservationIgnored private var watch: [NSKeyValueObservation] = []
 
-    init(url: String, userAgent: String) {
-      view = SiteWebView.make(userAgent: userAgent)
+    /// 用手机版登录页的网站。B 站的电脑版登录页有 1100 点宽，手机上先看到的是一张要用手机扫的二维码；手机版是手机号和密码。
+    /// 别的网站的登录页自己会按宽度排，照旧和下载时报同一个 User-Agent
+    private static let phonePages: Set<String> = ["bilibili"]
+
+    init(page: LoginPage, verify: Bool, userAgent: String) {
+      view = SiteWebView.make(userAgent: userAgent, phone: !verify && Self.phonePages.contains(page.key))
+      let url = page.url
       start = URL(string: url)
       super.init()
       host = start?.host() ?? ""
@@ -117,7 +122,7 @@
 
     init(request: LoginRequest, userAgent: String) {
       self.request = request
-      _web = State(initialValue: LoginWeb(url: request.page.url, userAgent: userAgent))
+      _web = State(initialValue: LoginWeb(page: request.page, verify: request.verify, userAgent: userAgent))
     }
 
     var body: some View {

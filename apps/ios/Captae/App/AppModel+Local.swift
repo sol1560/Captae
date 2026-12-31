@@ -73,6 +73,13 @@ extension AppModel {
         if UserDefaults.standard.bool(forKey: "captaeLogins") { downloadsPath = [.settings, .logins] }
         if let site = UserDefaults.standard.string(forKey: "captaeLogin") {
           site.contains("://") ? openLogin(site: nil, url: site, verify: true) : openLogin(site: site)
+          // `-captaeLoginDone YES`：过一会儿当成点了「完成」
+          if UserDefaults.standard.bool(forKey: "captaeLoginDone") {
+            Task {
+              try? await Task.sleep(for: .seconds(18))
+              if let login { await finishLogin(login) }
+            }
+          }
         }
       #endif
     #endif
