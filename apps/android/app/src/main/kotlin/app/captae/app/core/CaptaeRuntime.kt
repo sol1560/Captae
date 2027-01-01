@@ -119,7 +119,7 @@ object CaptaeRuntime {
       engine = runCatching { CaptaeEngine.prepare(app) }.onFailure { Log.e(TAG, "引擎准备失败", it) }.getOrNull()
       // 证书校验要在建 MobileCore 之前初始化（HTTP 客户端是建 Core 时建的）：系统证书校验，认用户装的证书。
       // 2026-11-24 用 0.1.1 时 Let's Encrypt 这类只给 CRL 的证书都被判成吊销（Android 禁明文，取不到 CRL），关了一阵；
-      // 0.2.0 的 aar 自带网络安全配置，只给 CA 的 CRL 域名放开明文，取不到时按「不知道」放行（work/mobile/M2b.md 9.1）。
+      // 0.2.0 的 aar 自带网络安全配置，只给 CA 的 CRL 域名放开明文，取不到时库还是会报「已吊销」，由 CaptaeTls.notRevoked 再查一遍、放行。
       val tlsOk = if (USE_PLATFORM_TLS) runCatching { CaptaeTls.init(app) }.getOrDefault(false) else false
       val data = File(app.filesDir, "captae").apply { mkdirs() }
       // 下到一半、刚下完的文件先放在 App 自己的目录，下完再挪进 MediaStore（不要存储权限）

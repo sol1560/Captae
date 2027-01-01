@@ -12,6 +12,8 @@
 //! `CaptaeTls.appTrusts(证书链, 主机名)`：它用 Android 默认的那个信任管理器，那个是照 App 的网络安全配置来的
 //! （正式版只认系统自带的根证书；debug 包的配置另外认用户装的，测试时用自己造的根证书）。
 //! 下载（核心库的 `net.rs`）不过这一道，照旧跟着系统走（公司代理的根证书那种情况）。
+//!
+//! **系统说「已吊销」时再查一遍**（`not_revoked`，下载和连服务器都过）：为什么见 `revoked.rs`。
 
 use jni::errors::LogErrorAndDefault;
 use jni::objects::{Global, JByteArray, JClass, JObject, JObjectArray, JValue};
@@ -38,6 +40,8 @@ pub extern "system" fn Java_app_captae_core_CaptaeTls_init<'local>(mut env: EnvU
                 let (vm, class) = (env.get_java_vm()?, env.new_global_ref(&class)?);
                 if JVM.set(Jvm { vm, class }).is_ok() {
                     captae_remote::client::set_server_trust_check(Arc::new(app_trusts));
+                    captae_remote::client::set_wrap_verifier(recheck_revoked);
+                    captae_core::net::set_wrap_verifier(recheck_revoked);
                 }
             }
             match rustls_platform_verifier::android::init_with_env(env, context) {
@@ -55,8 +59,22 @@ pub extern "system" fn Java_app_captae_core_CaptaeTls_init<'local>(mut env: EnvU
     ok
 }
 
-/// App 自己的网络安全配置认不认这条证书链（DER，第一张是服务器的）。问不成（调不到 Kotlin、那边抛了异常）一律算不认
+fn recheck_revoked(inner: Arc<dyn rustls::client::danger::ServerCertVerifier>) -> Arc<dyn rustls::client::danger::ServerCertVerifier> {
+    Arc::new(crate::revoked::Recheck { inner, not_revoked })
+}
+
+/// App 自己的网络安全配置认不认这条证书链（DER，第一张是服务器的）
 fn app_trusts(chain: &[&[u8]], host: &str) -> bool {
+    ask(jni_str!("appTrusts"), chain, host)
+}
+
+/// 只按吊销列表再查一次：没查到被吊销（含列表下不到）返回 true
+fn not_revoked(chain: &[&[u8]], host: &str) -> bool {
+    ask(jni_str!("notRevoked"), chain, host)
+}
+
+/// 调 `CaptaeTls` 上的一个方法（证书链，主机名）→ 是不是。问不成（调不到 Kotlin、那边抛了异常）一律算不是
+fn ask(method: &'static jni::strings::JNIStr, chain: &[&[u8]], host: &str) -> bool {
     let Some(j) = JVM.get() else { return false };
     // 用完就把线程从虚拟机上摘下来（rustls-platform-verifier 自己也是这么做的），不把 tokio 的线程一直挂在上面
     let r = j.vm.attach_current_thread_for_scope(|env| -> Result<bool, jni::errors::Error> {
@@ -66,12 +84,12 @@ fn app_trusts(chain: &[&[u8]], host: &str) -> bool {
             certs.set_element(env, i, one)?;
         }
         let host = env.new_string(host)?;
-        env.call_static_method(&j.class, jni_str!("appTrusts"), jni_sig!((byte[][], JString) -> jboolean), &[JValue::from(&JObject::from(certs)), JValue::from(&host)])?.z()
+        env.call_static_method(&j.class, method, jni_sig!((byte[][], JString) -> jboolean), &[JValue::from(&JObject::from(certs)), JValue::from(&host)])?.z()
     });
     match r {
         Ok(yes) => yes,
         Err(e) => {
-            tracing::warn!("问不到 App 的网络安全配置认不认这张证书，按不认算：{e}");
+            tracing::warn!("问不到 Kotlin 那头这张证书行不行（{method}），按不行算：{e}");
             false
         }
     }

@@ -12,7 +12,7 @@
 -dontwarn java.awt.**
 
 # ── Rust 经 JNI 按名字找的 ──
-# CaptaeTls.init 是原生方法（Java_app_captae_core_CaptaeTls_init），appTrusts 由 Rust 按名字和签名回调（crates/captae-mobile/src/android.rs）
+# CaptaeTls.init 是原生方法（Java_app_captae_core_CaptaeTls_init），appTrusts、notRevoked 由 Rust 按名字和签名回调（crates/captae-mobile/src/android.rs）
 -keep class app.captae.core.CaptaeTls { *; }
 # rustls-platform-verifier 的 Kotlin 部分：Rust 那头按类名、方法名调它（它的 AAR 没有自带规则，这一条是它的说明里要求加的）
 -keep, includedescriptorclasses class org.rustls.platformverifier.** { *; }

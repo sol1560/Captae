@@ -99,7 +99,8 @@ jobs:
       - name: 真下几条
         run: |
           [ -n "$LINKS" ] || LINKS="$(grep -v '^#' scripts/mobile/android-smoke-links.txt | tr '\n' ' ')"
-          LOCALE=zh-Hans-CN scripts/mobile/android-smoke.sh apps/android/app/build/outputs/apk/debug/app-x86_64-debug.apk smoke $LINKS
+          # 没有显卡的机器上合并大一点的视频慢，等久一点，免得几条挤在一起
+          WAIT=420 LOCALE=zh-Hans-CN scripts/mobile/android-smoke.sh apps/android/app/build/outputs/apk/debug/app-x86_64-debug.apk smoke $LINKS
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

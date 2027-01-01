@@ -19,6 +19,8 @@ uniffi::setup_scaffolding!();
 
 #[cfg(target_os = "android")]
 mod android;
+#[cfg(any(target_os = "android", test))]
+mod revoked;
 mod edit;
 mod engine;
 mod import;

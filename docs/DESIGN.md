@@ -3075,6 +3075,8 @@ iPhone Duo 上灵动岛沿侧边竖着放，compact 的两半一上一下；模�
 
 - **系统的证书校验**：iOS、Android 上是 `rustls-platform-verifier`（和核心库下载时用的同一个 0.7.1，Android 上由 App 先初始化）；别的系统（电脑上跑的测试）是 reqwest 带的那份根证书。
   所以服务器的证书要是公开签发的，或者签它的根证书装在系统里。iOS 上用户装并且打开了完全信任的根证书，系统校验本来就认。
+- **Android 上系统说「已吊销」时再查一遍**（下载和连服务器都有，`captae-mobile` 的 `revoked.rs`，2027-01-01）：没写 OCSP 地址的证书（Let's Encrypt、Google Trust Services 等），
+  吊销列表一下不到，`rustls-platform-verifier` 就报「已吊销」。这时 `CaptaeTls.notRevoked` 只按吊销列表再查一次：列表里真有它照样拒绝，下不到就放行，主机名另外核对。
 - **Android 上用户装的根证书：debug 包认，release 包不认**。这不是白来的：`rustls-platform-verifier` 在 Android 上拿 `AndroidCAStore`（系统证书加用户装的证书）直接建信任管理器，
   **不看 App 的网络安全配置**，光靠它 release 包也会认用户装的根证书（实测过：release 包拿 Caddy 的本地根证书照样连上了）。所以连服务器时多一道：
   系统的校验过了以后，`captae-remote` 的 `AlsoAsk` 再问一遍 App（`client::set_server_trust_check`，`captae-mobile` 的 `android.rs` 在初始化时接上），
