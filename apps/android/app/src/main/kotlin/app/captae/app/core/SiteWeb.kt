@@ -248,6 +248,8 @@ object SiteWeb : WebHost {
       WebViewCompat.addDocumentStartJavaScript(w, "if (window === window.top) { ${task.script()} }", setOf("*"))
     }
     if (WebViewFeature.isFeatureSupported(WebViewFeature.MUTE_AUDIO)) WebViewCompat.setAudioMuted(w, true)
+    // 没人看，图不用下：省流量，慢的手机上也快一点读到
+    w.settings.loadsImagesAutomatically = false
     w.isFocusable = false
     w.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     pages[task.id()] = w

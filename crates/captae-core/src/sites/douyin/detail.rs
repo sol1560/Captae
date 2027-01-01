@@ -28,7 +28,8 @@ use std::time::Duration;
 /// 最多打开几次网页
 pub const ATTEMPTS: usize = 3;
 /// 每次最多等多久（网页 850 KB，详情一般几秒内就请求到了）
-const PAGE_TIMEOUT: Duration = Duration::from_secs(20);
+// 安卓上等久一点：慢的手机（2027-01-01 在 GitHub 没有显卡的模拟器上）20 秒里网页还没跑到发请求那一步，收掉重开又要从头来
+const PAGE_TIMEOUT: Duration = Duration::from_secs(if cfg!(target_os = "android") { 45 } else { 20 });
 /// 同一个网页里被拦几次就不等了（网页自己会再请求四五次，然后改播推荐流）
 const BLOCKED_ENOUGH: usize = 3;
 /// 无界面浏览器里不让网页加载的地址：算 a_bogus 的脚本。不加载它，网页的详情请求就不带 a_bogus，反而不被拦（S5）
