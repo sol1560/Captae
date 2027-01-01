@@ -137,7 +137,6 @@
 
   <!-- 出错（桌面端 failInfo） -->
   <string name="fail_generic">Error en la descarga</string>
-  <string name="fail_login_on_mac_hint">En el equipo ya hay una sesión iniciada en %1$s. Deja la descarga a %2$s</string>
   <string name="fail_drm_hint">Este vídeo está protegido contra copia; ninguna herramienta de descarga puede descargarlo</string>
   <string name="fail_geo_hint">Prueba con otra red o activa un proxy</string>
   <string name="fail_network_hint">Reintenta cuando vuelva la conexión; continuará donde se detuvo</string>
@@ -150,8 +149,6 @@
   <string name="fail_login_there">Inicia sesión en %1$s una vez desde Captae en el equipo y vuelve a intentarlo</string>
   <string name="fail_verify_there">Completa la verificación en Captae en el equipo y vuelve a intentarlo</string>
   <string name="fail_login_there_server">Sube tu sesión en “Ajustes › Sitios con sesión iniciada” de la página web del servidor y vuelve a intentarlo</string>
-  <string name="fail_login_hand_server">Aquí no se puede iniciar sesión; deja que lo descargue el servidor</string>
-  <string name="fail_login_pair_hint">Vincula un equipo e inicia sesión en %1$s desde él para poder descargarlo</string>
   <string name="fail_blocked_hint">La red bloqueó la conexión. Revisa el proxy y vuelve a intentarlo</string>
   <string name="fail_disk_there">El equipo no puede guardarlo. Libera espacio en el equipo o elige otra ubicación de guardado, y vuelve a intentarlo</string>
   <string name="fail_disk_there_server">El servidor no puede guardarlo. Libera espacio en el servidor y vuelve a intentarlo</string>
@@ -491,4 +488,21 @@
   <string name="composer_section_from_a11y">Tiempo de inicio, en minutos y segundos</string>
   <string name="composer_section_to_a11y">Tiempo de fin, en minutos y segundos</string>
   <string name="composer_section_bad">Escribe los tiempos como 1:30. El final debe ser posterior al inicio</string>
+
+  <!-- 登录网站、人机验证 -->
+  <string name="login_title">Iniciar sesión en %1$s</string>
+  <string name="login_verify_title">Verificación</string>
+  <string name="login_hint_auto">Al iniciar sesión, esta página se cierra sola y la descarga continúa. La sesión se queda en este dispositivo</string>
+  <string name="login_hint_verify">Sigue los pasos de la página y toca «Listo»</string>
+  <string name="login_hint_done">Toca «Listo» cuando hayas iniciado sesión. La sesión se queda en este dispositivo</string>
+  <string name="login_page_failed">No se pudo abrir la página</string>
+  <string name="login_sign_in">Iniciar sesión</string>
+  <string name="login_sign_out">Cerrar sesión</string>
+  <string name="login_sign_out_ask">¿Cerrar sesión en %1$s?</string>
+  <string name="set_logins">Sitios con sesión iniciada</string>
+  <string name="set_logins_footer">Inicia sesión para descargar videos que piden una cuenta o en mayor calidad. La sesión se queda en este dispositivo y solo se envía al propio sitio</string>
+  <string name="fail_verify_action">Verificar</string>
+  <string name="fail_verify_hint">Completa la verificación en la página y la descarga continuará</string>
+  <string name="fail_login_hint">La sesión se queda en este dispositivo</string>
+  <string name="login_failed">No se pudo completar</string>
 </resources>

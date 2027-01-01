@@ -100,6 +100,21 @@ object MediaSaver {
     }
   }
 
+  /**
+   图集剩下的那些（第一张已经用 [save] 存过）：[path] 是放着全部图的文件夹。实况图的视频也在里面。
+   每张在素材库里各是一条，按自己的编号记存到了哪；素材库里没有的不动。[path] 不是文件夹（普通的视频、单张图）就什么都不做
+   */
+  suspend fun saveGallery(core: MobileCore, path: String) = withContext(Dispatchers.IO) {
+    val files = File(path).takeIf { it.isDirectory }?.listFiles { f -> f.isFile && !f.name.startsWith(".") } ?: return@withContext
+    // 文件名里带着第几张：相册按存进去的先后排，倒着存的话第一张在最上面，和网页上的顺序反着看就乱了，照顺序存
+    for (f in files.sortedWith(compareBy({ it.name.length }, { it.name }))) {
+      val a = runCatching { core.assetAt(f.path) }.getOrNull() ?: continue
+      save(core, a.id, null)
+    }
+    // 都存走了就把空文件夹去掉
+    File(path).takeIf { it.list()?.isEmpty() == true }?.delete()
+  }
+
   /** Android 10+：写进 MediaStore（先标成「还没写完」，写完再放开，相册里不会出现半个文件） */
   private fun insert(src: File, a: MobileAsset, place: Place): Uri? {
     val resolver = app.contentResolver

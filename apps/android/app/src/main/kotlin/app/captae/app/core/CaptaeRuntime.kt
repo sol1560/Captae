@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.util.Log
 import app.captae.core.CaptaeTls
+import app.captae.app.BuildConfig
 import app.captae.app.R
 import app.captae.engine.CaptaeEngine
 import app.captae.app.model.Cue
@@ -24,6 +25,8 @@ import uniffi.captae_mobile.CoreListener
 import uniffi.captae_mobile.InitOptions
 import uniffi.captae_mobile.LibraryPage
 import uniffi.captae_mobile.LibraryQuery
+import uniffi.captae_mobile.LoginPage
+import uniffi.captae_mobile.LoginSite
 import uniffi.captae_mobile.MobileAction
 import uniffi.captae_mobile.MobileAsset
 import uniffi.captae_mobile.MobileCore
@@ -132,8 +135,10 @@ object CaptaeRuntime {
         ),
       )
       language = lang
+      // App 里的网页：登录网站、读抖音（没有能用的 WebView 时不接，别的照常）
+      runCatching { SiteWeb.start(app, c) }.onFailure { Log.w(TAG, "网页没接上", it) }
       core = c
-      _settings.value = c.settings()
+      _settings.value = c.settings().also(SiteWeb::applyProxy)
       _jobs.value = c.jobs().associateBy { it.id }
       c.setListener(Listener)
       Log.i(TAG, "核心已启动：${c.info()} tls 初始化=$tlsOk 引擎=${engine?.let { "yt-dlp ${it.ytdlp}, 解压=${it.extracted}" }}")
@@ -182,6 +187,8 @@ object CaptaeRuntime {
 
   private object Listener : CoreListener {
     override fun onJob(job: MobileJob) {
+      // debug 包把任务每次换状态写进日志（scripts/mobile/android-smoke.sh 看它），release 包不写
+      if (BuildConfig.DEBUG && _jobs.value[job.id]?.state != job.state) Log.i(TAG, "任务 ${job.id} → ${job.state} ${job.failure?.let { "${it.code} ${it.raw.take(600)}" }.orEmpty()}")
       _jobs.update { it + (job.id to job) }
     }
 
@@ -194,6 +201,8 @@ object CaptaeRuntime {
       scope.launch {
         val c = core ?: return@launch
         if (assetId != null) MediaSaver.save(c, assetId, _jobs.value[id]?.thumb)
+        // 图集（小红书图文、抖音图集）：path 是放着全部图的文件夹，assetId 是第一张，剩下的也一起存
+        MediaSaver.saveGallery(c, path)
         // 封面、存放位置变了：任务卡（封面）和素材库都要重画
         _libraryVersion.update { it + 1 }
       }
@@ -282,6 +291,37 @@ object CaptaeRuntime {
     return c.probe(url, token)
   }
 
+  // ------------------------------------------------------------------ 登录网站（ui/login）
+
+  private val _loginRevision = MutableStateFlow(0)
+  /** 登录、退出过一次就加一（「已登录的网站」据此重新读） */
+  val loginRevision: StateFlow<Int> = _loginRevision.asStateFlow()
+
+  /** 能不能在这台手机上登录：要有能用的 WebView */
+  val canLogin: Boolean get() = SiteWeb.ready
+
+  /** 打开哪个登录页。[site] 是网站代号（从设置里点的），或者给 [url]（失败的任务的链接）。不知道去哪登录时抛错，带着给人看的话 */
+  fun loginPage(site: String?, url: String?, verify: Boolean): LoginPage = (core ?: throw notReady()).loginPage(site, url, verify)
+
+  suspend fun loginSites(): List<LoginSite> = core?.loginSites().orEmpty()
+  suspend fun loginMark(key: String): String? = core?.loginMark(key)
+
+  /** 登录好了、验证做完了：等着这个网站的任务（加上 [job]）带上登录状态重试 */
+  fun finishLogin(key: String, job: ULong?) {
+    val c = core ?: return
+    scope.launch {
+      val n = c.loginDone(key, job)
+      Log.i(TAG, "登录完成：$key，重试 $n 个任务")
+      _loginRevision.update { it + 1 }
+    }
+  }
+
+  /** 退出这个网站：网页存储里它的 cookies 删掉，核心也忘掉它 */
+  suspend fun logout(key: String) {
+    core?.logout(key)
+    _loginRevision.update { it + 1 }
+  }
+
   // ------------------------------------------------------------------ 素材库
 
   suspend fun library(kind: String?, search: String?, limit: Int, offset: Int): LibraryPage = withContext(Dispatchers.IO) {
@@ -308,7 +348,7 @@ object CaptaeRuntime {
   fun saveSettings(s: MobileSettings) {
     val c = core ?: return
     try {
-      _settings.value = c.setSettings(s)
+      _settings.value = c.setSettings(s).also(SiteWeb::applyProxy)
     } catch (e: MobileException) {
       Log.w(TAG, "存设置失败", e)
     }

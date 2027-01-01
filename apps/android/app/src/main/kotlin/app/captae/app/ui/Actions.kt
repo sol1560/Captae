@@ -31,7 +31,7 @@ interface JobActions {
   fun pickVariant(item: DownloadItem, index: Int) {}
   fun chooseEntries(item: DownloadItem, ids: List<String>) {}
   fun copyLink(item: DownloadItem) {}
-  /** 出错状态行右边的按钮：做什么由 failInfo 定（重试、交给电脑、去配对、打开设置） */
+  /** 出错状态行右边的按钮：做什么由 failInfo 定（重试、交给电脑、去配对、打开设置、登录、去验证） */
   fun failAction(item: DownloadItem, act: app.captae.app.ui.downloads.FailAct?) {}
   /** 长按菜单「复制错误信息」（原文；没有原文时是那一句话） */
   fun copyError(item: DownloadItem) {}
@@ -54,6 +54,8 @@ class AppJobActions(
   private val onOpenComputers: () -> Unit,
   /** 发到哪台电脑（没配对时是空的） */
   private val computer: () -> String?,
+  /** 打开这个任务的网站的登录页（verify：人机验证） */
+  private val onLogin: (item: DownloadItem, verify: Boolean) -> Unit,
 ) : JobActions {
   private fun core(op: JobOp) = when (op) {
     JobOp.Pause -> MobileAction.PAUSE
@@ -114,6 +116,8 @@ class AppJobActions(
       app.captae.app.ui.downloads.FailAct.HandOver -> moveTo(item)
       app.captae.app.ui.downloads.FailAct.Pair -> onOpenComputers()
       app.captae.app.ui.downloads.FailAct.Settings -> onOpenSettings()
+      app.captae.app.ui.downloads.FailAct.Login -> onLogin(item, false)
+      app.captae.app.ui.downloads.FailAct.Verify -> onLogin(item, true)
       null -> {}
     }
   }

@@ -131,7 +131,6 @@
 
   <!-- 出错（桌面端 failInfo） -->
   <string name="fail_generic">다운로드 실패</string>
-  <string name="fail_login_on_mac_hint">컴퓨터에서 %1$s에 로그인되어 있으니 %2$s에 보내세요</string>
   <string name="fail_drm_hint">저작권으로 보호되는 동영상이라 어떤 다운로드 도구로도 다운로드할 수 없습니다</string>
   <string name="fail_geo_hint">다른 네트워크를 사용하거나 프록시를 켜고 다시 시도하세요</string>
   <string name="fail_network_hint">네트워크가 복구되면 다시 시도하세요. 멈춘 곳부터 이어서 다운로드합니다</string>
@@ -144,8 +143,6 @@
   <string name="fail_login_there">컴퓨터의 Captae에서 %1$s에 한 번 로그인한 다음 다시 시도하세요</string>
   <string name="fail_verify_there">컴퓨터의 Captae에서 인증을 마친 다음 다시 시도하세요</string>
   <string name="fail_login_there_server">서버 웹 페이지의 ‘설정 › 로그인한 사이트’에서 로그인 정보를 올린 다음 다시 시도하세요</string>
-  <string name="fail_login_hand_server">여기서는 로그인할 수 없으니 서버에 보내세요</string>
-  <string name="fail_login_pair_hint">컴퓨터를 페어링하고 컴퓨터에서 %1$s에 로그인하면 다운로드할 수 있습니다</string>
   <string name="fail_blocked_hint">네트워크에서 연결을 차단했습니다. 프록시를 확인하고 다시 시도하세요</string>
   <string name="fail_disk_there">컴퓨터에 저장할 수 없습니다. 컴퓨터의 공간을 확보하거나 저장 위치를 바꾼 다음 다시 시도하세요</string>
   <string name="fail_disk_there_server">서버에 저장할 수 없습니다. 서버의 공간을 확보한 다음 다시 시도하세요</string>
@@ -461,4 +458,21 @@
   <string name="composer_section_from_a11y">시작 시간(분, 초)</string>
   <string name="composer_section_to_a11y">종료 시간(분, 초)</string>
   <string name="composer_section_bad">시간은 1:30처럼 입력하세요. 끝은 시작보다 뒤여야 합니다</string>
+
+  <!-- 登录网站、人机验证 -->
+  <string name="login_title">%1$s 로그인</string>
+  <string name="login_verify_title">인증</string>
+  <string name="login_hint_auto">로그인하면 자동으로 닫히고 다운로드가 이어집니다. 로그인 정보는 이 기기에만 남습니다</string>
+  <string name="login_hint_verify">페이지 안내에 따라 인증한 뒤 ‘완료’를 탭하세요</string>
+  <string name="login_hint_done">로그인한 뒤 ‘완료’를 탭하세요. 로그인 정보는 이 기기에만 남습니다</string>
+  <string name="login_page_failed">웹 페이지를 열 수 없습니다</string>
+  <string name="login_sign_in">로그인</string>
+  <string name="login_sign_out">로그아웃</string>
+  <string name="login_sign_out_ask">%1$s에서 로그아웃할까요?</string>
+  <string name="set_logins">로그인한 사이트</string>
+  <string name="set_logins_footer">로그인하면 계정이 필요한 동영상이나 더 높은 화질을 다운로드할 수 있습니다. 로그인 정보는 이 기기에만 남고 해당 사이트에만 전달됩니다</string>
+  <string name="fail_verify_action">인증하기</string>
+  <string name="fail_verify_hint">페이지에서 인증을 마치면 다운로드가 이어집니다</string>
+  <string name="fail_login_hint">로그인 정보는 이 기기에만 남습니다</string>
+  <string name="login_failed">완료하지 못했습니다</string>
 </resources>

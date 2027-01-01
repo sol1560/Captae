@@ -774,6 +774,7 @@ pub fn set_login_user_agent(ua: String) {
 /// 登录窗口网站那块用的 User-Agent，下载时带同一个（Cloudflare 一类的验证结果和 User-Agent 绑在一起）。
 /// - macOS、Linux：Safari 的（[`safari_user_agent`]）。macOS 的内核本来就是 Safari 的 WebKit；Linux 的 WebKitGTK 也是 WebKit，
 ///   它自己的 User-Agent 写着 X11 / Linux，Google 一类的网站会当成不常见的浏览器，照 macOS 的做法装成 Safari。
+/// - Android：照 WebView 的内核版本写成电脑上的 Chrome（[`chrome_linux_ua_for`]，App 启动时设）。
 /// - Windows：WebView2 自己的（和 Edge 浏览器的写法一样）。WebView2 是 Chromium 内核，装成 Safari 反而对不上（TLS 指纹、Client Hints 都是 Chromium 的）。
 ///   桌面端读到以前用 [`edge_ua_for`] 拼一个。
 pub fn login_user_agent() -> String {
@@ -797,6 +798,12 @@ pub fn edge_ua_for(major: &str) -> String {
 pub fn safari_user_agent() -> String {
     static UA: once_cell::sync::Lazy<String> = once_cell::sync::Lazy::new(|| safari_ua_for(&safari_version().unwrap_or_else(|| "18.6".into())));
     UA.clone()
+}
+
+/// Android 上 WebView 用的 User-Agent：内核是 Chromium，照电脑上的 Chrome 报（抖音给手机版网页的话，里面没有要的详情接口）。
+/// 系统写 Linux：网页里 `navigator.platform` 读到的是「Linux armv8l」，写成 Windows、macOS 就对不上了
+pub fn chrome_linux_ua_for(major: &str) -> String {
+    format!("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36")
 }
 
 pub fn safari_ua_for(version: &str) -> String {
