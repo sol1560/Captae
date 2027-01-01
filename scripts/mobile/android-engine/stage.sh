@@ -63,11 +63,13 @@ for abi in "${ABIS[@]}"; do
   cp "$FF"/lib/lib*_captae.so "$J/"
   chmod 755 "$J"/*.so
 
-  # 有没有这台电脑的路径
+  # 有没有这台电脑的路径。上游预编译的那几个依赖里带着它们编译时的路径（GitHub 机器上的
+  # /home/runner/…/cpython-android-source-deps/），在 GitHub 上编时主目录正好同名，那种不算
   for f in "$J"/*.so; do
-    if LC_ALL=C grep -a -q -F -- "$HOME" "$f"; then
+    own=$(LC_ALL=C strings -a "$f" | grep -F -- "$HOME/" | grep -v -F /cpython-android-source-deps/ | head -3 || true)
+    if [[ -n "$own" ]]; then
       echo "还有本机路径：$f" >&2
-      LC_ALL=C strings -a "$f" | grep -F -- "$HOME" | head -3 >&2
+      echo "$own" >&2
       exit 3
     fi
   done

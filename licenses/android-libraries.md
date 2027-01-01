@@ -116,6 +116,7 @@
 | androidx.vectordrawable:vectordrawable-animated | 1.1.0 | Apache-2.0 | http://source.android.com |
 | androidx.versionedparcelable:versionedparcelable | 1.1.1 | Apache-2.0 | http://source.android.com |
 | androidx.viewpager:viewpager | 1.0.0 | Apache-2.0 | http://source.android.com |
+| androidx.webkit:webkit | 1.18.0 | Apache-2.0 | https://cs.android.com/androidx/platform/frameworks/support |
 | androidx.window:window | 1.5.0 | Apache-2.0 | https://cs.android.com/androidx/platform/frameworks/support |
 | androidx.window:window-core | 1.5.0 | Apache-2.0 | https://cs.android.com/androidx/platform/frameworks/support |
 | androidx.window:window-core-android | 1.5.0 | Apache-2.0 | https://cs.android.com/androidx/platform/frameworks/support |

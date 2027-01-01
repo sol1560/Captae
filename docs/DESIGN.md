@@ -3260,7 +3260,7 @@ B 站的登录页例外，报手机的 User-Agent（`LoginWeb.phonePages`）：�
 
 **挑哪种编码**。手机解不了 AV1（iPhone 15 Pro 以前的）时先要 H.264，再比清晰度：YouTube 的 1440p、4K 只有 AV1，下回来存不进相册也放不了。
 
-**图集**（小红书图文、抖音图集）整组存进相册。Android 的完整版还只存第一张，所以那边小红书图集仍然关着。
+**图集**（小红书图文、抖音图集）整组存进相册。Android 一样（18.12）。
 
 **分享扩展**里不带引擎（扩展的内存上限小），点了「下载」以后打开 Captae 才读信息、开始下。
 
@@ -3271,4 +3271,20 @@ B 站的登录页例外，报手机的 User-Agent（`LoginWeb.phonePages`）：�
 AltStore 一类的工具会把 App Group 改名，改成的名字写在 `Info.plist` 的 `ALTAppGroups`，`SharedStore.groupID` 优先用它，不然分享扩展存的任务 App 看不到。
 
 同步界面文字（`sync-strings.sh`）要用完整版的编译结果：用上架版的话，只在完整版里的那些会被标成过期。
+
+### 18.12 Android 完整版补齐网站这一块（`apps/android`，2027-01-01）
+
+Android 从 1.0 起就是完整版（引擎在包里，用子进程运行，18.8、18.10），缺的是要用网页的那几样：登录、人机验证、读抖音。这次接上，和 iOS 完整版（18.11）用同一份 `crates/captae-mobile/src/web.rs`。
+
+- **网页那一头**是 `core/SiteWeb.kt`（系统 WebView 加 `androidx.webkit`）。读抖音的那块看不见的网页不挂到界面上，WebView 不挂也照样运行脚本（iOS 的 WKWebView 不行）。
+  进页面就要运行的脚本用 `addDocumentStartJavaScript`，只在主框架里生效；每次跳转先问核心要不要拿走这个地址（`task.take`），拿走的不再加载。
+- **User-Agent** 报 Linux 版 Chrome（`chrome_linux_ua_for`），主版本号取手机上 WebView 的，启动时用 `set_web_chrome` 告诉核心，下载时的请求头跟着一致。B 站登录页例外，报手机 Chrome，道理和 iOS 一样。
+- **cookie** 用 `CookieManagerCompat.getCookieInfo` 一个域名一个域名地取（Android 没有「列出全部 cookie」的接口），查哪些域名由核心的 `web_domains()` 给。
+  WebView 太旧、没有这个接口的，退回只有「名字=值」的老接口，当成整个网站都能用的。手机上根本没有 WebView 时才不接：登录的入口不出现，抖音读不了，别的照常。
+- **代理**：设置里填了代理，网页也走它（`ProxyController`）。
+- **界面**：登录是一整页（`ui/login/LoginScreen.kt`），标题下面写着当前网址，有登录规则的网站登录好了自己关上，验证和别的网站点「完成」。设置里加「已登录的网站」，能退出。手机上自己下载失败的任务，按钮直接打开登录或验证；配对的电脑上的任务还是老样子。
+- **图集**整组存进相册（`MediaSaver.saveGallery`），小红书在 Android 上因此放行。
+
+实测用 debug 包：`scripts/mobile/android-smoke.sh` 靠启动参数 `captaeAdd` 加任务、读日志等结果、截图、列出相册里存了什么；release 包不认这个参数。
+GitHub 上手动触发的「安卓完整版」流水线（`.github/workflows/android-full.yml`）在 x86_64 模拟器里跑它。编法照旧（`scripts/mobile/android-engine/`、`build-rust-android.sh`），这次起在 Linux 上也能编。
 
