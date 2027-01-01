@@ -12,7 +12,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
-import { openLayer } from "@/lib/topLayer";
+import { holds, Layer, openLayer } from "@/lib/topLayer";
 
 /*
  * Dropdown Menu – a single self-contained file.
@@ -186,7 +186,7 @@ export function DropdownMenu({
   useEffect(() => {
     if (!open) return;
     const down = (e: PointerEvent) => {
-      if (!anchor.current?.contains(e.target as Node)) close(false);
+      if (!holds(anchor.current, e.target)) close(false);
     };
     document.addEventListener("pointerdown", down, true);
     return () => document.removeEventListener("pointerdown", down, true);
@@ -194,7 +194,7 @@ export function DropdownMenu({
 
   // ↓ or ↑ on the closed trigger opens it, like Enter and Space do
   const onKeyDown = (e: ReactKeyboardEvent<HTMLSpanElement>) => {
-    if (open || (e.key !== "ArrowDown" && e.key !== "ArrowUp") || panel.current?.contains(e.target as Node)) return;
+    if (open || (e.key !== "ArrowDown" && e.key !== "ArrowUp") || holds(panel.current, e.target)) return;
     e.preventDefault();
     start.current = e.key === "ArrowUp" ? "last" : "first";
     setOpen(true);
@@ -202,7 +202,7 @@ export function DropdownMenu({
   // Tabbing away from the trigger and its menu closes it
   const onBlur = (e: ReactFocusEvent<HTMLSpanElement>) => {
     const to = e.relatedTarget as Node | null;
-    if (open && to && !anchor.current?.contains(to)) close(false);
+    if (open && to && !holds(anchor.current, to)) close(false);
   };
 
   const triggerProps: DropdownMenuTriggerProps = {
@@ -221,23 +221,25 @@ export function DropdownMenu({
       </style>
       {trigger({ open, toggle, triggerProps })}
       {open && (
-        <div ref={panel} className={["ui-dm__panel", menuClassName].filter(Boolean).join(" ")} popover="manual" data-side={side} data-align={align} style={width != null ? { width, maxWidth: "calc(100vw - 16px)" } : undefined}>
-          {header}
-          {title && (
-            <span className="ui-dm__title" id={titleId}>
-              {title}
-            </span>
-          )}
-          <MenuLevel
-            id={menuId}
-            items={list}
-            empty={empty}
-            labelledBy={title ? titleId : ariaLabel ? undefined : label.current}
-            label={title ? undefined : ariaLabel}
-            onPick={() => close(true)}
-            onClose={close}
-          />
-        </div>
+        <Layer from={() => anchor.current} className={["ui-dm", className].filter(Boolean).join(" ")}>
+          <div ref={panel} className={["ui-dm__panel", menuClassName].filter(Boolean).join(" ")} popover="manual" data-side={side} data-align={align} style={width != null ? { width, maxWidth: "calc(100vw - 16px)" } : undefined}>
+            {header}
+            {title && (
+              <span className="ui-dm__title" id={titleId}>
+                {title}
+              </span>
+            )}
+            <MenuLevel
+              id={menuId}
+              items={list}
+              empty={empty}
+              labelledBy={title ? titleId : ariaLabel ? undefined : label.current}
+              label={title ? undefined : ariaLabel}
+              onPick={() => close(true)}
+              onClose={close}
+            />
+          </div>
+        </Layer>
       )}
     </span>
   );
@@ -547,9 +549,11 @@ function SubMenu({
   }, [focus]);
 
   return (
-    <div ref={panel} id={id} className="ui-dm__panel" data-sub="" popover="manual" onPointerEnter={onEnter}>
-      <MenuLevel id={listId} items={items} label={label} onPick={onPick} onClose={onClose} onBack={onBack} />
-    </div>
+    <Layer from={row} className="ui-dm">
+      <div ref={panel} id={id} className="ui-dm__panel" data-sub="" popover="manual" onPointerEnter={onEnter}>
+        <MenuLevel id={listId} items={items} label={label} onPick={onPick} onClose={onClose} onBack={onBack} />
+      </div>
+    </Layer>
   );
 }
 

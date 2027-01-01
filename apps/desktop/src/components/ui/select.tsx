@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
-import { openLayer } from "@/lib/topLayer";
+import { Layer, openLayer } from "@/lib/topLayer";
 
 /*
  * Select – a single self-contained file.
@@ -293,48 +293,50 @@ export function Select({
       </button>
       {name && <input type="hidden" name={name} value={value ?? ""} />}
       {open && (
-        <div
-          ref={list}
-          id={listId}
-          className="ui-sel__list"
-          role="listbox"
-          aria-labelledby={label != null ? labelId : undefined}
-          aria-label={label == null ? ariaLabel ?? placeholder : undefined}
-          popover="manual"
-          data-up={place?.up || undefined}
-          style={place ? { top: place.up ? undefined : place.top, bottom: place.up ? window.innerHeight - place.top : undefined, left: place.left, width: place.width, maxHeight: place.maxHeight } : undefined}
-          onPointerLeave={() => setActive(-1)}
-        >
-          {glow && <span className="ui-sel__glow" aria-hidden="true" style={{ transform: `translateY(${glow.top}px)`, height: glow.height }} />}
-          {options.map((o, i) => (
-            <div
-              key={o.value}
-              id={optionId(i)}
-              className="ui-sel__option"
-              role="option"
-              data-index={i}
-              aria-selected={o.value === value}
-              aria-disabled={o.disabled || undefined}
-              data-active={i === active || undefined}
-              onPointerMove={() => o.disabled || i === active || setActive(i)}
-              onPointerDown={(e) => e.preventDefault()}
-              onClick={() => pick(i)}
-            >
-              {o.icon && (
-                <span className="ui-sel__icon" aria-hidden="true">
-                  {o.icon}
+        <Layer from={() => trigger.current} className={["ui-sel", className].filter(Boolean).join(" ")}>
+          <div
+            ref={list}
+            id={listId}
+            className="ui-sel__list"
+            role="listbox"
+            aria-labelledby={label != null ? labelId : undefined}
+            aria-label={label == null ? ariaLabel ?? placeholder : undefined}
+            popover="manual"
+            data-up={place?.up || undefined}
+            style={place ? { top: place.up ? undefined : place.top, bottom: place.up ? window.innerHeight - place.top : undefined, left: place.left, width: place.width, maxHeight: place.maxHeight } : undefined}
+            onPointerLeave={() => setActive(-1)}
+          >
+            {glow && <span className="ui-sel__glow" aria-hidden="true" style={{ transform: `translateY(${glow.top}px)`, height: glow.height }} />}
+            {options.map((o, i) => (
+              <div
+                key={o.value}
+                id={optionId(i)}
+                className="ui-sel__option"
+                role="option"
+                data-index={i}
+                aria-selected={o.value === value}
+                aria-disabled={o.disabled || undefined}
+                data-active={i === active || undefined}
+                onPointerMove={() => o.disabled || i === active || setActive(i)}
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => pick(i)}
+              >
+                {o.icon && (
+                  <span className="ui-sel__icon" aria-hidden="true">
+                    {o.icon}
+                  </span>
+                )}
+                <span className="ui-sel__text">
+                  <span className="ui-sel__option-label">{o.label}</span>
+                  {o.description && <span className="ui-sel__option-hint">{o.description}</span>}
                 </span>
-              )}
-              <span className="ui-sel__text">
-                <span className="ui-sel__option-label">{o.label}</span>
-                {o.description && <span className="ui-sel__option-hint">{o.description}</span>}
-              </span>
-              <span className="ui-sel__check" aria-hidden="true">
-                {o.value === value && <CheckIcon />}
-              </span>
-            </div>
-          ))}
-        </div>
+                <span className="ui-sel__check" aria-hidden="true">
+                  {o.value === value && <CheckIcon />}
+                </span>
+              </div>
+            ))}
+          </div>
+        </Layer>
       )}
       {message && (
         <p className="ui-sel__message" id={messageId} key={shows(error) ? "error" : "hint"} aria-live={shows(error) ? "polite" : undefined}>

@@ -20,7 +20,7 @@ import {
   type Ref,
   type SyntheticEvent,
 } from "react";
-import { openLayer } from "@/lib/topLayer";
+import { holds, Layer, openLayer } from "@/lib/topLayer";
 
 /*
  * Context Menu – a single self-contained file.
@@ -303,7 +303,7 @@ function MenuPanel({
 
   // A press elsewhere, a scroll that moves the area, resizing or leaving the window closes it
   useEffect(() => {
-    const inside = (t: EventTarget | null) => t instanceof Node && !!panel.current?.contains(t);
+    const inside = (t: EventTarget | null) => holds(panel.current, t);
     const down = (e: PointerEvent) => !inside(e.target) && close.current(false);
     const scroll = (e: Event) => {
       const t = e.target;
@@ -327,27 +327,29 @@ function MenuPanel({
   const stop = (e: SyntheticEvent) => e.stopPropagation();
 
   return (
-    <div
-      ref={panel}
-      className={["ui-ctx", "ui-ctx__panel", className].filter(Boolean).join(" ")}
-      popover="manual"
-      style={width != null ? { width, maxWidth: "calc(100vw - 16px)" } : undefined}
-      onClick={stop}
-      onDoubleClick={stop}
-      onPointerDown={stop}
-      onMouseDown={stop}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-      }}
-    >
-      {title && (
-        <span className="ui-ctx__title" id={titleId}>
-          {title}
-        </span>
-      )}
-      <MenuLevel id={id} items={items} labelledBy={title ? titleId : undefined} label={title ? undefined : label} onPick={() => onClose(true)} onClose={onClose} />
-    </div>
+    <Layer from={() => at.target}>
+      <div
+        ref={panel}
+        className={["ui-ctx", "ui-ctx__panel", className].filter(Boolean).join(" ")}
+        popover="manual"
+        style={width != null ? { width, maxWidth: "calc(100vw - 16px)" } : undefined}
+        onClick={stop}
+        onDoubleClick={stop}
+        onPointerDown={stop}
+        onMouseDown={stop}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+      >
+        {title && (
+          <span className="ui-ctx__title" id={titleId}>
+            {title}
+          </span>
+        )}
+        <MenuLevel id={id} items={items} labelledBy={title ? titleId : undefined} label={title ? undefined : label} onPick={() => onClose(true)} onClose={onClose} />
+      </div>
+    </Layer>
   );
 }
 
@@ -655,9 +657,11 @@ function SubMenu({
   }, [focus]);
 
   return (
-    <div ref={panel} id={id} className="ui-ctx__panel" data-sub="" popover="manual" onPointerEnter={onEnter}>
-      <MenuLevel id={listId} items={items} label={label} onPick={onPick} onClose={onClose} onBack={onBack} />
-    </div>
+    <Layer from={row} className="ui-ctx">
+      <div ref={panel} id={id} className="ui-ctx__panel" data-sub="" popover="manual" onPointerEnter={onEnter}>
+        <MenuLevel id={listId} items={items} label={label} onPick={onPick} onClose={onClose} onBack={onBack} />
+      </div>
+    </Layer>
   );
 }
 

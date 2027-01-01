@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useRef, type ComponentPropsWithoutRef, type ReactNode, type Ref, type RefObject } from "react";
-import { openLayer } from "@/lib/topLayer";
+import { holds, Layer, NEEDS_MARK, openLayer } from "@/lib/topLayer";
 
 /*
  * Popover – a single self-contained file.
@@ -61,14 +61,15 @@ export function Popover({
   const titleId = `${uid}-title`;
   const descId = `${uid}-desc`;
   const panel = useRef<HTMLDivElement | null>(null);
+  const mark = useRef<HTMLSpanElement | null>(null);
   const close = useRef(onClose);
   close.current = onClose;
   // Open from the start (a demo, a restored view) leaves the focus where it is – only an opening moves it
   const wasClosed = useRef(!open);
   if (!open) wasClosed.current = true;
 
-  const anchorEl = () => anchor?.current ?? panel.current?.parentElement ?? null;
-  const inside = (n: Node | null) => !!n && (!!panel.current?.contains(n) || !!anchorEl()?.contains(n));
+  const anchorEl = () => anchor?.current ?? (NEEDS_MARK ? mark : panel).current?.parentElement ?? null;
+  const inside = (n: Node | null) => holds(panel.current, n) || holds(anchorEl(), n);
 
   // Into the top layer and next to the anchor, before paint; it follows on scroll and resize
   useLayoutEffect(() => {
@@ -120,7 +121,7 @@ export function Popover({
       if (e.key !== "Escape" || e.defaultPrevented) return;
       // A menu or another popover opened from inside this one closes first
       const layer = (e.target as Element | null)?.closest?.("[popover]");
-      if (layer && layer !== panel.current && panel.current?.contains(layer)) return;
+      if (layer && layer !== panel.current && holds(panel.current, layer)) return;
       e.preventDefault();
       e.stopPropagation();
       const back = inside(document.activeElement);
@@ -143,47 +144,54 @@ export function Popover({
     };
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!open) return null;
+  // Without popovers the card moves out of its parent: this keeps the parent findable
+  const spot = NEEDS_MARK && !anchor && <span ref={mark} hidden />;
+  if (!open) return spot || null;
   const hasHead = shows(title) || shows(description);
   return (
-    <div
-      {...rest}
-      ref={(el) => {
-        panel.current = el;
-        if (typeof ref === "function") ref(el);
-        else if (ref) ref.current = el;
-      }}
-      className={["ui-pop", className].filter(Boolean).join(" ")}
-      data-unstyled={unstyled || undefined}
-      role={role}
-      aria-labelledby={shows(title) ? titleId : rest["aria-labelledby"]}
-      aria-describedby={shows(description) ? descId : rest["aria-describedby"]}
-      tabIndex={-1}
-      popover="manual"
-      data-side={side}
-      data-align={align}
-      style={width != null ? { ...style, width, maxWidth: "calc(100vw - 16px)" } : style}
-    >
-      {/* React 19 hoists this into <head> once, no matter how many popovers render */}
-      <style href="ui-popover" precedence="default">
-        {css}
-      </style>
-      {hasHead && (
-        <div className="ui-pop__head">
-          {shows(title) && (
-            <p className="ui-pop__title" id={titleId}>
-              {title}
-            </p>
+    <>
+      {spot}
+      <Layer from={anchorEl}>
+        <div
+          {...rest}
+          ref={(el) => {
+            panel.current = el;
+            if (typeof ref === "function") ref(el);
+            else if (ref) ref.current = el;
+          }}
+          className={["ui-pop", className].filter(Boolean).join(" ")}
+          data-unstyled={unstyled || undefined}
+          role={role}
+          aria-labelledby={shows(title) ? titleId : rest["aria-labelledby"]}
+          aria-describedby={shows(description) ? descId : rest["aria-describedby"]}
+          tabIndex={-1}
+          popover="manual"
+          data-side={side}
+          data-align={align}
+          style={width != null ? { ...style, width, maxWidth: "calc(100vw - 16px)" } : style}
+        >
+          {/* React 19 hoists this into <head> once, no matter how many popovers render */}
+          <style href="ui-popover" precedence="default">
+            {css}
+          </style>
+          {hasHead && (
+            <div className="ui-pop__head">
+              {shows(title) && (
+                <p className="ui-pop__title" id={titleId}>
+                  {title}
+                </p>
+              )}
+              {shows(description) && (
+                <p className="ui-pop__desc" id={descId}>
+                  {description}
+                </p>
+              )}
+            </div>
           )}
-          {shows(description) && (
-            <p className="ui-pop__desc" id={descId}>
-              {description}
-            </p>
-          )}
+          {children}
         </div>
-      )}
-      {children}
-    </div>
+      </Layer>
+    </>
   );
 }
 

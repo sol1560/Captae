@@ -15,7 +15,7 @@ import {
   type Ref,
   type SyntheticEvent,
 } from "react";
-import { openLayer } from "@/lib/topLayer";
+import { holds, Layer, openLayer } from "@/lib/topLayer";
 
 /*
  * Hover Card – a single self-contained file.
@@ -163,7 +163,7 @@ export function HoverCard({
     // A tap or press anywhere else closes it at once (on touch, nothing else would)
     const down = (e: PointerEvent) => {
       const t = e.target as Node;
-      if (!card.current?.contains(t) && !trigger.current?.contains(t)) change.current(false);
+      if (!holds(card.current, t) && !trigger.current?.contains(t)) change.current(false);
     };
     window.addEventListener("keydown", key, true);
     document.addEventListener("pointermove", move);
@@ -192,7 +192,7 @@ export function HoverCard({
     if (e.pointerType === "touch") return;
     const r = card.current?.getBoundingClientRect();
     const to = e.relatedTarget as Node | null;
-    if (to instanceof Node && (card.current?.contains(to) || trigger.current?.contains(to))) return stay();
+    if (to instanceof Node && (holds(card.current, to) || trigger.current?.contains(to))) return stay();
     if (fromTrigger && isOpen.current && r) {
       corridor.current = hull([{ x: e.clientX, y: e.clientY }, { x: r.left, y: r.top }, { x: r.right, y: r.top }, { x: r.right, y: r.bottom }, { x: r.left, y: r.bottom }]);
       if (inHull(corridor.current, e.clientX, e.clientY)) return window.clearTimeout(timer.current);
@@ -246,23 +246,25 @@ export function HoverCard({
       </style>
       {trig}
       {open && (
-        <div
-          ref={card}
-          className={["ui-hvc", className].filter(Boolean).join(" ")}
-          popover="manual"
-          data-side={side}
-          data-align={align}
-          style={width != null ? ({ width, maxWidth: "calc(100vw - 16px)" } as CSSProperties) : undefined}
-          onPointerEnter={(e) => e.pointerType !== "touch" && stay()}
-          onPointerLeave={(e) => leave(e, false)}
-          onBlur={(e) => {
-            const to = e.relatedTarget;
-            if (to instanceof Node && (card.current?.contains(to) || trigger.current?.contains(to))) return;
-            change.current(false);
-          }}
-        >
-          {content}
-        </div>
+        <Layer from={() => trigger.current}>
+          <div
+            ref={card}
+            className={["ui-hvc", className].filter(Boolean).join(" ")}
+            popover="manual"
+            data-side={side}
+            data-align={align}
+            style={width != null ? ({ width, maxWidth: "calc(100vw - 16px)" } as CSSProperties) : undefined}
+            onPointerEnter={(e) => e.pointerType !== "touch" && stay()}
+            onPointerLeave={(e) => leave(e, false)}
+            onBlur={(e) => {
+              const to = e.relatedTarget;
+              if (to instanceof Node && (holds(card.current, to) || trigger.current?.contains(to))) return;
+              change.current(false);
+            }}
+          >
+            {content}
+          </div>
+        </Layer>
       )}
     </>
   );
