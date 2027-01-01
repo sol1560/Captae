@@ -1644,7 +1644,8 @@ impl Core {
                     let vs = &p.variants;
                     vs.iter().position(|v| v.p == q).or_else(|| {
                         let crate::pick::Quality::Side(h) = crate::pick::quality(q)? else { return None };
-                        vs.iter().position(|v| v.p.trim_end_matches('p').parse::<u32>().map(|x| x <= h).unwrap_or(false)).or(Some(vs.len().saturating_sub(1)))
+                        let sides: Vec<Option<u32>> = vs.iter().map(|v| v.p.trim_end_matches('p').parse().ok()).collect();
+                        crate::playlist::pick(&sides, h)
                     })
                 });
                 if let (Some(k), true) = (wanted, p.variants.len() > 1) {

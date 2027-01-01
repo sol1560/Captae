@@ -46,6 +46,7 @@ pub mod net;
 pub mod ops;
 // 挑清晰度的规则（只有算术，用 Kani 证过）
 pub mod pick;
+pub mod playlist;
 pub mod presets;
 pub mod probe;
 // 用 Kani 证的性质（文件名、清晰度挑选），平时不编译，docs/DESIGN.md 11.1

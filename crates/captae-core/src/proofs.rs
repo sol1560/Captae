@@ -2,9 +2,10 @@
 //! 怎么跑、每条管到哪、没管到什么，见 docs/DESIGN.md 11.1。
 //!
 //! 整串的 `String` 丢给 Kani 很慢（4 个字的名字 4 分钟都没完），所以规则写成小块：换字符的是一个字一个字的函数，
-//! 截短的是 `util::Keep` 那样一步一步的，挑清晰度的只有数字（`pick.rs`）。
+//! 截短的是 `util::Keep` 那样一步一步的，挑清晰度、读 M3U8 的只有数字（`pick.rs`、`playlist.rs`）。
 
 use crate::pick::{self, model, Quality, Row};
+use crate::playlist;
 use crate::util::{edge, plain_char, reserved_stem, Keep};
 
 const BAD: [char; 9] = ['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
@@ -144,4 +145,115 @@ fn quality_is_never_lost() {
         Some(Quality::Side(s)) => assert!(matches!(end, b'k' | b'K') || s == num),
         _ => panic!(),
     }
+}
+
+// ---------------------------------------------------------------- M3U8（playlist.rs）
+
+/// 范围：5 档以内，短边随便是多少、有没有写都算上，顺序随便。选出来的不超过要的，而且是不超过的里面最大的；
+/// 都比要的大时是最小的。只要有一档写了分辨率，就不会选到没写的（只有声音的）那一路
+#[kani::proof]
+#[kani::unwind(7)]
+fn playlist_picks_the_wanted_side() {
+    let sides: [Option<u32>; 5] = kani::any();
+    let n: usize = kani::any();
+    kani::assume(n >= 1 && n <= 5);
+    let want: u32 = kani::any();
+    let i = playlist::pick(&sides[..n], want).unwrap();
+    assert!(i < n);
+    let k: usize = kani::any();
+    kani::assume(k < n);
+    if let Some(other) = sides[k] {
+        let got = sides[i].unwrap();
+        if got <= want {
+            assert!(other > want || other <= got);
+        } else {
+            assert!(other >= got);
+        }
+    }
+}
+
+fn level() -> playlist::Level {
+    playlist::Level { side: kani::any(), bps: playlist::rate(kani::any()) }
+}
+
+/// 范围：任意三档，码率可以是任意浮点数（包括不是数、无穷大）。排序的规则前后一致（排序不会乱、不会崩），
+/// 清晰度高的一定在前面
+#[kani::proof]
+fn sharper_goes_first() {
+    use std::cmp::Ordering::*;
+    let (a, b, c) = (level(), level(), level());
+    assert!(a.bps >= 0.0 && a.bps <= 1e12);
+    assert!(playlist::better(a, b) == playlist::better(b, a).reverse());
+    if playlist::better(a, b) != Greater && playlist::better(b, c) != Greater {
+        assert!(playlist::better(a, c) != Greater);
+    }
+    if a.side > b.side {
+        assert!(playlist::better(a, b) == Less);
+    }
+}
+
+/// 原来只按码率排，上面那条就不成立，Kani 找得出反例
+#[kani::proof]
+#[kani::should_panic]
+fn old_order_puts_bitrate_first() {
+    let (a, b) = (level(), level());
+    if a.side > b.side {
+        assert!(b.bps.total_cmp(&a.bps) == std::cmp::Ordering::Less);
+    }
+}
+
+/// 范围：全部 64 位的长度和偏移。一段的结尾不会绕回开头，长度对得上；没写偏移的紧接着上一段，一个字节不多不少
+#[kani::proof]
+fn byte_ranges_are_contiguous() {
+    let (len, off, prev): (u64, Option<u64>, u64) = (kani::any(), kani::any(), kani::any());
+    if let Some((start, end)) = playlist::span(len, off, prev) {
+        assert!(start <= end && end - start == len && start == off.unwrap_or(prev));
+        if let Some((s2, e2)) = playlist::span(kani::any(), None, end) {
+            assert!(s2 == end && e2 >= end);
+        }
+    } else {
+        assert!(off.unwrap_or(prev) as u128 + len as u128 > u64::MAX as u128);
+    }
+}
+
+/// 范围：任意位置、任意大小的一块，任意的一段。块里每一个字节，留下的正好是落在这一段里的那些，不多不少。
+/// 每一块都这样，接起来就是要的那一段
+#[kani::proof]
+fn ignored_range_keeps_exact_bytes() {
+    let (pos, n, start, end): (u64, usize, u64, u64) = (kani::any(), kani::any(), kani::any(), kani::any());
+    kani::assume(start <= end && pos.checked_add(n as u64).is_some());
+    let r = playlist::keep(pos, n, start, end);
+    assert!(r.start <= r.end && r.end <= n);
+    let i: usize = kani::any();
+    kani::assume(i < n);
+    let at = pos + i as u64;
+    assert!(r.contains(&i) == (at >= start && at < end));
+}
+
+/// 范围：任意序号，录了多少次都算（这一次成立，下一次接着它也成立）。同一段不会录两遍；
+/// 漏掉的段数报得准；直播重新开始时从新列表里的段接起
+#[kani::proof]
+fn live_never_repeats_or_hides_a_gap() {
+    let (next, first, last): (Option<u64>, u64, u64) = (kani::any(), kani::any(), kani::any());
+    kani::assume(first <= last && last < u64::MAX);
+    let (start, lost) = playlist::resume(next, first, last);
+    // 这次真正录的第一段（列表里从 start 起的）
+    let begin = start.max(first);
+    match next {
+        Some(n) if n <= last || n - last <= 30 => {
+            assert!(begin >= n && begin - n == lost);
+        }
+        _ => {
+            assert!(lost == 0 && begin == start && start >= first && start <= last && last - start <= 2);
+        }
+    }
+}
+
+/// 范围：全部浮点数，包括不是数、无穷大。等多久总在 1 到 10 秒之间，换成 Duration 不会崩
+#[kani::proof]
+fn live_wait_is_sane() {
+    let w = playlist::wait_secs(kani::any(), kani::any());
+    assert!(w >= 1.0 && w <= 10.0);
+    let x: f64 = kani::any();
+    assert!(!playlist::good_secs(x) || (x.is_finite() && x >= 0.0));
 }
