@@ -478,5 +478,12 @@
   "标注说整个视频都是要去掉的": "Das gesamte Video ist zum Entfernen markiert",
   "这个链接没有别的清晰度可选，直接下载就行": "Für diesen Link gibt es keine andere Qualität zur Auswahl. Starte einfach den Download",
   "选的那一档现在没有了，改下最接近的": "Die gewählte Version gibt es nicht mehr, stattdessen wird die ähnlichste geladen",
-  "不认识的格式编号": "Unbekannte Format-ID"
+  "不认识的格式编号": "Unbekannte Format-ID",
+  "网站不让开这么多连接，改成 {n} 路接着下": {
+    "one": "Die Website erlaubt nicht so viele Verbindungen. Es wird mit {n} Verbindung weitergeladen",
+    "other": "Die Website erlaubt nicht so viele Verbindungen. Es wird mit {n} Verbindungen weitergeladen"
+  },
+  "这个文件是 Captae 自己装成 MP4 的，没有用 FFmpeg": "Captae hat diese Datei selbst als MP4 verpackt, ohne FFmpeg",
+  "这个视频 Captae 自己装不了，改用 FFmpeg": "Captae kann dieses Video nicht selbst verpacken. Stattdessen wird FFmpeg verwendet",
+  "下载完成，由 Captae 自己装成 MP4": "Download fertig. Captae verpackt die Datei als MP4"
 }

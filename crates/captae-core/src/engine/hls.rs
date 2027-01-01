@@ -816,16 +816,34 @@ pub async fn download(ctx: &Ctx, media_url: &str, audio_url: Option<&str>, out: 
     };
     ctx.h.update(|j| j.merge = 30.0);
 
-    // 没有 ffmpeg（手机上，看 Runner）：用 Rust 封装（engine/remux.rs），不转码
-    if !ctx.tools.has(Tool::Ffmpeg) {
+    // 没有 ffmpeg（手机上，看 Runner），或者设置里打开了「由 Captae 自己装成 MP4」（ownMux，测试中）：用 Rust 封装（engine/remux.rs），不转码
+    let has_ffmpeg = ctx.tools.has(Tool::Ffmpeg);
+    if !has_ffmpeg || ctx.settings.own_mux {
         let h = ctx.h.clone();
-        super::remux::remux_async(joined_v.clone(), joined_a.clone(), out.to_path_buf(), work.join("remux"), move |p| {
+        let r = super::remux::remux_async(joined_v.clone(), joined_a.clone(), out.to_path_buf(), work.join("remux"), move |p| {
             h.update(|j| j.merge = 30.0 + p * 70.0);
         })
-        .await?;
-        ctx.h.update(|j| j.merge = 100.0);
-        let _ = tokio::fs::remove_dir_all(&work).await;
-        return Ok(Output { path: out.to_path_buf(), format_done: true, reused: false });
+        .await;
+        match r {
+            // 有单独一路声音的，两样都要装进去
+            Ok(r) if !has_ffmpeg || (r.doubt.is_none() && (joined_a.is_none() || r.audio)) => {
+                if has_ffmpeg {
+                    ctx.h.update(|j| j.log(tr!("这个文件是 Captae 自己装成 MP4 的，没有用 FFmpeg")));
+                }
+                ctx.h.update(|j| j.merge = 100.0);
+                let _ = tokio::fs::remove_dir_all(&work).await;
+                return Ok(Output { path: out.to_path_buf(), format_done: true, reused: false });
+            }
+            Err(e) if !has_ffmpeg => return Err(e),
+            r => {
+                // 装好了但有拿不准的地方（remux::Remuxed::doubt）也算：ffmpeg 重新写这个文件
+                tracing::info!("自己装不了，交给 ffmpeg：{r:?}");
+                ctx.h.update(|j| {
+                    j.warn(tr!("这个视频 Captae 自己装不了，改用 FFmpeg"));
+                    j.merge = 30.0;
+                });
+            }
+        }
     }
     let total = media.duration();
     let mut c = ctx.tools.command(Tool::Ffmpeg)?;

@@ -13,14 +13,24 @@
 //! 每一路都是 `ctx.http` 发的请求，所以每一路（连同它跟的跳转）都过内网地址检查。标记里多记各路下到了哪（`parts`），断了、暂停了接着各路下。
 //! 退回一路、从头下的几种情况：服务器不认 Range（问的时候不回 206）；中途某一路拿到的不是 206（文件换过了、不让同时连几路：200、403、416、429、503）。
 //!
+//! **设置里打开「直链用 Captae 自己的下载器」**（`ownDirect`，测试中，用来换掉 aria2）：桌面端的直链也都走这里，最多 16 路，另外多两样：
+//! - 哪一路先下完，就从剩得最多的那一路分一半过来接着下，不会最后只剩一路慢慢拖；
+//! - 下到一半网站嫌连接多（403 / 429 / 503）：少开几路接着下，已经下到的留着，不从头来。
+//!
+//! 开关关着时这两样都不做，原来走这里的几种情况和以前一样。
+//!
 //! 以后：iOS 的直链交给后台 URLSession（见 work/mobile/PLAN.md 5.4）。
 
 use super::{Ctx, Output, SpeedMeter};
 use crate::util::mb;
 use anyhow::Result;
+use futures_util::stream::FuturesUnordered;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::AsyncWriteExt;
 
@@ -34,6 +44,8 @@ const STALL: Duration = Duration::from_secs(60);
 const TICK: Duration = Duration::from_millis(250);
 /// 多路：最多几路；每一路至少多大；文件至少多大才分。测试里用小的（现做的测试片只有几百 KB）
 const MAX_PARTS: usize = 8;
+/// 打开了 `ownDirect` 时最多几路（和「下载加速」的「最快」、aria2 的上限一样）
+const MAX_PARTS_OWN: usize = 16;
 const PART_MIN: u64 = if cfg!(test) { 16 * 1024 } else { 2 * 1024 * 1024 };
 const MULTI_MIN: u64 = if cfg!(test) { 64 * 1024 } else { 8 * 1024 * 1024 };
 /// 多路时各路下到了哪，多久往标记里记一次
@@ -88,9 +100,14 @@ impl Part {
     }
 }
 
+/// 有的错过一会儿就好（网关一时转不过去）：和断线一样隔一会儿再试，试够了次数才报。只在 `ownDirect` 打开时这样
+fn passing(status: u16) -> bool {
+    matches!(status, 500 | 502 | 504)
+}
+
 /// 把 `total` 个字节分成最多 `want` 路，每路至少 `PART_MIN`；分不出两路就是空的（用一路下）
 fn split(total: u64, want: usize) -> Vec<Part> {
-    let n = (want.min(MAX_PARTS) as u64).min(total / PART_MIN);
+    let n = (want as u64).min(total / PART_MIN);
     if n < 2 || total < MULTI_MIN {
         return vec![];
     }
@@ -199,7 +216,8 @@ pub async fn run(ctx: &Ctx, url: &str, target: &Path) -> Result<Output> {
         Ok(b) if target.exists() => serde_json::from_slice(&b).ok().filter(|m: &Mark| m.url == url),
         _ => None,
     };
-    let want = req.threads.unwrap_or(ctx.settings.threads).clamp(1, MAX_PARTS as u32) as usize;
+    let own = ctx.settings.own_direct;
+    let want = req.threads.unwrap_or(ctx.settings.threads).clamp(1, if own { MAX_PARTS_OWN } else { MAX_PARTS } as u32) as usize;
     let mut meter = SpeedMeter::default();
     // 多路试过、退回来了：这次就用一路从头下
     let mut single_only = want < 2;
@@ -209,7 +227,7 @@ pub async fn run(ctx: &Ctx, url: &str, target: &Path) -> Result<Output> {
         if m.size == Some(len) && len > 0 {
             let had: u64 = m.parts.iter().flatten().map(|p| p.got).sum();
             ctx.h.update(|j| j.log(crate::tr!("从 {size} MB 处接着下", size = crate::i18n::decimal(mb(had as f64), 1))));
-            if multi(ctx, url, target, &mark_p, m, &req, &jar, &mut meter).await? {
+            if multi(ctx, url, target, &mark_p, m, &req, &jar, &mut meter, own.then_some(want)).await? {
                 return finish(ctx, len, &mark_p, target).await;
             }
         }
@@ -234,7 +252,7 @@ pub async fn run(ctx: &Ctx, url: &str, target: &Path) -> Result<Output> {
                         let multi_mark = Mark { url: url.to_string(), size: Some(total), etag, modified, parts: Some(parts) };
                         save_mark(&mark_p, &multi_mark).await?;
                         ctx.h.update(|j| j.log(crate::tr!("分 {n} 路下载", n = n)));
-                        if multi(ctx, url, target, &mark_p, multi_mark, &req, &jar, &mut meter).await? {
+                        if multi(ctx, url, target, &mark_p, multi_mark, &req, &jar, &mut meter, own.then_some(want)).await? {
                             return finish(ctx, total, &mark_p, target).await;
                         }
                         // 退回一路：文件清空、标记换回一路的，从头下
@@ -287,6 +305,11 @@ pub async fn run(ctx: &Ctx, url: &str, target: &Path) -> Result<Output> {
             }
         }
         if !resp.status().is_success() {
+            fails += 1;
+            if own && passing(status) && fails <= TRIES {
+                tokio::time::sleep(RETRY_WAIT).await;
+                continue;
+            }
             return Err(crate::errors::http_status(status, url).into());
         }
         let resumed = status == 206 && have > 0;
@@ -399,46 +422,163 @@ async fn ask_range(ctx: &Ctx, url: &str, req: &crate::AddRequest, jar: &crate::l
 /// 一路的结局
 enum PartEnd {
     Done,
-    /// 这个服务器这样下不了（文件换过了、不认这一段、不让同时连几路）：退回一路从头下
+    /// 这个服务器这样下不了（文件换过了、不认这一段）：退回一路从头下
     GiveUp,
+    /// 网站不让同时开这么多连接（403 / 429 / 503）
+    Busy(u16),
+}
+
+/// 正在下的一路。`to` 会往前挪：别的路闲下来时，把这一路后面的一半分走
+struct Lane {
+    from: u64,
+    to: AtomicU64,
+    got: AtomicU64,
+    /// 这次是什么时候开始要的、那时已经有多少、上一次收到数据是什么时候：算这一路有多快、是不是卡住了。
+    /// 网站不让连、排队等了一阵再开始的，从再开始的那一刻重新算
+    began: std::sync::Mutex<Option<(Instant, u64, Instant)>>,
+    /// 这一截是第几次换连接要了（连上了一直不来数据的整个交给别的连接，[`take_over`]）
+    again: u32,
+    /// 整个交出去了，这一路不用下了
+    gone: tokio::sync::Notify,
+}
+
+impl Lane {
+    fn new(p: &Part) -> Arc<Lane> {
+        Lane::nth(p, 0)
+    }
+    fn nth(p: &Part, again: u32) -> Arc<Lane> {
+        Arc::new(Lane { again, gone: Default::default(), from: p.from, to: AtomicU64::new(p.to), got: AtomicU64::new(p.got.min(p.len())), began: Default::default() })
+    }
+    fn to(&self) -> u64 {
+        self.to.load(Ordering::SeqCst)
+    }
+    fn len(&self) -> u64 {
+        self.to() + 1 - self.from
+    }
+    /// 写好了多少。分走后一半的那一刻手上可能正写着一块，写完会超出新的结尾一点（内容一样），不多算
+    fn got(&self) -> u64 {
+        self.got.load(Ordering::SeqCst).min(self.len())
+    }
+    fn left(&self) -> u64 {
+        self.len() - self.got()
+    }
+    fn part(&self) -> Part {
+        Part { from: self.from, to: self.to(), got: self.got() }
+    }
+    /// 每秒多少字节。刚开始的那一会儿看不准，回 None；一直没来数据的过一会儿才算 0
+    fn rate(&self) -> Option<f64> {
+        let (at, had, _) = (*self.began.lock().unwrap())?;
+        let (secs, n) = (at.elapsed().as_secs_f64(), self.got().saturating_sub(had));
+        (secs >= if n > 0 { 0.3 } else { 1.5 }).then(|| n as f64 / secs)
+    }
+    /// 卡住了：好一会儿没来数据。换过连接还这样的，等得更久一些；换过两次就不再换（服务器本来就慢，照平常的超时、重试来）
+    fn stuck(&self) -> bool {
+        self.again < 2 && self.began.lock().unwrap().is_some_and(|(_, _, last)| last.elapsed() > Duration::from_secs(3 << self.again))
+    }
+}
+
+/// 从还要最久才能下完的那一路分一截后面的出来。几路一样快时就是剩得最多的分走一半；有一路特别慢的话分走大部分，
+/// 不让别的都下完了、最后剩它一路拖着；卡住不来数据的整个接过来，原来那个连接不要了。没有值得分的就是 None
+fn take_over(lanes: &[Arc<Lane>]) -> Option<Arc<Lane>> {
+    // 慢的那一路，剩得不多也分；分出来的两边都至少这么大
+    const PIECE: u64 = PART_MIN / 8;
+    if let Some(l) = lanes.iter().find(|l| l.left() > 0 && l.from + l.got() > 0 && l.stuck()) {
+        let (to, from) = (l.to(), l.from + l.got());
+        l.to.store(from - 1, Ordering::SeqCst);
+        l.gone.notify_one();
+        return Some(Lane::nth(&Part { from, to, got: 0 }, l.again + 1));
+    }
+    let known: Vec<f64> = lanes.iter().filter_map(|l| l.rate()).collect();
+    let usual = if known.is_empty() { 1.0 } else { (known.iter().sum::<f64>() / known.len() as f64).max(1.0) };
+    let secs = |l: &Lane| l.left() as f64 / l.rate().unwrap_or(usual).max(1.0);
+    let worth = |l: &Lane| l.left() >= PART_MIN * 2 || (l.left() >= PIECE * 2 && l.rate().is_some() && secs(l) > 1.5);
+    let slow = lanes.iter().filter(|l| worth(l)).max_by(|a, b| secs(a).total_cmp(&secs(b)))?;
+    let (to, left) = (slow.to(), slow.left());
+    // 两边差不多同时下完：按快慢分
+    let share = (usual / (usual + slow.rate().unwrap_or(usual))).clamp(0.5, 0.95);
+    let from = to + 1 - ((left as f64 * share) as u64).clamp(PIECE, left - PIECE);
+    slow.to.store(from - 1, Ordering::SeqCst);
+    Some(Lane::new(&Part { from, to, got: 0 }))
 }
 
 /// 分几路下（或者接着下）`mark.parts` 里的各段。都下完回 true；要退回一路回 false；别的错（断网试够了次数、盘满）照原样报，
-/// 这时各路下到了哪已经记进标记，重试时接着下
+/// 这时各路下到了哪已经记进标记，重试时接着下。
+/// `own`：打开了 `ownDirect` 时同时最多几路；None 是原来的做法（不重新分、网站嫌连接多就退回一路）
 #[allow(clippy::too_many_arguments)]
-async fn multi(ctx: &Ctx, url: &str, target: &Path, mark_p: &Path, mut mark: Mark, req: &crate::AddRequest, jar: &crate::login::Jar, meter: &mut SpeedMeter) -> Result<bool> {
-    use futures_util::stream::FuturesUnordered;
-    use std::sync::atomic::{AtomicU64, Ordering};
-    let parts = mark.parts.clone().unwrap_or_default();
+async fn multi(ctx: &Ctx, url: &str, target: &Path, mark_p: &Path, mut mark: Mark, req: &crate::AddRequest, jar: &crate::login::Jar, meter: &mut SpeedMeter, own: Option<usize>) -> Result<bool> {
     let total = mark.size.unwrap_or(0);
     let validator = mark.etag.clone().or(mark.modified.clone());
-    let got: Vec<AtomicU64> = parts.iter().map(|p| AtomicU64::new(p.got.min(p.len()))).collect();
+    let mut lanes: Vec<Arc<Lane>> = mark.parts.iter().flatten().map(Lane::new).collect();
     ctx.h.update(|j| j.size = mb(total as f64));
-    let snapshot = |mark: &mut Mark| {
-        mark.parts = Some(parts.iter().zip(&got).map(|(p, g)| Part { got: g.load(Ordering::SeqCst), ..*p }).collect());
+    let sum = |lanes: &[Arc<Lane>]| lanes.iter().map(|l| l.got()).sum::<u64>();
+    let snapshot = |mark: &mut Mark, lanes: &[Arc<Lane>]| mark.parts = Some(lanes.iter().filter(|l| l.len() > 0).map(|l| l.part()).collect());
+    let start = |l: Arc<Lane>| {
+        let v = validator.as_deref();
+        async move {
+            *l.began.lock().unwrap() = Some((Instant::now(), l.got(), Instant::now()));
+            let r = tokio::select! {
+                r = one_part(ctx, url, target, &l, v, req, jar, own.is_some()) => r,
+                _ = l.gone.notified() => Ok(PartEnd::Done),
+            };
+            (r, l)
+        }
     };
-    let mut futs: FuturesUnordered<_> = parts.iter().zip(&got).filter(|(p, g)| g.load(Ordering::SeqCst) < p.len()).map(|(p, g)| one_part(ctx, url, target, *p, g, validator.as_deref(), req, jar)).collect();
+    let mut waiting: VecDeque<Arc<Lane>> = lanes.iter().filter(|l| l.left() > 0).cloned().collect();
+    let mut limit = own.unwrap_or(usize::MAX);
+    let mut futs = FuturesUnordered::new();
     let mut tick = tokio::time::interval(TICK);
     let mut saved = Instant::now();
-    let mut ok = true;
+    // 一路都没在下、网站还是不让连：连着几回了，上一回下到了多少
+    let mut refused = (0u32, 0u64);
     loop {
+        while futs.len() < limit {
+            if let Some(l) = waiting.pop_front() {
+                futs.push(start(l));
+            } else if let Some(l) = own.and_then(|_| take_over(&lanes)) {
+                lanes.push(l.clone());
+                futs.push(start(l));
+            } else {
+                break;
+            }
+        }
         tokio::select! {
             r = futs.next() => match r {
                 None => break,
-                Some(Ok(PartEnd::Done)) => {}
-                Some(Ok(PartEnd::GiveUp)) => {
-                    ok = false;
-                    break;
+                Some((Ok(PartEnd::Done), _)) => {}
+                Some((Ok(PartEnd::GiveUp), _)) => return Ok(false),
+                Some((Ok(PartEnd::Busy(status)), l)) => {
+                    let have = sum(&lanes);
+                    // 一个字节都没拿到：这个网站根本不让这样下
+                    if own.is_none() || (futs.is_empty() && have == 0) {
+                        return Ok(false);
+                    }
+                    waiting.push_back(l);
+                    if !futs.is_empty() {
+                        // 别的路还在下：就留这几路，它们下完了再轮到这一段
+                        if limit > futs.len() {
+                            limit = futs.len();
+                            ctx.h.update(|j| j.log(crate::tr!("网站不让开这么多连接，改成 {n} 路接着下", n = limit)));
+                        }
+                        continue;
+                    }
+                    limit = 1;
+                    refused = if have > refused.1 { (1, have) } else { (refused.0 + 1, have) };
+                    if refused.0 > TRIES {
+                        snapshot(&mut mark, &lanes);
+                        let _ = save_mark(mark_p, &mark).await;
+                        return Err(crate::errors::http_status(status, url).into());
+                    }
+                    tokio::time::sleep(RETRY_WAIT).await;
                 }
-                Some(Err(e)) => {
+                Some((Err(e), _)) => {
                     drop(futs);
-                    snapshot(&mut mark);
+                    snapshot(&mut mark, &lanes);
                     let _ = save_mark(mark_p, &mark).await;
                     return Err(e);
                 }
             },
             _ = tick.tick() => {
-                let sum: u64 = got.iter().map(|g| g.load(Ordering::SeqCst)).sum();
+                let sum = sum(&lanes);
                 let sp = meter.push(sum as f64);
                 ctx.h.update(|j| {
                     j.got = mb(sum as f64);
@@ -446,30 +586,28 @@ async fn multi(ctx: &Ctx, url: &str, target: &Path, mark_p: &Path, mut mark: Mar
                 });
                 if saved.elapsed() >= MARK_EVERY {
                     saved = Instant::now();
-                    snapshot(&mut mark);
+                    snapshot(&mut mark, &lanes);
                     save_mark(mark_p, &mark).await?;
                 }
             }
         }
     }
-    drop(futs);
-    Ok(ok)
+    Ok(true)
 }
 
-/// 下一路：从 `p.from + 已经写好的` 到 `p.to`。断了从断的地方接着要，试够了次数才报错
+/// 下一路：从 `from + 已经写好的` 到 `to`（下的中途 `to` 可能往前挪）。断了从断的地方接着要，试够了次数才报错
 #[allow(clippy::too_many_arguments)]
-async fn one_part(ctx: &Ctx, url: &str, target: &Path, p: Part, got: &std::sync::atomic::AtomicU64, validator: Option<&str>, req: &crate::AddRequest, jar: &crate::login::Jar) -> Result<PartEnd> {
-    use std::sync::atomic::Ordering;
+async fn one_part(ctx: &Ctx, url: &str, target: &Path, p: &Lane, validator: Option<&str>, req: &crate::AddRequest, jar: &crate::login::Jar, own: bool) -> Result<PartEnd> {
     use tokio::io::AsyncSeekExt;
     let mut file = tokio::fs::OpenOptions::new().write(true).open(target).await.map_err(io_err)?;
     let mut fails = 0u32;
     loop {
-        let done = got.load(Ordering::SeqCst);
-        if done >= p.len() {
+        let done = p.got();
+        if p.left() == 0 {
             return Ok(PartEnd::Done);
         }
         let start = p.from + done;
-        let mut r = request(ctx, url, req, jar).header(reqwest::header::RANGE, format!("bytes={start}-{}", p.to));
+        let mut r = request(ctx, url, req, jar).header(reqwest::header::RANGE, format!("bytes={start}-{}", p.to()));
         if let Some(v) = validator {
             r = r.header(reqwest::header::IF_RANGE, v);
         }
@@ -487,27 +625,37 @@ async fn one_part(ctx: &Ctx, url: &str, target: &Path, p: Part, got: &std::sync:
         let status = resp.status().as_u16();
         let range_ok = resp.headers().get(reqwest::header::CONTENT_RANGE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.trim().starts_with(&format!("bytes {start}-")));
         if status != 206 || !range_ok {
-            // 200（文件换过了，或者这次不认 Range）、416、不让同时连几路的 403 / 429 / 503，还有回的不是要的那一段：退回一路
-            if matches!(status, 200 | 206 | 403 | 416 | 429 | 503) {
+            // 200（文件换过了，或者这次不认 Range）、416，还有回的不是要的那一段：退回一路
+            if matches!(status, 200 | 206 | 416) {
                 return Ok(PartEnd::GiveUp);
+            }
+            // 不让同时连几路
+            if matches!(status, 403 | 429 | 503) {
+                return Ok(PartEnd::Busy(status));
+            }
+            fails += 1;
+            if own && passing(status) && fails <= TRIES {
+                tokio::time::sleep(RETRY_WAIT).await;
+                continue;
             }
             return Err(crate::errors::http_status(status, url).into());
         }
         file.seek(std::io::SeekFrom::Start(start)).await.map_err(io_err)?;
         let before = done;
-        let mut left = p.len() - done;
         let mut stream = resp.bytes_stream();
         let mut broke: Option<crate::errors::Failure> = None;
-        while left > 0 {
+        while p.left() > 0 {
             match tokio::time::timeout(stall_for(url), stream.next()).await {
                 Ok(Some(Ok(b))) => {
                     // 多给的不要（不写到下一路的地方去）
-                    let n = (b.len() as u64).min(left) as usize;
+                    let n = (b.len() as u64).min(p.left()) as usize;
                     file.write_all(&b[..n]).await.map_err(io_err)?;
                     // 写进文件了才算数：标记里记的「下到了哪」不能比盘上实际有的多
                     file.flush().await.map_err(io_err)?;
-                    left -= n as u64;
-                    got.fetch_add(n as u64, Ordering::SeqCst);
+                    p.got.fetch_add(n as u64, Ordering::SeqCst);
+                    if let Some(b) = p.began.lock().unwrap().as_mut() {
+                        b.2 = Instant::now();
+                    }
                 }
                 Ok(Some(Err(e))) => {
                     broke = Some(crate::errors::from_reqwest(&e, url));
@@ -520,11 +668,11 @@ async fn one_part(ctx: &Ctx, url: &str, target: &Path, p: Part, got: &std::sync:
                 }
             }
         }
-        if left == 0 {
+        if p.left() == 0 {
             return Ok(PartEnd::Done);
         }
         // 这一路断了：有进展就重新数次数，隔一会儿从断的地方接着要
-        if got.load(Ordering::SeqCst) > before {
+        if p.got() > before {
             fails = 0;
         }
         fails += 1;
@@ -572,7 +720,7 @@ mod tests {
         assert!(split(MULTI_MIN * 4, 1).is_empty());
         for (total, want) in [(MULTI_MIN, 8), (MULTI_MIN * 3 + 7, 4), (PART_MIN * 100 + 1, 16), (MULTI_MIN + 5, 8)] {
             let parts = split(total, want);
-            assert!(parts.len() >= 2 && parts.len() <= want.min(MAX_PARTS), "{total} {want}: {}", parts.len());
+            assert!(parts.len() >= 2 && parts.len() <= want, "{total} {want}: {}", parts.len());
             assert_eq!(parts[0].from, 0);
             assert_eq!(parts.last().unwrap().to, total - 1);
             for w in parts.windows(2) {
@@ -592,7 +740,7 @@ mod tests {
     // ---------------- 多路：对着本机的小网站真的下
 
     use crate::{AddRequest, Core, JobState, Options, Paths};
-    use std::sync::{Arc, Mutex};
+    use std::sync::Mutex;
 
     /// 小网站记下的每个请求：(路径, Range 头)
     type Seen = Arc<Mutex<Vec<(String, String)>>>;
@@ -882,5 +1030,144 @@ mod tests {
         want.sort();
         got.sort();
         assert_eq!(got, want);
+    }
+
+    // ---------------- 设置里打开了「直链用 Captae 自己的下载器」（ownDirect）
+
+    /// 分出来的两边一路接一路，不重不漏；剩得不多的不分
+    #[test]
+    fn slow_lanes_are_relieved() {
+        let lanes = vec![Lane::new(&Part { from: 0, to: PART_MIN - 1, got: PART_MIN }), Lane::new(&Part { from: PART_MIN, to: PART_MIN * 9 - 1, got: PART_MIN * 2 })];
+        let new = take_over(&lanes).unwrap();
+        assert_eq!(lanes[1].part(), Part { from: PART_MIN, to: PART_MIN * 6 - 1, got: PART_MIN * 2 });
+        assert_eq!(new.part(), Part { from: PART_MIN * 6, to: PART_MIN * 9 - 1, got: 0 });
+        assert!(take_over(&[Lane::new(&Part { from: 0, to: PART_MIN * 2 - 2, got: 0 })]).is_none());
+        // 有一路慢得多：剩得比别人少也先分它的，而且分走大部分
+        let lane = |from: u64, rate: u64| {
+            let l = Lane::new(&Part { from, to: from + PART_MIN * 4 - 1, got: 0 });
+            *l.began.lock().unwrap() = Some((Instant::now() - Duration::from_secs(10), 0, Instant::now()));
+            l.got.store(rate * 10, Ordering::SeqCst);
+            l
+        };
+        let two = [lane(0, PART_MIN / 10), lane(PART_MIN * 4, PART_MIN / 100)];
+        let fast = two[0].left();
+        let new = take_over(&two).unwrap();
+        assert!(two[0].left() == fast && new.to() == two[1].from + PART_MIN * 4 - 1);
+        assert!(new.len() > two[1].left() * 4, "{:?} {:?}", new.part(), two[1].part());
+        // 连上了一直不来数据的：整个换一个连接要，原来的停掉
+        two[1].began.lock().unwrap().as_mut().unwrap().2 -= Duration::from_secs(4);
+        let (from, to) = (two[1].from + two[1].got(), two[1].to());
+        let new = take_over(&two).unwrap();
+        assert_eq!((new.part(), new.again, two[1].left()), (Part { from, to, got: 0 }, 1, 0));
+        // 手上那一块写完会超出挪过的结尾一点：不多算
+        lanes[1].got.store(PART_MIN * 7, Ordering::SeqCst);
+        assert_eq!((lanes[1].left(), lanes[1].part().got), (0, PART_MIN * 5));
+    }
+
+    /// 对着本机的小网站用桌面端的 `Core` 下。aria2c 指到一个没有的位置：真交给了它就会失败
+    async fn desk(dir: &Path, threads: u32) -> Core {
+        let paths = Paths::portable(&dir.join("home"));
+        paths.ensure().unwrap();
+        let core = Core::open(Options { paths, sidecar_dir: None, restore: false }).await.unwrap();
+        let ff = crate::tools::which("ffmpeg").unwrap().display().to_string();
+        core.patch_settings(&serde_json::json!({"autoUpdate": false, "proxyMode": "none", "ffmpegPath": ff, "aria2Path": "/nonexistent/captae-test/aria2c", "threads": threads, "ownDirect": true})).unwrap();
+        core
+    }
+
+    /// 网站最多让同时开 3 个连接，第一路还特别慢：少开几路接着下，已经下到的不重来；先下完的帮慢的那一路分担。文件一个字节不差
+    #[tokio::test]
+    async fn own_downloader_adapts_to_the_server() {
+        use axum::body::Body;
+        use axum::http::{header, HeaderMap, StatusCode};
+        use axum::response::IntoResponse;
+        let dir = tempfile::tempdir().unwrap();
+        let Some(body) = clip(dir.path()) else {
+            eprintln!("没有 ffmpeg（或者不带 libx264），跳过");
+            return;
+        };
+        let (data, n) = (Arc::new(body.clone()), body.len());
+        // 要过的范围、正开着几个、最多同时开过几个
+        let seen: Arc<Mutex<Vec<(usize, usize)>>> = Arc::default();
+        let open = Arc::new(AtomicU64::new(0));
+        struct Close(Arc<AtomicU64>);
+        impl Drop for Close {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::SeqCst);
+            }
+        }
+        let (log, live) = (seen.clone(), open.clone());
+        let flaky = Arc::new(AtomicU64::new(0));
+        let app = axum::Router::new().fallback(move |h: HeaderMap| {
+            let (data, log, live, flaky) = (data.clone(), log.clone(), live.clone(), flaky.clone());
+            async move {
+                let r = h.get(header::RANGE).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("bytes=")).and_then(|v| v.split_once('-')).and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.parse::<usize>().ok()?.min(n - 1))));
+                let Some((a, b)) = r else { return ([(header::CONTENT_TYPE, "video/mp4")], data.as_ref().clone()).into_response() };
+                let guard = Close(live.clone());
+                if live.fetch_add(1, Ordering::SeqCst) >= 3 {
+                    return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                }
+                // 网关偶尔出错：过一会儿再要就好了
+                if a > n / 2 && flaky.fetch_add(1, Ordering::SeqCst) == 0 {
+                    return StatusCode::BAD_GATEWAY.into_response();
+                }
+                log.lock().unwrap().push((a, b));
+                let slow = a == 0 && b > 0;
+                let chunks = futures_util::stream::unfold((a, guard), move |(at, g)| {
+                    let data = data.clone();
+                    async move {
+                        if at > b {
+                            return None;
+                        }
+                        tokio::time::sleep(Duration::from_millis(if slow { 60 } else { 2 })).await;
+                        let end = (at + 2048).min(b + 1);
+                        Some((Ok::<_, std::io::Error>(data[at..end].to_vec()), (end, g)))
+                    }
+                });
+                let head = [(header::CONTENT_TYPE, "video/mp4".to_string()), (header::ETAG, "\"v1\"".to_string()), (header::CONTENT_RANGE, format!("bytes {a}-{b}/{n}")), (header::CONTENT_LENGTH, (b - a + 1).to_string())];
+                (StatusCode::PARTIAL_CONTENT, head, Body::from_stream(chunks)).into_response()
+            }
+        });
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let _ = axum::serve(l, app).await;
+        });
+        let core = desk(dir.path(), 8).await;
+        let j = run_job(&core, format!("http://127.0.0.1:{port}/a.mp4")).await;
+        assert_eq!(j.state, JobState::Done, "{:?} {:?}", j.fail, j.log);
+        assert!(std::fs::read(j.path.as_ref().unwrap()).unwrap() == body, "下到的文件和原来的不一样");
+        assert!(!mark_path(j.path.as_ref().unwrap()).exists());
+        assert!(j.log.iter().any(|l| l.1.contains("路接着下")), "{:?}", j.log);
+        // 慢的那一路后面的一半让别的路分走了：有从它中间开始要的
+        let first = split(n as u64, 8)[0];
+        let seen = seen.lock().unwrap();
+        assert!(seen.iter().any(|(a, _)| *a > 0 && (*a as u64) < first.to), "{first:?} {seen:?}");
+        // 服务器没收到过不带范围的请求，说明没有退回去从头下
+        assert!(!j.log.iter().any(|l| l.1.contains("从头下")), "{:?}", j.log);
+    }
+
+    /// 开关打开以后：直链不再用 aria2c；aria2c 下到一半的还归 aria2c，写给 aria2 的高级参数也归它；关上就和原来一样
+    #[tokio::test]
+    async fn switch_decides_who_downloads() {
+        let dir = tempfile::tempdir().unwrap();
+        let Some(body) = clip(dir.path()) else {
+            eprintln!("没有 ffmpeg（或者不带 libx264），跳过");
+            return;
+        };
+        let (addr, _, _gate) = site(body.clone()).await;
+        let url = |n: &str| format!("http://127.0.0.1:{}/{n}", addr.port());
+        let core = desk(dir.path(), 16).await;
+        for name in ["ranged.mp4", "plain.mp4", "flaky.mp4", "picky.mp4"] {
+            let j = run_job(&core, url(name)).await;
+            assert_eq!(j.state, JobState::Done, "{name} {:?} {:?}", j.fail, j.log);
+            assert!(std::fs::read(j.path.as_ref().unwrap()).unwrap() == body, "{name}");
+        }
+        let tool = |j: &crate::Job| j.state == JobState::Failed && j.fail.as_ref().is_some_and(|f| f.code == crate::errors::ErrorCode::Tool);
+        let id = core.add(AddRequest { url: url("ranged.mp4?raw"), raw_args: Some(vec!["--max-tries=1".into()]), ..Default::default() }).unwrap().id;
+        let j = wait_job(&core, id).await;
+        assert!(tool(&j), "带着 aria2 的参数：{:?} {:?}", j.fail, j.log);
+        core.patch_settings(&serde_json::json!({"ownDirect": false})).unwrap();
+        let j = run_job(&core, url("ranged.mp4?off")).await;
+        assert!(tool(&j), "关着：{:?} {:?}", j.fail, j.log);
     }
 }

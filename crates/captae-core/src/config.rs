@@ -171,6 +171,10 @@ pub struct Settings {
     pub python_path: String,
     /// 下载完成后是否自动用 aria2 加速 yt-dlp 的直链分段
     pub ytdlp_use_aria2: bool,
+    /// 直链用 Captae 自己的下载器（engine/direct.rs），不交给 aria2。测试中，默认关（docs/DESIGN.md 4.15）
+    pub own_direct: bool,
+    /// M3U8 的分片、yt-dlp 分开下的画面和声音，由 Captae 自己装成 MP4（engine/remux.rs），装不了的才交给 FFmpeg。测试中，默认关
+    pub own_mux: bool,
     /// 自定义保存位置；为空时按类型存到 影片 / 音乐 / 图片 › Captae
     pub save_dir: String,
     /// 文件名怎么起（naming.rs）：`{author}/{title}` 这样的模板；为空就是标题
@@ -244,6 +248,8 @@ impl Default for Settings {
             aria2_path: String::new(),
             python_path: String::new(),
             ytdlp_use_aria2: false,
+            own_direct: false,
+            own_mux: false,
             save_dir: String::new(),
             name_template: String::new(),
             embed_info: true,

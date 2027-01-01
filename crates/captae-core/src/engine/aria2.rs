@@ -235,7 +235,10 @@ pub async fn download(ctx: &Ctx, url: &str, out_dir: &Path, name: &str, own: boo
             true
         }
         // 这个任务的半截是 Captae 自己的下载器留下的（上次走的是 socks 代理、现在换了，或者服务器上改过「也下内网里的东西」）：接着用它下
-        (true, None) => resume && super::direct::own_mark(&target).await,
+        (true, None) if resume => super::direct::own_mark(&target).await,
+        // 设置里打开了「直链用 Captae 自己的下载器」（测试中）。aria2c 下到一半的上面已经判过，仍旧让 aria2c 下完，不从头来；
+        // 高级参数是写给 aria2 的，带了就照旧交给它
+        (true, None) => ctx.settings.own_direct && req.raw_args.as_ref().is_none_or(|a| a.is_empty()),
     };
     // 录电台要 ffmpeg 整理；手机上还没有，direct::run 里报「手机上还不能录电台直播」
     if ctx.live() && (!builtin || ctx.tools.has(Tool::Ffmpeg)) {

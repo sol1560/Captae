@@ -166,6 +166,26 @@ export function EngineCard({ s, open }: { s: Settings; open: boolean }) {
           />
         </div>
 
+        {/* 自己写的替代品，和原来的并排放着，测稳了再换（docs/DESIGN.md 4.15）。默认都关 */}
+        <div className="cp-set-sw">
+          <Switch
+            placement="end"
+            label={t("直链用 Captae 自己的下载器（测试中）")}
+            description={t("不用 aria2。从下一个任务开始算，下到一半的还用原来的；自己写了 aria2 参数的任务照旧用 aria2")}
+            checked={s.ownDirect ?? false}
+            onChange={(e) => setSettings({ ownDirect: e.target.checked })}
+          />
+        </div>
+        <div className="cp-set-sw">
+          <Switch
+            placement="end"
+            label={t("由 Captae 自己装成 MP4（测试中）")}
+            description={t("把分开的画面和声音合在一起、把 M3U8 装成 MP4 时不用 FFmpeg。碰到自己装不了的，自动换回 FFmpeg")}
+            checked={s.ownMux ?? false}
+            onChange={(e) => setSettings({ ownMux: e.target.checked })}
+          />
+        </div>
+
         <div className="cp-set-notes">
           <button className="cp-link" aria-expanded={lic} onClick={() => setLic((v) => !v)}>
             {lic ? t("收起许可证") : t("许可证")}
