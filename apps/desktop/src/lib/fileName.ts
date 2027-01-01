@@ -82,7 +82,7 @@ function fit(seg: string, f: NameFields, max: number): string {
     if ((seg.includes("{title}") || (seg.includes("{part}") && !part)) && left > 0) s = fill(seg, { ...f, title: shorten(title, part, left) });
     s = cut(s, max).replace(/[.\s]+$/, "");
   }
-  return RESERVED.test(s.split(".")[0].trimEnd()) ? `_${s}` : s;
+  return RESERVED.test(s.split(".")[0].trimEnd()) ? `_${cut(s, max - 1).replace(/[.\s]+$/, "")}` : s;
 }
 
 /** 照模板算出来的文件夹和文件名（最后一个是文件名），不带扩展名。`tail` 接在文件名最后 */

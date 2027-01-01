@@ -156,8 +156,7 @@ fn same_video(a: &crate::library::Asset, job: &Job, full: Option<f64>) -> bool {
 /// 没选清晰度时比这次能拿到的还清楚也行（上次带着登录状态下的）。网站报的宽高和文件里的会差几个像素
 fn same_quality(a: &crate::library::Asset, req: &AddRequest, side: Option<u32>) -> bool {
     let (Some(w), Some(h), Some(want)) = (a.width, a.height, side.filter(|_| !req.audio_only)) else { return true };
-    let have = w.min(h) as i64;
-    have + 8 >= want as i64 && ytdlp::picked_side(req).map_or(true, |q| have <= q.max(want) as i64 + 8)
+    crate::pick::same_side(w.min(h), want, ytdlp::picked_side(req))
 }
 
 /// 这个任务要去掉的赞助片段：查到的标注，和查的是哪几种（`Core::sponsor_marks`）
@@ -562,7 +561,7 @@ impl Core {
         if let Some(f) = req.format.as_deref().filter(|f| *f != "保持原格式") {
             crate::ffmpeg::target(f)?;
         }
-        if let Some(q) = req.quality.as_deref().filter(|q| !known_quality(q)) {
+        if let Some(q) = req.quality.as_deref().filter(|q| crate::pick::quality(q).is_none()) {
             bail!(tr!("不认识的清晰度「{quality}」，写成 1080p、720p 这样", quality = q.chars().take(24).collect::<String>()));
         }
         if let Some(sec) = &req.section {
@@ -1644,7 +1643,7 @@ impl Core {
                 let wanted = req.quality.as_deref().filter(|q| !q.is_empty() && *q != "最高可用").and_then(|q| {
                     let vs = &p.variants;
                     vs.iter().position(|v| v.p == q).or_else(|| {
-                        let h: u32 = q.trim_end_matches(['p', 'P']).parse().ok()?;
+                        let crate::pick::Quality::Side(h) = crate::pick::quality(q)? else { return None };
                         vs.iter().position(|v| v.p.trim_end_matches('p').parse::<u32>().map(|x| x <= h).unwrap_or(false)).or(Some(vs.len().saturating_sub(1)))
                     })
                 });
@@ -3100,18 +3099,6 @@ impl Core {
     }
 }
 
-/// yt-dlp 读到的信息存在这里，下载时 `--load-info-json` 用。多视频帖子的每个条目各存一份。
-/// 清晰度认得的写法：空着、「最高可用」、`1080p` / `1080`、`4K`、M3U8 没写分辨率时的 `800 kbps`
-fn known_quality(q: &str) -> bool {
-    let q = q.trim();
-    if q.is_empty() || q == "最高可用" {
-        return true;
-    }
-    let digits = |s: &str| !s.is_empty() && s.len() <= 6 && s.chars().all(|c| c.is_ascii_digit());
-    let lower = q.to_ascii_lowercase();
-    digits(&lower) || lower.strip_suffix('p').is_some_and(digits) || lower.strip_suffix('k').is_some_and(digits) || lower.strip_suffix("kbps").is_some_and(|n| digits(n.trim_end()))
-}
-
 /// yt-dlp 这次下载会不会让 ffmpeg 自己去读网络地址（是的话返回这一步叫什么）：
 /// 只下一段（`--download-sections` 由 ffmpeg 下）；录直播、而且这一路是 M3U8 / RTMP 这类（yt-dlp 自己的 M3U8 下载器不录直播，交给 ffmpeg）。
 /// `protocol` 是读取信息时 yt-dlp 给的（`m3u8_native`、`https`、`http_dash_segments`……），读不到按会用 ffmpeg 算
@@ -3123,6 +3110,7 @@ fn ytdlp_ffmpeg_step(live: bool, section: bool, protocol: Option<&str>) -> Optio
     (live && by_ffmpeg).then(|| tr!("录这个直播"))
 }
 
+/// yt-dlp 读到的信息存在这里，下载时 `--load-info-json` 用。多视频帖子的每个条目各存一份。
 pub(crate) fn info_json_path(paths: &Paths, url: &str, item: Option<u32>) -> PathBuf {
     let key = match item {
         Some(n) => crate::util::url_key(&format!("{url}#item={n}")),

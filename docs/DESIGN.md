@@ -2006,6 +2006,24 @@ assets/               字体（Geist）、上手引导的剧照、站点图标
   样片默认放在 `<数据目录>/samples/`。几百个网站的批量实测就是用 `--sample` 跑的。录直播的 Ctrl-C 见 4.6。
 - 插件宿主的排查日志：`CAPTAE_LOG=captae_core::native_host=debug` 每条消息记用了多久；超过 3 秒的、连不上要重新打开 Captae 的，info 级别就会记。
 
+### 11.1 用 Kani 证明的规则（`proofs.rs`、`pick.rs`、`util::Keep`，2027-01-01）
+
+普通测试试几个例子，[Kani](https://model-checking.github.io/kani/) 对写明范围里的每一种输入都查一遍，不成立时给出反例。先拿文件名和挑清晰度这两块试，共 8 条，CI 的 `proofs` 每次都跑。
+
+```
+cargo install --locked kani-verifier --version 0.69.0 && cargo kani setup      第一次
+cargo kani -p captae-core --no-default-features --output-format=terse          全部；加 --harness <名字> 只跑一条
+```
+
+- **文件名**（全部字符、任意长度）：清理过的字里没有路径符号、Windows 的保留字符和控制字符；截短以后不超过字数和字节上限，不切开一个字，开头结尾没有点和空白；保留名加了 `_` 就不再是保留名。
+- **挑清晰度**：4 个以内的格式随便组合，yt-dlp 挑中的就是 `pick::side_of` 说的那一档；1 到 6 位数字的写法（`1080`、`720P`、`4K`）收下来就一定认得；以前下过的能不能直接用（全部 32 位的数），差 8 个像素以内才算同一档。
+  另有一条反着的：换回 1.0 以前的排序（issue #26），Kani 必须找得出反例。
+- **yt-dlp 是 Python 写的，Kani 看不到它**：`pick::model` 是照它 2026.10.26 的源码写的模型。`format_cases.json` 是真的 yt-dlp 对 160 张随机格式表挑的结果，普通测试核对三样：交给它的表达式就是 `format_selector` 拼的，`wanted_side` 和模型都算得和它一样。
+  换了附带的 yt-dlp、改了 `format_selector` 或 `MP4_SORT`，用 `scripts/format-cases.py` 重新生成（用法写在文件开头）。
+- **没管到的**：整个 `render`（模板怎么填、括号怎么去掉）、重名加编号、WebM 和 MKV 的排序、网站自己给的 `preference`、横竖屏混在一起的格式表、网站给的清晰度本来就不对。网络、ffmpeg、界面这些更不在里面。
+- **怎么写才证得动**：整串 `String` 交给 Kani，4 个字的名字 4 分钟都没完。把规则写成一步一步的（`util::Keep`：每次看一个字），只证「开始时成立」和「成立的再走一步还成立」，任意长度都有了，1 秒出头。
+  纯数字的最省事。要比大小的用小范围的数代替（4 个格式用 1 到 9 就排得出所有先后），快一大截。
+
 ## 12. 打包
 
 ```

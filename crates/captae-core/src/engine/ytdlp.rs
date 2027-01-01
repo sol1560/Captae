@@ -5,6 +5,7 @@ use super::{Chapter, Ctx, MediaInfo, Output, SpeedMeter};
 use crate::errors::{self, ErrorCode, Failure};
 use crate::login::Auth;
 use crate::model::{AddRequest, Entry, PlaylistRef};
+use crate::pick;
 use crate::tr;
 use crate::tools::{Tool, Toolbox};
 use crate::util::{clock, mb, safe_name};
@@ -127,14 +128,16 @@ pub fn format_selector(req: &AddRequest, no_watermark: bool, vertical: bool) -> 
     } else if req.audio_only {
         "ba/b".to_string()
     } else {
-        match req.quality.as_deref().and_then(|q| q.trim_end_matches('p').parse::<u32>().ok()) {
+        match picked_side(req) {
             Some(h) => format!("bv*[{side}<={h}]+ba/b[{side}<={h}]/bv*+ba/b"),
             None => "bv*+ba/b".to_string(),
         }
     };
     if no_watermark {
         // TikTok / 抖音提取器会给带水印的格式标 format_note=watermarked，优先选没有水印的那条
-        let clean: Vec<String> = base.split('/').map(|s| format!("{s}[format_note!*=watermark]")).collect();
+        // 问号不能省：不写的话，网站没写 format_note 的格式也被筛掉，结果反而挑中带水印的
+        // 「画面+声音」两边都要写：条件只管它紧跟着的那一个，写在最后就只管到声音
+        let clean: Vec<String> = base.split('/').map(|s| s.split('+').map(|x| format!("{x}[format_note!*=?watermark]")).collect::<Vec<_>>().join("+")).collect();
         format!("{}/{}", clean.join("/"), base)
     } else {
         base
@@ -146,22 +149,30 @@ pub fn stream_id_ok(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
-/// 选好的清晰度（`1080p` → 1080）。没选、选「最高可用」、只要声音时 None
+/// 选好的清晰度（`1080p` → 1080，`4K` → 2160）。没选、选「最高可用」、只要声音时 None
 pub fn picked_side(req: &AddRequest) -> Option<u32> {
-    req.quality.as_deref().filter(|_| !req.audio_only).and_then(|q| q.trim_end_matches('p').parse().ok())
+    match pick::quality(req.quality.as_deref().filter(|_| !req.audio_only)?)? {
+        pick::Quality::Side(n) => Some(n),
+        _ => None,
+    }
 }
 
-/// 照 `req` 选的清晰度，这次该拿到的画面短边是多少（和 [`format_selector`] 选的是同一档）：不超过选的那档里最大的，都超过就是最大的那个。
-/// `raw` 是 `-J` 的结果。一档都不知道多大时 None
+/// 照 `req` 选的清晰度，这次该拿到的画面短边是多少（和 [`format_selector`] 选的是同一档，规则在 [`pick::side_of`]）：
+/// 不超过选的那档里最大的，都超过就是最大的那个。`raw` 是 `-J` 的结果。不知道多大时 None
 pub fn wanted_side(req: &AddRequest, raw: &Value, no_watermark: bool) -> Option<u32> {
     let side = |f: &Value| {
         let n = |k: &str| f.get(k).and_then(Value::as_u64).map(|x| x as u32);
         n("height").map(|h| n("width").map_or(h, |w| w.min(h)))
     };
-    let all: Vec<&Value> = raw.get("formats").and_then(Value::as_array).into_iter().flatten().filter(|f| f.get("vcodec").and_then(Value::as_str) != Some("none") && f.get("has_drm") != Some(&Value::Bool(true))).collect();
-    let clean = |f: &&Value| !f.get("format_note").and_then(Value::as_str).is_some_and(|n| n.contains("watermark"));
-    let pick = |v: Vec<u32>| v.iter().copied().filter(|x| picked_side(req).map_or(true, |q| *x <= q)).max().or_else(|| v.into_iter().max());
-    no_watermark.then(|| pick(all.iter().copied().filter(clean).filter_map(side).collect())).flatten().or_else(|| pick(all.iter().copied().filter_map(side).collect())).or_else(|| side(raw))
+    let has = |f: &Value, k: &str| f.get(k).and_then(Value::as_str) != Some("none");
+    let row = |f: &Value| pick::Row {
+        side: side(f),
+        video: has(f, "vcodec"),
+        audio: has(f, "acodec"),
+        marked: f.get("format_note").and_then(Value::as_str).is_some_and(|n| n.contains("watermark")),
+    };
+    let rows: Vec<pick::Row> = raw.get("formats").and_then(Value::as_array).into_iter().flatten().filter(|f| f.get("has_drm") != Some(&Value::Bool(true))).map(row).collect();
+    pick::side_of(&rows, picked_side(req), no_watermark).or_else(|| side(raw))
 }
 
 /// 每个任务自己的中间文件目录（`<保存位置>/.captae-tmp/<任务的链接算出来的名字>`）：暂停后继续还是同一个目录，能接着下；
@@ -1805,6 +1816,11 @@ mod tests {
         assert_eq!(format_selector(&r, false, false), "bv*+ba/b");
         r.quality = Some("1080p".into());
         assert_eq!(format_selector(&r, false, false), "bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b");
+        // 收下来的别的写法也认得（原来 720P、4K 收了，到这里当成没选，下成最高清晰度）
+        for (q, n) in [("720P", 720), ("4K", 2160), ("2k", 1440), ("1080", 1080), (" 480p ", 480)] {
+            let r = AddRequest { quality: Some(q.into()), ..Default::default() };
+            assert_eq!(format_selector(&r, false, false), format!("bv*[height<={n}]+ba/b[height<={n}]/bv*+ba/b"));
+        }
         // 竖屏的「1080p」是宽 1080（清晰度按短边叫）
         assert_eq!(format_selector(&r, false, true), "bv*[width<=1080]+ba/b[width<=1080]/bv*+ba/b");
         r.audio_only = true;
@@ -1812,7 +1828,7 @@ mod tests {
         r.record_live = true;
         assert_eq!(format_selector(&r, false, true), "ba/w[width>=720]/b");
         r.record_live = false;
-        assert_eq!(format_selector(&r, true, false), "ba[format_note!*=watermark]/b[format_note!*=watermark]/ba/b");
+        assert_eq!(format_selector(&r, true, false), "ba[format_note!*=?watermark]/b[format_note!*=?watermark]/ba/b");
         // 抖音只要声音：没有单独的声音时不拿最大的 1080p
         for u in ["https://www.douyin.com/user/self?modal_id=7693510493986868901", "https://v.douyin.com/abc/"] {
             r.url = u.into();
@@ -2346,6 +2362,30 @@ mod tests {
         assert_eq!((w(Some("720p"), true), w(Some("360p"), false)), (Some(480), Some(1080)), "没有水印的里面挑；都超过选的就是最大的");
         assert_eq!(wanted_side(&r(None), &serde_json::json!({"formats": [{"format_id": "0"}]}), false), None);
         assert_eq!(wanted_side(&r(None), &serde_json::json!({"width": 640, "height": 360}), false), Some(360));
+    }
+
+    /// 真的 yt-dlp 挑的结果（`scripts/format-cases.py` 生成）：给它的表达式、排序就是这里拼的，`wanted_side` 和证明用的模型都算得一样
+    #[test]
+    fn wanted_side_matches_real_ytdlp() {
+        let all: Value = serde_json::from_str(include_str!("../format_cases.json")).unwrap();
+        assert_eq!(all["sort"], MP4_SORT);
+        let cases = all["cases"].as_array().unwrap();
+        assert!(cases.len() >= 100);
+        for c in cases {
+            let (q, clean, vertical) = (c["quality"].as_str(), c["clean"] == true, c["vertical"] == true);
+            let r = AddRequest { url: "https://a.example/v".into(), quality: q.map(str::to_string), ..Default::default() };
+            assert_eq!(format_selector(&r, clean, vertical), c["selector"].as_str().unwrap());
+            let want = c["side"].as_u64().map(|x| x as u32);
+            assert_eq!(wanted_side(&r, c, clean), want, "{c}");
+            let is = |f: &Value, k: &str, v: &str| f[k] == v;
+            let n = |f: &Value, k: &str| f[k].as_u64().map(|x| x as u32);
+            let table: Vec<pick::model::Format> = c["formats"].as_array().unwrap().iter().filter(|f| f["has_drm"] != true).map(|f| pick::model::Format {
+                row: pick::Row { side: n(f, "height").zip(n(f, "width")).map(|(h, w)| h.min(w)), video: !is(f, "vcodec", "none"), audio: !is(f, "acodec", "none"), marked: is(f, "format_note", "watermarked") },
+                mp4: is(f, "ext", "mp4"),
+                h264: is(f, "vcodec", "avc1"),
+            }).collect();
+            assert_eq!(pick::model::select(&table, picked_side(&r), clean, pick::model::Sort::SideFirst).and_then(|f| f.row.side), want, "模型 {c}");
+        }
     }
 
     #[test]

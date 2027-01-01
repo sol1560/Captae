@@ -16,6 +16,8 @@
   跑 `cargo test -p captae-core edl` 和 `node --test apps/desktop/src/pages/library/player/edl.test.mjs`。
 - 改了自定义文件名的规则（核心库 `naming.rs` 和界面 `apps/desktop/src/lib/fileName.ts`，两边要一样，`docs/DESIGN.md` 4.1）：两边一起改，例子 `crates/captae-core/src/naming_cases.json` 一起改，
   跑 `cargo test -p captae-core naming` 和 `node --test apps/desktop/src/lib/fileName.test.mjs`。
+- 改了挑清晰度的规则（`pick.rs`、`ytdlp::format_selector`、`MP4_SORT`）或清理、截短文件名的规则（`util.rs`）：跑 `cargo kani -p captae-core --no-default-features`（安装和每条管到哪见 `docs/DESIGN.md` 11.1）；
+  表达式、排序变了，或者换了附带的 yt-dlp，先用 `scripts/format-cases.py` 重新生成 `format_cases.json`。
 - 改了插件的站点模块（`extension/lib/sites/`）、字幕语言代码（`extension/lib/subs.js`），或者设置消息、去向、连服务器的状态（`extension/lib/settings.js`、`server.js`、`vault.js`）
   跑 `node --test scripts/test-extension.mjs`；插件的 js 都过一遍 `node --check`。
 - 改了给人看的文字跑 `python3 scripts/i18n.py check`（英文词表必须齐）；发版前跑 `python3 scripts/i18n.py check --strict`（8 种语言都要齐）。

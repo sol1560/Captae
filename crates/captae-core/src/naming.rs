@@ -82,22 +82,24 @@ pub fn wants_quality(tpl: &str) -> bool {
 }
 
 /// 文件名里不能用的字符换成长得一样的（和 yt-dlp 换的一样），控制字符换成空格
+pub(crate) fn wide_char(c: char) -> char {
+    match c {
+        '/' => '⧸',
+        '\\' => '⧹',
+        ':' => '：',
+        '*' => '＊',
+        '?' => '？',
+        '"' => '＂',
+        '<' => '＜',
+        '>' => '＞',
+        '|' => '｜',
+        c if c.is_control() => ' ',
+        c => c,
+    }
+}
+
 fn clean(s: &str) -> String {
-    s.chars()
-        .map(|c| match c {
-            '/' => '⧸',
-            '\\' => '⧹',
-            ':' => '：',
-            '*' => '＊',
-            '?' => '？',
-            '"' => '＂',
-            '<' => '＜',
-            '>' => '＞',
-            '|' => '｜',
-            c if c.is_control() => ' ',
-            c => c,
-        })
-        .collect()
+    s.chars().map(wide_char).collect()
 }
 
 /// 连着两项的符号：某一项没有时跟着去掉
@@ -204,7 +206,7 @@ fn shorten(title: &str, part: &str, max: usize) -> String {
 fn fit(seg: &str, f: &Fields, max: usize) -> String {
     let s = fill(seg, f);
     if s.len() <= max {
-        return guard(s);
+        return util::guard(&s, max);
     }
     let title = clean(&f.title);
     let mut f = f.clone();
@@ -213,16 +215,8 @@ fn fit(seg: &str, f: &Fields, max: usize) -> String {
         f.title = shorten(title.trim(), clean(&f.part).trim(), left);
     }
     let s = fill(seg, &f);
-    guard(util::cut_bytes(&s, max).trim_end_matches(|c: char| c == '.' || c.is_whitespace()).to_string())
-}
-
-/// Windows 的保留名（CON、NUL……）前面加 `_`
-fn guard(s: String) -> String {
-    if util::reserved_name(&s) {
-        format!("_{s}")
-    } else {
-        s
-    }
+    // Windows 的保留名（CON、NUL……）前面加 `_`，加完也不超过 `max`
+    util::guard(util::cut_bytes(&s, max).trim_end_matches(util::edge), max)
 }
 
 /// 照模板算出来的相对路径，不带扩展名。`tail` 接在文件名最后（只下一段时的时间）。不会跑到保存位置外面去
