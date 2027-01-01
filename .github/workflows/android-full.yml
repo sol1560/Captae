@@ -10,6 +10,9 @@ on:
       links:
         description: 要下的链接，写成「名字=链接」，空格隔开
         default: ""
+  # 临时：开 PR 期间推上来就跑一次，合并前去掉
+  push:
+    branches: [claude/project-thread-eohtq9]
 
 # 用到的 Actions 都钉在提交号上（后面的注释是当时对应的版本）
 permissions:
@@ -86,6 +89,8 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          # avdmanager 和 emulator 默认找的目录不一样（机器上设了 XDG_CONFIG_HOME），定死一个
+          export ANDROID_AVD_HOME="$HOME/.android/avd" && mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n t -k "$IMAGE" -d pixel_7 >/dev/null
           nohup "$ANDROID_HOME/emulator/emulator" -avd t -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -memory 4096 -partition-size 6144 >emulator.log 2>&1 &
           timeout 300 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
