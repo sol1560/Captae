@@ -881,18 +881,31 @@ fn server_http(o: &ServerOptions, usage: Use) -> Result<reqwest::Client> {
 /// App 另外设了「再问一遍」（[`set_server_trust_check`]，Android 上有）时，系统的校验过了还要它也点头
 #[cfg(any(target_os = "ios", target_os = "android"))]
 fn platform_tls() -> Option<rustls::ClientConfig> {
-    use rustls_platform_verifier::BuilderVerifierExt;
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let b = rustls::ClientConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions().ok()?;
-    let mut c = match SERVER_TRUST_CHECK.get() {
-        None => b.with_platform_verifier().ok()?.with_no_client_auth(),
-        Some(check) => {
-            let inner: Arc<dyn ServerCertVerifier> = Arc::new(rustls_platform_verifier::Verifier::new(provider).ok()?);
-            b.dangerous().with_custom_certificate_verifier(Arc::new(AlsoAsk { inner, check: check.clone() })).with_no_client_auth()
-        }
-    };
+    let mut v: Arc<dyn ServerCertVerifier> = Arc::new(rustls_platform_verifier::Verifier::new(provider).ok()?);
+    if let Some(wrap) = WRAP_VERIFIER.get() {
+        v = wrap(v);
+    }
+    if let Some(check) = SERVER_TRUST_CHECK.get() {
+        v = Arc::new(AlsoAsk { inner: v, check: check.clone() });
+    }
+    let mut c = b.dangerous().with_custom_certificate_verifier(v).with_no_client_auth();
     c.alpn_protocols = vec![b"http/1.1".to_vec()];
     Some(c)
+}
+
+/// 给系统的证书校验再包一层（Android 上用，见 captae-mobile 的 revoked.rs；核心库的 `net.rs` 有同样的一个）
+#[cfg(any(target_os = "ios", target_os = "android"))]
+pub type WrapVerifier = fn(Arc<dyn ServerCertVerifier>) -> Arc<dyn ServerCertVerifier>;
+
+#[cfg(any(target_os = "ios", target_os = "android"))]
+static WRAP_VERIFIER: std::sync::OnceLock<WrapVerifier> = std::sync::OnceLock::new();
+
+/// 只有第一次设的生效
+#[cfg(any(target_os = "ios", target_os = "android"))]
+pub fn set_wrap_verifier(f: WrapVerifier) {
+    let _ = WRAP_VERIFIER.set(f);
 }
 
 /// 连服务器时，系统的校验过了以后再问 App 一遍的那一道：这条证书链（DER，第一张是服务器自己的）、这个主机名，认不认。

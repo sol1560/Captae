@@ -76,7 +76,7 @@ import app.captae.glass.theme.monospaced
 
 /** 一页设置的外壳：居中小标题 + 返回 + 可以滚的分组 */
 @Composable
-private fun SettingsPage(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsPage(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
   GlassScaffold(title = title, titleMode = TitleMode.Inline, navigation = { BackButton(onBack) }) { padding ->
     Column(
       Modifier
@@ -113,7 +113,7 @@ private fun <T> PickerRow(title: String, value: String, options: List<T>, select
  pairedCount：配对过几台电脑（远程控制接上以前是 0）。
  */
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onProxy: () -> Unit, onAbout: () -> Unit, onComputers: () -> Unit, proxyManual: Boolean, demo: Boolean = true, pairedCount: Int = 1) {
+fun SettingsScreen(onBack: () -> Unit, onProxy: () -> Unit, onAbout: () -> Unit, onComputers: () -> Unit, proxyManual: Boolean, demo: Boolean = true, pairedCount: Int = 1, onLogins: () -> Unit = {}) {
   val live by CaptaeRuntime.settings.collectAsState()
   val st = if (demo) null else live
   val quality = st?.defaultQuality ?: "最高可用"
@@ -138,6 +138,11 @@ fun SettingsScreen(onBack: () -> Unit, onProxy: () -> Unit, onAbout: () -> Unit,
       GroupedDivider()
       PickerRow(str(R.string.set_concurrency), str(R.string.set_concurrency_value, conc), (1..5).toList(), conc, { cLabels.getValue(it) }, enabled = st != null) { n ->
         st?.let { CaptaeRuntime.saveSettings(it.copy(concurrency = n.toUInt())) }
+      }
+    }
+    if (demo || CaptaeRuntime.canLogin) {
+      GroupedSection {
+        GroupedRow(str(R.string.set_logins), chevron = true, onClick = onLogins)
       }
     }
     GroupedSection(header = str(R.string.set_computers)) {

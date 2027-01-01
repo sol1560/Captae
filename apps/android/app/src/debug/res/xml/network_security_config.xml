@@ -8,7 +8,8 @@
   rustls-platform-verifier 自己不看这份配置（它拿「系统 + 用户装的」证书直接校验），所以才要多问那一遍。
 
   release 包里没有这个文件，用的是 rustls-platform-verifier 库自带的同名文件：没有加信任的证书，按系统默认只认系统自带的根证书。
-  这一份把库的那份整个换掉了，所以 debug 包里少了库放开的那批吊销列表地址的明文例外：查不到吊销信息时库是放行的，不影响连接。
+  这一份把库的那份整个换掉了，所以 debug 包里少了库放开的那批吊销列表地址的明文例外：下不到吊销列表时库会报「已吊销」，
+  CaptaeTls.notRevoked 再查一遍、放行，所以不影响连接。
 -->
 <network-security-config>
   <debug-overrides>

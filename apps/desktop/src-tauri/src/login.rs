@@ -1704,7 +1704,7 @@ pub fn debug_hooks(app: AppHandle, data: std::path::PathBuf) {
             if let Some(u) = v["pageRead"].as_str() {
                 // 看不见的读取网页打开这个网址，什么都不要、等满 secs 秒（测它出不出声、读完停没停，见 page_reader.rs）
                 let secs = v["secs"].as_u64().unwrap_or(8);
-                let c = captae_core::webpage::Capture { url: u.to_string(), timeout: Duration::from_secs(secs), judge: Box::new(|_, _| captae_core::webpage::Verdict::Wait) };
+                let c = captae_core::webpage::Capture { url: u.to_string(), timeout: Duration::from_secs(secs), judge: Box::new(|_, _| captae_core::webpage::Verdict::Wait), block: &[] };
                 let r = match captae_core::webpage::reader() {
                     Some(rd) => rd.capture(c).await.map(|s| s.count).map_err(|e| e.to_string()),
                     None => Err("no reader".into()),

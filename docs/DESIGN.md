@@ -3075,6 +3075,8 @@ iPhone Duo 上灵动岛沿侧边竖着放，compact 的两半一上一下；模�
 
 - **系统的证书校验**：iOS、Android 上是 `rustls-platform-verifier`（和核心库下载时用的同一个 0.7.1，Android 上由 App 先初始化）；别的系统（电脑上跑的测试）是 reqwest 带的那份根证书。
   所以服务器的证书要是公开签发的，或者签它的根证书装在系统里。iOS 上用户装并且打开了完全信任的根证书，系统校验本来就认。
+- **Android 上系统说「已吊销」时再查一遍**（下载和连服务器都有，`captae-mobile` 的 `revoked.rs`，2027-01-01）：没写 OCSP 地址的证书（Let's Encrypt、Google Trust Services 等），
+  吊销列表一下不到，`rustls-platform-verifier` 就报「已吊销」。这时 `CaptaeTls.notRevoked` 只按吊销列表再查一次：列表里真有它照样拒绝，下不到就放行，主机名另外核对。
 - **Android 上用户装的根证书：debug 包认，release 包不认**。这不是白来的：`rustls-platform-verifier` 在 Android 上拿 `AndroidCAStore`（系统证书加用户装的证书）直接建信任管理器，
   **不看 App 的网络安全配置**，光靠它 release 包也会认用户装的根证书（实测过：release 包拿 Caddy 的本地根证书照样连上了）。所以连服务器时多一道：
   系统的校验过了以后，`captae-remote` 的 `AlsoAsk` 再问一遍 App（`client::set_server_trust_check`，`captae-mobile` 的 `android.rs` 在初始化时接上），
@@ -3260,7 +3262,7 @@ B 站的登录页例外，报手机的 User-Agent（`LoginWeb.phonePages`）：�
 
 **挑哪种编码**。手机解不了 AV1（iPhone 15 Pro 以前的）时先要 H.264，再比清晰度：YouTube 的 1440p、4K 只有 AV1，下回来存不进相册也放不了。
 
-**图集**（小红书图文、抖音图集）整组存进相册。Android 的完整版还只存第一张，所以那边小红书图集仍然关着。
+**图集**（小红书图文、抖音图集）整组存进相册。Android 一样（18.12）。
 
 **分享扩展**里不带引擎（扩展的内存上限小），点了「下载」以后打开 Captae 才读信息、开始下。
 
@@ -3271,4 +3273,22 @@ B 站的登录页例外，报手机的 User-Agent（`LoginWeb.phonePages`）：�
 AltStore 一类的工具会把 App Group 改名，改成的名字写在 `Info.plist` 的 `ALTAppGroups`，`SharedStore.groupID` 优先用它，不然分享扩展存的任务 App 看不到。
 
 同步界面文字（`sync-strings.sh`）要用完整版的编译结果：用上架版的话，只在完整版里的那些会被标成过期。
+
+### 18.12 Android 完整版补齐网站这一块（`apps/android`，2027-01-01）
+
+Android 从 1.0 起就是完整版（引擎在包里，用子进程运行，18.8、18.10），缺的是要用网页的那几样：登录、人机验证、读抖音。这次接上，和 iOS 完整版（18.11）用同一份 `crates/captae-mobile/src/web.rs`。
+
+- **网页那一头**是 `core/SiteWeb.kt`（系统 WebView 加 `androidx.webkit`）。读抖音的那块看不见的网页不挂到界面上，WebView 不挂也照样运行脚本（iOS 的 WKWebView 不行）。
+  不下图片。第 1、3 次打开时不加载抖音的签名脚本 `bdms`（`PageTask.block` → `shouldInterceptRequest` 回一份空脚本，和无界面浏览器那一路同一个办法）：照常加载时网页的详情请求有时一直被拦，
+  App 刚装好、手机刚开机时更容易碰上。第 2 次照常加载，防着哪天抖音非要签名。每次最多等 45 秒（别处 20 秒）。
+  进页面就要运行的脚本用 `addDocumentStartJavaScript`，只在主框架里生效；每次跳转先问核心要不要拿走这个地址（`task.take`），拿走的不再加载。
+- **User-Agent** 报 Linux 版 Chrome（`chrome_linux_ua_for`），主版本号取手机上 WebView 的，启动时用 `set_web_chrome` 告诉核心，下载时的请求头跟着一致。B 站登录页例外，报手机 Chrome，道理和 iOS 一样。
+- **cookie** 用 `CookieManagerCompat.getCookieInfo` 一个域名一个域名地取（Android 没有「列出全部 cookie」的接口），查哪些域名由核心的 `web_domains()` 给。
+  WebView 太旧、没有这个接口的，退回只有「名字=值」的老接口，当成整个网站都能用的。手机上根本没有 WebView 时才不接：登录的入口不出现，抖音读不了，别的照常。
+- **代理**：设置里填了代理，网页也走它（`ProxyController`）。
+- **界面**：登录是一整页（`ui/login/LoginScreen.kt`），标题下面写着当前网址，有登录规则的网站登录好了自己关上，验证和别的网站点「完成」。设置里加「已登录的网站」，能退出。手机上自己下载失败的任务，按钮直接打开登录或验证；配对的电脑上的任务还是老样子。
+- **图集**整组存进相册（`MediaSaver.saveGallery`），小红书在 Android 上因此放行。
+
+实测用 debug 包：`scripts/mobile/android-smoke.sh` 靠启动参数 `captaeAdd` 加任务、读日志等结果、截图、列出相册里存了什么；release 包不认这个参数。
+GitHub 上手动触发的「安卓完整版」流水线（`.github/workflows/android-full.yml`）在 x86_64 模拟器里跑它。编法照旧（`scripts/mobile/android-engine/`、`build-rust-android.sh`），这次起在 Linux 上也能编。
 

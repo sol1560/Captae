@@ -134,7 +134,6 @@
 
   <!-- 出错（桌面端 failInfo） -->
   <string name="fail_generic">Download fehlgeschlagen</string>
-  <string name="fail_login_on_mac_hint">Auf dem Computer bist du bei %1$s angemeldet. Übergib den Download an %2$s</string>
   <string name="fail_drm_hint">Dieses Video ist kopiergeschützt. Kein Download-Tool kann es herunterladen</string>
   <string name="fail_geo_hint">Versuche es mit einem anderen Netzwerk oder schalte einen Proxy ein</string>
   <string name="fail_network_hint">Versuche es erneut, wenn das Netzwerk wieder da ist. Der Download geht dort weiter, wo er aufgehört hat</string>
@@ -147,8 +146,6 @@
   <string name="fail_login_there">Melde dich einmal in Captae auf dem Computer bei %1$s an und versuche es dann erneut</string>
   <string name="fail_verify_there">Schließe die Bestätigung in Captae auf dem Computer ab und versuche es dann erneut</string>
   <string name="fail_login_there_server">Hinterlege deine Anmeldung auf der Webseite des Servers unter „Einstellungen › Angemeldete Websites“ und versuche es dann erneut</string>
-  <string name="fail_login_hand_server">Anmelden geht hier nicht, lass den Server das herunterladen</string>
-  <string name="fail_login_pair_hint">Kopple einen Computer und melde dich dort bei %1$s an, dann klappt der Download</string>
   <string name="fail_blocked_hint">Das Netzwerk hat die Verbindung blockiert. Prüfe deinen Proxy und versuche es erneut</string>
   <string name="fail_disk_there">Der Computer kann nichts mehr speichern. Schaffe dort Platz oder wähle einen anderen Speicherort und versuche es dann erneut</string>
   <string name="fail_disk_there_server">Der Server kann nichts mehr speichern. Schaffe dort Platz und versuche es dann erneut</string>
@@ -476,4 +473,24 @@
   <string name="composer_section_from_a11y">Startzeit in Minuten und Sekunden</string>
   <string name="composer_section_to_a11y">Endzeit in Minuten und Sekunden</string>
   <string name="composer_section_bad">Gib Zeiten wie 1:30 ein. Das Ende muss nach dem Anfang liegen</string>
+
+  <!-- 登录网站、人机验证 -->
+  <string name="login_title">Bei %1$s anmelden</string>
+  <string name="login_verify_title">Bestätigung</string>
+  <string name="login_hint_auto">Nach der Anmeldung schließt sich diese Seite von selbst und der Download geht weiter. Deine Anmeldung bleibt auf diesem Gerät</string>
+  <string name="login_hint_verify">Folge den Schritten auf der Seite und tippe dann auf „Fertig“</string>
+  <string name="login_hint_done">Tippe nach der Anmeldung auf „Fertig“. Deine Anmeldung bleibt auf diesem Gerät</string>
+  <string name="login_page_failed">Seite konnte nicht geöffnet werden</string>
+  <string name="login_sign_in">Anmelden</string>
+  <string name="login_sign_out">Abmelden</string>
+  <string name="login_sign_out_ask">Von %1$s abmelden?</string>
+  <string name="set_logins">Angemeldete Websites</string>
+  <string name="set_logins_footer">Melde dich an, um Videos zu laden, die ein Konto brauchen, oder in höherer Qualität. Deine Anmeldung bleibt auf diesem Gerät und geht nur an die Website selbst</string>
+  <string name="fail_verify_action">Bestätigen</string>
+  <string name="fail_verify_hint">Schließe die Bestätigung auf der Seite ab, dann geht der Download weiter</string>
+  <string name="fail_login_hint">Deine Anmeldung bleibt auf diesem Gerät</string>
+  <string name="fail_login_on_mac_hint">Auf dem Computer bist du bei %1$s angemeldet. Übergib den Download an %2$s</string>
+  <string name="fail_login_hand_server">Anmelden geht hier nicht, lass den Server das herunterladen</string>
+  <string name="fail_login_pair_hint">Kopple einen Computer und melde dich dort bei %1$s an, dann klappt der Download</string>
+  <string name="login_failed">Konnte nicht abgeschlossen werden</string>
 </resources>

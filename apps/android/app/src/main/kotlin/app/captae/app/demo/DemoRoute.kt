@@ -23,6 +23,10 @@ sealed interface Screen {
   data object SettingsAbout : Screen
   /** 开源许可里点开一项：许可证全文（assets/licenses/ 下的几个文件接在一起） */
   data class License(val title: String, val files: List<String>) : Screen
+  /** 设置 › 已登录的网站 */
+  data object LoginSites : Screen
+  /** 网站的登录页、人机验证（全屏）。job：从哪个失败的任务点开的，登录好了重试它 */
+  data class SiteLogin(val page: uniffi.captae_mobile.LoginPage, val job: ULong? = null, val verify: Boolean = false) : Screen
   /** 扫码配对（全屏取景）。输 6 位数是 sheet，见 [Sheet.PairCode] */
   data object PairScan : Screen
 }

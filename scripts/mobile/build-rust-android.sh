@@ -69,8 +69,9 @@ mkdir -p "$OUT/kotlin/app/captae/core"
 # 绑定从库里读 UniFFI 的元数据（library 模式）。mobile 配置去了符号，.so 里读不到元数据，
 # 所以从这台电脑上编的同一份库（没去符号）里读：给 Swift / Kotlin 的接口和平台无关（android.rs 的 JNI 入口不经过 UniFFI）
 cargo build -q -p captae-mobile --lib
+if [[ "$(uname -s)" == Darwin ]]; then HOST_LIB=libcaptae_mobile.dylib; else HOST_LIB=libcaptae_mobile.so; fi
 cargo run -q -p captae-mobile --features bindgen --bin uniffi-bindgen -- \
-  generate --library "$ROOT/target/debug/libcaptae_mobile.dylib" --language kotlin --out-dir "$OUT/kotlin" --no-format
+  generate --library "$ROOT/target/debug/$HOST_LIB" --language kotlin --out-dir "$OUT/kotlin" --no-format
 cp "$ROOT/crates/captae-mobile/kotlin/CaptaeTls.kt" "$OUT/kotlin/app/captae/core/"
 
 echo "==> rustls-platform-verifier 的 Kotlin 部分"

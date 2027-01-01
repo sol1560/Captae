@@ -137,7 +137,6 @@
 
   <!-- 出错（桌面端 failInfo） -->
   <string name="fail_generic">Échec du téléchargement</string>
-  <string name="fail_login_on_mac_hint">L’ordinateur a déjà une connexion à %1$s. Confiez le téléchargement à %2$s</string>
   <string name="fail_drm_hint">Vidéo protégée contre la copie\u00A0: aucun outil de téléchargement ne peut la récupérer</string>
   <string name="fail_geo_hint">Réessayez avec un autre réseau ou en activant un proxy</string>
   <string name="fail_network_hint">Réessayez une fois le réseau rétabli\u00A0: le téléchargement reprendra là où il s’est arrêté</string>
@@ -150,8 +149,6 @@
   <string name="fail_login_there">Connectez-vous une fois à %1$s dans Captae sur l’ordinateur, puis réessayez</string>
   <string name="fail_verify_there">Effectuez la vérification dans Captae sur l’ordinateur, puis réessayez</string>
   <string name="fail_login_there_server">Transmettez votre connexion dans «\u00A0Réglages › Sites connectés\u00A0» sur la page web du serveur, puis réessayez</string>
-  <string name="fail_login_hand_server">Connexion impossible ici\u00A0: confiez le téléchargement au serveur</string>
-  <string name="fail_login_pair_hint">Jumelez un ordinateur, puis connectez-vous à %1$s sur celui-ci pour télécharger</string>
   <string name="fail_blocked_hint">Le réseau a bloqué la connexion. Vérifiez votre proxy, puis réessayez</string>
   <string name="fail_disk_there">L’ordinateur ne peut plus rien enregistrer. Libérez de l’espace ou choisissez un autre emplacement d’enregistrement sur l’ordinateur, puis réessayez</string>
   <string name="fail_disk_there_server">Le serveur ne peut plus rien enregistrer. Libérez de l’espace sur le serveur, puis réessayez</string>
@@ -491,4 +488,24 @@
   <string name="composer_section_from_a11y">Début, en minutes et secondes</string>
   <string name="composer_section_to_a11y">Fin, en minutes et secondes</string>
   <string name="composer_section_bad">Saisissez les temps sous la forme 1:30. La fin doit être après le début</string>
+
+  <!-- 登录网站、人机验证 -->
+  <string name="login_title">Se connecter à %1$s</string>
+  <string name="login_verify_title">Vérification</string>
+  <string name="login_hint_auto">Une fois connecté, cette page se ferme toute seule et le téléchargement reprend. Votre connexion reste sur cet appareil</string>
+  <string name="login_hint_verify">Suivez les étapes sur la page, puis touchez «\u00A0Terminé\u00A0»</string>
+  <string name="login_hint_done">Touchez «\u00A0Terminé\u00A0» une fois connecté. Votre connexion reste sur cet appareil</string>
+  <string name="login_page_failed">Impossible d’ouvrir la page</string>
+  <string name="login_sign_in">Se connecter</string>
+  <string name="login_sign_out">Se déconnecter</string>
+  <string name="login_sign_out_ask">Se déconnecter de %1$s\u00A0?</string>
+  <string name="set_logins">Sites connectés</string>
+  <string name="set_logins_footer">Connectez-vous pour télécharger les vidéos qui demandent un compte, ou en meilleure qualité. Votre connexion reste sur cet appareil et n’est envoyée qu’au site lui-même</string>
+  <string name="fail_verify_action">Vérifier</string>
+  <string name="fail_verify_hint">Terminez la vérification sur la page, puis le téléchargement reprendra</string>
+  <string name="fail_login_hint">Votre connexion reste sur cet appareil</string>
+  <string name="fail_login_on_mac_hint">L’ordinateur a déjà une connexion à %1$s. Confiez le téléchargement à %2$s</string>
+  <string name="fail_login_hand_server">Connexion impossible ici\u00A0: confiez le téléchargement au serveur</string>
+  <string name="fail_login_pair_hint">Jumelez un ordinateur, puis connectez-vous à %1$s sur celui-ci pour télécharger</string>
+  <string name="login_failed">Impossible de terminer</string>
 </resources>

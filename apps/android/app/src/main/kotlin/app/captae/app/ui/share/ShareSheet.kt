@@ -102,6 +102,7 @@ fun ShareSheet(sheet: Sheet.Share?, mac: Computer?, demo: Boolean, onDismiss: ()
     // 真数据：读取信息（换了链接重新读；sheet 收起时停掉）
     var probe by remember(url) { mutableStateOf<MobileProbe?>(null) }
     var probeDone by remember(url) { mutableStateOf(demo || url == null) }
+    var slow by remember(url) { mutableStateOf(false) }
     var error by remember(url) { mutableStateOf<String?>(null) }
     if (!demo && url != null) {
       val token = remember(url) { CancelToken() }
@@ -119,12 +120,17 @@ fun ShareSheet(sheet: Sheet.Share?, mac: Computer?, demo: Boolean, onDismiss: ()
         }
         probeDone = true
       }
+      // 读得慢的（抖音要开一个看不见的网页，网络差时一分钟）不让人干等：核心好了、读了 4 秒还没完就能点「下载」
+      LaunchedEffect(url) {
+        if (CaptaeRuntime.awaitReady()) { kotlinx.coroutines.delay(4000); slow = true }
+      }
     }
     val m = when {
       demo -> sh.mode
       !probeDone -> ShareMode.Reading
       else -> ShareMode.Ready
     }
+    val canGo = m != ShareMode.Reading || slow
     val scope = rememberCoroutineScope()
     // 下到哪：人点过就照点的；没点过时配对了电脑就默认电脑。原来是卡片一弹出来就定死：冷启动时那一刻还不知道配对过电脑，
     // 定下来的是「手机」，等电脑读出来分段控件已经停在手机那一边
@@ -147,7 +153,7 @@ fun ShareSheet(sheet: Sheet.Share?, mac: Computer?, demo: Boolean, onDismiss: ()
     ) {
       LinkCard(info, url ?: "youtube.com/watch?v=aqz-KE-bpKQ", reading = m == ShareMode.Reading)
       if (mac != null) {
-        Segmented(listOf(true, false), toMac, label = { Str.get(if (it) R.string.share_to_mac else R.string.share_to_phone) }, onSelect = { picked = it }, enabled = m != ShareMode.Reading)
+        Segmented(listOf(true, false), toMac, label = { Str.get(if (it) R.string.share_to_mac else R.string.share_to_phone) }, onSelect = { picked = it }, enabled = canGo)
       }
       if (offline) {
         StatusLine(str(if (mac.server) R.string.share_offline_server else R.string.share_offline, mac.name), Tone.Warn, Sym.wifiSlash, Modifier.fillMaxWidth())
@@ -156,7 +162,7 @@ fun ShareSheet(sheet: Sheet.Share?, mac: Computer?, demo: Boolean, onDismiss: ()
           MenuButton(
             listOf(menuPicker(FmtChoice.main, fmt, title = { Str.get(it.label) }) { fmt = it }, menuPicker(FmtChoice.more, fmt, title = { Str.get(it.label) }) { fmt = it }),
             modifier = Modifier.fillMaxWidth(),
-            enabled = m != ShareMode.Reading,
+            enabled = canGo,
             contentDescription = str(R.string.share_fmt_a11y),
             order = MenuOrder.Fixed,
           ) {
@@ -197,7 +203,7 @@ fun ShareSheet(sheet: Sheet.Share?, mac: Computer?, demo: Boolean, onDismiss: ()
             }
           }
         },
-        enabled = m != ShareMode.Reading && !sending,
+        enabled = canGo && !sending,
         modifier = Modifier.fillMaxWidth(),
       )
     }

@@ -821,17 +821,35 @@ pub fn tls_kind() -> &'static str {
     return "webpki";
 }
 
+/// 给系统的证书校验再包一层（Android 上用，见 captae-mobile 的 revoked.rs）
+#[cfg(any(target_os = "ios", target_os = "android"))]
+pub type WrapVerifier = fn(std::sync::Arc<dyn rustls::client::danger::ServerCertVerifier>) -> std::sync::Arc<dyn rustls::client::danger::ServerCertVerifier>;
+
+#[cfg(any(target_os = "ios", target_os = "android"))]
+static WRAP_VERIFIER: std::sync::OnceLock<WrapVerifier> = std::sync::OnceLock::new();
+
+/// 要在建 Core 之前设，只有第一次设的生效
+#[cfg(any(target_os = "ios", target_os = "android"))]
+pub fn set_wrap_verifier(f: WrapVerifier) {
+    let _ = WRAP_VERIFIER.set(f);
+}
+
 /// 用系统证书校验的 rustls 配置。和 reqwest 0.12 自己建的一样用 ring，只换掉证书校验
 #[cfg(any(target_os = "ios", target_os = "android"))]
 fn platform_tls() -> Option<rustls::ClientConfig> {
-    use rustls_platform_verifier::BuilderVerifierExt;
     if tls_kind() != "platform" {
         return None;
     }
     let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
-    let r = rustls::ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions().map_err(|e| e.to_string()).and_then(|b| b.with_platform_verifier().map_err(|e| e.to_string()));
+    let r = rustls::ClientConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions().and_then(|b| {
+        let mut v: std::sync::Arc<dyn rustls::client::danger::ServerCertVerifier> = std::sync::Arc::new(rustls_platform_verifier::Verifier::new(provider)?);
+        if let Some(wrap) = WRAP_VERIFIER.get() {
+            v = wrap(v);
+        }
+        Ok(b.dangerous().with_custom_certificate_verifier(v).with_no_client_auth())
+    });
     match r {
-        Ok(b) => Some(b.with_no_client_auth()),
+        Ok(c) => Some(c),
         Err(e) => {
             tracing::warn!("系统证书校验用不了，退回编进程序的根证书：{e}");
             None

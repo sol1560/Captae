@@ -42,6 +42,8 @@ pub struct Capture {
     pub timeout: Duration,
     /// 看接住的每一份回应：(接口地址, 回应原文) → 要不要
     pub judge: Box<dyn FnMut(&str, &str) -> Verdict + Send>,
+    /// 地址里含这几段的不让网页加载。只有安卓的网页照做（桌面端、iOS 的做不到，不管它；[`cdp`] 有自己的一份）
+    pub block: &'static [&'static str],
 }
 
 /// 读的结果

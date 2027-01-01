@@ -144,7 +144,6 @@
 
   <!-- 出错（桌面端 failInfo） -->
   <string name="fail_generic">Download failed</string>
-  <string name="fail_login_on_mac_hint">You’re signed in to %1$s on your computer, so let %2$s download it</string>
   <string name="fail_drm_hint">This video is copy-protected. No downloader can save it</string>
   <string name="fail_geo_hint">Try another network or turn on a proxy</string>
   <string name="fail_network_hint">Retry when you’re back online. It picks up where it stopped</string>
@@ -157,8 +156,6 @@
   <string name="fail_login_there">Sign in to %1$s once in Captae on the computer, then retry</string>
   <string name="fail_verify_there">Complete the check in Captae on the computer, then retry</string>
   <string name="fail_login_there_server">Upload your sign-in under Settings › Signed-In Sites on the server’s web page, then retry</string>
-  <string name="fail_login_hand_server">You can’t sign in here, so let the server download it</string>
-  <string name="fail_login_pair_hint">Pair a computer and sign in to %1$s there to download this</string>
   <string name="fail_blocked_hint">The network blocked the connection. Check your proxy and try again</string>
   <string name="fail_disk_there">The computer can’t save it. Free up space or choose another location on the computer, then retry</string>
   <string name="fail_disk_there_server">The server can’t save it. Free up space on the server, then retry</string>
@@ -491,4 +488,24 @@
   <string name="composer_section_from_a11y">Start time, minutes and seconds</string>
   <string name="composer_section_to_a11y">End time, minutes and seconds</string>
   <string name="composer_section_bad">Write times like 1:30. The end must be later than the start</string>
+
+  <!-- 登录网站、人机验证 -->
+  <string name="login_title">Sign In to %1$s</string>
+  <string name="login_verify_title">Verification</string>
+  <string name="login_hint_auto">This closes by itself once you’re signed in, and the download continues. Your sign-in stays on this device</string>
+  <string name="login_hint_verify">Follow the steps on the page, then tap “Done”</string>
+  <string name="login_hint_done">Tap “Done” once you’re signed in. Your sign-in stays on this device</string>
+  <string name="login_page_failed">Couldn’t open the page</string>
+  <string name="login_sign_in">Sign In</string>
+  <string name="login_sign_out">Sign Out</string>
+  <string name="login_sign_out_ask">Sign out of %1$s?</string>
+  <string name="set_logins">Signed-In Sites</string>
+  <string name="set_logins_footer">Sign in to download videos that need an account, or in higher quality. Your sign-in stays on this device and is only sent to the site itself</string>
+  <string name="fail_verify_action">Verify</string>
+  <string name="fail_verify_hint">Finish the check on the page, then the download continues</string>
+  <string name="fail_login_hint">Your sign-in stays on this device</string>
+  <string name="fail_login_on_mac_hint">You’re signed in to %1$s on your computer, so let %2$s download it</string>
+  <string name="fail_login_hand_server">You can’t sign in here, so let the server download it</string>
+  <string name="fail_login_pair_hint">Pair a computer and sign in to %1$s there to download this</string>
+  <string name="login_failed">Couldn’t finish</string>
 </resources>

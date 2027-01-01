@@ -1,8 +1,8 @@
-//! App 里的网页（iOS 完整版）：登录网站、读抖音。
+//! App 里的网页（iOS 完整版、Android）：登录网站、读抖音。
 //!
 //! 桌面端这两件事都在内嵌的网页里做：登录窗口（登录状态留在网页自己的存储里，下载时按网站读 cookies），
-//! 和一块看不见的网页（抖音的视频信息只有网页自己拿得到，见 `captae_core::webpage`）。手机上由 Swift 用 WKWebView 实现 [`WebHost`]，
-//! 两件事用同一份存储。没登记过的（Android、上架版）照旧：不能登录，抖音读不了。
+//! 和一块看不见的网页（抖音的视频信息只有网页自己拿得到，见 `captae_core::webpage`）。手机上由 App 实现 [`WebHost`]（iOS 用 WKWebView，
+//! Android 用 WebView），两件事用同一份存储。没登记过的（iOS 上架版）照旧：不能登录，抖音读不了。
 //!
 //! 值得留意的：cookies 只在内存里、和给 yt-dlp 的临时文件里出现，不写日志。
 
@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::oneshot;
 
-/// 等 Swift 回话最多多久（它在主线程上读网页的存储）
+/// 等 App 回话最多多久（它在主线程上读网页的存储）
 const REPLY: Duration = Duration::from_secs(10);
 
 /// 网页存储里的一个 cookie
@@ -42,7 +42,7 @@ impl From<WebCookie> for Cookie {
     }
 }
 
-/// Swift 读完存储以后调一次 `done`
+/// App 读完存储以后调一次 `done`
 #[derive(uniffi::Object)]
 pub struct CookieReply {
     tx: Mutex<Option<oneshot::Sender<Vec<WebCookie>>>>,
@@ -62,6 +62,7 @@ impl CookieReply {
 pub struct PageTask {
     id: u64,
     url: String,
+    block: &'static [&'static str],
     inner: Mutex<Option<Reading>>,
 }
 
@@ -79,6 +80,10 @@ impl PageTask {
     /// 打开哪个网页
     pub fn url(&self) -> String {
         self.url.clone()
+    }
+    /// 地址里含这几段的请求不要放行（Android 用；iOS 的网页挡不了单个请求，不调）
+    pub fn block(&self) -> Vec<String> {
+        self.block.iter().map(|s| s.to_string()).collect()
     }
     /// 页面一开始（文档开头，只在主框架）要挂上的脚本
     pub fn script(&self) -> String {
@@ -110,7 +115,7 @@ impl PageTask {
     }
 }
 
-/// App 里的网页，Swift 实现。都在 Rust 的后台线程上调，自己切回主线程
+/// App 里的网页，Swift、Kotlin 各实现一份。都在 Rust 的后台线程上调，自己切回主线程
 #[uniffi::export(with_foreign)]
 pub trait WebHost: Send + Sync {
     /// 读出网页存储里全部的 cookies，读完调 `reply.done`
@@ -170,6 +175,7 @@ impl webpage::Reader for Web {
             let task = Arc::new(PageTask {
                 id: NEXT.fetch_add(1, Ordering::Relaxed),
                 url: c.url,
+                block: c.block,
                 inner: Mutex::new(Some(Reading { judge: c.judge, seen: Seen::default(), done: tx })),
             });
             // 不管怎么结束（读到、超时、任务取消时整个 future 被丢掉）都关掉那一页
@@ -224,6 +230,24 @@ impl MobileCore {
         self.core.set_login_store(Arc::new(w.clone()));
         webpage::set_reader(Arc::new(w.clone()));
         *self.web.lock().unwrap() = Some(w);
+    }
+
+    /// Android：`set_web_host` 之后调。`major` 是 WebView 内核的主版本号（「143」），网页报的和下载时带的 User-Agent 都照它写
+    pub fn set_web_chrome(&self, major: String) {
+        if !major.is_empty() && major.chars().all(|c| c.is_ascii_digit()) {
+            login::set_login_user_agent(login::chrome_linux_ua_for(&major));
+        }
+    }
+
+    /// 存储里可能有 cookies 的域名：内置的网站，和登录过、验证过的别的网站。
+    /// Android 的 CookieManager 只能一个网址一个网址地查，列不出全部，[`WebHost::cookies`] 照这张表查
+    pub fn web_domains(&self) -> Vec<String> {
+        let known = login::SITES.iter().flat_map(|s| s.domains.iter().chain(s.logout_also)).map(|d| d.to_string());
+        let more = self.core.logins().sites.into_iter().filter_map(|r| r.site.strip_prefix("host:").map(str::to_string));
+        let mut v: Vec<String> = known.chain(more).collect();
+        v.sort();
+        v.dedup();
+        v
     }
 
     /// 网页用的 User-Agent：下载时带的是同一个，网站才认登录、验证的结果
@@ -393,10 +417,15 @@ mod tests {
         assert_eq!(state("bilibili").as_deref(), Some("out"));
         assert!(web.jar.lock().unwrap().is_empty());
 
+        // Android 照这张表查 cookies：内置的都在，验证过的别的网站加进来
+        assert!(m.web_domains().contains(&"google.com".to_string()) && !m.web_domains().contains(&"video.example.com".to_string()));
+        m.rt.block_on(m.login_done("host:video.example.com".into(), None));
+        assert!(m.web_domains().contains(&"video.example.com".to_string()));
+
         // 看不见的网页：第一份不要、第二份要，读完关掉
         let r = webpage::reader().unwrap();
         let judge = Box::new(|_: &str, b: &str| if b.contains("ok") { Verdict::Take } else { Verdict::Wait });
-        let seen = m.rt.block_on(r.capture(Capture { url: "https://a.b/".into(), timeout: Duration::from_secs(5), judge })).unwrap();
+        let seen = m.rt.block_on(r.capture(Capture { url: "https://a.b/".into(), timeout: Duration::from_secs(5), judge, block: &[] })).unwrap();
         assert_eq!((seen.taken.as_deref(), seen.count), (Some("{\"ok\":1}"), 2));
         assert_eq!(web.closed.lock().unwrap().len(), 1);
     }

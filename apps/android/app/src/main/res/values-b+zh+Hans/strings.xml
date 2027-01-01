@@ -136,7 +136,6 @@
 
   <!-- 出错（桌面端 failInfo） -->
   <string name="fail_generic">下载失败</string>
-  <string name="fail_login_on_mac_hint">电脑上登录过%1$s，交给%2$s下</string>
   <string name="fail_drm_hint">受版权保护的视频，所有下载工具都下不了</string>
   <string name="fail_geo_hint">换个网络或者打开代理再试</string>
   <string name="fail_network_hint">网络恢复以后重试，会从停下的地方继续</string>
@@ -149,8 +148,6 @@
   <string name="fail_login_there">在电脑上的 Captae 里登录一次%1$s，再重试</string>
   <string name="fail_verify_there">在电脑上的 Captae 里完成验证，再重试</string>
   <string name="fail_login_there_server">到服务器网页的「设置 › 已登录的网站」把登录状态交上去，再重试</string>
-  <string name="fail_login_hand_server">这里登录不了，交给服务器下</string>
-  <string name="fail_login_pair_hint">配对一台电脑，在电脑上登录%1$s以后就能下</string>
   <string name="fail_blocked_hint">连接被网络拦住了，检查一下代理再试</string>
   <string name="fail_disk_there">电脑上存不进去了，在电脑上清出空间或者换个保存位置，再重试</string>
   <string name="fail_disk_there_server">服务器上存不进去了，清出空间以后再重试</string>
@@ -466,4 +463,24 @@
   <string name="composer_section_from_a11y">从第几分几秒开始</string>
   <string name="composer_section_to_a11y">到第几分几秒为止</string>
   <string name="composer_section_bad">时间写成 1:30 这样，结束要晚于开始</string>
+
+  <!-- 登录网站、人机验证 -->
+  <string name="login_title">登录%1$s</string>
+  <string name="login_verify_title">人机验证</string>
+  <string name="login_hint_auto">登录好以后自动关上，接着下载。登录状态只留在这台设备上</string>
+  <string name="login_hint_verify">照网页上说的完成验证，做完点「完成」</string>
+  <string name="login_hint_done">登录好以后点「完成」。登录状态只留在这台设备上</string>
+  <string name="login_page_failed">打不开网页</string>
+  <string name="login_sign_in">登录</string>
+  <string name="login_sign_out">退出登录</string>
+  <string name="login_sign_out_ask">退出%1$s？</string>
+  <string name="set_logins">已登录的网站</string>
+  <string name="set_logins_footer">要登录才能看的视频、更高的清晰度，登录以后就能下。登录状态只留在这台设备上，下载时交给网站自己</string>
+  <string name="fail_verify_action">去验证</string>
+  <string name="fail_verify_hint">在网页里完成验证，回来接着下</string>
+  <string name="fail_login_hint">登录状态只留在这台设备上</string>
+  <string name="fail_login_on_mac_hint">电脑上登录过%1$s，交给%2$s下</string>
+  <string name="fail_login_hand_server">这里登录不了，交给服务器下</string>
+  <string name="fail_login_pair_hint">配对一台电脑，在电脑上登录%1$s以后就能下</string>
+  <string name="login_failed">没能完成</string>
 </resources>

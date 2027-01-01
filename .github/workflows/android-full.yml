@@ -1,0 +1,109 @@
+# 编安卓完整版，再在模拟器里真下几条（docs/DESIGN.md 18.12）。手动运行，可以自己填要下的链接。
+#   编好的 debug 包和截图在这次运行的产物里，留 7 天。正式的包维护者在自己电脑上编、签（发布密钥不放进 GitHub）。
+# 编译都在仓库里的脚本里做（scripts/mobile/），这里只准备环境。
+# 云端的地址会被有的网站拦：YouTube 当成机器人、B 站 412、小红书 404。这几家不在默认的链接里，要在自己家的网络上测。
+name: 安卓完整版
+
+on:
+  workflow_dispatch:
+    inputs:
+      links:
+        description: 要下的链接，写成「名字=链接」，空格隔开
+        default: ""
+
+# 用到的 Actions 都钉在提交号上（后面的注释是当时对应的版本）
+permissions:
+  contents: read
+
+env:
+  NDK_VERSION: 28.2.13676358
+
+jobs:
+  engine:
+    name: 下载引擎
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get install -y -qq nasm ninja-build rsync zip
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" >/dev/null
+      - run: scripts/mobile/android-engine/build.sh
+      - run: tar -czf engine.tgz -C target/android-engine stage
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: engine
+          path: engine.tgz
+          retention-days: 3
+
+  core:
+    name: Rust 核心
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" >/dev/null
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo install cargo-ndk --locked
+          scripts/mobile/build-rust-android.sh
+      - run: tar -czf core.tgz -C target mobile
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: core
+          path: core.tgz
+          retention-days: 3
+
+  app:
+    name: 模拟器实测
+    needs: [engine, core]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      IMAGE: system-images;android-36;google_apis;x86_64
+      LINKS: ${{ inputs.links }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: art
+      - name: 编 debug 包、跑单元测试
+        run: |
+          mkdir -p target/android-engine
+          tar -xzf art/core/core.tgz -C target
+          tar -xzf art/engine/engine.tgz -C target/android-engine
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" emulator "$IMAGE" >/dev/null
+          echo "$ANDROID_HOME/platform-tools" >>"$GITHUB_PATH"
+          cd apps/android && ./gradlew --no-daemon -q :app:assembleDebug :app:testDebugUnitTest
+      - name: 开模拟器
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          # avdmanager 和 emulator 默认找的目录不一样（机器上设了 XDG_CONFIG_HOME），定死一个
+          export ANDROID_AVD_HOME="$HOME/.android/avd" && mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n t -k "$IMAGE" -d pixel_7 >/dev/null
+          nohup "$ANDROID_HOME/emulator/emulator" -avd t -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -memory 4096 -partition-size 6144 >emulator.log 2>&1 &
+          timeout 300 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
+          adb shell settings put global window_animation_scale 1
+          adb shell dumpsys webviewupdate | grep -i "current webview" || true
+      - name: 真下几条
+        run: |
+          [ -n "$LINKS" ] || LINKS="$(grep -v '^#' scripts/mobile/android-smoke-links.txt | tr '\n' ' ')"
+          # 没有显卡的机器上合并大一点的视频慢，等久一点，免得几条挤在一起
+          WAIT=420 LOCALE=zh-Hans-CN scripts/mobile/android-smoke.sh apps/android/app/build/outputs/apk/debug/app-x86_64-debug.apk smoke $LINKS
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke
+          path: |
+            smoke/
+            emulator.log
+            apps/android/app/build/outputs/apk/debug/app-x86_64-debug.apk
+          retention-days: 7

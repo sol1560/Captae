@@ -1,5 +1,6 @@
 package app.captae.app.ui.downloads
 
+import app.captae.app.core.CaptaeRuntime
 import app.captae.app.model.DownloadItem
 import app.captae.app.model.ErrorCode
 import app.captae.app.model.FailAction
@@ -173,6 +174,10 @@ enum class FailAct {
   Pair,
   /** 打开设置（看 Captae Engine 的状态） */
   Settings,
+  /** 在 App 里打开网站的登录页，登录好了重试 */
+  Login,
+  /** 在 App 里打开网页过人机验证，做完了重试 */
+  Verify,
 }
 
 /**
@@ -182,7 +187,7 @@ enum class FailAct {
  */
 data class FailInfo(val title: String, val hint: String?, val tone: Tone, val sf: String, val action: String?, val act: FailAct? = null)
 
-fun failInfo(item: DownloadItem, macName: String?, server: Boolean = false): FailInfo {
+fun failInfo(item: DownloadItem, macName: String?, server: Boolean = false, noLogin: Boolean = CaptaeRuntime.noLogin): FailInfo {
   val j = item.job
   val f = j.fail
   val title = f?.message ?: j.err ?: Str.get(R.string.fail_generic)
@@ -195,7 +200,7 @@ fun failInfo(item: DownloadItem, macName: String?, server: Boolean = false): Fai
     if (macName != null) FailInfo(title, paired, tone, sf, Str.get(if (server) R.string.ctx_on_server else R.string.ctx_on_mac), FailAct.HandOver)
     else FailInfo(title, unpaired, tone, sf, Str.get(R.string.fail_pair_action), FailAct.Pair)
   return when (f?.code?.action) {
-    // 手机上不做登录窗口（PLAN 1）。已经在电脑 / 服务器上的：要去那一头登录，这里只能重试
+    // 这台手机上的：在 App 里登录、验证。电脑 / 服务器上的：要去那一头登录，这里只能重试
     FailAction.Login, FailAction.Verify ->
       if (!here) {
         val hint = when {
@@ -204,11 +209,18 @@ fun failInfo(item: DownloadItem, macName: String?, server: Boolean = false): Fai
           else -> Str.fmt(R.string.fail_login_there, site)
         }
         FailInfo(title, hint, Tone.Warn, Sym.lock, retry, FailAct.Retry)
-      } else {
+      } else if (noLogin) {
+        // 这台手机上没有能用的 WebView，登录页打不开
         handOver(
           Tone.Warn, Sym.lock,
           paired = if (server) Str.get(R.string.fail_login_hand_server) else Str.fmt(R.string.fail_login_on_mac_hint, site, macName.orEmpty()),
           unpaired = Str.fmt(R.string.fail_login_pair_hint, site),
+        )
+      } else {
+        val verify = f.code.action == FailAction.Verify
+        FailInfo(
+          title, Str.get(if (verify) R.string.fail_verify_hint else R.string.fail_login_hint), Tone.Warn, Sym.lock,
+          Str.get(if (verify) R.string.fail_verify_action else R.string.login_sign_in), if (verify) FailAct.Verify else FailAct.Login,
         )
       }
     FailAction.None -> FailInfo(title, if (f.code == ErrorCode.Drm) Str.get(R.string.fail_drm_hint) else null, Tone.Err, Sym.xmarkCircle, null)

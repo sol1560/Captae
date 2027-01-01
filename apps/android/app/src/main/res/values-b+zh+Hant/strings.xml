@@ -131,7 +131,6 @@
 
   <!-- 出错（桌面端 failInfo） -->
   <string name="fail_generic">下載失敗</string>
-  <string name="fail_login_on_mac_hint">電腦上登入過%1$s，交給%2$s下載</string>
   <string name="fail_drm_hint">受版權保護的影片，所有下載工具都無法下載</string>
   <string name="fail_geo_hint">換個網路或者打開代理伺服器再試</string>
   <string name="fail_network_hint">網路恢復以後重試，會從停下的地方繼續</string>
@@ -144,8 +143,6 @@
   <string name="fail_login_there">在電腦上的 Captae 裡登入一次%1$s，再重試</string>
   <string name="fail_verify_there">在電腦上的 Captae 裡完成驗證，再重試</string>
   <string name="fail_login_there_server">到伺服器網頁的「設定 › 已登入的網站」把登入狀態交上去，再重試</string>
-  <string name="fail_login_hand_server">這裡無法登入，交給伺服器下載</string>
-  <string name="fail_login_pair_hint">配對一台電腦，在電腦上登入%1$s以後就能下載</string>
   <string name="fail_blocked_hint">連線被網路擋住了，檢查一下代理伺服器再試</string>
   <string name="fail_disk_there">電腦上存不進去了，在電腦上清出空間或者換個儲存位置，再重試</string>
   <string name="fail_disk_there_server">伺服器上存不進去了，清出空間以後再重試</string>
@@ -461,4 +458,24 @@
   <string name="composer_section_from_a11y">從第幾分幾秒開始</string>
   <string name="composer_section_to_a11y">到第幾分幾秒為止</string>
   <string name="composer_section_bad">時間寫成 1:30 這樣，結束要晚於開始</string>
+
+  <!-- 登录网站、人机验证 -->
+  <string name="login_title">登入%1$s</string>
+  <string name="login_verify_title">人機驗證</string>
+  <string name="login_hint_auto">登入好以後會自動關上，接著下載。登入狀態只留在這台裝置上</string>
+  <string name="login_hint_verify">照網頁上說的完成驗證，做完點「完成」</string>
+  <string name="login_hint_done">登入好以後點「完成」。登入狀態只留在這台裝置上</string>
+  <string name="login_page_failed">無法打開網頁</string>
+  <string name="login_sign_in">登入</string>
+  <string name="login_sign_out">登出</string>
+  <string name="login_sign_out_ask">登出%1$s？</string>
+  <string name="set_logins">已登入的網站</string>
+  <string name="set_logins_footer">登入以後，就能下載要登入才能看的影片和更高的畫質。登入狀態只留在這台裝置上，下載時只交給網站自己</string>
+  <string name="fail_verify_action">去驗證</string>
+  <string name="fail_verify_hint">在網頁裡完成驗證，回來接著下載</string>
+  <string name="fail_login_hint">登入狀態只留在這台裝置上</string>
+  <string name="fail_login_on_mac_hint">電腦上登入過%1$s，交給%2$s下載</string>
+  <string name="fail_login_hand_server">這裡無法登入，交給伺服器下載</string>
+  <string name="fail_login_pair_hint">配對一台電腦，在電腦上登入%1$s以後就能下載</string>
+  <string name="login_failed">無法完成</string>
 </resources>

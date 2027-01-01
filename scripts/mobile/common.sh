@@ -44,12 +44,13 @@ mobile_remap_target() {
 
 # 编好的库里还有没有这台电脑上的主目录路径（有就停下）
 mobile_check_paths() {
+  # 带上后面的斜杠：主目录是 /root 时，「src/roots.rs」这种不算
   local f="$1" n
-  n=$(LC_ALL=C grep -a -c -F -- "$HOME" "$f" || true)
+  n=$(LC_ALL=C grep -a -c -F -- "$HOME/" "$f" || true)
   if [[ "$n" != "0" ]]; then
     echo "库里还有本机路径：${f}" >&2
-    LC_ALL=C grep -a -o -F -- "$HOME" "$f" | head -1 >&2
-    LC_ALL=C strings -a "$f" | grep -F -- "$HOME" | sort -u | head -5 >&2
+    LC_ALL=C grep -a -o -F -- "$HOME/" "$f" | head -1 >&2
+    LC_ALL=C strings -a "$f" | grep -F -- "$HOME/" | sort -u | head -5 >&2
     exit 3
   fi
 }
@@ -57,6 +58,7 @@ mobile_check_paths() {
 # 文件大小（字节）和 MB
 mobile_size() {
   local b
-  b=$(stat -f %z "$1")
+  # macOS 的 stat 和 Linux 的写法不一样
+  if [[ "$(uname -s)" == Darwin ]]; then b=$(stat -f %z "$1"); else b=$(stat -c %s "$1"); fi
   echo "$b 字节（$(awk -v b="$b" 'BEGIN{printf "%.1f", b/1000000}') MB）  $1"
 }

@@ -131,7 +131,6 @@
 
   <!-- 出错（桌面端 failInfo） -->
   <string name="fail_generic">ダウンロードに失敗しました</string>
-  <string name="fail_login_on_mac_hint">コンピュータでは%1$sにサインイン済みです。%2$sに送ってください</string>
   <string name="fail_drm_hint">著作権保護がかかっている動画のため、どのダウンロードツールでもダウンロードできません</string>
   <string name="fail_geo_hint">別のネットワークに切り替えるか、プロキシをオンにしてもう一度試してください</string>
   <string name="fail_network_hint">ネットワークが復旧したら再試行してください。中断したところから再開します</string>
@@ -144,8 +143,6 @@
   <string name="fail_login_there">コンピュータの Captae で一度%1$sにサインインしてから、再試行してください</string>
   <string name="fail_verify_there">コンピュータの Captae で認証を完了してから、再試行してください</string>
   <string name="fail_login_there_server">サーバの Web ページの「設定 › サインイン済みのサイト」でサインイン情報を登録してから、再試行してください</string>
-  <string name="fail_login_hand_server">ここではサインインできません。サーバに送ってください</string>
-  <string name="fail_login_pair_hint">コンピュータをペアリングし、コンピュータで%1$sにサインインするとダウンロードできます</string>
   <string name="fail_blocked_hint">ネットワークに接続をブロックされました。プロキシを確認してからもう一度試してください</string>
   <string name="fail_disk_there">コンピュータに保存できません。コンピュータの空き容量を増やすか保存先を変更してから、再試行してください</string>
   <string name="fail_disk_there_server">サーバに保存できません。サーバの空き容量を増やしてから、再試行してください</string>
@@ -461,4 +458,24 @@
   <string name="composer_section_from_a11y">開始位置（分と秒）</string>
   <string name="composer_section_to_a11y">終了位置（分と秒）</string>
   <string name="composer_section_bad">時間は 1:30 のように入力してください。終了は開始より後にしてください</string>
+
+  <!-- 登录网站、人机验证 -->
+  <string name="login_title">%1$sにサインイン</string>
+  <string name="login_verify_title">認証</string>
+  <string name="login_hint_auto">サインインすると自動で閉じて、ダウンロードが続きます。サインイン情報はこのデバイスにだけ保存されます</string>
+  <string name="login_hint_verify">ページの案内に従って認証し、終わったら「完了」をタップしてください</string>
+  <string name="login_hint_done">サインインしたら「完了」をタップしてください。サインイン情報はこのデバイスにだけ保存されます</string>
+  <string name="login_page_failed">ページを開けませんでした</string>
+  <string name="login_sign_in">サインイン</string>
+  <string name="login_sign_out">サインアウト</string>
+  <string name="login_sign_out_ask">%1$sからサインアウトしますか？</string>
+  <string name="set_logins">サインイン済みのサイト</string>
+  <string name="set_logins_footer">サインインすると、アカウントが必要な動画や、より高画質の動画をダウンロードできます。サインイン情報はこのデバイスにだけ保存され、そのサイト以外には送られません</string>
+  <string name="fail_verify_action">認証する</string>
+  <string name="fail_verify_hint">ページで認証を済ませると、ダウンロードが続きます</string>
+  <string name="fail_login_hint">サインイン情報はこのデバイスにだけ保存されます</string>
+  <string name="fail_login_on_mac_hint">コンピュータでは%1$sにサインイン済みです。%2$sに送ってください</string>
+  <string name="fail_login_hand_server">ここではサインインできません。サーバに送ってください</string>
+  <string name="fail_login_pair_hint">コンピュータをペアリングし、コンピュータで%1$sにサインインするとダウンロードできます</string>
+  <string name="login_failed">完了できませんでした</string>
 </resources>

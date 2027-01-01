@@ -52,6 +52,8 @@ import app.captae.app.ui.addOptions
 import app.captae.app.ui.computer.ComputersSheet
 import app.captae.app.ui.computer.PairCodeSheet
 import app.captae.app.ui.computer.ScanScreen
+import app.captae.app.ui.login.LoginScreen
+import app.captae.app.ui.login.LoginSitesScreen
 import app.captae.app.ui.downloads.BarState
 import app.captae.app.ui.downloads.ComposerSheet
 import app.captae.app.ui.downloads.DownloadBar
@@ -440,8 +442,8 @@ private fun Shell(s: AppState, lang: String, scope: CoroutineScope) {
   val stack = s.stacks.getValue(s.tab)
   val top = stack.lastOrNull()
   BackHandler(enabled = top != null && s.sheet == null) { s.pop() }
-  // 扫码是全屏取景，标签栏和下载条藏起来（iOS `.toolbar(.hidden, for: .tabBar)`）
-  val barVisible = top != Screen.PairScan
+  // 扫码是全屏取景、登录页是整页的网页，标签栏和下载条藏起来（iOS `.toolbar(.hidden, for: .tabBar)`）
+  val barVisible = top != Screen.PairScan && top !is Screen.SiteLogin
   val tabs = listOf(
     GlassTab(str(R.string.tab_downloads), Sym.arrowDownCircle),
     GlassTab(str(R.string.tab_library), Sym.photoOnRectangleAngled),
@@ -454,8 +456,20 @@ private fun Shell(s: AppState, lang: String, scope: CoroutineScope) {
   // 演示数据下菜单什么都不做，照原来的样子：只按下载条定是哪一项，都点得了
   val more = if (s.demo) MoreState(resume = bar.allPaused, canPause = true, canClear = true) else MoreState.of(s.items)
   val clipboard = LocalClipboard.current
+  // 打开登录页。不知道去哪登录（链接认不出来）时说一声
+  val openLogin = remember(s) {
+    { site: String?, url: String?, verify: Boolean, job: ULong? ->
+      try {
+        val page = CaptaeRuntime.loginPage(site, url, verify)
+        s.sheet = null
+        s.push(Screen.SiteLogin(page, job, verify))
+      } catch (e: MobileException.Failed) {
+        s.notice = context.getString(R.string.login_failed) to e.detail.message
+      }
+    }
+  }
   val jobActions = remember(s) {
-    if (s.demo) NoJobActions else AppJobActions(context, scope, onOpenSettings = { s.sheet = null; s.push(Screen.Settings) }, onOpenComputers = { s.sheet = Sheet.Computers }, computer = { s.realMac?.id })
+    if (s.demo) NoJobActions else AppJobActions(context, scope, onOpenSettings = { s.sheet = null; s.push(Screen.Settings) }, onOpenComputers = { s.sheet = Sheet.Computers }, computer = { s.realMac?.id }, onLogin = { item, verify -> openLogin(null, item.job.url, verify, item.job.id.toULong()) })
   }
   val assetActions = remember(s) {
     if (s.demo) NoAssetActions else object : AssetActions {
@@ -597,7 +611,11 @@ private fun Shell(s: AppState, lang: String, scope: CoroutineScope) {
           proxyManual = s.proxyManual,
           demo = s.demo,
           pairedCount = s.macs.size,
+          onLogins = { s.push(Screen.LoginSites) },
         )
+        Screen.LoginSites -> LoginSitesScreen(onBack = { s.pop() }, onLogin = { key -> openLogin(key, null, false, null) }, onFailed = { text -> s.notice = context.getString(R.string.login_failed) to text })
+        // 每次打开都是新的一页
+        is Screen.SiteLogin -> androidx.compose.runtime.key(top) { LoginScreen(top, onClose = { if (s.stacks.getValue(s.tab).lastOrNull() === top) s.pop() }) }
         Screen.SettingsProxy -> ProxyScreen(onBack = { s.pop() }, initialManual = s.proxyManual, demo = s.demo, hasServer = s.macs.any { it.server })
         Screen.SettingsAbout -> AboutScreen(onBack = { s.pop() }, onLicense = { title, files -> s.push(Screen.License(title, files)) })
         is Screen.License -> LicenseScreen(top.title, top.files, onBack = { s.pop() })

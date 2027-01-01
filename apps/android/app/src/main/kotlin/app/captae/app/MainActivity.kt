@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
     // savedInstanceState 不为空 = 这个 Activity 是系统重建出来的，带来的 intent 是上一次的，里面的分享已经处理过
     apply(intent, restored = savedInstanceState != null, creating = true)
     setContent { CaptaeApp(scene.value, demo.value, launch.intValue) }
+    debugAdd(intent, savedInstanceState != null)
     lifecycleScope.launch {
       repeatOnLifecycle(Lifecycle.State.STARTED) {
         // 回到前台：被 Android 15 的额度停掉的前台服务再开一次（回到前台额度恢复）
@@ -86,6 +87,17 @@ class MainActivity : ComponentActivity() {
     super.onNewIntent(intent)
     setIntent(intent)
     apply(intent, restored = false, creating = false)
+    debugAdd(intent, restored = false)
+  }
+
+  /** debug 包的启动参数 `captaeAdd=<链接>`：直接加一个任务（脚本实测用，同 iOS 的 `-captaeAdd`）。release 包不认 */
+  private fun debugAdd(intent: Intent?, restored: Boolean) {
+    if (!BuildConfig.DEBUG || restored) return
+    val url = intent?.getStringExtra("captaeAdd") ?: return
+    lifecycleScope.launch {
+      runCatching { CaptaeRuntime.addWhenReady(app.captae.app.ui.addOptions(url, app.captae.app.ui.downloads.FmtChoice.Best, null)) }
+        .onFailure { android.util.Log.w("Captae", "captaeAdd 失败", it) }
+    }
   }
 
   /**
