@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-/** macOS 12、13 上没更新过 Safari 的 WebKit（Safari 17 以前）没有 popover，弹层进不了浏览器的顶层 */
+/** macOS 12、13 自带的 WebKit（Safari 17 以前）没有 popover，弹层进不了浏览器的顶层。单独更新 Safari 也没用：别的 App 用的还是系统自带的那份 */
 const HAS_POPOVER = typeof HTMLElement === "undefined" || "showPopover" in HTMLElement.prototype;
 
 /** 把弹层放进顶层（popover），再让浏览器重新排一次它的位置。

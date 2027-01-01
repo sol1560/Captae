@@ -2175,7 +2175,7 @@ Linux 的附带程序不放 `/usr/bin`：会和系统的 ffmpeg、aria2c 冲突�
 - 退出：Windows 关机、注销时 tao 会让主窗口走正常的关闭流程，和关窗口一样收拾；调试版从控制台跑时接住 Ctrl-C、关控制台。Linux 的 SIGTERM / SIGHUP / SIGINT 和 macOS 一样。
 - 关主窗口时留在后台还是退出、托盘图标：见 14.9。Linux 上玻璃的底色调实了一些，WebKitGTK 画不出模糊时字也不被下面的内容干扰。
 - 菜单和弹层都走 `lib/topLayer.tsx` 的 `openLayer`：WebKitGTK 2.52 里，写在带 `backdrop-filter` 的元素（输入框）里的弹层进了顶层还按原来的位置画，会跑到窗口左上角、点不着，要关开一次 `display` 才按窗口算。
-  macOS 12、13 上没更新过 Safari 的系统（WebKit 低于 17）没有 popover，弹层进不了顶层，留在原处的话 `position: fixed` 会按带 `container-type`、`backdrop-filter` 的祖先算：偏出去侧栏那么宽、顶栏那么高，还被后面的卡片盖住、被弹窗边缘剪掉。
+  macOS 12、13 自带的 WebKit（低于 Safari 17；单独更新 Safari 不会换掉 App 用的这份）没有 popover，弹层进不了顶层，留在原处的话 `position: fixed` 会按带 `container-type`、`backdrop-filter` 的祖先算：偏出去侧栏那么宽、顶栏那么高，还被后面的卡片盖住、被弹窗边缘剪掉。
   所以带 `popover` 的弹层都包一层同一个文件里的 `Layer`：没有 popover 时挪到页面最外层（模态弹窗里打开的挪到那个弹窗里），有 popover 时什么都不做。判断「点的是不是外面」用 `holds`，不用 `contains`（挪出去以后 DOM 里不是父子了）。新写弹层照这样做。
 - 打开浏览器的扩展程序页面（`open_browser.rs`）：按浏览器的程序路径起它、带 `chrome://extensions`；没装那个浏览器时复制地址。Linux 在文件管理器里显示失败时退回打开所在文件夹。
 
