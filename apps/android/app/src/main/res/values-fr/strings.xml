@@ -504,5 +504,8 @@
   <string name="fail_verify_action">Vérifier</string>
   <string name="fail_verify_hint">Terminez la vérification sur la page, puis le téléchargement reprendra</string>
   <string name="fail_login_hint">Votre connexion reste sur cet appareil</string>
+  <string name="fail_login_on_mac_hint">L’ordinateur a déjà une connexion à %1$s. Confiez le téléchargement à %2$s</string>
+  <string name="fail_login_hand_server">Connexion impossible ici\u00A0: confiez le téléchargement au serveur</string>
+  <string name="fail_login_pair_hint">Jumelez un ordinateur, puis connectez-vous à %1$s sur celui-ci pour télécharger</string>
   <string name="login_failed">Impossible de terminer</string>
 </resources>

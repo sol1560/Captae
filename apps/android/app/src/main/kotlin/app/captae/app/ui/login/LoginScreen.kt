@@ -75,7 +75,7 @@ import uniffi.captae_mobile.LoginPage
 private val PHONE_PAGES = setOf("bilibili")
 
 /** 登录页的网页，和它现在开的网址 */
-private class LoginWeb(context: android.content.Context, private val page: LoginPage, verify: Boolean) {
+private class LoginWeb(context: android.content.Context, private val page: LoginPage, verify: Boolean, private val opened: MutableSet<String>) {
   val view: WebView = SiteWeb.make(context, phone = !verify && page.key in PHONE_PAGES)
   var host by mutableStateOf(Uri.parse(page.url).host.orEmpty())
   /** 1 = 开好了 */
@@ -90,6 +90,7 @@ private class LoginWeb(context: android.content.Context, private val page: Login
       override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest) = !SiteWeb.allowed(request.url.toString())
       override fun onPageStarted(v: WebView, url: String, favicon: Bitmap?) { host = Uri.parse(url).host ?: host }
       override fun doUpdateVisitedHistory(v: WebView, url: String, isReload: Boolean) {
+        opened += url
         host = Uri.parse(url).host ?: host
         canGoBack = v.canGoBack()
       }
@@ -119,10 +120,13 @@ fun LoginScreen(screen: Screen.SiteLogin, onClose: () -> Unit) {
   val page = screen.page
   val scope = rememberCoroutineScope()
   var finishing by remember { mutableStateOf(false) }
+  // 这一次打开过的网址：登录状态可能只放在其中某个目录下
+  val opened = remember { mutableSetOf(page.url) }
   val finish: () -> Unit = {
     if (!finishing) {
       finishing = true
       CookieManager.getInstance().flush()
+      SiteWeb.remember(opened)
       // 重试任务放在 App 自己的协程里：这一页关掉了也接着做完
       CaptaeRuntime.finishLogin(page.key, screen.job)
       onClose()
@@ -133,7 +137,7 @@ fun LoginScreen(screen: Screen.SiteLogin, onClose: () -> Unit) {
   Box(Modifier.fillMaxSize().background(Palette.paper)) {
     key(round) {
       val context = androidx.compose.ui.platform.LocalContext.current
-      val web = remember { LoginWeb(context, page, screen.verify) }
+      val web = remember { LoginWeb(context, page, screen.verify, opened) }
       DisposableEffect(web) { onDispose { SiteWeb.dispose(web.view) } }
       LaunchedEffect(web.gone) { if (web.gone) round++ }
       BackHandler(enabled = web.canGoBack) { web.view.goBack() }

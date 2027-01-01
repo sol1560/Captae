@@ -33,4 +33,16 @@ class SiteCookiesTest {
     assertNull(SiteCookies.parse("=1; path=/", "x.com"))
     assertNull(SiteCookies.parse("novalue; path=/", "x.com"))
   }
+
+  @Test fun `只在某个目录下用的，网址和要删的路径`() {
+    assertEquals("www.a.com" to "/members/v/1", SiteCookies.place("https://WWW.a.com/members/v/1?x=1#y"))
+    assertEquals("a.com" to "/", SiteCookies.place("https://a.com"))
+    assertNull(SiteCookies.place("about:blank"))
+    assertTrue(SiteCookies.under("https://v.a.com/members", "a.com"))
+    assertFalse(SiteCookies.under("https://ba.com/members", "a.com"))
+    assertEquals(listOf("/", "/a", "/a/", "/a/b"), SiteCookies.parents("/a/b"))
+    assertEquals(listOf("/", "/a", "/a/"), SiteCookies.parents("/a/"))
+    assertEquals(listOf("/"), SiteCookies.parents("/"))
+    assertEquals(setOf("a", "b"), SiteCookies.names("a=1; b=x=y"))
+  }
 }

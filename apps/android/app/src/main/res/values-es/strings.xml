@@ -504,5 +504,8 @@
   <string name="fail_verify_action">Verificar</string>
   <string name="fail_verify_hint">Completa la verificación en la página y la descarga continuará</string>
   <string name="fail_login_hint">La sesión se queda en este dispositivo</string>
+  <string name="fail_login_on_mac_hint">En el equipo ya hay una sesión iniciada en %1$s. Deja la descarga a %2$s</string>
+  <string name="fail_login_hand_server">Aquí no se puede iniciar sesión; deja que lo descargue el servidor</string>
+  <string name="fail_login_pair_hint">Vincula un equipo e inicia sesión en %1$s desde él para poder descargarlo</string>
   <string name="login_failed">No se pudo completar</string>
 </resources>

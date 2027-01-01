@@ -474,5 +474,8 @@
   <string name="fail_verify_action">인증하기</string>
   <string name="fail_verify_hint">페이지에서 인증을 마치면 다운로드가 이어집니다</string>
   <string name="fail_login_hint">로그인 정보는 이 기기에만 남습니다</string>
+  <string name="fail_login_on_mac_hint">컴퓨터에서 %1$s에 로그인되어 있으니 %2$s에 보내세요</string>
+  <string name="fail_login_hand_server">여기서는 로그인할 수 없으니 서버에 보내세요</string>
+  <string name="fail_login_pair_hint">컴퓨터를 페어링하고 컴퓨터에서 %1$s에 로그인하면 다운로드할 수 있습니다</string>
   <string name="login_failed">완료하지 못했습니다</string>
 </resources>

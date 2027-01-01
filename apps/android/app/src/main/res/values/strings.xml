@@ -504,5 +504,8 @@
   <string name="fail_verify_action">Verify</string>
   <string name="fail_verify_hint">Finish the check on the page, then the download continues</string>
   <string name="fail_login_hint">Your sign-in stays on this device</string>
+  <string name="fail_login_on_mac_hint">You’re signed in to %1$s on your computer, so let %2$s download it</string>
+  <string name="fail_login_hand_server">You can’t sign in here, so let the server download it</string>
+  <string name="fail_login_pair_hint">Pair a computer and sign in to %1$s there to download this</string>
   <string name="login_failed">Couldn’t finish</string>
 </resources>

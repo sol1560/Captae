@@ -479,5 +479,8 @@
   <string name="fail_verify_action">去验证</string>
   <string name="fail_verify_hint">在网页里完成验证，回来接着下</string>
   <string name="fail_login_hint">登录状态只留在这台设备上</string>
+  <string name="fail_login_on_mac_hint">电脑上登录过%1$s，交给%2$s下</string>
+  <string name="fail_login_hand_server">这里登录不了，交给服务器下</string>
+  <string name="fail_login_pair_hint">配对一台电脑，在电脑上登录%1$s以后就能下</string>
   <string name="login_failed">没能完成</string>
 </resources>

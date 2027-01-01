@@ -1,5 +1,6 @@
 package app.captae.app.ui.downloads
 
+import app.captae.app.core.CaptaeRuntime
 import app.captae.app.model.DownloadItem
 import app.captae.app.model.ErrorCode
 import app.captae.app.model.FailAction
@@ -186,7 +187,7 @@ enum class FailAct {
  */
 data class FailInfo(val title: String, val hint: String?, val tone: Tone, val sf: String, val action: String?, val act: FailAct? = null)
 
-fun failInfo(item: DownloadItem, macName: String?, server: Boolean = false): FailInfo {
+fun failInfo(item: DownloadItem, macName: String?, server: Boolean = false, noLogin: Boolean = CaptaeRuntime.noLogin): FailInfo {
   val j = item.job
   val f = j.fail
   val title = f?.message ?: j.err ?: Str.get(R.string.fail_generic)
@@ -208,6 +209,13 @@ fun failInfo(item: DownloadItem, macName: String?, server: Boolean = false): Fai
           else -> Str.fmt(R.string.fail_login_there, site)
         }
         FailInfo(title, hint, Tone.Warn, Sym.lock, retry, FailAct.Retry)
+      } else if (noLogin) {
+        // 这台手机上没有能用的 WebView，登录页打不开
+        handOver(
+          Tone.Warn, Sym.lock,
+          paired = if (server) Str.get(R.string.fail_login_hand_server) else Str.fmt(R.string.fail_login_on_mac_hint, site, macName.orEmpty()),
+          unpaired = Str.fmt(R.string.fail_login_pair_hint, site),
+        )
       } else {
         val verify = f.code.action == FailAction.Verify
         FailInfo(

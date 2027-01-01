@@ -300,6 +300,9 @@ object CaptaeRuntime {
   /** 能不能在这台手机上登录：要有能用的 WebView */
   val canLogin: Boolean get() = SiteWeb.ready
 
+  /** 这台手机上打不开登录页（没有能用的 WebView）：要登录的任务退回到「在电脑上下」「去配对」 */
+  val noLogin: Boolean get() = SiteWeb.missing
+
   /** 打开哪个登录页。[site] 是网站代号（从设置里点的），或者给 [url]（失败的任务的链接）。不知道去哪登录时抛错，带着给人看的话 */
   fun loginPage(site: String?, url: String?, verify: Boolean): LoginPage = (core ?: throw notReady()).loginPage(site, url, verify)
 

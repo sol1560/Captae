@@ -17,6 +17,7 @@ import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.core.content.edit
 import androidx.webkit.CookieManagerCompat
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
@@ -66,7 +67,7 @@ object SiteWeb : WebHost {
   /** 建好核心以后马上调（后台线程）。这台手机上没有能用的 WebView 就不接：不能登录、抖音读不了，别的照常 */
   fun start(context: Context, c: MobileCore) {
     val version = runCatching { WebViewCompat.getCurrentWebViewPackage(context)?.versionName }.getOrNull()
-    if (version == null) { Log.w(TAG, "没有能用的 WebView"); return }
+    if (version == null) { Log.w(TAG, "没有能用的 WebView"); missing = true; return }
     app = context.applicationContext as Application
     core = c
     major = version.substringBefore('.').takeIf { v -> v.isNotEmpty() && v.all { it.isDigit() } }.orEmpty()
@@ -77,6 +78,10 @@ object SiteWeb : WebHost {
   }
 
   val ready: Boolean get() = ::core.isInitialized
+
+  /** 这台手机上没有能用的 WebView（停用了、卸载了）：登录页打不开，别给「登录」 */
+  @Volatile var missing = false
+    private set
 
   // ------------------------------------------------------------------ 存储
 
@@ -91,12 +96,34 @@ object SiteWeb : WebHost {
   /** CookieManager 只能一个网址一个网址地查：每个域名查它自己和 www. 那一个（下载时请求的就是这两处） */
   private fun urlsOf(domain: String) = listOf("https://$domain/", "https://www.$domain/")
 
+  /** 只在某个目录下用的 cookie（`Path=/members`）查首页查不到：登录时见过的，记下它们在哪（只有网址，没有 cookie 本身） */
+  private val prefs by lazy { app.getSharedPreferences("web", Context.MODE_PRIVATE) }
+  private fun deep(): Set<String> = prefs.getStringSet("paths", null).orEmpty()
+
+  /** 登录、验证做完时调：[opened] 是这一次打开过的网址 */
+  fun remember(opened: Collection<String>) {
+    if (!ready) return
+    runCatching {
+      val cm = CookieManager.getInstance()
+      val full = WebViewFeature.isFeatureSupported(WebViewFeature.GET_COOKIE_INFO)
+      val found = opened.flatMap { url ->
+        val (host, path) = SiteCookies.place(url) ?: return@flatMap emptyList()
+        if (full) CookieManagerCompat.getCookieInfo(cm, url).mapNotNull { SiteCookies.parse(it, host) }.filter { it.path != "/" }.map { "https://$host${it.path}" }
+        // 老的 WebView 不说 cookie 是哪个目录的：比首页多出来的就是，记这一页的网址
+        else if (SiteCookies.names(cm.getCookie("https://$host$path")) != SiteCookies.names(cm.getCookie("https://$host/"))) listOf("https://$host$path")
+        else emptyList()
+      }
+      if (found.isNotEmpty()) prefs.edit { putStringSet("paths", deep() + found) }
+    }.onFailure { Log.w(TAG, "记 cookie 的位置失败", it) }
+  }
+
   private fun readAll(): List<WebCookie> {
     val cm = CookieManager.getInstance()
     val full = WebViewFeature.isFeatureSupported(WebViewFeature.GET_COOKIE_INFO)
     val out = LinkedHashMap<Triple<String, String, String>, WebCookie>()
-    for (d in core.webDomains()) for (url in urlsOf(d)) {
-      val host = url.removePrefix("https://").removeSuffix("/")
+    val more = deep()
+    for (d in core.webDomains()) for (url in urlsOf(d) + more.filter { SiteCookies.under(it, d) }) {
+      val host = SiteCookies.place(url)?.first ?: continue
       val found = if (full) CookieManagerCompat.getCookieInfo(cm, url).mapNotNull { SiteCookies.parse(it, host) }
       // 老的 WebView 只给「名字=值」：当成整个网站都能用的，交给 yt-dlp 时才发得出去
       else cm.getCookie(url)?.split("; ").orEmpty().mapNotNull { SiteCookies.parse(it, ".$d") }
@@ -110,19 +137,20 @@ object SiteWeb : WebHost {
     for (d in domains) {
       if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
         // 这个网站的 cookies、本地存储、缓存一起删
-        suspendCancellableCoroutine { k -> WebStorageCompat.deleteBrowsingDataForSite(WebStorage.getInstance(), d) { if (k.isActive) k.resume(Unit) } }
+        suspendCancellableCoroutine<Unit> { k -> WebStorageCompat.deleteBrowsingDataForSite(WebStorage.getInstance(), d) { if (k.isActive) k.resume(Unit) } }
         continue
       }
-      for (url in urlsOf(d)) {
-        val host = url.removePrefix("https://").removeSuffix("/")
-        for (name in cm.getCookie(url)?.split("; ").orEmpty().map { it.substringBefore('=') }) {
-          cm.setCookie(url, "$name=; Path=/; Max-Age=0")
-          cm.setCookie(url, "$name=; Domain=.$d; Path=/; Max-Age=0")
+      for (url in urlsOf(d) + deep().filter { SiteCookies.under(it, d) }) {
+        val (host, path) = SiteCookies.place(url) ?: continue
+        for (name in SiteCookies.names(cm.getCookie(url))) for (p in SiteCookies.parents(path)) {
+          cm.setCookie(url, "$name=; Path=$p; Max-Age=0")
+          cm.setCookie(url, "$name=; Domain=.$d; Path=$p; Max-Age=0")
         }
         WebStorage.getInstance().deleteOrigin("https://$host")
       }
     }
     cm.flush()
+    prefs.edit { putStringSet("paths", deep().filterNot { u -> domains.any { SiteCookies.under(u, it) } }.toSet()) }
   }
 
   // ------------------------------------------------------------------ 网页
@@ -260,6 +288,22 @@ object SiteWeb : WebHost {
 
 /** 一条 cookie 的文字（`名字=值; domain=…; path=…; expires=…; secure; httponly`，CookieManagerCompat.getCookieInfo 给的）→ 核心要的样子 */
 internal object SiteCookies {
+  /** 网址 → 域名和路径（不带 ? 和 # 后面的），不是网页地址的不要 */
+  fun place(url: String): Pair<String, String>? {
+    val u = runCatching { java.net.URI(url.substringBefore('#').substringBefore('?')) }.getOrNull() ?: return null
+    if (u.scheme?.lowercase(Locale.ROOT) !in setOf("http", "https")) return null
+    return (u.host ?: return null).lowercase(Locale.ROOT) to u.rawPath.orEmpty().ifEmpty { "/" }
+  }
+
+  /** [url] 是不是 [domain] 或者它的子域名上的 */
+  fun under(url: String, domain: String): Boolean = place(url)?.first.let { it == domain || it?.endsWith(".$domain") == true }
+
+  /** `a=1; b=2` 里的名字 */
+  fun names(line: String?): Set<String> = line?.split("; ").orEmpty().map { it.substringBefore('=') }.filter { it.isNotEmpty() }.toSet()
+
+  /** 一个路径上的 cookie 可能写的 Path：`/a/b` → `/`、`/a`、`/a/`、`/a/b` */
+  fun parents(path: String): List<String> = listOf("/") + path.indices.drop(1).filter { path[it] == '/' }.flatMap { listOf(path.take(it), path.take(it + 1)) } + listOf(path).filter { it != "/" && !it.endsWith("/") }
+
   /** [fallback]：没写 domain 时算哪个域名的（前面带点 = 子域名也能用） */
   fun parse(line: String, fallback: String): WebCookie? {
     val parts = line.split(';')

@@ -489,5 +489,8 @@
   <string name="fail_verify_action">Bestätigen</string>
   <string name="fail_verify_hint">Schließe die Bestätigung auf der Seite ab, dann geht der Download weiter</string>
   <string name="fail_login_hint">Deine Anmeldung bleibt auf diesem Gerät</string>
+  <string name="fail_login_on_mac_hint">Auf dem Computer bist du bei %1$s angemeldet. Übergib den Download an %2$s</string>
+  <string name="fail_login_hand_server">Anmelden geht hier nicht, lass den Server das herunterladen</string>
+  <string name="fail_login_pair_hint">Kopple einen Computer und melde dich dort bei %1$s an, dann klappt der Download</string>
   <string name="login_failed">Konnte nicht abgeschlossen werden</string>
 </resources>

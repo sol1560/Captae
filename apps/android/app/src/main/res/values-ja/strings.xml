@@ -474,5 +474,8 @@
   <string name="fail_verify_action">認証する</string>
   <string name="fail_verify_hint">ページで認証を済ませると、ダウンロードが続きます</string>
   <string name="fail_login_hint">サインイン情報はこのデバイスにだけ保存されます</string>
+  <string name="fail_login_on_mac_hint">コンピュータでは%1$sにサインイン済みです。%2$sに送ってください</string>
+  <string name="fail_login_hand_server">ここではサインインできません。サーバに送ってください</string>
+  <string name="fail_login_pair_hint">コンピュータをペアリングし、コンピュータで%1$sにサインインするとダウンロードできます</string>
   <string name="login_failed">完了できませんでした</string>
 </resources>
