@@ -4,6 +4,7 @@
 #
 #   scripts/mobile/android-smoke.sh <debug.apk> <结果放哪个文件夹> <名字=链接>...
 #   WAIT=180   每条最多等多少秒（默认 180）
+#   LOCALE=zh-Hans-CN   界面用哪种语言（Android 13 起有效，不设就跟系统）
 #
 # 结果文件夹里：每条一张截图（<名字>.png）、logcat.txt、saved.txt（MediaStore 里存下的文件）。有一条没下成退出码就是 1。
 # 会先卸掉设备上同包名的 App（连它的数据），别拿装着正式版的手机跑。
@@ -16,6 +17,7 @@ mkdir -p "$OUT"
 
 adb uninstall "$PKG" >/dev/null 2>&1 || true
 adb install -r -g "$APK" >/dev/null
+[ -z "${LOCALE:-}" ] || adb shell cmd locale set-app-locales "$PKG" --locales "$LOCALE" || true
 adb logcat -c
 adb logcat -v time Captae:V CaptaeSave:V CaptaeWeb:V CaptaeEngine:V AndroidRuntime:E chromium:W '*:S' >"$OUT/logcat.txt" &
 LOG=$!

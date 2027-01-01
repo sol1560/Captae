@@ -36,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -177,7 +178,8 @@ private fun LoginFrame(screen: Screen.SiteLogin, web: LoginWeb, onClose: () -> U
         style = CaptaeType.footnote, color = Palette.ink2,
         modifier = Modifier.fillMaxWidth().padding(horizontal = NavBarMetrics.sidePadding, vertical = 10.dp),
       )
-      Box(Modifier.fillMaxWidth().weight(1f).navigationBarsPadding().imePadding()) {
+      // clipToBounds：WebView 刚打开、还没排好版时会画到自己的范围外面，把上面的标题栏盖成一片白
+      Box(Modifier.fillMaxWidth().weight(1f).navigationBarsPadding().imePadding().clipToBounds()) {
         AndroidView(factory = { web.view }, modifier = Modifier.fillMaxSize())
         if (web.progress < 1f && web.failed == null) ProgressBar(web.progress, Modifier.align(Alignment.TopCenter))
         web.failed?.let { why ->

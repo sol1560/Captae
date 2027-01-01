@@ -83,6 +83,7 @@ jobs:
           tar -xzf art/engine/engine.tgz -C target/android-engine
           export JAVA_HOME="$JAVA_HOME_21_X64"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" emulator "$IMAGE" >/dev/null
+          echo "$ANDROID_HOME/platform-tools" >>"$GITHUB_PATH"
           cd apps/android && ./gradlew --no-daemon -q :app:assembleDebug :app:testDebugUnitTest
       - name: 开模拟器
         run: |
@@ -92,12 +93,11 @@ jobs:
           nohup "$ANDROID_HOME/emulator/emulator" -avd t -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot -memory 4096 -partition-size 6144 >emulator.log 2>&1 &
           timeout 300 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 2; done'
           adb shell settings put global window_animation_scale 1
-          adb shell cmd locale set-app-locales app.captae --locales zh-Hans-CN || true
           adb shell dumpsys webviewupdate | grep -i "current webview" || true
       - name: 真下几条
         run: |
           [ -n "$LINKS" ] || LINKS="$(grep -v '^#' scripts/mobile/android-smoke-links.txt | tr '\n' ' ')"
-          scripts/mobile/android-smoke.sh apps/android/app/build/outputs/apk/debug/app-x86_64-debug.apk smoke $LINKS
+          LOCALE=zh-Hans-CN scripts/mobile/android-smoke.sh apps/android/app/build/outputs/apk/debug/app-x86_64-debug.apk smoke $LINKS
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

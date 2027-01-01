@@ -3,4 +3,4 @@ direct=https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_3
 m3u8=https://test-streams.mux.dev/x36xhzz/url_0/193039199_mp4_h264_aac_hd_7.m3u8
 ted=https://www.ted.com/talks/sir_ken_robinson_do_schools_kill_creativity
 douyin=https://www.douyin.com/video/7693510493986868901
-douyin-gallery=https://www.douyin.com/note/7442153377129139491
+douyin-gallery=https://www.douyin.com/note/7698000683710743973
