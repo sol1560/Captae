@@ -62,6 +62,7 @@ impl CookieReply {
 pub struct PageTask {
     id: u64,
     url: String,
+    block: &'static [&'static str],
     inner: Mutex<Option<Reading>>,
 }
 
@@ -79,6 +80,10 @@ impl PageTask {
     /// 打开哪个网页
     pub fn url(&self) -> String {
         self.url.clone()
+    }
+    /// 地址里含这几段的请求不要放行（Android 用；iOS 的网页挡不了单个请求，不调）
+    pub fn block(&self) -> Vec<String> {
+        self.block.iter().map(|s| s.to_string()).collect()
     }
     /// 页面一开始（文档开头，只在主框架）要挂上的脚本
     pub fn script(&self) -> String {
@@ -170,6 +175,7 @@ impl webpage::Reader for Web {
             let task = Arc::new(PageTask {
                 id: NEXT.fetch_add(1, Ordering::Relaxed),
                 url: c.url,
+                block: c.block,
                 inner: Mutex::new(Some(Reading { judge: c.judge, seen: Seen::default(), done: tx })),
             });
             // 不管怎么结束（读到、超时、任务取消时整个 future 被丢掉）都关掉那一页
@@ -419,7 +425,7 @@ mod tests {
         // 看不见的网页：第一份不要、第二份要，读完关掉
         let r = webpage::reader().unwrap();
         let judge = Box::new(|_: &str, b: &str| if b.contains("ok") { Verdict::Take } else { Verdict::Wait });
-        let seen = m.rt.block_on(r.capture(Capture { url: "https://a.b/".into(), timeout: Duration::from_secs(5), judge })).unwrap();
+        let seen = m.rt.block_on(r.capture(Capture { url: "https://a.b/".into(), timeout: Duration::from_secs(5), judge, block: &[] })).unwrap();
         assert_eq!((seen.taken.as_deref(), seen.count), (Some("{\"ok\":1}"), 2));
         assert_eq!(web.closed.lock().unwrap().len(), 1);
     }

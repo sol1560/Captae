@@ -3279,6 +3279,8 @@ AltStore 一类的工具会把 App Group 改名，改成的名字写在 `Info.pl
 Android 从 1.0 起就是完整版（引擎在包里，用子进程运行，18.8、18.10），缺的是要用网页的那几样：登录、人机验证、读抖音。这次接上，和 iOS 完整版（18.11）用同一份 `crates/captae-mobile/src/web.rs`。
 
 - **网页那一头**是 `core/SiteWeb.kt`（系统 WebView 加 `androidx.webkit`）。读抖音的那块看不见的网页不挂到界面上，WebView 不挂也照样运行脚本（iOS 的 WKWebView 不行）。
+  不下图片。第 1、3 次打开时不加载抖音的签名脚本 `bdms`（`PageTask.block` → `shouldInterceptRequest` 回一份空脚本，和无界面浏览器那一路同一个办法）：照常加载时网页的详情请求有时一直被拦，
+  App 刚装好、手机刚开机时更容易碰上。第 2 次照常加载，防着哪天抖音非要签名。每次最多等 45 秒（别处 20 秒）。
   进页面就要运行的脚本用 `addDocumentStartJavaScript`，只在主框架里生效；每次跳转先问核心要不要拿走这个地址（`task.take`），拿走的不再加载。
 - **User-Agent** 报 Linux 版 Chrome（`chrome_linux_ua_for`），主版本号取手机上 WebView 的，启动时用 `set_web_chrome` 告诉核心，下载时的请求头跟着一致。B 站登录页例外，报手机 Chrome，道理和 iOS 一样。
 - **cookie** 用 `CookieManagerCompat.getCookieInfo` 一个域名一个域名地取（Android 没有「列出全部 cookie」的接口），查哪些域名由核心的 `web_domains()` 给。

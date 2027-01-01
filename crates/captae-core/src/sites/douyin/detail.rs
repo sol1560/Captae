@@ -13,6 +13,7 @@
 //! 在网页里读（1、3）时，网页自己的详情请求有时会被抖音拦下（回 `Blocked by ArgusSecurityPlugin Sign Invalid`，网页改播推荐流里别的视频）：
 //! 2026-11-28 桌面端离屏连开 8 次被拦 3 次。被拦就重新打开，最多 [`ATTEMPTS`] 次；桌面端都不行按「要验证」报
 //! （在登录窗口里打开一次抖音网页，那份存储里的状态会好一些，读取用的是同一份）。
+//! 安卓的网页能挡住单个请求，第 1、3 次和无界面浏览器一样不加载 `bdms`（[`PAGE_BLOCK`]）。
 
 use super::convert::usable;
 use super::{crawler, sign};
@@ -34,6 +35,8 @@ const PAGE_TIMEOUT: Duration = Duration::from_secs(if cfg!(target_os = "android"
 const BLOCKED_ENOUGH: usize = 3;
 /// 无界面浏览器里不让网页加载的地址：算 a_bogus 的脚本。不加载它，网页的详情请求就不带 a_bogus，反而不被拦（S5）
 const BROWSER_BLOCK: &[&str] = &["*bdms*"];
+/// 同一个脚本，App 里看不见的网页不加载它（只有安卓做得到，见 [`Capture::block`]）
+const PAGE_BLOCK: &[&str] = &["bdms"];
 
 /// 取详情的一种办法
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -198,7 +201,9 @@ async fn from_page(reader: Arc<dyn Reader>, note: &(dyn Fn(String) + Send + Sync
                 Verdict::Wait
             }
         });
-        let seen = match reader.capture(Capture { url: page.to_string(), timeout: PAGE_TIMEOUT, judge }).await {
+        // 第 2 次照常加载：哪天抖音非要那个签名了，还有一次能读到
+        let block = if n == 2 { &[] } else { PAGE_BLOCK };
+        let seen = match reader.capture(Capture { url: page.to_string(), timeout: PAGE_TIMEOUT, judge, block }).await {
             Ok(s) => s,
             Err(e) => {
                 tracing::warn!("抖音 {id}：看不见的网页打不开：{e:#}");
@@ -280,11 +285,14 @@ mod tests {
         /// 每次打开交出的（接口地址，回复）
         pages: Mutex<Vec<Vec<(String, String)>>>,
         opened: Mutex<Vec<String>>,
+        /// 每次打开有没有挡住签名脚本
+        blocked: Mutex<Vec<bool>>,
     }
 
     impl Reader for Scripted {
         fn capture(&self, mut c: Capture) -> BoxFuture<'static, anyhow::Result<Seen>> {
             self.opened.lock().unwrap().push(c.url.clone());
+            self.blocked.lock().unwrap().push(c.block == PAGE_BLOCK);
             let mut pages = self.pages.lock().unwrap();
             let replies = if pages.is_empty() { vec![] } else { pages.remove(0) };
             let mut seen = Seen::default();
@@ -323,6 +331,7 @@ mod tests {
                 vec![(api("999999"), OK.into()), (api("123456"), OK.into())],
             ]),
             opened: Mutex::new(vec![]),
+            blocked: Mutex::new(vec![]),
         });
         let notes = Mutex::new(Vec::<String>::new());
         let note = |s: String| notes.lock().unwrap().push(s);
@@ -336,11 +345,13 @@ mod tests {
     #[tokio::test]
     async fn page_gives_up_after_three() {
         for code in [ErrorCode::NeedVerify, ErrorCode::Blocked] {
-            let r = Arc::new(Scripted { pages: Mutex::new(vec![vec![(api("123456"), BLOCKED.into())], vec![], vec![]]), opened: Mutex::new(vec![]) });
+            let r = Arc::new(Scripted { pages: Mutex::new(vec![vec![(api("123456"), BLOCKED.into())], vec![], vec![]]), opened: Mutex::new(vec![]), blocked: Mutex::new(vec![]) });
             let Err(Miss::Failed(f)) = from_page(r.clone(), &quiet(), "123456", "https://www.douyin.com/video/123456", code).await else { panic!() };
             assert_eq!(f.code, code);
             assert!(f.raw.contains("after 3 tries") && f.raw.contains("Sign Invalid"), "{}", f.raw);
             assert_eq!(r.opened.lock().unwrap().len(), ATTEMPTS);
+            // 中间那次照常加载签名脚本
+            assert_eq!(r.blocked.lock().unwrap().as_slice(), [true, false, true]);
         }
     }
 

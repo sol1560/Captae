@@ -13,6 +13,7 @@ import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
@@ -40,6 +41,7 @@ import uniffi.captae_mobile.MobileSettings
 import uniffi.captae_mobile.PageTask
 import uniffi.captae_mobile.WebCookie
 import uniffi.captae_mobile.WebHost
+import java.io.ByteArrayInputStream
 import java.lang.ref.WeakReference
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -229,7 +231,14 @@ object SiteWeb : WebHost {
   private fun open(task: PageTask) {
     val a = activity.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
     val w = make(a ?: app)
+    val block = task.block()
     w.webViewClient = object : WebViewClient() {
+      // 在网页的后台线程上调。给一份空的脚本，不当成网络出错（网页会重试）
+      override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+        val url = request.url.toString()
+        if (block.none { it in url }) return null
+        return WebResourceResponse("application/javascript", "utf-8", 200, "OK", mapOf("Access-Control-Allow-Origin" to "*"), ByteArrayInputStream(ByteArray(0)))
+      }
       override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
         val url = request.url.toString()
         // 脚本把接住的内容放在地址里跳过来：收下，网页不动
