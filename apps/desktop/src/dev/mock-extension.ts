@@ -20,7 +20,7 @@ const DATA = `${HOME}/Library/Application Support/app.Captae.Captae`;
 const EXT = `${HOME}/Movies/Captae/Captae Extension`;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** native_host.rs browsers() 的 16 个，顺序一样；装没装是这台演示电脑的情况 */
+/** native_host.rs browsers() 的 17 个，顺序一样；装没装是这台演示电脑的情况 */
 const ALL: [string, string, string, string[]?][] = [
   ["chrome", "Chrome", "Google/Chrome"],
   ["chrome-beta", "Chrome Beta", "Google/Chrome Beta"],
@@ -38,6 +38,7 @@ const ALL: [string, string, string, string[]?][] = [
   ["opera-gx", "Opera GX", "com.operasoftware.OperaGX", ["Google/Chrome"]],
   ["arc", "Arc", "Arc/User Data"],
   ["aside", "Aside", "Aside"],
+  ["115", "115Browser", "115Browser"],
 ];
 const INSTALLED = new Set(["chrome", "arc", "aside"]);
 const registered = new Set(MODE === "fix" ? ["chrome", "arc"] : ["chrome", "arc", "aside"]);

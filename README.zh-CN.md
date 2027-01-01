@@ -219,8 +219,8 @@ Claude、Cursor 这些 AI 助手也能通过 MCP 让它下载、找素材、转�
 
 ## 装浏览器插件
 
-macOS 上支持 Chrome（含 Beta、Dev、Canary、Chrome for Testing）、Chromium、Edge（含 Beta、Dev、Canary）、Brave、Vivaldi、Opera、Opera GX、Arc、Aside，共 16 家；
-Windows 上支持 Chrome、Chromium、Edge 各渠道、Brave、Vivaldi、Opera、Opera GX、Arc；Linux 上支持 Chrome、Chromium、Edge、Brave、Vivaldi、Opera（Flatpak 版要按「浏览器插件」页的提示放宽一次沙盒，Snap 版 Chromium 多半连不上）。不支持 Firefox、Safari。
+macOS 上支持 Chrome（含 Beta、Dev、Canary、Chrome for Testing）、Chromium、Edge（含 Beta、Dev、Canary）、Brave、Vivaldi、Opera、Opera GX、Arc、Aside、115 浏览器，共 17 家；
+Windows 上支持 Chrome、Chromium、Edge 各渠道、Brave、Vivaldi、Opera、Opera GX、Arc、115 浏览器；Linux 上支持 Chrome、Chromium、Edge、Brave、Vivaldi、Opera、115 浏览器（Flatpak 版要按「浏览器插件」页的提示放宽一次沙盒，Snap 版 Chromium 多半连不上）。不支持 Firefox、Safari。
 插件还没上架商店，要用开发者模式加载：
 
 1. 打开 Captae，到侧栏的「浏览器插件」页（或者上手引导第 2 页），选你用的浏览器，点「安装插件」：它会打开这个浏览器的扩展程序页，并在访达（Windows 是文件资源管理器，Linux 是文件管理器）里显示插件文件夹。

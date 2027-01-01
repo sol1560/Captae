@@ -66,6 +66,7 @@ fn command(id: &str, _browser: Option<&Browser>) -> Option<(PathBuf, Vec<String>
         "brave-nightly" => (None, &[r"BraveSoftware\Brave-Browser-Nightly\Application\brave.exe"]),
         "vivaldi" => (Some("vivaldi.exe"), &[r"Vivaldi\Application\vivaldi.exe"]),
         "opera" => (Some("opera.exe"), &[r"Programs\Opera\opera.exe", r"Opera\opera.exe"]),
+        "115" => (Some("115chrome.exe"), &[r"115Chrome\Application\115Chrome.exe"]),
         "opera-gx" => (None, &[r"Programs\Opera GX\opera.exe", r"Opera GX\opera.exe"]),
         _ => return None,
     };
@@ -112,6 +113,8 @@ fn command(id: &str, browser: Option<&Browser>) -> Option<(PathBuf, Vec<String>)
         "opera" => &["opera"],
         "opera-beta" => &["opera-beta"],
         "opera-developer" => &["opera-developer"],
+        // 官方 deb 不往 PATH 里放命令，只有这个脚本（它先设好 LD_LIBRARY_PATH 再起浏览器）
+        "115" => &["/usr/local/115Browser/115.sh"],
         _ => return None,
     };
     names.iter().find_map(|n| captae_core::tools::which(n)).map(|p| (p, vec![]))

@@ -81,8 +81,8 @@ Native Messaging 宿主名是 `app.captae.bridge`，消息是 4 字节长度加 
 Captae 关掉又打开（任务编号变了）时说「Captae 重新打开了」；面板没交出去时那一行写清楚原因（「Captae 一直没回话，可能已经收下了」），不悄悄回到「可以下载」。轮询只更新这一轮问到的任务。
 
 宿主由浏览器启动（包装脚本 `exec` captae），启动时看父进程是哪个 `.app`（`getppid` + `proc_pidpath`，往上最多找 4 层，只跳过 shell、env 这类启动器），
-认出是 16 家浏览器里的哪一家，`hello` 里带给桌面端，插件页和上手引导显示得准（Arc、Aside 不会被说成 Chrome）。
-16 家：Chrome、Chrome Beta / Dev / Canary、Chrome for Testing、Chromium、Edge、Edge Beta / Dev / Canary、Brave、Vivaldi、Opera、Opera GX、Arc、Aside。
+认出是 17 家浏览器里的哪一家，`hello` 里带给桌面端，插件页和上手引导显示得准（Arc、Aside 不会被说成 Chrome）。
+17 家：Chrome、Chrome Beta / Dev / Canary、Chrome for Testing、Chromium、Edge、Edge Beta / Dev / Canary、Brave、Vivaldi、Opera、Opera GX、Arc、Aside、115 浏览器。
 
 桌面端每次启动都会检查宿主清单，装了的浏览器（用户数据目录里有 `Local State`，或者 `/Applications`、`~/Applications` 里有这个 .app）才写，缺了或者指向的 `captae` 不对就重新写；
 Opera 另外写 Chrome 的目录，Chrome for Testing 另外写 Chromium 的目录，Arc 写 `Arc/User Data/NativeMessagingHosts`。也可以手动运行 `captae install-native-host`。不支持 Firefox。
