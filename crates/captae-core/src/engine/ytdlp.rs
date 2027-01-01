@@ -1310,7 +1310,8 @@ fn take_back_parts(tmp: &Path) {
 /// yt-dlp 觉得 ffmpeg 用不了时，只警告一句「won't be merged」，画面和声音各留一个文件，退出码照样是 0，给出的路径是没做出来的那个
 ///（2026-12-29 用户在 Windows 上碰到，报的是「系统找不到指定的文件」）。这里把它们合成 `file`：有能用的 ffmpeg 就用它，
 /// 不行就由 Captae 自己合（只能做 MP4）。都不行时说清楚是 ffmpeg 的问题，两个文件留着，修好以后重试不用重下
-async fn join_parts(ctx: &Ctx, file: &Path, tmp: &Path, ffmpeg: Option<&Path>, why: &str) -> Result<()> {
+/// `own`：设置里打开了自己装（`ownMux`），先自己合，合不了再用 ffmpeg
+async fn join_parts(ctx: &Ctx, file: &Path, tmp: &Path, ffmpeg: Option<&Path>, why: &str, own: bool) -> Result<()> {
     let stem = file.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
     let Some(parts) = file.parent().and_then(|d| parts_in(d).remove(&stem)) else { return Ok(()) };
     ctx.h.update(|j| {
@@ -1320,7 +1321,26 @@ async fn join_parts(ctx: &Ctx, file: &Path, tmp: &Path, ffmpeg: Option<&Path>, w
     });
     let mut why = why.trim().to_string();
     let mut joined = false;
-    if let Some(ff) = ffmpeg {
+    if own && is_mp4(file) {
+        ctx.h.update(|j| j.log(tr!("下载完成，由 Captae 自己装成 MP4")));
+        match join_own(ctx, &parts, file, tmp).await {
+            // 有拿不准的地方（remux::Remuxed::doubt）就让 ffmpeg 来；没有 ffmpeg 时照样用
+            Ok((ok, doubt)) => {
+                joined = ok && (doubt.is_none() || ffmpeg.is_none());
+                if let Some(d) = doubt {
+                    why = format!("{why}\n{d}");
+                }
+            }
+            Err(e) => {
+                tracing::info!("自己合不了，交给 ffmpeg：{e:#}");
+                why = format!("{why}\n{e:#}");
+            }
+        }
+        if !joined && ffmpeg.is_some() {
+            ctx.h.update(|j| j.warn(tr!("这个视频 Captae 自己装不了，改用 FFmpeg")));
+        }
+    }
+    if let Some(ff) = ffmpeg.filter(|_| !joined) {
         ctx.h.update(|j| j.log(tr!("下载完成，正在生成文件")));
         let mut c = ctx.tools.ffmpeg_at(ff);
         c.args(["-hide_banner", "-nostdin", "-y", "-loglevel", "error"]);
@@ -1345,14 +1365,10 @@ async fn join_parts(ctx: &Ctx, file: &Path, tmp: &Path, ffmpeg: Option<&Path>, w
             Err(f) => why = format!("{why}\n{}", f.raw),
         }
     }
-    if !joined && is_mp4(file) {
+    if !joined && !own && is_mp4(file) {
         ctx.h.update(|j| j.warn(tr!("ffmpeg 用不了，画面和声音改由 Captae 自己合并")));
-        let h = ctx.h.clone();
-        let on = move |p: f64| {
-            h.update(|j| j.merge = p * 100.0);
-        };
-        match super::remux::join_async(parts.clone(), file.to_path_buf(), tmp.join("remux"), on).await {
-            Ok(r) => joined = r.video && r.audio,
+        match join_own(ctx, &parts, file, tmp).await {
+            Ok((ok, _)) => joined = ok,
             Err(e) => why = format!("{why}\n{e:#}"),
         }
     }
@@ -1364,6 +1380,61 @@ async fn join_parts(ctx: &Ctx, file: &Path, tmp: &Path, ffmpeg: Option<&Path>, w
         let _ = tokio::fs::remove_file(p).await;
     }
     Ok(())
+}
+
+/// 画面和声音由 Captae 自己合成 `file`（engine/remux.rs）。返回两样是不是都合进去了、有没有拿不准的地方
+async fn join_own(ctx: &Ctx, parts: &[PathBuf], file: &Path, tmp: &Path) -> Result<(bool, Option<&'static str>)> {
+    let h = ctx.h.clone();
+    let on = move |p: f64| {
+        h.update(|j| j.merge = p * 100.0);
+    };
+    let r = super::remux::join_async(parts.to_vec(), file.to_path_buf(), tmp.join("remux"), on).await?;
+    Ok((r.video && r.audio, r.doubt))
+}
+
+/// 名字叫 .mp4、里面是 MPEG-TS 的 `file` 换成真正的 MP4。自己装不了时用 ffmpeg，都不行就报错，不留一个放不了的文件
+async fn ts_to_mp4(ctx: &Ctx, file: &Path, tmp: &Path, ffmpeg: Option<&Path>) -> Result<()> {
+    ctx.h.update(|j| {
+        j.phase = crate::model::Phase::Merge;
+        j.merge = 0.0;
+        j.speed = 0.0;
+        j.log(tr!("下载完成，由 Captae 自己装成 MP4"));
+    });
+    let out = tmp.join("remuxed.mp4");
+    let h = ctx.h.clone();
+    let on = move |p: f64| {
+        h.update(|j| j.merge = p * 100.0);
+    };
+    let r = super::remux::remux_async(file.to_path_buf(), None, out.clone(), tmp.join("remux"), on).await;
+    if !r.as_ref().is_ok_and(|r| r.doubt.is_none() || ffmpeg.is_none()) {
+        let Some(ff) = ffmpeg else {
+            return Err(Failure::new(ErrorCode::Tool, tr!("ffmpeg 用不了，画面和声音没能合在一起。它可能被杀毒软件拦住或者删掉了"), format!("{r:?}")).into());
+        };
+        tracing::info!("自己装不了，交给 ffmpeg：{r:?}");
+        ctx.h.update(|j| j.warn(tr!("这个视频 Captae 自己装不了，改用 FFmpeg")));
+        let mut c = ctx.tools.ffmpeg_at(ff);
+        c.args(["-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-i"]).arg(file).args(["-map", "0", "-dn", "-ignore_unknown", "-c", "copy", "-movflags", "+faststart"]).arg(&out);
+        let partial = crate::tasks::Partial::new(&out);
+        let r = crate::tools::run_full(c, Duration::from_secs(3600)).await?;
+        if !r.ok {
+            return Err(errors::classify_ffmpeg(&r.stderr, &ctx.h.snapshot().url).into());
+        }
+        partial.keep();
+    }
+    tokio::fs::rename(&out, file).await?;
+    Ok(())
+}
+
+/// 这一次画面和声音由不由 Captae 自己装（设置 `ownMux`，测试中）。只管整个下成 MP4 的：只下一段、录直播、只要声音、
+/// 高级参数自己写了怎么处理的，都还要 ffmpeg
+fn own_mux(ctx: &Ctx, mp4: bool, j: &crate::Job) -> bool {
+    ctx.settings.own_mux && mp4 && !j.live && j.req.section.is_none() && j.req.raw_args.as_ref().is_none_or(|a| a.is_empty())
+}
+
+/// yt-dlp 说没有 ffmpeg 就做不下去
+fn wants_ffmpeg(raw: &str) -> bool {
+    let raw = raw.to_ascii_lowercase();
+    raw.contains("ffmpeg") || raw.contains("ffprobe") || raw.contains("conversion failed")
 }
 
 fn is_mp4(p: &Path) -> bool {
@@ -1475,13 +1546,20 @@ pub async fn download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &
         }
     }
     let mp4 = !snap.req.audio_only && !shape.image && snap.req.format.as_deref().unwrap_or("MP4").eq_ignore_ascii_case("MP4");
-    let r = run_download(ctx, url, info_json, out_dir, &tmp, no_watermark, shape, true).await;
+    // 设置里打开了「由 Captae 自己装成 MP4」（测试中）：这一次不让 yt-dlp 碰 ffmpeg，画面和声音各下各的，下完自己合
+    let own = own_mux(ctx, mp4, &snap);
+    let mut r = run_download(ctx, url, info_json, out_dir, &tmp, no_watermark, shape, true, own).await;
+    // 有的步骤只有 ffmpeg 会：照原来的办法再来一次，下好的留在中间目录里，不重下
+    if own && r.as_ref().is_err_and(|e| errors::failure_in(e).is_some_and(|f| wants_ffmpeg(&f.raw))) {
+        ctx.h.update(|j| j.warn(tr!("这个视频 Captae 自己装不了，改用 FFmpeg")));
+        r = run_download(ctx, url, info_json, out_dir, &tmp, no_watermark, shape, true, false).await;
+    }
     let (mut out, id) = match r {
         // 只有 MP4 装不下的格式（Theora 这类）：yt-dlp 转封装失败。按原格式下，再由 Captae 用 ffmpeg 转成 MP4（FIXES 第 16 项）。
         // 录直播不重下（直播回不去了），录到的部分在 run_download 里已经整理过
         Err(e) if mp4 && !snap.live && errors::failure_in(&e).is_some_and(|f| f.raw.to_ascii_lowercase().contains("conversion failed")) => {
             ctx.h.update(|j| j.warn(tr!("这个视频的格式装不进 MP4，先按原格式下完，再转成 MP4")));
-            let (mut o, id) = run_download(ctx, url, info_json, out_dir, &tmp, no_watermark, shape, false).await?;
+            let (mut o, id) = run_download(ctx, url, info_json, out_dir, &tmp, no_watermark, shape, false, false).await?;
             o.format_done = false;
             (o, id)
         }
@@ -1550,7 +1628,7 @@ pub fn prepare_info(v: &mut Value) {
 
 /// 跑一次 yt-dlp。返回成品（还在 [`done_dir`] 里）和视频编号
 #[allow(clippy::too_many_arguments)]
-async fn run_download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &Path, tmp: &Path, no_watermark: bool, shape: Shape, remux: bool) -> Result<(Output, Option<String>)> {
+async fn run_download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &Path, tmp: &Path, no_watermark: bool, shape: Shape, remux: bool, own: bool) -> Result<(Output, Option<String>)> {
     let snap = ctx.h.snapshot();
     let live = snap.live;
     let mut req = snap.req;
@@ -1561,7 +1639,11 @@ async fn run_download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &
         let (path, reason) = (p.display().to_string(), why.clone());
         ctx.h.update(|j| j.warn(tr!("平时用的 ffmpeg 运行不了（{reason}），这次改用 {path}", reason = reason, path = path)));
     }
-    let ffmpeg = working.clone().or_else(|| ctx.tools.path(Tool::Ffmpeg).ok());
+    let mut ffmpeg = working.clone().or_else(|| ctx.tools.path(Tool::Ffmpeg).ok());
+    if own {
+        // 指一个没有的位置：yt-dlp 找不到 ffmpeg 时只警告一句，画面和声音各留一个文件（和 ffmpeg 坏了时一样，见 join_parts）
+        ffmpeg = Some(tmp.join("no-ffmpeg"));
+    }
     take_back_parts(tmp);
     // 录直播不交给 aria2c（它录不了直播；`m3u8:native` 也会被 yt-dlp 改交给 ffmpeg，这里干脆不加）
     let aria = if ctx.settings.ytdlp_use_aria2 && !live { ctx.tools.path(Tool::Aria2).ok() } else { None };
@@ -1726,7 +1808,10 @@ async fn run_download(ctx: &Ctx, url: &str, info_json: Option<&Path>, out_dir: &
     }
     let path = file.ok_or_else(|| anyhow!(tr!("yt-dlp 没有返回文件路径")))?;
     if !path.exists() {
-        join_parts(ctx, &path, tmp, working.as_deref(), &format!("{}\n{stderr}", broken.unwrap_or_default())).await?;
+        join_parts(ctx, &path, tmp, working.as_deref(), &format!("{}\n{stderr}", broken.unwrap_or_default()), own).await?;
+    } else if own && super::remux::is_ts(&path) {
+        // 只有一路的 M3U8：yt-dlp 把分片直接接在一起，叫 .mp4、里面是 MPEG-TS，平时靠 ffmpeg 改过来
+        ts_to_mp4(ctx, &path, tmp, working.as_deref()).await?;
     }
     // 成品在这个任务自己的中间目录里，都是它写的。只有高级参数另外指定了位置时，才会碰上原来就在那儿的同名文件
     //（yt-dlp 不重下，直接给出它）：用了 --no-mtime，这次写出来的修改时间一定在开始之后，早于开始的就是原来就在的，不能当自己的删

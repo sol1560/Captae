@@ -220,5 +220,9 @@
   "去掉 YouTube 视频里的赞助片段": "Remove sponsor segments from YouTube videos",
   "下完以后剪掉，不重新编码，接缝处可能剩几秒没剪干净。只剪观众在 SponsorBlock 上标过的，没人标过的整个下载": "Cut out after downloading, without re-encoding, so a few seconds may remain at a cut. Only segments that viewers marked on SponsorBlock are removed; videos nobody marked are downloaded whole",
   "去掉哪几种": "Which kinds to remove",
-  "数据来自 SponsorBlock": "Data from SponsorBlock"
+  "数据来自 SponsorBlock": "Data from SponsorBlock",
+  "直链用 Captae 自己的下载器（测试中）": "Use Captae's own downloader for direct links (testing)",
+  "不用 aria2。从下一个任务开始算，下到一半的还用原来的；自己写了 aria2 参数的任务照旧用 aria2": "Without aria2. Applies to new downloads; half-finished ones keep the tool they started with, and downloads with custom aria2 options still use aria2",
+  "由 Captae 自己装成 MP4（测试中）": "Let Captae build the MP4 itself (testing)",
+  "把分开的画面和声音合在一起、把 M3U8 装成 MP4 时不用 FFmpeg。碰到自己装不了的，自动换回 FFmpeg": "Joins separate video and audio, and packs M3U8 streams into MP4, without FFmpeg. Anything Captae can't handle switches back to FFmpeg automatically"
 }

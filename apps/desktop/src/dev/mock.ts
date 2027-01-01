@@ -116,6 +116,8 @@ const SETTINGS: Settings = {
   aria2Path: "",
   pythonPath: "",
   ytdlpUseAria2: false,
+  ownDirect: false,
+  ownMux: false,
   saveDir: "",
   // &name={author}/{title}：自定义了文件名（截图用）
   nameTemplate: q.get("name") ?? "",

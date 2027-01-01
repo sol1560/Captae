@@ -930,7 +930,7 @@ pub fn scrub(text: &str) -> std::borrow::Cow<'_, str> {
 
 /// 设置页和命令行用：现在走的是什么代理、哪些路走它。地址里的密码抹掉了。
 /// `through`（有代理时才有意义）：`captae` Captae 自己的请求（读取信息、M3U8、图集、订阅），`ytdlp`，
-/// `direct` 直链（`directBy`：http 代理交给 aria2c，socks 代理用自己的下载器），
+/// `direct` 直链（`directBy`：http 代理交给 aria2c，socks 代理、设置里打开了 `ownDirect` 时用自己的下载器），
 /// `ffmpeg` 要靠 ffmpeg 读网络地址的几步（yt-dlp 录 M3U8 直播、只下一段、命令行样片）：socks 时是 false，这几步明确报错、不悄悄直连
 pub fn status(s: &Settings) -> serde_json::Value {
     let eff = effective(s);
@@ -950,7 +950,7 @@ pub fn status(s: &Settings) -> serde_json::Value {
             "captae": true,
             "ytdlp": true,
             "direct": true,
-            "directBy": if socks { "builtin" } else { "aria2" },
+            "directBy": if socks || s.own_direct { "builtin" } else { "aria2" },
             "ffmpeg": !socks,
         },
     })
@@ -1302,6 +1302,8 @@ org.gnome.system.proxy.https port 7890
         assert_eq!((v["socks"].as_bool(), v["through"]["directBy"].as_str(), v["through"]["ffmpeg"].as_bool(), v["aria2"].as_bool()), (Some(true), Some("builtin"), Some(false), Some(false)));
         let v = status(&Settings { proxy_mode: "manual".into(), proxy_url: "127.0.0.1:7890".into(), ..Default::default() });
         assert_eq!((v["socks"].as_bool(), v["through"]["directBy"].as_str(), v["through"]["ffmpeg"].as_bool(), v["aria2"].as_bool()), (Some(false), Some("aria2"), Some(true), Some(true)));
+        let v = status(&Settings { proxy_mode: "manual".into(), proxy_url: "127.0.0.1:7890".into(), own_direct: true, ..Default::default() });
+        assert_eq!((v["socks"].as_bool(), v["through"]["directBy"].as_str()), (Some(false), Some("builtin")));
     }
 
     // ---------------------------------------------------------------- 内网地址检查

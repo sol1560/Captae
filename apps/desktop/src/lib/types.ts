@@ -140,6 +140,10 @@ export type Settings = {
   aria2Path?: string;
   pythonPath: string;
   ytdlpUseAria2?: boolean;
+  /** 直链用 Captae 自己的下载器，不用 aria2。测试中，默认关 */
+  ownDirect?: boolean;
+  /** 由 Captae 自己装成 MP4，装不了的换回 FFmpeg。测试中，默认关 */
+  ownMux?: boolean;
   saveDir: string;
   /** 文件名的写法（{author}/{title} 这样）：空 = 只有标题（lib/fileName.ts） */
   nameTemplate?: string;
