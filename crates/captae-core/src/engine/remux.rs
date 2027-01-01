@@ -1854,7 +1854,8 @@ mod tests {
         assert!(mp4_info(&ts).is_none());
         // 有 B 帧时最后几帧也放得出来：edit list 短了的话，播放器会把结尾剪掉
         let shown = |p: &Path| {
-            let o = std::process::Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(p).args(["-map", "0:v", "-fps_mode", "passthrough", "-f", "framemd5", "-"]).output().unwrap();
+            let o = std::process::Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(p).args(["-map", "0:v", "-f", "framemd5", "-"]).output().unwrap();
+            assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
             String::from_utf8_lossy(&o.stdout).lines().filter(|l| !l.starts_with('#')).map(|l| l.rsplit(',').next().unwrap().trim().to_string()).collect::<Vec<_>>()
         };
         assert_eq!((shown(&out).len(), shown(&out)), (75, shown(&ts)));

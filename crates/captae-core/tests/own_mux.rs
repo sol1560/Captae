@@ -21,7 +21,7 @@ fn inside(p: &Path) -> (String, Vec<f64>) {
         let o = Command::new("ffprobe").args(["-v", "error", "-count_packets", "-show_entries", what, "-of", "csv=p=0"]).arg(p).output().unwrap();
         String::from_utf8_lossy(&o.stdout).to_string()
     };
-    let md5 = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(p).args(["-map", "0:v", "-map", "0:a", "-fps_mode", "passthrough", "-f", "streamhash", "-hash", "md5", "-"]).output().unwrap();
+    let md5 = Command::new("ffmpeg").args(["-v", "error", "-i"]).arg(p).args(["-map", "0:v", "-map", "0:a", "-f", "streamhash", "-hash", "md5", "-"]).output().unwrap();
     assert!(md5.status.success(), "{}", String::from_utf8_lossy(&md5.stderr));
     let starts = show("stream=start_time").lines().filter_map(|l| l.trim_matches(',').parse().ok()).collect();
     (show("stream=codec_name,nb_read_packets,width,height") + &String::from_utf8_lossy(&md5.stdout), starts)
