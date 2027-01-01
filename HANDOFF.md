@@ -1023,11 +1023,17 @@ Linux 包：托盘图标用的库在 deb 里是「推荐」不是「依赖」（
 - **IPA**：不签名的 Release 归档，42 MB（装好 124 MB）；`check-privacy.py` 都对得上；上架版照旧编得过，里面没有引擎。
 - 测试：核心库、命令行、服务器、配对、手机核心都过（核心库里 `env_for_children` 在云端容器里一直不过，和这次无关）；iOS 文字表 494 条 0 问题。
 
-没测到：真的 iPhone 上的任何东西；YouTube（云端地址被当成机器人，读信息、解验证在 Linux 上走通了，下载回 403）；B 站在 App 里（GitHub 的机器回 412）；小红书（云端打开笔记一律回 404，模块接上了）；
-真的登录一次；切到后台接着下（模拟器没有后台任务）；4K 合并时的内存；AltStore、SideStore 重新签名以后能不能打开；从别的 App 分享 YouTube 链接进来（扩展里没有引擎，只收下链接，审查时才发现原来按钮点不了，改完只编过）；图集存到「文件」以后逐张删。
+- **真 iPhone（iPhone Duo，iOS 27.3，调试版，2027-01-01）**：YouTube 一条（19 秒的视频，19 秒下完）、B 站两条（没登录，864×1920 的 8 MB 用 11 秒，1080×1920 的 88 MB 用 63 秒），都下成，App 记的是存进了相册；B 站两个文件拉回 Mac 从头到尾解码过，画面和声音都没报错。
+  引擎打开 0.11 秒，后台接着下的任务系统收下了（没真的切出去试）。B 站开始时显示的大小（4.2、36.9 MB）比实际小一半多，下载中会变成对的，原因没查。
+
+没测到：小红书（云端打开笔记一律回 404，模块接上了）；抖音在真 iPhone 上；
+真的登录一次；下载中切到后台（真机上只看到任务申请成功）；4K 合并时的内存；AltStore、SideStore 重新签名以后能不能打开；从别的 App 分享 YouTube 链接进来（扩展里没有引擎，只收下链接，审查时才发现原来按钮点不了，改完只编过）；图集存到「文件」以后逐张删。
 
 模拟器上怎么测：调试版带启动参数 `-captaeAdd "<链接> <链接>"`（打开就下）、`-captaeLogin <网站代号或链接>`、`-captaeLogins YES`。当时的脚本和流水线测完删了，看这个分支历史里的 `.github/ios-full-tmp.py`、`ios-full-tmp.yml`（提交 d6a73ad）。
 GitHub 的机器上模拟器启动要两三分钟，`simctl` 会卡死，每条命令都要限时。
+
+真 iPhone 上怎么测：调试版用 `xcrun devicectl device process launch --terminate-existing --console -e '{"OS_ACTIVITY_DT_MODE":"enable"}' -- app.captae.mobile -captaeAdd "<链接>"` 打开，日志直接出来；第一次没带日志那几个选项时任务没加进去，原因没找到。结果从 App 的目录里拉 `queue.json`、`library.sqlite` 看（别拉 `secrets.json`，里面是登录）。
+Xcode 没登录开发者账号时，用通配描述文件（`ZA795Q8H86.*`）加一份空的权限文件也能签、能装，但没有 App Groups，分享扩展交不了链接给 App。要测分享扩展，得先在 Xcode 的 Settings › Accounts 里登录。
 
 IPA 平时用 GitHub 上手动触发的「iOS 完整版」流水线（`.github/workflows/ios-full.yml`）编，20 到 35 分钟，编好在那次运行的产物里，不会自己发出去。
 
@@ -1035,7 +1041,7 @@ IPA 平时用 GitHub 上手动触发的「iOS 完整版」流水线（`.github/w
 
 1. App Store Connect 里建 App 记录（包名 `app.captae.mobile`），开发者后台给 `app.captae.mobile`、`.share`、`.live` 开 App Groups（`group.app.captae.mobile`）。
 2. 在登录了账号的 Mac 上 `scripts/mobile/build-ipa.sh testflight`，拿出来的包用 Transporter 或 Xcode 上传。只能给内部测试员（App Store Connect 里的用户），每个构建 90 天过期。
-3. 真 iPhone 上过一遍：YouTube（云端的机器都被它当成机器人，手机上才知道行不行）、B 站登录后的高清、抖音、小红书、切到后台接着下、存进相册。
+3. 真 iPhone 上接着过：B 站登录后的高清、抖音、小红书、切到后台接着下、从别的 App 分享进来（YouTube 和没登录的 B 站 2027-01-01 过了）。
 4. IPA 放上 GitHub Releases，README 里「手机和 iPad」一节跟着改。1.2.0 的桌面端还没有「手机」这一组设置，配对电脑仍然用不了，说明里要写清楚。
 
 另外发现：Android 完整版的 `build-ffmpeg.sh` 里两个输出格式的名字写错了（`s16le`、`f32le` 应该是 `pcm_s16le`、`pcm_f32le`），configure 不报错、只是没编进去，用到裸 PCM 的地方（波形）会失败。脚本已经改了，Android 的引擎要重编一次才生效，还没重编。
