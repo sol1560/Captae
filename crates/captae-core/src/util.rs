@@ -95,26 +95,77 @@ pub fn safe_dir_name(s: &str) -> String {
     clean_name(s, 60, 200)
 }
 
+/// 文件名里不能出现的字符（路径符号、Windows 的保留字符、控制字符）换成 `_`
+pub(crate) fn plain_char(c: char) -> char {
+    match c {
+        '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+        c if c.is_control() => '_',
+        c => c,
+    }
+}
+
+/// 名字的开头结尾不留的字符：点和空白
+pub(crate) fn edge(c: char) -> bool {
+    c == '.' || c.is_whitespace()
+}
+
+/// 一个字一个字往后看，记住名字该留哪一段：去掉开头结尾的点和空白，最多 `chars` 个字、`bytes` 字节，不切开一个字，
+/// 截完结尾也不会又露出点和空白。写成一步一步的，`proofs.rs` 才能对任意长的名字证明这几条
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Keep {
+    /// 看到第几个字节了
+    pub at: usize,
+    /// 留下的是 `start..end`
+    pub start: usize,
+    pub end: usize,
+    /// 第一个留下的字开始，数了几个字
+    pub n: usize,
+    /// 装不下了，后面的都不要
+    pub full: bool,
+}
+
+impl Keep {
+    pub fn step(&mut self, c: char, chars: usize, bytes: usize) {
+        let next = self.at + c.len_utf8();
+        if self.n == 0 {
+            // 还没开始：跳过开头的点和空白
+            self.start = self.at;
+            self.end = self.at;
+        }
+        if !self.full && (self.n > 0 || !edge(c)) {
+            if self.n >= chars || next - self.start > bytes {
+                self.full = true;
+            } else {
+                self.n += 1;
+                if !edge(c) {
+                    self.end = next;
+                }
+            }
+        }
+        self.at = next;
+    }
+}
+
+/// `s` 里能当名字的那一段（见 [`Keep`]）
+pub(crate) fn core_name(s: &str, chars: usize, bytes: usize) -> &str {
+    let mut k = Keep::default();
+    for c in s.chars() {
+        k.step(c, chars, bytes);
+    }
+    &s[k.start..k.end]
+}
+
 fn clean_name(s: &str, chars: usize, bytes: usize) -> String {
-    let cleaned: String = s
-        .chars()
-        .map(|c| match c {
-            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
-            c if c.is_control() => '_',
-            c => c,
-        })
-        .collect();
-    let edge = |c: char| c == '.' || c.is_whitespace();
-    let t: String = cleaned.trim_matches(edge).chars().take(chars).collect();
-    // 截断以后结尾可能又是点或空格；保留名前面加的 `_` 也算在字节数里
-    let t = cut_bytes(&t, bytes - 1).trim_matches(edge).to_string();
+    let cleaned: String = s.chars().map(plain_char).collect();
+    // 保留名前面加的 `_` 也算在字节数里
+    let t = core_name(&cleaned, chars, bytes - 1);
     if t.is_empty() {
         return "captae".into();
     }
-    if reserved_name(&t) {
+    if reserved_name(t) {
         return format!("_{t}");
     }
-    t
+    t.to_string()
 }
 
 /// 带扩展名的文件名（网站给的 `xxx.mp4`）：和 `safe_name` 一样清理；太长、截掉了扩展名时改成截前面那段，留住扩展名
@@ -123,9 +174,8 @@ pub fn safe_file_name(name: &str) -> String {
     let long = name.trim().len() >= NAME_BYTES || name.trim().chars().count() > 120;
     match name.rsplit_once('.') {
         Some((stem, ext)) if long && !ext.is_empty() && ext.len() <= 8 && ext.chars().all(|c| c.is_ascii_alphanumeric()) && !whole.ends_with(&format!(".{ext}")) => {
-            let s = safe_name(stem);
-            let s = cut_bytes(&s, NAME_BYTES - 2 - ext.len()).trim_end_matches(|c: char| c == '.' || c.is_whitespace());
-            format!("{s}.{ext}")
+            // 一次截到位：核过保留名以后再截，「CON　　…　长标题.mp4」会截回 `CON.mp4`
+            format!("{}.{ext}", clean_name(stem, 120, NAME_BYTES - 1 - ext.len()))
         }
         _ => whole,
     }
@@ -137,16 +187,36 @@ pub const FILE_BYTES: usize = 240;
 /// 文件名「前面那段 + 后缀」（`标题` + `.zh-Hans.srt`）：前面那段按字节截短，整个名字不超过 `FILE_BYTES`。
 /// 前面那段可能是磁盘上已有文件的名字（别的软件存的，不一定是 `safe_name` 截过的），拼上后缀会超过 255 字节
 pub fn fit_name(stem: &str, tail: &str) -> String {
-    let s = cut_bytes(stem, FILE_BYTES.saturating_sub(tail.len()).max(1));
-    let s = if s.len() < stem.len() { s.trim_end_matches(|c: char| c == '.' || c.is_whitespace()) } else { s };
-    format!("{s}{tail}")
+    let max = FILE_BYTES.saturating_sub(tail.len()).max(1);
+    if stem.len() <= max {
+        return format!("{stem}{tail}");
+    }
+    format!("{}{tail}", guard(cut_bytes(stem, max).trim_end_matches(edge), max))
+}
+
+/// Windows 的保留名前面加 `_`，加完还在 `max` 字节以内
+pub(crate) fn guard(s: &str, max: usize) -> String {
+    if reserved_name(s) {
+        format!("_{}", cut_bytes(s, max.saturating_sub(1)).trim_end_matches(edge))
+    } else {
+        s.to_string()
+    }
 }
 
 /// Windows 的保留设备名（不分大小写；`CON.mp4`、`com1.tar.gz` 也算：看第一个点前面那段）
 pub fn reserved_name(name: &str) -> bool {
-    let stem = name.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
-    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
-        || (stem.chars().count() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem[3..].chars().all(|c| matches!(c, '1'..='9' | '¹' | '²' | '³')))
+    let dot = name.bytes().position(|b| b == b'.').unwrap_or(name.len());
+    reserved_stem(name[..dot].trim_end().as_bytes())
+}
+
+/// `name` 第一个点前面那段是不是保留名
+pub(crate) fn reserved_stem(stem: &[u8]) -> bool {
+    let is = |w: &[u8]| stem.eq_ignore_ascii_case(w);
+    if is(b"CON") || is(b"PRN") || is(b"AUX") || is(b"NUL") || is(b"CONIN$") || is(b"CONOUT$") {
+        return true;
+    }
+    // COM、LPT 后面跟一个数字，上标的 ¹ ² ³ 也算
+    stem.len() > 3 && (stem[..3].eq_ignore_ascii_case(b"COM") || stem[..3].eq_ignore_ascii_case(b"LPT")) && (matches!(stem[3..], [b'1'..=b'9']) || ["¹", "²", "³"].iter().any(|n| stem[3..] == *n.as_bytes()))
 }
 
 /// JSON 文字里孤立的代理项转义（`\ud83d` 后面没跟低位，或者单独一个低位）换成 `�`，其余原样。
@@ -337,6 +407,11 @@ mod tests {
         // 网站给的文件名很长：截前面那段，留住扩展名
         let n = safe_file_name(&format!("{}.mp4", "视".repeat(100)));
         assert!(n.ends_with(".mp4") && n.len() <= NAME_BYTES, "{n}");
+        // 截完才露出来的保留名也要避开（全角空格在结尾会去掉）
+        let wide = format!("CON{}", "\u{3000}".repeat(48));
+        assert_eq!(safe_file_name(&format!("{wide}xxx.mp4")), "_CON.mp4");
+        assert_eq!(fit_name(&format!("nul{}x", " ".repeat(240)), ".srt"), "_nul.srt");
+        assert_eq!(fit_name(&format!("CON.{}", "a".repeat(300)), ".srt").len(), FILE_BYTES);
         // 短的和 safe_name 一样
         assert_eq!(safe_file_name("a/b.mp4"), "a_b.mp4");
         assert_eq!(safe_file_name("con.mp4"), "_con.mp4");

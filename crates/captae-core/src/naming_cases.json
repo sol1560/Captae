@@ -33,6 +33,7 @@
     {"template": "{author} - {part}", "want": "某某工作室 - 开场动画"},
     {"template": "{part}", "fields": {"title": "【零基础学剪辑】三十天学会视频剪辑 从入门到独立做完一条片子 全套课程完整版 2026 新版 p02 第一单元 02 认识时间轴", "part": "p02 第一单元 02 认识时间轴"}, "want": "p02 第一单元 02 认识时间轴"},
     {"template": "", "fields": {"title": "【零基础学剪辑】三十天学会视频剪辑 从入门到独立做完一条片子 全套课程完整版 2026 新版 p02 第一单元 02 认识时间轴", "part": "p02 第一单元 02 认识时间轴"}, "want": "【零基础学剪辑】三十天学会视频剪辑 从入门到独立做完一条片子 全套课程完整版… p02 第一单元 02 认识时间轴"},
-    {"template": "{title} [{id}]", "fields": {"title": "【零基础学剪辑】三十天学会视频剪辑 从入门到独立做完一条片子 全套课程完整版 2026 新版 p02 第一单元 02 认识时间轴", "part": "p02 第一单元 02 认识时间轴"}, "tail": " 1.23-4.56", "want": "【零基础学剪辑】三十天学会视频剪辑 从入门到独立做完一条片… p02 第一单元 02 认识时间轴 [aqz-KE-bpKQ] 1.23-4.56"}
+    {"template": "{title} [{id}]", "fields": {"title": "【零基础学剪辑】三十天学会视频剪辑 从入门到独立做完一条片子 全套课程完整版 2026 新版 p02 第一单元 02 认识时间轴", "part": "p02 第一单元 02 认识时间轴"}, "tail": " 1.23-4.56", "want": "【零基础学剪辑】三十天学会视频剪辑 从入门到独立做完一条片… p02 第一单元 02 认识时间轴 [aqz-KE-bpKQ] 1.23-4.56"},
+    {"template": "{title}", "fields": {"title": "CON.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, "want": "_CON.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
   ]
 }

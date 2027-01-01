@@ -9,6 +9,7 @@
 use crate::config::{Paths, Settings};
 use crate::detect::{self, Kind};
 use crate::engine::{aria2, hls, ytdlp, Ctx};
+use crate::flow::{self, Ask, Turn};
 use crate::library::{Library, NewAsset};
 use crate::login;
 use crate::model::*;
@@ -156,8 +157,7 @@ fn same_video(a: &crate::library::Asset, job: &Job, full: Option<f64>) -> bool {
 /// 没选清晰度时比这次能拿到的还清楚也行（上次带着登录状态下的）。网站报的宽高和文件里的会差几个像素
 fn same_quality(a: &crate::library::Asset, req: &AddRequest, side: Option<u32>) -> bool {
     let (Some(w), Some(h), Some(want)) = (a.width, a.height, side.filter(|_| !req.audio_only)) else { return true };
-    let have = w.min(h) as i64;
-    have + 8 >= want as i64 && ytdlp::picked_side(req).map_or(true, |q| have <= q.max(want) as i64 + 8)
+    crate::pick::same_side(w.min(h), want, ytdlp::picked_side(req))
 }
 
 /// 这个任务要去掉的赞助片段：查到的标注，和查的是哪几种（`Core::sponsor_marks`）
@@ -562,7 +562,7 @@ impl Core {
         if let Some(f) = req.format.as_deref().filter(|f| *f != "保持原格式") {
             crate::ffmpeg::target(f)?;
         }
-        if let Some(q) = req.quality.as_deref().filter(|q| !known_quality(q)) {
+        if let Some(q) = req.quality.as_deref().filter(|q| crate::pick::quality(q).is_none()) {
             bail!(tr!("不认识的清晰度「{quality}」，写成 1080p、720p 这样", quality = q.chars().take(24).collect::<String>()));
         }
         if let Some(sec) = &req.section {
@@ -719,7 +719,6 @@ impl Core {
     // ------------------------------------------------------------------ 操作
 
     pub fn act(&self, id: JobId, a: JobAction) -> Result<()> {
-        let h = self.handle(id);
         let (st, ask_dir) = self.job(id).map(|j| (j.state, j.ask_dir)).ok_or_else(|| anyhow!(tr!("没有这个任务")))?;
         // 还没选存到哪：继续、马上开始都是再问一次，选好了才开始
         if ask_dir && matches!(a, JobAction::Toggle | JobAction::Resume | JobAction::Now) {
@@ -730,23 +729,17 @@ impl Core {
             JobAction::Toggle => return self.act(id, if st == JobState::Pause { JobAction::Resume } else { JobAction::Pause }),
             JobAction::Pause if st.is_active() => {
                 // 录直播暂停没有意义：继续以后中间会缺一段（只给「停止并保存」和「取消」）
-                if self.job(id).is_some_and(|j| j.recording() || j.rec.as_ref().is_some_and(|r| r.stopping)) {
+                if self.job(id).is_some_and(|j| j.state.is_active() && j.look().recording) {
                     return Err(anyhow!(tr!("录直播不能暂停：点「停止并保存」把录到的部分放进素材库，或者「取消」")));
                 }
                 self.pause_now(id, tr!("已暂停§任务记录"));
             }
-            JobAction::Resume if st == JobState::Pause => {
-                h.update(|j| {
-                    j.state = JobState::Queue;
-                    j.log(tr!("继续§任务记录"));
-                });
+            JobAction::Resume => {
+                self.shift(id, Ask::Resume, |j| j.log(tr!("继续§任务记录")));
             }
             JobAction::Now => {
-                h.update(|j| {
+                self.shift(id, Ask::Now, |j| {
                     j.boost = true;
-                    if j.state == JobState::Pause {
-                        j.state = JobState::Queue;
-                    }
                     j.log(tr!("马上开始§任务记录"));
                 });
             }
@@ -768,12 +761,9 @@ impl Core {
                 }
             }
             JobAction::Cancel | JobAction::Remove => {
-                self.stop(id);
-                let mut jobs = self.jobs.lock().unwrap();
-                let j = self.take_out(&mut jobs, id);
+                let j = self.drop_job(id);
                 // 列表里还有同一个链接的任务（比如失败卡片上点「从现在开始录」刚加的那个）：中间目录按链接算，可能是它的
-                let shared = j.as_ref().is_some_and(|j| jobs.values().any(|o| o.url == j.url));
-                drop(jobs);
+                let shared = j.as_ref().is_some_and(|j| self.jobs().iter().any(|o| o.url == j.url));
                 if let Some(j) = j {
                     // 取消：删掉下到一半的。移除没下完的（失败的）也删：任务没了，直链下在保存位置的半个文件、
                     // 中间目录以后没有谁会接着用。下完的只是从列表里拿掉，不碰
@@ -788,8 +778,8 @@ impl Core {
                 self.done.lock().unwrap().remove(&id);
                 self.emit(Event::JobRemoved { id });
             }
-            JobAction::Retry if st == JobState::Failed || (st == JobState::Done && h.snapshot().gallery.is_some_and(|g| g.failed > 0)) => {
-                h.update(|j| {
+            JobAction::Retry => {
+                self.shift(id, Ask::Retry, |j| {
                     // 图集重试（失败的、完成但有没下成的）：重新读一次帖子（图的地址可能过期了），已经下好的不再下（engine::gallery::existing）
                     if let Some(g) = j.gallery.clone() {
                         j.meta = None;
@@ -803,7 +793,6 @@ impl Core {
                     if j.meta.as_ref().and_then(|m| m.extractor.as_deref()) == Some(CHANNELS) {
                         j.meta = None;
                     }
-                    j.state = JobState::Queue;
                     j.err = None;
                     j.fail = None;
                     j.retry_at = None;
@@ -820,22 +809,20 @@ impl Core {
                     j.log(tr!("重试§任务记录"));
                 });
             }
-            JobAction::Segretry => {
-                h.update(|j| {
+            // 只对失败了的：还在下的时候把没下成的那几段改回「等着」，没有人会去下它们，最后当成都下好了去合并
+            JobAction::Segretry if st == JobState::Failed => {
+                self.shift(id, Ask::Retry, |j| {
                     for (k, s) in j.segs.iter_mut().enumerate() {
                         if *s == SegState::Failed {
                             *s = SegState::Wait;
                             j.tries[k] = 0;
                         }
                     }
-                    if j.state == JobState::Failed {
-                        j.state = JobState::Queue;
-                        j.err = None;
-                        j.fail = None;
-                        j.retry_at = None;
-                        j.boost = true;
-                        j.phase = Phase::Dl;
-                    }
+                    j.err = None;
+                    j.fail = None;
+                    j.retry_at = None;
+                    j.boost = true;
+                    j.phase = Phase::Dl;
                     j.log(tr!("再试一次§任务记录"));
                 });
             }
@@ -966,9 +953,7 @@ impl Core {
 
     /// 停下一个正在下载 / 排队的任务，记成「暂停」（和用户点暂停一样：下到一半的文件留着，继续时接着下）
     fn pause_now(&self, id: JobId, log: String) {
-        self.stop(id);
-        self.handle(id).update(|j| {
-            j.state = JobState::Pause;
+        self.shift(id, Ask::Pause, |j| {
             j.speed = 0.0;
             j.boost = false;
             for s in j.segs.iter_mut() {
@@ -1025,6 +1010,41 @@ impl Core {
         out
     }
 
+    /// 按规则（flow.rs）改一个任务的状态，真的改了才做 `f`，返回改了没有。停下来的（暂停、让出位置）把正在跑的也结束掉。
+    /// 状态和「正在跑」的登记一起改，中间别人插不进来；锁的顺序都是先 `running` 再 `jobs`。
+    /// 原来是先停下、再改状态，调度器正好在中间看到的话会再开始一次：界面上写着已暂停，其实还在下
+    fn shift(&self, id: JobId, ask: Ask, f: impl FnOnce(&mut Job)) -> bool {
+        let mut running = self.running.lock().unwrap();
+        if !self.job(id).is_some_and(|j| flow::after(j.look(), ask).is_some()) {
+            return false;
+        }
+        let moved = self.handle(id).update(|j| match flow::after(j.look(), ask) {
+            Some(s) => {
+                j.state = s;
+                f(j);
+                true
+            }
+            None => false,
+        });
+        if moved == Some(true) && flow::stops(ask) {
+            if let Some(r) = running.remove(&id) {
+                r.cancel.cancel();
+            }
+        }
+        moved == Some(true)
+    }
+
+    /// 停下一个任务、从列表里拿掉
+    fn drop_job(&self, id: JobId) -> Option<Job> {
+        let mut running = self.running.lock().unwrap();
+        let j = self.take_out(&mut self.jobs.lock().unwrap(), id);
+        if let Some(r) = running.remove(&id) {
+            r.cancel.cancel();
+        }
+        j
+    }
+
+    #[cfg(test)]
     fn stop(&self, id: JobId) {
         if let Some(r) = self.running.lock().unwrap().remove(&id) {
             r.cancel.cancel();
@@ -1067,6 +1087,19 @@ impl Core {
         })
     }
 
+    /// yt-dlp 的任务的中间目录。Captae 重新打开以后恢复的任务不知道自己的（tmp 不存盘）：按会用到的几个保存位置算出来
+    fn temp_dirs(&self, j: &Job) -> Vec<PathBuf> {
+        if let Some(t) = &j.tmp {
+            return vec![t.clone()];
+        }
+        if j.eng != Engine::YtDlp {
+            return vec![];
+        }
+        let s = self.settings();
+        let dirs = [j.req.output_dir.clone(), Some(PathBuf::from(&s.save_dir)).filter(|p| !p.as_os_str().is_empty()), Some(self.paths.movies.clone()), Some(self.paths.music.clone()), Some(self.paths.pictures.clone())];
+        dirs.into_iter().flatten().map(|d| ytdlp::temp_dir(&d, &j.url, j.req.playlist_item, j.req.stream.as_deref())).collect()
+    }
+
     fn cleanup_partial(&self, j: &Job) {
         for v in &self.own_playlists(j) {
             let _ = std::fs::remove_dir_all(hls::work_dir(&self.paths, v));
@@ -1079,20 +1112,15 @@ impl Core {
                 let _ = std::fs::remove_dir_all(raw);
             }
         }
-        remove_tmp(j);
-        // Captae 重新打开以后恢复的任务不知道自己的中间目录（tmp 不存盘）：按会用到的几个保存位置算出来，有就删
-        if j.tmp.is_none() && j.eng == Engine::YtDlp {
-            let s = self.settings();
-            let dirs = [j.req.output_dir.clone(), Some(PathBuf::from(&s.save_dir)).filter(|p| !p.as_os_str().is_empty()), Some(self.paths.movies.clone()), Some(self.paths.music.clone()), Some(self.paths.pictures.clone())];
-            for d in dirs.into_iter().flatten() {
-                let t = ytdlp::temp_dir(&d, &j.url, j.req.playlist_item, j.req.stream.as_deref());
-                if t.is_dir() {
-                    let _ = std::fs::remove_dir_all(&t);
-                    let _ = std::fs::remove_dir(d.join(".captae-tmp"));
-                }
-            }
+        // 中间目录、读到的信息都按链接算：列表里还有同一个链接没下完的（比如另一档清晰度），那是它的，留着
+        let rest: Vec<Job> = self.jobs().into_iter().filter(|o| o.id != j.id && o.state != JobState::Done && o.url == j.url && o.req.playlist_item == j.req.playlist_item).collect();
+        let used: HashSet<PathBuf> = rest.iter().flat_map(|o| self.temp_dirs(o)).collect();
+        for t in self.temp_dirs(j).into_iter().filter(|t| !used.contains(t) && (j.tmp.is_some() || t.is_dir())) {
+            remove_tmp(&t);
         }
-        let _ = std::fs::remove_file(info_json_path(&self.paths, &j.url, j.req.playlist_item));
+        if rest.is_empty() {
+            let _ = std::fs::remove_file(info_json_path(&self.paths, &j.url, j.req.playlist_item));
+        }
         // 已经进了素材库的（下完了、正在执行预设里下载之后的步骤时被取消）：文件是用户的素材，不删，只停掉后面的步骤
         if j.state != JobState::Done && j.asset_id.is_none() {
             if let Some(p) = &j.path {
@@ -1134,10 +1162,9 @@ impl Core {
         let now = now_ms();
         let due: Vec<JobId> = self.jobs().into_iter().filter(|j| j.state == JobState::Failed && j.retry_at.is_some_and(|t| t <= now)).map(|j| j.id).collect();
         for id in due {
-            self.handle(id).update(|j| {
+            self.shift(id, Ask::AutoRetry, |j| {
                 j.retry_at = None;
                 j.auto_retries += 1;
-                j.state = JobState::Queue;
                 j.err = None;
                 j.fail = None;
                 if j.phase != Phase::Pick {
@@ -1166,33 +1193,21 @@ impl Core {
         let mut slots = conc;
         for j in order {
             let running = self.running.lock().unwrap().contains_key(&j.id);
-            if !running && self.twin_running(&j) {
-                continue;
-            }
             // 录着的直播不让位：停下来再接着录，中间会缺一段
-            if j.boost || j.rec.is_some() {
-                if !running {
-                    self.start(j.id);
-                }
-                continue;
-            }
-            if slots > 0 {
-                if !running {
-                    self.start(j.id);
-                }
-                slots -= 1;
-            } else if running {
+            match flow::turn(&mut slots, running, j.boost || j.rec.is_some(), !running && self.twin_running(&j)) {
+                Turn::Start => self.start(j.id),
+                Turn::Leave => {}
                 // 并发数调小了：让出位置，回到排队
-                self.stop(j.id);
-                self.handle(j.id).update(|j| {
-                    j.state = JobState::Queue;
-                    j.speed = 0.0;
-                    for s in j.segs.iter_mut() {
-                        if matches!(s, SegState::Loading | SegState::Retrying) {
-                            *s = SegState::Wait;
+                Turn::Yield => {
+                    self.shift(j.id, Ask::Yield, |j| {
+                        j.speed = 0.0;
+                        for s in j.segs.iter_mut() {
+                            if matches!(s, SegState::Loading | SegState::Retrying) {
+                                *s = SegState::Wait;
+                            }
                         }
-                    }
-                });
+                    });
+                }
             }
         }
     }
@@ -1210,22 +1225,39 @@ impl Core {
     fn start(&self, id: JobId) {
         let cancel = CancellationToken::new();
         let pick = Arc::new(Notify::new());
-        self.running.lock().unwrap().insert(id, Running { cancel: cancel.clone(), pick: pick.clone(), finish: CancellationToken::new() });
-        let h = self.handle(id);
-        h.update(|j| {
-            j.state = JobState::Run;
-            j.err = None;
-            j.fail = None;
-            j.retry_at = None;
-            j.log(tr!("开始§任务记录"));
-        });
+        {
+            // 排的时候还能开始，轮到时可能已经暂停、取消了：登记之前再看一次（登记和改状态一起，见 `shift`）
+            let mut running = self.running.lock().unwrap();
+            let go = !running.contains_key(&id)
+                && self.handle(id).update(|j| {
+                    let Some(s) = flow::after(j.look(), Ask::Start) else { return false };
+                    j.state = s;
+                    j.err = None;
+                    j.fail = None;
+                    j.retry_at = None;
+                    j.log(tr!("开始§任务记录"));
+                    true
+                }) == Some(true);
+            if !go {
+                return;
+            }
+            running.insert(id, Running { cancel: cancel.clone(), pick: pick.clone(), finish: CancellationToken::new() });
+        }
         let core = self.clone();
         tokio::spawn(async move {
             let r = tokio::select! {
                 r = core.pipeline(id, pick) => Some(r),
                 _ = cancel.cancelled() => None,
             };
-            let Some(r) = r else {
+            // Captae 正在退出（`tools::kill_all` 已经开始结束附带程序）：aria2c、yt-dlp、ffmpeg 是被结束的，不是下载出错，
+            // 不记成失败、不写 queue.json，留着开始下载时存的「下载中」，下次打开恢复成暂停（录直播的照旧整理录到的部分）。
+            // Windows 上装更新时尤其要紧：更新插件先收拾再运行安装程序，这段时间里任务会被记成失败（Devin 的 Windows U4）
+            if r.as_ref().is_some_and(|r| r.is_err()) && crate::tools::quitting() {
+                return;
+            }
+            // 被停下来的（`settle` 认得出来）不记结果。下完那一刻正好被停下来的，文件已经好了，照样算下完
+            let ended = r.is_some_and(|r| core.settle(id, &cancel, r)) || core.job(id).is_some_and(|j| j.state == JobState::Done);
+            if !ended {
                 // 写文件在另外的线程上，停下来那一刻可能还有一段没写完
                 for ms in [300, 1000, 3000] {
                     tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
@@ -1234,40 +1266,6 @@ impl Core {
                     }
                 }
                 return;
-            };
-            // Captae 正在退出（`tools::kill_all` 已经开始结束附带程序）：aria2c、yt-dlp、ffmpeg 是被结束的，不是下载出错，
-            // 不记成失败、不写 queue.json，留着开始下载时存的「下载中」，下次打开恢复成暂停（录直播的照旧整理录到的部分）。
-            // Windows 上装更新时尤其要紧：更新插件先收拾再运行安装程序，这段时间里任务会被记成失败（Devin 的 Windows U4）
-            if r.is_err() && crate::tools::quitting() {
-                return;
-            }
-            core.running.lock().unwrap().remove(&id);
-            let h = core.handle(id);
-            match r {
-                Ok(()) => {}
-                Err(e) => {
-                    let url = core.job(id).map(|j| j.url).unwrap_or_default();
-                    let f = crate::errors::from_anyhow(&e, &url);
-                    // 重试也接不上的失败（不是媒体、已删除、DRM、直播……）：.captae-tmp 里这个任务的中间文件删掉（FIXES 第 6 项）
-                    use crate::errors::ErrorCode::*;
-                    if matches!(f.code, NoMedia | Unavailable | Drm | Unsupported | Live | LiveUpcoming | NeedLogin) {
-                        if let Some(j) = core.job(id) {
-                            remove_tmp(&j);
-                            // 直链（aria2）下到一半的文件直接写在保存位置：留着会被当成下好的文件（Dropbox 链接失效 410 时留下了半个 .MP4）
-                            // 只删旁边有 .aria2 控制文件的（没下完、是这个任务自己的），同名的旧文件不碰
-                            if j.eng == Engine::Aria2 || j.meta.as_ref().and_then(|m| m.extractor.as_deref()) == Some(CHANNELS) {
-                                if let Some(p) = &j.path {
-                                    let ctl = PathBuf::from(format!("{}.aria2", p.display()));
-                                    if ctl.exists() {
-                                        let _ = std::fs::remove_file(p);
-                                        let _ = std::fs::remove_file(&ctl);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    h.update(|j| fail_job(j, f));
-                }
             }
             // 订阅加进来的：订阅页那一条跟着改成下完了 / 没下成（按条目编号认，任务编号每次打开都重新排）
             if let Some((item, j)) = core.job(id).and_then(|j| j.req.sub_item.map(|i| (i, j))) {
@@ -1284,6 +1282,46 @@ impl Core {
             core.persist_queue();
             core.wake.notify_one();
         });
+    }
+
+    /// 一次下载跑完了：失败的记成失败，然后把「正在跑」的登记去掉。
+    /// 返回 false：跑完之前（或者就在这一刻）被暂停、取消、让位了，那次停下来说了算，结果不要。
+    /// 原来是先去掉登记、再记失败：中间点了暂停的会变成失败，调度器也可能在中间又开始一次
+    fn settle(&self, id: JobId, cancel: &CancellationToken, r: Result<()>) -> bool {
+        if cancel.is_cancelled() {
+            return false;
+        }
+        let failed = r.err().map(|e| crate::errors::from_anyhow(&e, &self.job(id).map(|j| j.url).unwrap_or_default()));
+        // 重试也接不上的失败（不是媒体、已删除、DRM、直播……）：.captae-tmp 里这个任务的中间文件删掉（FIXES 第 6 项）
+        use crate::errors::ErrorCode::*;
+        if failed.as_ref().is_some_and(|f| matches!(f.code, NoMedia | Unavailable | Drm | Unsupported | Live | LiveUpcoming | NeedLogin)) {
+            if let Some(j) = self.job(id) {
+                if let Some(t) = &j.tmp {
+                    remove_tmp(t);
+                }
+                // 直链（aria2）下到一半的文件直接写在保存位置：留着会被当成下好的文件（Dropbox 链接失效 410 时留下了半个 .MP4）
+                // 只删旁边有 .aria2 控制文件的（没下完、是这个任务自己的），同名的旧文件不碰
+                if j.eng == Engine::Aria2 || j.meta.as_ref().and_then(|m| m.extractor.as_deref()) == Some(CHANNELS) {
+                    if let Some(p) = &j.path {
+                        let ctl = PathBuf::from(format!("{}.aria2", p.display()));
+                        if ctl.exists() {
+                            let _ = std::fs::remove_file(p);
+                            let _ = std::fs::remove_file(&ctl);
+                        }
+                    }
+                }
+            }
+        }
+        // 登记还是这一次的（停下来都是拿着这把锁、连登记一起去掉的），才轮到它记结果
+        let mut running = self.running.lock().unwrap();
+        if cancel.is_cancelled() {
+            return false;
+        }
+        if let Some(f) = failed {
+            self.handle(id).update(|j| fail_job(j, f));
+        }
+        running.remove(&id);
+        true
     }
 
     fn finish_waiters(&self, id: JobId) {
@@ -1342,8 +1380,7 @@ impl Core {
             req.page_title = Some(e.title.clone()).filter(|t| !t.is_empty());
             out.push(self.add(req)?);
         }
-        self.stop(id);
-        self.take_out(&mut self.jobs.lock().unwrap(), id);
+        self.drop_job(id);
         self.done.lock().unwrap().remove(&id);
         self.emit(Event::JobRemoved { id });
         self.persist_queue();
@@ -1644,8 +1681,9 @@ impl Core {
                 let wanted = req.quality.as_deref().filter(|q| !q.is_empty() && *q != "最高可用").and_then(|q| {
                     let vs = &p.variants;
                     vs.iter().position(|v| v.p == q).or_else(|| {
-                        let h: u32 = q.trim_end_matches(['p', 'P']).parse().ok()?;
-                        vs.iter().position(|v| v.p.trim_end_matches('p').parse::<u32>().map(|x| x <= h).unwrap_or(false)).or(Some(vs.len().saturating_sub(1)))
+                        let crate::pick::Quality::Side(h) = crate::pick::quality(q)? else { return None };
+                        let sides: Vec<Option<u32>> = vs.iter().map(|v| v.p.trim_end_matches('p').parse().ok()).collect();
+                        crate::playlist::pick(&sides, h)
                     })
                 });
                 if let (Some(k), true) = (wanted, p.variants.len() > 1) {
@@ -3100,18 +3138,6 @@ impl Core {
     }
 }
 
-/// yt-dlp 读到的信息存在这里，下载时 `--load-info-json` 用。多视频帖子的每个条目各存一份。
-/// 清晰度认得的写法：空着、「最高可用」、`1080p` / `1080`、`4K`、M3U8 没写分辨率时的 `800 kbps`
-fn known_quality(q: &str) -> bool {
-    let q = q.trim();
-    if q.is_empty() || q == "最高可用" {
-        return true;
-    }
-    let digits = |s: &str| !s.is_empty() && s.len() <= 6 && s.chars().all(|c| c.is_ascii_digit());
-    let lower = q.to_ascii_lowercase();
-    digits(&lower) || lower.strip_suffix('p').is_some_and(digits) || lower.strip_suffix('k').is_some_and(digits) || lower.strip_suffix("kbps").is_some_and(|n| digits(n.trim_end()))
-}
-
 /// yt-dlp 这次下载会不会让 ffmpeg 自己去读网络地址（是的话返回这一步叫什么）：
 /// 只下一段（`--download-sections` 由 ffmpeg 下）；录直播、而且这一路是 M3U8 / RTMP 这类（yt-dlp 自己的 M3U8 下载器不录直播，交给 ffmpeg）。
 /// `protocol` 是读取信息时 yt-dlp 给的（`m3u8_native`、`https`、`http_dash_segments`……），读不到按会用 ffmpeg 算
@@ -3123,6 +3149,7 @@ fn ytdlp_ffmpeg_step(live: bool, section: bool, protocol: Option<&str>) -> Optio
     (live && by_ffmpeg).then(|| tr!("录这个直播"))
 }
 
+/// yt-dlp 读到的信息存在这里，下载时 `--load-info-json` 用。多视频帖子的每个条目各存一份。
 pub(crate) fn info_json_path(paths: &Paths, url: &str, item: Option<u32>) -> PathBuf {
     let key = match item {
         Some(n) => crate::util::url_key(&format!("{url}#item={n}")),
@@ -3202,12 +3229,10 @@ fn folder_of(list: &Job, picked: &[&Entry]) -> Option<String> {
 }
 
 /// yt-dlp 这个任务的中间文件目录整个删掉（失败了重试也接不上、或者取消了）
-fn remove_tmp(j: &Job) {
-    if let Some(t) = &j.tmp {
-        remove_busy_dir(t);
-        if let Some(parent) = t.parent() {
-            let _ = std::fs::remove_dir(parent);
-        }
+fn remove_tmp(t: &Path) {
+    remove_busy_dir(t);
+    if let Some(parent) = t.parent() {
+        let _ = std::fs::remove_dir(parent);
     }
 }
 
@@ -4063,6 +4088,75 @@ mod tests {
         }
         core.act(ids[0], JobAction::Cancel).unwrap();
         assert!(!dirs[0].exists() && dirs[1].exists());
+    }
+
+    /// 同一个链接加了两次（比如两档清晰度）：取消排着的那个，正在下的那个的中间文件、读到的信息都留着。
+    /// 原来按链接算出目录就整个删掉，正在下的跟着失败
+    #[tokio::test]
+    async fn cancel_keeps_files_of_same_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = offline_core(dir.path()).await;
+        let out = dir.path().join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        let url = "https://1.1.1.1/watch/1";
+        let add = |q: &str| core.add(AddRequest { url: url.into(), quality: Some(q.into()), output_dir: Some(out.clone()), ..Default::default() }).unwrap().id;
+        let (a, b) = (add("1080p"), add("480p"));
+        for id in [a, b] {
+            core.act(id, JobAction::Pause).unwrap();
+        }
+        let (tmp, info) = (ytdlp::temp_dir(&out, url, None, None), info_json_path(&core.paths, url, None));
+        let make = || {
+            std::fs::create_dir_all(&tmp).unwrap();
+            std::fs::create_dir_all(info.parent().unwrap()).unwrap();
+            std::fs::write(&info, "{}").unwrap();
+        };
+        make();
+        core.handle(a).update(|j| j.tmp = Some(tmp.clone()));
+        core.act(b, JobAction::Cancel).unwrap();
+        assert!(tmp.exists() && info.exists());
+        // 没有别人用了，才删
+        core.act(a, JobAction::Cancel).unwrap();
+        assert!(!tmp.exists() && !info.exists());
+    }
+
+    /// 播放列表停下来等选条目时，「全部继续」「马上开始」都不动它：原来会重新读一遍，这次没读到的话选到一半的列表就没了
+    #[tokio::test]
+    async fn resume_all_leaves_lists_waiting() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = offline_core(dir.path()).await;
+        let id = core.add(AddRequest { url: "https://1.1.1.1/list".into(), ..Default::default() }).unwrap().id;
+        core.act(id, JobAction::Pause).unwrap();
+        core.handle(id).update(|j| j.choose = true);
+        core.resume_all();
+        for a in [JobAction::Resume, JobAction::Toggle, JobAction::Now] {
+            core.act(id, a).unwrap();
+            let j = core.job(id).unwrap();
+            assert!(j.state == JobState::Pause && !j.boost, "{a:?}");
+        }
+    }
+
+    /// 调度器正在排的时候点「全部暂停」：暂停了的不会又被开始。原来是先停下、再记成暂停，调度器正好在中间看到的话会再开始一次，
+    /// 界面上写着已暂停，其实还在下
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn paused_jobs_stay_paused() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = offline_core(dir.path()).await;
+        let fake = dir.path().join("yt-dlp");
+        crate::tools::testkit::write_script(&fake, "#!/bin/sh\nexec sleep 60\n");
+        core.patch_settings(&serde_json::json!({"ytdlpPath": fake.display().to_string(), "concurrency": 16})).unwrap();
+        for n in 0..24 {
+            core.add(AddRequest { url: format!("https://1.1.1.1/watch/{n}"), ..Default::default() }).unwrap();
+        }
+        for round in 0..40 {
+            core.resume_all();
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            core.pause_all();
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            let left: Vec<JobId> = core.running.lock().unwrap().keys().copied().collect();
+            assert!(left.is_empty(), "第 {round} 次：{left:?} 暂停了还在下");
+            assert!(core.jobs().iter().all(|j| j.state == JobState::Pause), "第 {round} 次");
+        }
     }
 
     /// 要不要放进列表名字的文件夹：一次选了几个才放；多视频帖子、AI 助手指定了位置的不放；合集里的一条又分 P 时还在合集的文件夹里

@@ -19,6 +19,7 @@ pub mod edl_export;
 pub mod engine;
 pub mod errors;
 pub mod ffmpeg;
+pub mod flow;
 pub mod i18n;
 pub mod isaac64;
 pub mod library;
@@ -44,8 +45,14 @@ pub mod naming;
 pub mod net;
 // 各个入口（Tauri 命令、captae-api、captae-remote）共用的操作和后台工作，不依赖 desktop 特性
 pub mod ops;
+// 挑清晰度的规则（只有算术，用 Kani 证过）
+pub mod pick;
+pub mod playlist;
 pub mod presets;
 pub mod probe;
+// 用 Kani 证的性质（文件名、清晰度挑选），平时不编译，docs/DESIGN.md 11.1
+#[cfg(kani)]
+mod proofs;
 pub mod queue;
 pub mod recordings;
 pub mod sample;

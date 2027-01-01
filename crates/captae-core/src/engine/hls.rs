@@ -11,6 +11,7 @@ use super::{Ctx, MediaInfo, Output, SpeedMeter};
 use crate::errors::{self, ErrorCode, Failure};
 use crate::login::Jar;
 use crate::model::{SegState, Variant};
+use crate::playlist;
 use crate::tr;
 use crate::tools::Tool;
 use crate::util::{clock, mb};
@@ -140,8 +141,8 @@ pub struct Segment {
     pub seq: u64,
     /// 各段共用一份（一把密钥管很多段；原来每段各存一份，密钥地址很长时内存按段数翻倍）
     pub key: Option<Arc<Key>>,
-    /// (长度, 偏移)
-    pub range: Option<(u64, Option<u64>)>,
+    /// 在文件里的位置：(开头, 结尾)，不含结尾那个字节
+    pub range: Option<(u64, u64)>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -191,6 +192,11 @@ pub fn is_master(text: &str) -> bool {
     text.contains("#EXT-X-STREAM-INF")
 }
 
+/// 列表里写的秒数，写得不对的当成没写（有的直播列表写 `#EXTINF:-1`）
+fn secs(s: &str) -> Option<f64> {
+    s.trim().parse().ok().filter(|x| playlist::good_secs(*x))
+}
+
 /// 一种清晰度的预估大小（MB，两位小数）：码率（bit/s）× 时长
 pub(crate) fn size_mb(bps: f64, secs: f64) -> f64 {
     (bps * secs / 8.0 / 1e6 * 100.0).round() / 100.0
@@ -223,7 +229,7 @@ pub fn parse_master(text: &str, base: &Url) -> Vec<Variant> {
                 if uri.len() > MAX_URI || out.len() >= MAX_VARIANTS {
                     continue;
                 }
-                let bw: f64 = a.get("AVERAGE-BANDWIDTH").or(a.get("BANDWIDTH")).and_then(|b| b.parse().ok()).unwrap_or(0.0);
+                let bw: f64 = a.get("AVERAGE-BANDWIDTH").or(a.get("BANDWIDTH")).and_then(|b| b.parse().ok()).map(playlist::rate).unwrap_or(0.0);
                 let res = a.get("RESOLUTION").cloned().unwrap_or_default();
                 // 清晰度按短边叫：竖屏的 1080×1920 是 1080p，不是 1920p
                 let mut wh = res.split('x').map(|x| x.trim().parse::<u32>().ok());
@@ -232,7 +238,7 @@ pub fn parse_master(text: &str, base: &Url) -> Vec<Variant> {
                     (Some(w), Some(h)) => Some(w.min(h)),
                     (_, h) => h,
                 };
-                out.push(Variant {
+                out.push((playlist::Level { side: h, bps: bw }, Variant {
                     r: res.replace('x', "×"),
                     p: h.map(|h| format!("{h}p")).unwrap_or_else(|| format!("{} kbps", (bw / 1000.0).round())),
                     b: (bw / 1e6 * 10.0).round() / 10.0,
@@ -240,15 +246,23 @@ pub fn parse_master(text: &str, base: &Url) -> Vec<Variant> {
                     bps: bw,
                     uri,
                     audio: a.get("AUDIO").and_then(|g| audio_groups.get(g).cloned()),
-                });
+                }));
             }
         }
     }
-    // 从高到低；同分辨率保留码率高的
-    out.sort_by(|a, b| b.b.partial_cmp(&a.b).unwrap_or(std::cmp::Ordering::Equal));
+    // 清晰度从高到低；同一档保留码率高的
+    out.sort_by(|a, b| playlist::better(a.0, b.0));
     let mut seen = std::collections::HashSet::new();
-    out.retain(|v| seen.insert(v.p.clone()));
-    out
+    out.into_iter().map(|(_, v)| v).filter(|v| seen.insert(v.p.clone())).collect()
+}
+
+/// `长度@偏移`，偏移可以不写。长度是 0 的也算写得不对（没有这样的分段，按 0 去要会多要一个字节）
+fn byte_range(s: &str) -> Option<(u64, Option<u64>)> {
+    let (len, off) = match s.split_once('@') {
+        Some((a, b)) => (a, Some(b.trim().parse().ok()?)),
+        None => (s, None),
+    };
+    Some((len.trim().parse().ok().filter(|n| *n > 0)?, off))
 }
 
 pub fn parse_media(text: &str, base: &Url) -> Result<Media> {
@@ -266,11 +280,13 @@ pub fn parse_media(text: &str, base: &Url) -> Result<Media> {
     // 上限（文件开头的 MAX_*）：一条地址多长、多少段、地址加起来多少。过了就整份不要，不悄悄截掉一半
     let mut uri_total = 0usize;
     let fits = |u: &str| if u.len() > MAX_URI { Err(too_big("uri over limit", base.as_str())) } else { Ok(()) };
+    // 位置、序号写得不对，或者大到 64 位装不下：不猜，整份不要
+    let broken = |l: &str| Failure::new(ErrorCode::NoMedia, tr!("这个地址不是有效的 M3U8 列表"), format!("bad number in playlist ({base}): {}", l.chars().take(200).collect::<String>()));
     for l in text.lines().map(str::trim) {
         if let Some(v) = l.strip_prefix("#EXT-X-MEDIA-SEQUENCE:") {
             seq = v.trim().parse().unwrap_or(0);
         } else if let Some(v) = l.strip_prefix("#EXT-X-TARGETDURATION:") {
-            m.target = v.trim().parse().ok();
+            m.target = secs(v);
         } else if let Some(v) = l.strip_prefix("#EXT-X-KEY:") {
             let a = attrs(v);
             let method = a.get("METHOD").cloned().unwrap_or_default();
@@ -289,22 +305,19 @@ pub fn parse_media(text: &str, base: &Url) -> Result<Media> {
         } else if let Some(v) = l.strip_prefix("#EXT-X-MAP:") {
             let a = attrs(v);
             fits(&a.get("URI").map(|u| join(base, u)).unwrap_or_default())?;
-            m.map = a.get("URI").map(|u| Init {
-                uri: join(base, u),
-                range: a.get("BYTERANGE").and_then(|r| {
-                    let mut p = r.split('@');
-                    let len = p.next()?.trim().parse().ok()?;
-                    let off = p.next().and_then(|x| x.trim().parse().ok()).unwrap_or(0);
-                    Some((len, off))
-                }),
-            });
+            let range = match a.get("BYTERANGE") {
+                Some(r) => {
+                    let (len, off) = byte_range(r).ok_or_else(|| broken(l))?;
+                    let (start, end) = playlist::span(len, off, 0).ok_or_else(|| broken(l))?;
+                    Some((end - start, start))
+                }
+                None => None,
+            };
+            m.map = a.get("URI").map(|u| Init { uri: join(base, u), range });
         } else if let Some(v) = l.strip_prefix("#EXTINF:") {
-            dur = v.split(',').next().and_then(|d| d.trim().parse().ok());
+            dur = v.split(',').next().and_then(secs);
         } else if let Some(v) = l.strip_prefix("#EXT-X-BYTERANGE:") {
-            let mut p = v.split('@');
-            let len = p.next().and_then(|x| x.trim().parse().ok()).unwrap_or(0);
-            let off = p.next().and_then(|x| x.trim().parse().ok());
-            range = Some((len, off));
+            range = Some(byte_range(v).ok_or_else(|| broken(l))?);
         } else if l == "#EXT-X-ENDLIST" {
             m.endlist = true;
         } else if !l.is_empty() && !l.starts_with('#') {
@@ -314,13 +327,16 @@ pub fn parse_media(text: &str, base: &Url) -> Result<Media> {
             if m.segments.len() >= MAX_SEGMENTS || uri_total > MAX_URI_TOTAL {
                 return Err(too_big("too many segments", base.as_str()).into());
             }
-            let range = range.take().map(|(len, off)| {
-                let o = off.unwrap_or_else(|| next_off.get(&uri).copied().unwrap_or(0));
-                next_off.insert(uri.clone(), o + len);
-                (len, Some(o))
-            });
+            let range = match range.take() {
+                Some((len, off)) => {
+                    let (start, end) = playlist::span(len, off, next_off.get(&uri).copied().unwrap_or(0)).ok_or_else(|| broken(l))?;
+                    next_off.insert(uri.clone(), end);
+                    Some((start, end))
+                }
+                None => None,
+            };
             m.segments.push(Segment { uri, dur: dur.take().unwrap_or(0.0), seq, key: key.clone(), range });
-            seq += 1;
+            seq = seq.checked_add(1).ok_or_else(|| broken(l))?;
         }
     }
     Ok(m)
@@ -555,14 +571,15 @@ async fn fetch_segment_into(http: &reqwest::Client, seg: &Segment, headers: &BTr
         r = r.header(k, v);
     }
     r = jar.apply(r, &seg.uri, headers);
-    if let Some((len, off)) = seg.range {
-        let o = off.unwrap_or(0);
-        r = r.header("Range", format!("bytes={}-{}", o, o + len.saturating_sub(1)));
+    if let Some((start, end)) = seg.range {
+        r = r.header("Range", format!("bytes={start}-{}", end - 1));
     }
     let resp = tokio::time::timeout(IDLE, r.send()).await.map_err(|_| anyhow!(tr!("连接超时")))??;
     if !resp.status().is_success() {
         bail!("HTTP {}", resp.status().as_u16());
     }
+    // 说了范围，服务器不认、从头回整个文件（200）：自己挑出要的那几个字节，挑够了就不再往下读
+    let whole = seg.range.filter(|_| resp.status() == reqwest::StatusCode::OK);
     let mut f = tokio::io::BufWriter::with_capacity(256 << 10, tokio::fs::File::create(to).await?);
     let mut stream = resp.bytes_stream();
     use futures_util::StreamExt;
@@ -570,10 +587,17 @@ async fn fetch_segment_into(http: &reqwest::Client, seg: &Segment, headers: &BTr
     let mut counted = 0.0;
     let res: Result<()> = async {
         while let Some(c) = tokio::time::timeout(IDLE, stream.next()).await.map_err(|_| anyhow!(tr!("30 秒没有收到数据")))? {
-            let c = c?;
+            let mut c = c?;
+            let pos = got as u64;
             got += c.len();
             if got > MAX_SEGMENT {
                 bail!("segment over {} MB", MAX_SEGMENT >> 20);
+            }
+            if let Some((start, end)) = whole {
+                if pos >= end {
+                    break;
+                }
+                c = c.slice(playlist::keep(pos, c.len(), start, end));
             }
             counted += c.len() as f64;
             *sh.bytes.lock().await += c.len() as f64;
@@ -593,6 +617,9 @@ async fn fetch_segment_into(http: &reqwest::Client, seg: &Segment, headers: &BTr
             let p = d.finish()?;
             f.write_all(&p).await?;
             wrote += p.len() as u64;
+        }
+        if whole.is_some_and(|(start, _)| got as u64 <= start) {
+            bail!("HTTP 416");
         }
         f.flush().await?;
         Ok(())
@@ -916,14 +943,8 @@ impl LiveTrack {
                 f
             }
         };
-        // 第一次从最新的 3 段接起（和 ffmpeg、yt-dlp 录直播一样，留一点余量，不会一开始就等）；
-        // 直播重新开始、序号从头算了（新列表的最后一段比要接的还早很多）：也从最新的 3 段重新接
-        let start = match self.next {
-            Some(n) if n <= last + 1 || n - last <= 30 => n,
-            _ => m.segments[m.segments.len().saturating_sub(3)].seq,
-        };
-        if self.next.is_some() && start < first {
-            let lost = first - start;
+        let (start, lost) = playlist::resume(self.next, first, last);
+        if lost > 0 {
             ctx.h.update(|j| j.warn(tr!("网络慢了一点，直播往前走了，中间有 {n} 段没来得及录", n = lost)));
         }
         let mut n = 0;
@@ -951,7 +972,7 @@ impl LiveTrack {
                     }
                 }
             }
-            self.next = Some(seg.seq + 1);
+            self.next = Some(seg.seq.saturating_add(1));
         }
         f.flush().await?;
         Ok(n)
@@ -1014,8 +1035,7 @@ pub async fn record(ctx: &Ctx, media_url: &str, audio_url: Option<&str>, out: &P
             ctx.h.update(|j| j.log(tr!("直播结束了")));
             break;
         }
-        // 有新分段：过一段的时长再读；没有：过半段再读（HLS 规范的建议），最少 1 秒、最多 10 秒
-        let wait = if n > 0 { v.target } else { v.target / 2.0 }.clamp(1.0, 10.0);
+        let wait = playlist::wait_secs(v.target, n > 0);
         tokio::select! {
             _ = tokio::time::sleep(std::time::Duration::from_secs_f64(wait)) => {}
             _ = ctx.finish.cancelled() => { stopped = true; break; }
@@ -1343,9 +1363,9 @@ main.mp4
         let init = m.map.clone().unwrap();
         assert_eq!(init.uri, "https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_adv_example_hevc/v2/main.mp4");
         assert_eq!(init.range, Some((1118, 0)), "初始化分片只是开头 1118 字节，不是整个文件");
-        assert_eq!(m.segments[0].range, Some((283270, Some(1118))));
+        assert_eq!(m.segments[0].range, Some((1118, 284388)));
         // 不写偏移：接着同一个文件上一段的末尾（284388 + 315608）
-        assert_eq!(m.segments[2].range, Some((312406, Some(599996))));
+        assert_eq!(m.segments[2].range, Some((599996, 912402)));
         assert!((m.duration() - 23.13333).abs() < 1e-6);
         // 没有 BYTERANGE 的 MAP 照旧
         let m = parse_media("#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:4,\ns1.m4s\n#EXT-X-ENDLIST\n", &Url::parse("https://a.com/x/i.m3u8").unwrap()).unwrap();
@@ -1418,6 +1438,57 @@ v-0576p-1400k-libx264-s3.mp4
         let v = parse_master(t, &Url::parse("https://a.com/m.m3u8").unwrap());
         assert_eq!(v.iter().map(|v| v.p.as_str()).collect::<Vec<_>>(), ["1080p", "480p", "360p"]);
         assert_eq!(v[0].r, "1080×1920");
+    }
+
+    /// 720p 的码率比 1080p 还高（两档编码不一样，网站上真有）：第一个是清晰度最高的，选 1080p 拿到的是 1080p。
+    /// 原来按码率排，最高那档、选 1080p 都下成 720p。没写分辨率的（多半是只有声音的那一路）排在最后
+    #[test]
+    fn sharpest_first() {
+        let t = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=9000000\nx.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=1280x720\n7.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080\n10.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=5040000,RESOLUTION=1920x1080\n10b.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=nan,RESOLUTION=640x360\n3.m3u8\n";
+        let v = parse_master(t, &Url::parse("https://a.com/m.m3u8").unwrap());
+        assert_eq!(v.iter().map(|v| v.p.as_str()).collect::<Vec<_>>(), ["1080p", "720p", "360p", "9000 kbps"]);
+        assert!(v[0].uri.ends_with("10b.m3u8"), "同一档留码率高的，差得再少也算");
+        assert_eq!(v[2].bps, 0.0);
+    }
+
+    /// 列表里的数大得离谱、写得不对：整份不要，不会算着算着溢出（原来调试版直接崩，正式版绕回到文件开头）
+    #[test]
+    fn absurd_numbers() {
+        let base = Url::parse("https://a.com/p/i.m3u8").unwrap();
+        let max = u64::MAX;
+        let bad = |t: String| parse_media(&format!("#EXTM3U\n{t}"), &base).is_err();
+        assert!(bad(format!("#EXT-X-BYTERANGE:10@{max}\n#EXTINF:1,\na.mp4\n")));
+        assert!(bad(format!("#EXT-X-BYTERANGE:{max}@0\n#EXTINF:1,\na.mp4\n#EXT-X-BYTERANGE:10\n#EXTINF:1,\na.mp4\n")));
+        assert!(bad("#EXT-X-BYTERANGE:x@0\n#EXTINF:1,\na.mp4\n".into()));
+        assert!(bad(format!("#EXT-X-MAP:URI=\"i.mp4\",BYTERANGE=\"10@{max}\"\n#EXTINF:1,\na.mp4\n")));
+        assert!(bad(format!("#EXT-X-MEDIA-SEQUENCE:{max}\n#EXTINF:1,\na.ts\n#EXTINF:1,\nb.ts\n")));
+        for d in ["nan", "inf", "-1", "1e300"] {
+            let m = parse_media(&format!("#EXTM3U\n#EXT-X-TARGETDURATION:{d}\n#EXTINF:{d},\na.ts\n#EXTINF:2,\nb.ts\n"), &base).unwrap();
+            assert_eq!((m.duration(), m.target), (2.0, None), "{d}");
+        }
+    }
+
+    /// 服务器不认 Range、每次都回整个文件（200）：只留这一段要的那几个字节。原来每一段都存成整个文件，接起来是好多份
+    #[tokio::test]
+    async fn range_is_kept_when_server_ignores_it() {
+        let body: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let sh = Shared { keys: Mutex::new(HashMap::new()), bytes: Mutex::new(0.0), last_err: Mutex::new(None) };
+        let d = tempfile::tempdir().unwrap();
+        let to = d.path().join("s.part");
+        let (whole, l) = (body.clone(), tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap());
+        let addr = l.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(l, axum::Router::new().fallback(move || async move { whole })).await });
+        for (start, end) in [(50u64, 150u64), (70_001, 270_001), (299_999, 300_000), (0, 300_000), (300_000, 300_010)] {
+            let seg = Segment { uri: format!("http://{addr}/main.mp4"), dur: 1.0, seq: 0, key: None, range: Some((start, end)) };
+            let r = fetch_segment(&http, &seg, &BTreeMap::new(), &Jar::default(), &sh, &to).await;
+            if start >= body.len() as u64 {
+                assert!(r.is_err() && !to.exists(), "文件没那么长");
+                continue;
+            }
+            assert_eq!(r.unwrap(), end - start);
+            assert!(std::fs::read(&to).unwrap() == body[start as usize..end as usize]);
+        }
     }
 
     #[test]

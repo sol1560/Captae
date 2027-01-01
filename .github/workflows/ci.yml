@@ -56,6 +56,18 @@ jobs:
       # 2026-12-03 在本机 Docker 的 Ubuntu 22.04 里跑过，这一行还没在 GitHub 上跑过
       - run: cargo test -p captae-api -p captae-server
 
+  # 用 Kani 证明文件名、挑清晰度的规则（crates/captae-core/src/proofs.rs，docs/DESIGN.md 11.1）。它自带一套钉死的 Rust，不受上面 stable 升级影响
+  proofs:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: cargo install --locked kani-verifier --version 0.69.0 && cargo kani setup
+      - run: cargo kani -p captae-core --no-default-features --output-format=terse
+
   # 依赖审计：Rust 依赖里已知的漏洞、没人维护的包、许可证、来源（配置和逐条豁免的理由在 deny.toml）；npm 的运行时依赖（不含只在开发时用的）
   audit:
     runs-on: ubuntu-22.04

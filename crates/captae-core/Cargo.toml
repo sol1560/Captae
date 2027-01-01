@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 description = "Captae core: download queue, sniffed media, ffmpeg processing, media library and AI assistant tools"
 
+# `cfg(kani)`：只有 cargo kani 编译时打开（proofs.rs）
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+
 [features]
 default = ["desktop", "vision"]
 # 只在桌面端（Tauri、命令行）用的部分：本机控制接口（axum，api.rs）、浏览器插件宿主（native_host.rs）、
