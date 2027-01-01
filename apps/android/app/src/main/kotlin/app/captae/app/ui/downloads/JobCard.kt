@@ -114,7 +114,8 @@ fun JobCard(item: DownloadItem, macName: String?, onOpen: () -> Unit, modifier: 
       Spacer(Modifier.width(12.dp))
       Column(Modifier.weight(1f).padding(top = 1.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(
-          j.title,
+          // 还没读到标题（或者没读到就失败了）：显示链接，和 iOS 一样
+          if (j.untitled) j.src.ifEmpty { j.url } else j.title,
           style = if (j.untitled) CaptaeType.footnote.monospaced().weight(FontWeight.Medium) else CaptaeType.subheadline.weight(FontWeight.SemiBold),
           maxLines = 2,
         )
