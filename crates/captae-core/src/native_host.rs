@@ -1,12 +1,12 @@
 //! 浏览器插件的 Native Messaging 宿主。
 //!
 //! - 注册：给装了的 Chromium 系浏览器写宿主清单（Chrome 及 Beta/Dev/Canary、Chrome for Testing、Chromium、
-//!   Edge 及 Beta/Dev/Canary、Brave、Vivaldi、Opera、Opera GX、Arc、Aside；Windows 另写注册表），
+//!   Edge 及 Beta/Dev/Canary、Brave、Vivaldi、Opera、Opera GX、Arc、Aside、115 浏览器；Windows 另写注册表），
 //!   清单指向数据目录里的一个小脚本，脚本再执行 `captae native-host`。
 //!   桌面端启动时检查一次，清单缺了或指向别处就重写；命令行 `captae install-native-host` 也走这里。
 //! - 运行：浏览器启动 `captae native-host`，消息是 4 字节长度（本机字节序）加 JSON。
 //!   每条消息单独处理，「发给 AI」这种要跑一会儿的请求不会挡住进度查询。
-//! - 认浏览器：宿主启动时看父进程是哪个程序（macOS：`proc_pidpath`），对上面那张 16 家的表，
+//! - 认浏览器：宿主启动时看父进程是哪个程序（macOS：`proc_pidpath`），对上面那张 17 家的表，
 //!   插件打招呼时把认出来的告诉桌面端（插件自己只认得几家，Arc、Aside 这些会说成 Chrome）。
 //!
 //! 不支持 Firefox（产品决定）。
@@ -109,7 +109,7 @@ pub enum Sandbox {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Browser {
-    /// chrome / chrome-beta / edge / brave / vivaldi / opera / arc / aside / chrome-flatpak …
+    /// chrome / chrome-beta / edge / brave / vivaldi / opera / arc / aside / 115 / chrome-flatpak …
     pub id: &'static str,
     pub name: &'static str,
     /// 浏览器的默认用户数据目录
@@ -144,7 +144,9 @@ impl Browser {
     pub fn installed(&self, app_dirs: &[PathBuf]) -> bool {
         // 单元测试只认临时目录里的：`exes` 是 /usr/bin 这类固定位置，跑测试的机器上真装了浏览器（GitHub 的 Ubuntu 预装 Chrome、Edge）会把结果带偏
         let there = |p: &PathBuf| p.is_file() && (!cfg!(test) || p.starts_with(std::env::temp_dir()));
-        self.root.join("Local State").is_file() || (!self.app.is_empty() && app_dirs.iter().any(|d| d.join(self.app).exists())) || self.exes.iter().any(there)
+        // Linux 上 115 浏览器和 Chromium 共用一个数据目录，里面有 `Local State` 说明不了装的是它
+        let shared = cfg!(all(unix, not(target_os = "macos"))) && self.id == "115";
+        (!shared && self.root.join("Local State").is_file()) || (!self.app.is_empty() && app_dirs.iter().any(|d| d.join(self.app).exists())) || self.exes.iter().any(there)
     }
     /// 浏览器主程序（Windows、Linux；找不到时 None），桌面端用它打开扩展程序页面。
     /// Flatpak 版没有能直接运行的主程序（`exes` 里放的是判断装没装用的应用目录），是 None：用 `flatpak run <id>` 启动
@@ -169,6 +171,7 @@ fn flatpak_installed(home: &Path, id: &str) -> Vec<PathBuf> {
 /// - Opera 读 Chrome 的目录（Opera 论坛里官方的答复）；Anthropic、OpenAI 的插件写在 `com.operasoftware.Opera`，两处都写
 /// - Chrome for Testing 读 Chromium 的目录（chromium-extensions 邮件组 2025-08 的答复），也写它自己的目录
 /// - Aside：`Aside/NativeMessagingHosts`
+/// - 115 浏览器：`115Browser/NativeMessagingHosts`
 ///
 /// Windows（清单放在 Captae 的数据目录，HKCU 下的注册表键默认值指向它。2026-11-24 核对 Chromium 源码
 /// `chrome/browser/extensions/api/messaging/launch_context_win.cc` 和微软文档）：
@@ -181,6 +184,7 @@ fn flatpak_installed(home: &Path, id: &str) -> Vec<PathBuf> {
 /// Linux（`~/.config/<浏览器>/NativeMessagingHosts`）：
 /// - Chrome Dev 的目录叫 google-chrome-unstable；Edge Beta / Dev 是 microsoft-edge-beta / -dev
 /// - Brave 的源码（brave_main_delegate.cc）把用户级宿主目录指到「默认用户数据目录」下，Opera 读 Chrome 的目录：两处都写
+/// - 115 浏览器没改数据目录，和 Chromium 共用 `~/.config/chromium`（2027-01-01 拿官方 deb 36.0.1 试过，只认这一处）
 /// - Flatpak、Snap 版见 `Sandbox`
 pub fn browsers(home: &Path) -> Vec<Browser> {
     #[cfg(target_os = "macos")]
@@ -209,6 +213,7 @@ pub fn browsers(home: &Path) -> Vec<Browser> {
             mk("opera-gx", "Opera GX", "com.operasoftware.OperaGX", "Opera GX.app", &["Google/Chrome"]),
             mk("arc", "Arc", "Arc/User Data", "Arc.app", &[]),
             mk("aside", "Aside", "Aside", "Aside.app", &[]),
+            mk("115", "115Browser", "115Browser", "115Browser.app", &[]),
         ]
     }
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -250,6 +255,7 @@ pub fn browsers(home: &Path) -> Vec<Browser> {
                 &["/usr/lib/x86_64-linux-gnu/opera/opera", "/usr/lib64/opera/opera"],
                 vec!["/usr/lib/x86_64-linux-gnu/opera/opera", "/usr/lib64/opera/opera", "/snap/opera/*/usr/lib/x86_64-linux-gnu/opera/opera"],
             ),
+            mk("115", "115Browser", c.join("chromium"), &[], &["/usr/local/115Browser/115Browser"], vec!["/usr/local/115browser/115browser"]),
             flat("chrome-flatpak", "Chrome (Flatpak)", "com.google.Chrome", "google-chrome"),
             flat("chromium-flatpak", "Chromium (Flatpak)", "org.chromium.Chromium", "chromium"),
             flat("brave-flatpak", "Brave (Flatpak)", "com.brave.Browser", "BraveSoftware/Brave-Browser"),
@@ -296,6 +302,7 @@ pub fn browsers(home: &Path) -> Vec<Browser> {
             // Opera 的用户数据在 Roaming，主程序在 %LOCALAPPDATA%\Programs\Opera\（launcher.exe，真正的浏览器进程在版本号目录里）
             mk("opera", "Opera", roaming.join(r"Opera Software\Opera Stable"), vec![CHROMIUM, CHROME], r"Programs\Opera\opera.exe", vec!["programs/opera/*/opera.exe", "programs/opera/opera.exe"]),
             mk("opera-gx", "Opera GX", roaming.join(r"Opera Software\Opera GX Stable"), vec![CHROMIUM, CHROME], r"Programs\Opera GX\opera.exe", vec!["programs/opera gx/*/opera.exe", "programs/opera gx/opera.exe"]),
+            mk("115", "115Browser", local.join(r"115Chrome\User Data"), vec![CHROMIUM, CHROME], r"115Chrome\Application\115Chrome.exe", vec!["115chrome/application/115chrome.exe"]),
             // Arc for Windows 是 MSIX 包（装在 WindowsApps 里，路径带版本号和发布者哈希），用户数据在包的 LocalCache 里；
             // 打包应用读 HKCU 时看得到真正的注册表，所以照样读 Chromium、Chrome 的键
             Browser {
@@ -1469,6 +1476,11 @@ mod tests {
         std::fs::create_dir_all(&ov).unwrap();
         std::fs::write(ov.join("com.google.Chrome"), "[Session Bus Policy]\norg.freedesktop.Flatpak=talk\n").unwrap();
         assert_eq!(status(&o).browsers.iter().find(|x| x.id == "chrome-flatpak").unwrap().host_access, Some(true));
+        // 115 浏览器和 Chromium 共用数据目录：只装了 Chromium 时不能把它也算成装了
+        let (c115, chromium) = (browsers(&o.home).into_iter().find(|b| b.id == "115").unwrap(), browsers(&o.home).into_iter().find(|b| b.id == "chromium").unwrap());
+        assert_eq!(c115.manifest(), chromium.manifest());
+        std::fs::write(chromium.root.join("Local State"), b"{}").unwrap();
+        assert!(chromium.installed(&[]) && !c115.installed(&[]));
         // Snap 版、Chrome Dev 的目录
         let snap = browsers(&o.home).into_iter().find(|b| b.id == "chromium-snap").unwrap();
         assert_eq!(snap.sandbox, Some(Sandbox::Snap));
@@ -1489,6 +1501,7 @@ mod tests {
             b("edge", vec!["microsoft/edge/application/msedge.exe", "/opt/microsoft/msedge/msedge"]),
             b("opera", vec!["programs/opera/*/opera.exe", "programs/opera/opera.exe"]),
             b("arc", vec!["windowsapps/thebrowsercompany.arc_*/arc.exe"]),
+            b("115", vec!["115chrome/application/115chrome.exe", "/usr/local/115browser/115browser"]),
             b("chromium-snap", vec!["/snap/chromium/*/usr/lib/chromium-browser/chrome"]),
         ];
         let id = |p: &str| browser_of_path(Path::new(p), &t);
@@ -1498,6 +1511,8 @@ mod tests {
         assert_eq!(id(r"C:\Users\a\AppData\Local\Google\Chrome SxS\Application\chrome.exe"), Some("chrome-canary"));
         assert_eq!(id(r"C:\Users\a\AppData\Local\Programs\Opera\115.0.5322.68\opera.exe"), Some("opera"));
         assert_eq!(id(r"C:\Program Files\WindowsApps\TheBrowserCompany.Arc_1.43.0.0_x64__ttt1ap7aakyb4\Arc.exe"), Some("arc"));
+        assert_eq!(id(r"C:\Users\a\AppData\Local\115Chrome\Application\115Chrome.exe"), Some("115"));
+        assert_eq!(id("/usr/local/115Browser/115Browser"), Some("115"));
         assert_eq!(id("/opt/google/chrome/chrome"), Some("chrome"));
         assert_eq!(id("/opt/microsoft/msedge/msedge"), Some("edge"));
         assert_eq!(id("/snap/chromium/3013/usr/lib/chromium-browser/chrome"), Some("chromium-snap"));
@@ -1528,6 +1543,7 @@ mod tests {
         assert_eq!(id("/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"), Some("brave"));
         assert_eq!(id("/Applications/Vivaldi.app/Contents/MacOS/Vivaldi"), Some("vivaldi"));
         assert_eq!(id("/Users/x/Applications/Aside.app/Contents/MacOS/Aside"), Some("aside"));
+        assert_eq!(id("/Applications/115Browser.app/Contents/MacOS/115Browser"), Some("115"));
         assert_eq!(id("/Applications/Opera GX.app/Contents/MacOS/Opera"), Some("opera-gx"));
         assert_eq!(id("/Applications/Opera.app/Contents/MacOS/Opera"), Some("opera"));
         assert_eq!(id("/Applications/Chromium.app/Contents/MacOS/Chromium"), Some("chromium"));

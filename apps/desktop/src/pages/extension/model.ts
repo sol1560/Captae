@@ -1,5 +1,5 @@
 // 浏览器插件页的纯逻辑：后端返回的结构、各家浏览器的扩展程序页地址、连接状态的说法、测试结果。
-// 和旧界面（ui/js/page-extension.js）逐条对照；浏览器列表以 core native_host.rs 的 browsers() 为准（第一阶段加到 16 个）。
+// 和旧界面（ui/js/page-extension.js）逐条对照；浏览器列表以 core native_host.rs 的 browsers() 为准（现在 17 个）。
 import { FileVideoIcon, Image01Icon, MusicNote01Icon, PlayListIcon } from "@hugeicons/core-free-icons";
 import { joinList, t } from "@/i18n";
 import { newerVersion } from "@/lib/appUpdate";
@@ -12,7 +12,7 @@ import type { HugeIcon, Step } from "@/parts";
 /* ---------------- 后端返回的结构 ---------------- */
 
 /** 插件最近一次打招呼（core tasks.rs ExtStatus）：两分钟内见过就算连着。
- *  browser 是 16 家浏览器表里的 id：宿主看父进程认出来的（native_host.rs detect_browser），认不出时是插件自己报的 */
+ *  browser 是 17 家浏览器表里的 id：宿主看父进程认出来的（native_host.rs detect_browser），认不出时是插件自己报的 */
 export type ExtSeen = { connected: boolean; lastSeen: number | null; version: string | null; browser: string | null };
 
 /** 插件文件夹是不是 macOS 上拷到「影片 › Captae」的那一份（.app 里的东西浏览器选不了，见 ext_cmds.rs 的 copy_target）。
@@ -38,7 +38,7 @@ export type ExtTest = { host: HostStatus; reply: { app: boolean; version?: strin
 export type BrowserInfo = { id: string; name: string; page: string; help: boolean };
 
 /** 扩展程序页的地址；help：extension_install_help 认识它（能直接用这个浏览器打开扩展程序页）。
- *  后端和插件宿主共用一张浏览器表，这 16 家都认；打不开（没装、浏览器不让外面打开内部页面）时退回复制地址 + 在访达里显示插件文件夹 */
+ *  后端和插件宿主共用一张浏览器表，这 17 家都认；打不开（没装、浏览器不让外面打开内部页面）时退回复制地址 + 在访达里显示插件文件夹 */
 export const BROWSERS: BrowserInfo[] = [
   { id: "chrome", name: "Chrome", page: "chrome://extensions", help: true },
   { id: "edge", name: "Edge", page: "edge://extensions", help: true },
@@ -48,6 +48,7 @@ export const BROWSERS: BrowserInfo[] = [
   { id: "opera", name: "Opera", page: "opera://extensions", help: true },
   { id: "opera-gx", name: "Opera GX", page: "opera://extensions", help: true },
   { id: "aside", name: "Aside", page: "chrome://extensions", help: true },
+  { id: "115", name: "115Browser", page: "chrome://extensions", help: true },
   { id: "chromium", name: "Chromium", page: "chrome://extensions", help: true },
   { id: "chrome-beta", name: "Chrome Beta", page: "chrome://extensions", help: true },
   { id: "chrome-dev", name: "Chrome Dev", page: "chrome://extensions", help: true },

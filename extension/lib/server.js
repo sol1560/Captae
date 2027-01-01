@@ -102,7 +102,7 @@ export function sizeText(n) {
 
 /** 浏览器和系统的名字，给服务器的批准页和「连上来的浏览器」那一行显示。只是给人看的，服务器不拿它判断任何事 */
 function who(browserId) {
-  const names = { chrome: 'Chrome', edge: 'Edge', brave: 'Brave', opera: 'Opera', vivaldi: 'Vivaldi', chromium: 'Chromium', 'chrome-for-testing': 'Chrome for Testing' };
+  const names = { chrome: 'Chrome', edge: 'Edge', brave: 'Brave', opera: 'Opera', vivaldi: 'Vivaldi', chromium: 'Chromium', 'chrome-for-testing': 'Chrome for Testing', 115: '115Browser' };
   const p = navigator.platform || '', ua = navigator.userAgent || '';
   const os = /Mac/.test(p) ? 'Mac' : /Win/.test(p) ? 'Windows' : /CrOS/.test(ua) ? 'ChromeOS' : 'Linux';
   return { browser: names[browserId] || 'Chrome', os };

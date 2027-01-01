@@ -196,7 +196,7 @@ function BrowserBody({ id, title }: { id: string; title: string }) {
   const state = ext?.connected ? "on" : err ? "err" : wait ? "wait" : "off";
   const sub =
     state === "on"
-      ? // 连上来的浏览器：宿主看父进程认出来的（16 家都认得，Arc、Aside 不会再说成 Chrome），名字和「浏览器插件」页同一张表
+      ? // 连上来的浏览器：宿主看父进程认出来的（17 家都认得，Arc、Aside 不会再说成 Chrome），名字和「浏览器插件」页同一张表
         [ext?.browser ? t("已连上{browser}", { browser: seenBrowser(ext.browser) }) : t("已连上"), ext?.version ? t("插件{version}", { version: ext.version }) : ""].filter(Boolean).join(" · ")
       : state === "err"
         ? err

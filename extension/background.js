@@ -392,6 +392,7 @@ function browserName() {
   if (/Edge/i.test(brands) || /Edg\//.test(ua)) return 'edge';
   if (/Opera/i.test(brands) || /OPR\//.test(ua)) return 'opera';
   if (/Vivaldi/i.test(brands) || /Vivaldi/.test(ua)) return 'vivaldi';
+  if (/\b115Browser\//.test(ua)) return '115';
   if (/Chrome for Testing/i.test(brands)) return 'chrome-for-testing';
   if (/Chromium/i.test(brands) && !/Google Chrome/i.test(brands)) return 'chromium';
   return 'chrome';

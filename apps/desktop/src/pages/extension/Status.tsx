@@ -1,5 +1,5 @@
 // 连接状态卡片（extension_status）和「测试连接」（extension_test）：三步，哪一步没通过就说哪一步，第一步能「修复」（extension_register）。
-// 「各家浏览器」：宿主清单在哪些浏览器里登记了（native_host.rs 的 16 个浏览器），没装的收在下面。
+// 「各家浏览器」：宿主清单在哪些浏览器里登记了（native_host.rs 的 17 个浏览器），没装的收在下面。
 // 动效：测试结果出现用 Collapse（高度 0.27s），「正在测试」和结果之间用 Swap（配方 g3）；通过的那一步描线画勾（配方 e3），
 // 结果出来时才画一次，之后状态刷新不重播。
 import { ArrowDown01Icon, PuzzleIcon, RefreshIcon } from "@hugeicons/core-free-icons";
