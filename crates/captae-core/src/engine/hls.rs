@@ -836,6 +836,13 @@ pub async fn download(ctx: &Ctx, media_url: &str, audio_url: Option<&str>, out: 
     c.args(["-c", "copy", "-bsf:a", "aac_adtstoasc", "-movflags", "+faststart"]).arg(out);
     c.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     let mut child = crate::tools::spawn(&mut c)?;
+    let mut errp = child.stderr.take().unwrap();
+    let err = tokio::spawn(async move {
+        use tokio::io::AsyncReadExt;
+        let mut e = String::new();
+        let _ = errp.read_to_string(&mut e).await;
+        e
+    });
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
     while let Some(l) = lines.next_line().await? {
         if let Some(t) = crate::ffmpeg::parse_progress_time(&l) {
@@ -845,11 +852,7 @@ pub async fn download(ctx: &Ctx, media_url: &str, audio_url: Option<&str>, out: 
     }
     let st = child.wait().await?;
     if !st.success() {
-        let mut e = String::new();
-        use tokio::io::AsyncReadExt;
-        if let Some(mut s) = child.stderr.take() {
-            let _ = s.read_to_string(&mut e).await;
-        }
+        let e = err.await.unwrap_or_default();
         // 有的流 aac_adtstoasc 不适用，去掉再试一次
         let mut c = ctx.tools.command(Tool::Ffmpeg)?;
         c.args(["-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-i"]).arg(&joined_v);

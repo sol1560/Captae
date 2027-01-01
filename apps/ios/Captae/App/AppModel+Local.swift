@@ -61,6 +61,21 @@ extension AppModel {
     reloadJobs()
     reloadLibrary()
     becameActive()
+    #if DEBUG
+      // 模拟器上测下载用：`-captaeAdd "<链接> <链接>"`，打开就加这几个任务
+      for url in (UserDefaults.standard.string(forKey: "captaeAdd") ?? "").split(separator: " ") {
+        do { _ = try core?.add(o: AddOptions(url: String(url), quality: nil, format: nil, audioOnly: false, pageUrl: nil, pageTitle: nil)) } catch {
+          Self.log.error("加不了 \(url, privacy: .public)：\(error.userMessage, privacy: .public)")
+        }
+      }
+      #if CAPTAE_FULL
+        // `-captaeLogins YES`：打开「已登录的网站」；`-captaeLogin <网站代号或链接>`：打开就弹登录页（链接的话当成要过验证）
+        if UserDefaults.standard.bool(forKey: "captaeLogins") { downloadsPath = [.settings, .logins] }
+        if let site = UserDefaults.standard.string(forKey: "captaeLogin") {
+          site.contains("://") ? openLogin(site: nil, url: site, verify: true) : openLogin(site: site)
+        }
+      #endif
+    #endif
   }
 
   /// App 回到前台：取走待发任务、接着下被系统停掉的、申请后台继续
@@ -99,7 +114,7 @@ extension AppModel {
       phoneJobs[id] = nil
       rebuildItems(animated: true)
       updateBackground()
-    case let .finished(id, _, _, assetId):
+    case let .finished(id, _, path, assetId):
       guard let assetId else {
         saveHolds[id] = nil
         updateBackground()
@@ -108,7 +123,7 @@ extension AppModel {
       // 开始存：接着占着（换成存这一步的上限）
       holdForSave(id, seconds: 60)
       Task {
-        await saveFinished(jobID: id, assetID: assetId)
+        await saveFinished(jobID: id, assetID: assetId, path: path)
         // 存好了：没有别的在下、在存的话，这时才结束后台任务
         saveHolds[id] = nil
         updateBackground()
@@ -366,6 +381,10 @@ extension AppModel {
         case .retry: try core.action(id: j.id, action: .retry)
         case .handOver: perform(.moveToComputer, on: item)
         case .pair: openPairing()
+        #if CAPTAE_FULL
+          case .login: openLogin(for: item, verify: false)
+          case .verify: openLogin(for: item, verify: true)
+        #endif
         case nil: break
         }
       }
@@ -463,11 +482,20 @@ extension AppModel {
 
   // MARK: 存相册 /「文件」
 
-  private func saveFinished(jobID: JobID, assetID: Int64) async {
+  private func saveFinished(jobID: JobID, assetID: Int64, path: String) async {
     guard let core, let m = try? core.asset(id: assetID) else { return }
     let asset = Asset(m)
     let photos = settings.saveTo == .photosAndFiles
     let place = await saver.save(asset, photos: photos)
+    // 图集（小红书图文、抖音图集）：`path` 是放着全部图的文件夹，`assetID` 是第一张，剩下的也一起存
+    // 每张在素材库里各是一条：按自己的编号记存到了哪，删掉那一条时「文件」里那份才跟着删
+    for rest in galleryRest(path, after: asset.path) {
+      if let r = try? core.assetAt(path: rest.path(percentEncoded: false)) {
+        _ = await saver.save(Asset(r), photos: photos)
+      } else {
+        await saver.saveExtra(rest, photos: photos)
+      }
+    }
     if place == nil {
       notice = AppNotice(title: String(localized: "没能存好"), text: String(localized: "文件在素材库里，可以在素材详情里分享出去"))
     } else if photos && asset.kind != .audio && place?.kind == .files {
@@ -475,6 +503,19 @@ extension AppModel {
         title: String(localized: "存到了「文件」› Captae"), text: String(localized: "没能存进相册（没有给相册的添加权限，或者相册不认这种格式）"))
     }
     rebuildItems(animated: false)
+  }
+
+  /// 图集文件夹里除了 `first` 以外的图和实况视频，按文件名排（文件名里带着第几张）
+  private func galleryRest(_ path: String, after first: String) -> [URL] {
+    let dir = URL(filePath: path)
+    guard (try? dir.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true,
+      let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
+    else { return [] }
+    let known = URL(filePath: first).lastPathComponent
+    // 列出来的地址前面可能多一段 /private，和素材库里记的路径对不上：用文件夹的路径自己接
+    return files.map { dir.appending(path: $0.lastPathComponent) }
+      .filter { $0.lastPathComponent != known && SaveService.kind(of: $0) != nil }
+      .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
   }
 
   /// 任务卡「已完成」后面那句：已存进相册 / 已存到「文件」

@@ -118,6 +118,7 @@ pub async fn peaks_hi(tools: &Toolbox, src: &Path) -> Result<Vec<u8>> {
     c.args(["-hide_banner", "-nostdin", "-loglevel", "error", "-i"]).arg(src).args(["-vn", "-sn", "-ac", "1", "-ar", &PEAK_HZ.to_string(), "-f", "s16le", "-"]);
     c.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
     let mut p = crate::tools::spawn(&mut c).map_err(|e| crate::tools::spawn_failure("ffmpeg", &e))?;
+    p.discard_stderr();
     let mut out = p.stdout.take().ok_or_else(|| anyhow!(tr!("读取声音失败")))?;
     let per = (PEAK_HZ / PEAK_RATE) as usize;
     let mut peaks = PeakFold::new(per);

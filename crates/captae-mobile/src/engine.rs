@@ -7,8 +7,48 @@
 //! 每天自动查一次由核心库自己做（设置里 `auto_update` 打开时，Android 才有），这里是「检查更新」按钮和「设置 › 关于」用的。
 
 use crate::{MobileCore, MobileError};
+use captae_core::tools::inproc;
 use captae_core::updater::{self, How};
 use serde_json::Value;
+
+/// iOS 完整版的下载引擎：在 App 自己的进程里运行 yt-dlp、ffmpeg、ffprobe、QuickJS。Swift 实现它，
+/// 转给 `CaptaeEngine.framework`（`apps/ios/Engine/captae_engine.h`，每个函数的说明在那里）
+#[uniffi::export(with_foreign)]
+pub trait EngineHost: Send + Sync {
+    /// 运行一个程序直到结束，返回退出码。在专门的线程上调，会一直占着这个线程
+    fn run(&self, id: u32, tool: String, args: Vec<String>, stdin: i32, stdout: i32, stderr: i32) -> i32;
+    /// 马上停，不等它停完
+    fn kill(&self, id: u32);
+    /// 请它自己收尾（录直播「停止并保存」）。返回送没送到
+    fn interrupt(&self, id: u32) -> bool;
+}
+
+struct Bridge(std::sync::Arc<dyn EngineHost>);
+
+impl inproc::Host for Bridge {
+    fn run(&self, id: u32, tool: &str, args: Vec<String>, stdin: i32, stdout: i32, stderr: i32) -> i32 {
+        self.0.run(id, tool.to_string(), args, stdin, stdout, stderr)
+    }
+    fn kill(&self, id: u32) {
+        self.0.kill(id)
+    }
+    fn interrupt(&self, id: u32) -> bool {
+        self.0.interrupt(id)
+    }
+}
+
+/// 登记引擎（iOS 完整版）。要在 `MobileCore.new` 之前调：打开数据目录时就会接着下上次没下完的任务。
+/// `bin_dir` 是 App 里放占位文件的目录（`engine/bin`），`MobileCore.new` 的 `native_lib_dir` 也传它
+#[uniffi::export]
+pub fn install_engine(bin_dir: String, host: std::sync::Arc<dyn EngineHost>) {
+    inproc::install(bin_dir, std::sync::Arc::new(Bridge(host)));
+}
+
+/// 这台设备解不了 AV1 时传 true：要 MP4 时先挑 H.264（`MobileCore.new` 之前调）
+#[uniffi::export]
+pub fn prefer_h264(on: bool) {
+    captae_core::engine::ytdlp::prefer_h264(on);
+}
 
 /// 检查更新的结果
 #[derive(Debug, Clone, uniffi::Record)]
@@ -122,8 +162,8 @@ mod tests {
             data_dir: dir.join("data").display().to_string(),
             downloads_dir: dir.join("dl").display().to_string(),
             platform,
-            // 空 = 跟随系统
-            language: String::new(),
+            // 和 remote 的测试同一种：写成跟随系统的话，英文的机器上会把它们正核对的中文说法改掉
+            language: "zh-CN".into(),
             native_lib_dir: lib.map(|p| p.display().to_string()),
         })
         .unwrap()

@@ -6,7 +6,13 @@ import Foundation
 
 /// App Group 的目录
 public enum SharedStore {
-  public static let groupID = "group.app.captae.mobile"
+  /// 组的名字。用户自己签名安装的包（AltStore 一类）会把组改名（后面加上开发者账号的编号），
+  /// 改成的名字写在 Info.plist 的 ALTAppGroups 里：有就用那个，不然分享扩展存的任务 App 看不到
+  public static let groupID: String = {
+    let base = "group.app.captae.mobile"
+    let renamed = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String]
+    return renamed?.first { $0.hasPrefix(base) } ?? base
+  }()
 
   /// App Group 的目录；拿不到（签名里没有 App Group）时退回自己的 Application Support，App 自己照样能用
   public static var container: URL {

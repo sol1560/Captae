@@ -38,7 +38,7 @@ sanitize() {
 PROTOCOLS=(file pipe http https httpproxy tls tcp crypto data concat subfile)
 DEMUXERS=(mov matroska mpegts hls dash flv aac mp3 ogg wav flac webvtt srt ass concat ffmetadata image2 image_jpeg_pipe image_png_pipe
   image_webp_pipe mjpeg h264 hevc m4v mpegvideo ac3 eac3 data)
-MUXERS=(mp4 mov ipod matroska webm mpegts adts mp3 ogg opus flac wav webvtt srt ass ffmetadata image2 mjpeg null s16le f32le)
+MUXERS=(mp4 mov ipod matroska webm mpegts adts mp3 ogg opus flac wav webvtt srt ass ffmetadata image2 mjpeg null pcm_s16le pcm_f32le)
 DECODERS=(h264 hevc vp8 vp9 mpeg4 mpeg2video mjpeg png webp gif aac aac_latm mp3float mp3 opus vorbis flac alac ac3 eac3
   pcm_s16le pcm_s16be pcm_s24le pcm_f32le pcm_u8 webvtt subrip ass ssa mov_text libdav1d)
 # wrapped_avframe：-f null 要它（captae-core 扫场景挑缩略图、完整解码检查都用 -f null -）

@@ -1,0 +1,38 @@
+# Captae iPhone 完整版的工程：在上架版（project.yml）上加下载引擎，手机自己下 YouTube、B 站、抖音这些网站。
+# 只用来做 TestFlight 内部测试和 GitHub 上让用户自己签名安装的 IPA，不交 App Store（docs/DESIGN.md 18「iOS 完整版」）。
+#   scripts/mobile/ios-engine/{fetch,build-libs,build-engine,stage}.sh   # 先编引擎（target/ios-engine/）
+#   scripts/mobile/build-rust-ios.sh
+#   cd apps/ios && xcodegen generate --spec project-full.yml
+# 生成的也叫 Captae.xcodeproj：要编上架版时再不带 --spec 生成一次。
+# 名字、包名、版本号和上架版一样；多出来的代码在 Captae/Full/，都包在 #if CAPTAE_FULL 里。
+include:
+  - project.yml
+targets:
+  Captae:
+    sources:
+      # yt-dlp、根证书、占位文件，整个目录原样放进 App（stage.sh 准备好的）
+      - path: ../../target/ios-engine/stage/engine
+        type: folder
+        buildPhase: resources
+      # 引擎里各个程序的许可证（关于 › 开源许可）
+      - path: ../../licenses/ios-engine.md
+        buildPhase: resources
+        group: Captae/Resources/Licenses
+    dependencies:
+      - framework: ../../target/ios-engine/CaptaeEngine.xcframework
+        embed: true
+      - framework: ../../target/ios-engine/src/python-ios/Python.xcframework
+        embed: true
+    postCompileScripts:
+      # Python 的标准库；里面的扩展模块（.so）逐个改成框架，iOS 只让 App 加载 Frameworks/ 里签过名的动态库
+      - name: 放进 Python 标准库
+        basedOnDependencyAnalysis: false
+        script: /bin/bash "${SRCROOT}/scripts/embed-python.sh"
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) CAPTAE_FULL"
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+  CaptaeShare:
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) CAPTAE_FULL"

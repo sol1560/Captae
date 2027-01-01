@@ -1,0 +1,87 @@
+# 编 iPhone 完整版的 IPA（用户自己签名安装的那种，docs/DESIGN.md 18.11）。手动运行：
+#   编好的包在这次运行的产物里（Captae-iOS），留 14 天。不上传 TestFlight，也不挂到 Release 上：这两步维护者自己做。
+# 编译都在仓库里的脚本里做（scripts/mobile/ios-engine/、build-rust-ios.sh、build-ipa.sh），这里只准备环境。
+# App 要 Xcode 27（iPhone Duo 的接口），只有 xcode-27 这种机器有；引擎和核心用平常的 macos-26 编。
+name: iOS 完整版
+
+on:
+  workflow_dispatch:
+
+# 用到的 Actions 都钉在提交号上（后面的注释是当时对应的版本）
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    name: 下载引擎
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: |
+          brew list ninja >/dev/null 2>&1 || brew install ninja
+          brew list python@3.14 >/dev/null 2>&1 || brew install python@3.14
+          echo "CAPTAE_HOST_PYTHON=$(brew --prefix python@3.14)/bin/python3.14" >> "$GITHUB_ENV"
+      - run: scripts/mobile/ios-engine/fetch.sh
+      - run: scripts/mobile/ios-engine/build-libs.sh
+      - run: scripts/mobile/ios-engine/build-engine.sh
+      - run: scripts/mobile/ios-engine/stage.sh
+      # 打成一个包再传：产物直接传的话，框架里的符号链接和可执行位会丢
+      - run: tar -czf engine.tgz -C target/ios-engine CaptaeEngine.xcframework stage src/python-ios
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: engine
+          path: engine.tgz
+          retention-days: 3
+
+  core:
+    name: Rust 核心
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: |
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          scripts/mobile/build-rust-ios.sh
+      - run: tar -czf core.tgz -C target mobile
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: core
+          path: core.tgz
+          retention-days: 3
+
+  ipa:
+    name: IPA
+    needs: [engine, core]
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: art
+      - run: |
+          mkdir -p target/ios-engine
+          tar -xzf art/core/core.tgz -C target
+          tar -xzf art/engine/engine.tgz -C target/ios-engine
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - run: scripts/mobile/build-ipa.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Captae-iOS
+          path: target/ios-full/*.ipa
+          retention-days: 14
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: archive-log
+          path: target/ios-full/archive.log
+          retention-days: 3

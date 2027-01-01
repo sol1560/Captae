@@ -11,6 +11,10 @@ use std::time::{Duration, Instant};
 static LANG: Mutex<()> = Mutex::new(());
 
 pub(crate) fn lang_lock() -> std::sync::MutexGuard<'static, ()> {
+    // 核心打开的那一下还没读到设置，用的是系统语言：英文的机器上，别的测试正核对的中文说法会被换成英文。
+    // 建 Core 的测试都先走到这里，把这个进程的系统语言定成中文
+    static ZH: std::sync::Once = std::sync::Once::new();
+    ZH.call_once(|| unsafe { std::env::set_var("LC_ALL", "zh_CN.UTF-8") });
     LANG.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -24,7 +28,8 @@ fn open_unlocked(dir: &Path, platform: Platform, language: &str) -> Arc<MobileCo
         data_dir: dir.join("data").display().to_string(),
         downloads_dir: dir.join("dl").display().to_string(),
         platform,
-        language: language.into(),
+        // 空着是「跟随系统」：英文的机器上会把别的测试正核对的中文说法改掉，没指定时固定用中文
+        language: if language.is_empty() { "zh-CN" } else { language }.into(),
         native_lib_dir: None,
     })
     .unwrap()
@@ -97,7 +102,7 @@ fn android_allows_auto_update_and_finds_tools() {
         data_dir: d.path().join("data").display().to_string(),
         downloads_dir: d.path().join("dl").display().to_string(),
         platform: Platform::Android,
-        language: String::new(),
+        language: "zh-CN".into(),
         native_lib_dir: Some(lib.display().to_string()),
     })
     .unwrap();
@@ -137,6 +142,9 @@ fn ios_store_rules() {
         assert!(t0.elapsed() < Duration::from_secs(20), "任务没有失败：{j:?}");
         std::thread::sleep(Duration::from_millis(50));
     }
+    // 分享扩展里的完整版核心不带引擎：读信息失败成 tool，扩展认这个代码，照样收下链接（ShareRoot.swift）
+    let e = block(full.probe("https://www.youtube.com/watch?v=aqz-KE-bpKQ".into(), None)).unwrap_err();
+    assert_eq!(code(&e), "tool");
 }
 
 /// 上架版读网页：找到网页里写着的 M3U8，信息是它的，标题用网页的
@@ -271,6 +279,8 @@ fn language() {
     assert_eq!(m.info().language, "en");
     assert_eq!(m.set_language("ja".into()).unwrap(), "ja");
     assert_eq!(m.settings().language, "ja");
+    // 换回去：放开锁以后别的测试接着核对中文说法
+    m.set_language("zh-CN".into()).unwrap();
 }
 
 /// 数据容器换了位置（iOS 从备份恢复、换机以后路径里那段编号会变）：素材库里记着的路径跟着改过来，素材照样找得到文件。

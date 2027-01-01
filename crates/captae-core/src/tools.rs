@@ -17,6 +17,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::process::Command;
 
+#[cfg(unix)]
+pub mod inproc;
+
 /// 找不到外部工具（设置里没指定、安装包里没有、PATH 里也没有）。说法跟着界面语言，
 /// 所以错误归类按这个类型认（`errors::from_anyhow`），不看说法里的字
 #[derive(Debug, Clone)]
@@ -97,8 +100,8 @@ pub fn js_kind(p: &Path) -> &'static str {
 /// - 桌面端（`DesktopRunner`，默认）：照原来的查找顺序找程序，起子进程。
 /// - Android 完整版（`AndroidRunner`）：也是子进程，但 Android 10 起只许执行 App 原生库目录里的文件，
 ///   程序打包时改名成 `lib<名字>.so`（`libffmpeg.so`、`libaria2c.so`……），目录由 App 启动时传进来。
-/// - iOS（`InProcessRunner`）：不能起子进程，以后（M6）yt-dlp 在进程里的 Python 跑、ffmpeg 调库函数。
-///   现在什么工具都没有，要用时返回 `Missing`（归成 `tool` 错误码）。
+/// - iOS 完整版（`EmbeddedRunner`）：不能起子进程，yt-dlp、ffmpeg 在 App 自己的进程里运行（`inproc`）。
+/// - iOS 上架版（`InProcessRunner`）：什么工具都没有，要用时返回 `Missing`（归成 `tool` 错误码）。
 ///
 /// 起进程、结束进程树（`spawn` / `kill_tree` / `kill_all`）、取消、半成品清理不归 Runner 管，子进程的两种 Runner 共用原来那一套。
 pub trait Runner: Send + Sync + std::fmt::Debug {
@@ -118,7 +121,7 @@ pub trait Runner: Send + Sync + std::fmt::Debug {
         vec![]
     }
 
-    /// 能不能起子进程。iOS 不能：要用的工具在进程里跑（M6 接上）
+    /// 能不能运行外部程序。iOS 上架版不能
     fn spawns(&self) -> bool {
         true
     }
@@ -220,8 +223,7 @@ impl Runner for AndroidRunner {
     }
 }
 
-/// iOS：不能起子进程。M6 在这里接进程内的 Python（yt-dlp）和 ffmpeg 库；现在哪个工具都没有，
-/// 要用时返回 `Missing`（`errors::from_anyhow` 归成 `tool`）
+/// iOS 上架版：不能起子进程，也不带引擎，哪个工具都没有，要用时返回 `Missing`（`errors::from_anyhow` 归成 `tool`）
 #[derive(Debug, Clone, Copy, Default)]
 pub struct InProcessRunner;
 
@@ -237,6 +239,45 @@ impl Runner for InProcessRunner {
     }
     fn spawns(&self) -> bool {
         false
+    }
+}
+
+/// iOS 完整版：yt-dlp、ffmpeg、ffprobe、QuickJS 在 App 自己的进程里运行（`inproc`）。`dir` 是登记给引擎的那个目录，
+/// 里面的占位文件在，就算有这个工具。没有 aria2c（直链、分段用 Rust 自己下）、没有 python。
+/// yt-dlp 只用随 App 带的那份：iOS 不许在 App 里更新代码，数据目录里就算有自动更新装的也不看
+#[derive(Debug, Clone)]
+pub struct EmbeddedRunner {
+    pub dir: PathBuf,
+}
+
+impl EmbeddedRunner {
+    pub fn new(dir: impl Into<PathBuf>) -> EmbeddedRunner {
+        EmbeddedRunner { dir: dir.into() }
+    }
+
+    fn file(&self, t: Tool) -> Option<PathBuf> {
+        let name = match t {
+            Tool::YtDlp | Tool::Ffmpeg | Tool::Ffprobe => t.exe(),
+            Tool::Deno => "qjs",
+            Tool::Aria2 | Tool::Python => return None,
+        };
+        let p = self.dir.join(name);
+        p.is_file().then_some(p)
+    }
+}
+
+impl Runner for EmbeddedRunner {
+    fn kind(&self) -> &'static str {
+        "embedded"
+    }
+    fn locate(&self, _tb: &Toolbox, t: Tool) -> Result<PathBuf> {
+        self.file(t).ok_or_else(|| anyhow::Error::new(Missing { name: t.exe().into(), message: tr!("这台设备上还不能运行 {name}", name = t.exe()) }))
+    }
+    fn has(&self, _tb: &Toolbox, t: Tool) -> bool {
+        self.file(t).is_some()
+    }
+    fn bundled_ytdlp(&self) -> Option<PathBuf> {
+        self.file(Tool::YtDlp)
     }
 }
 
@@ -870,25 +911,88 @@ pub fn spawn_failure(what: &str, e: &std::io::Error) -> Failure {
 /// `kill_tree` 结束整个 Job；`Proc` 被丢掉时关掉 Job 句柄，组里还剩的进程（包括工具正常退出后留下的孙进程）一起结束；
 /// Captae 自己崩了、被任务管理器结束时，系统关掉它的句柄，工具也跟着结束。
 pub struct Proc {
-    child: tokio::process::Child,
+    child: Child,
     /// 启动时的进程号（登记在 LIVE 里）
     pid: Option<u32>,
+    pub stdin: Option<tokio::process::ChildStdin>,
+    pub stdout: Option<Pipe>,
+    pub stderr: Option<Pipe>,
 }
 
-impl std::ops::Deref for Proc {
-    type Target = tokio::process::Child;
-    fn deref(&self) -> &tokio::process::Child {
-        &self.child
+enum Child {
+    Os(tokio::process::Child),
+    /// iOS 完整版：在自己的进程里运行（`inproc`）
+    #[cfg(unix)]
+    Here(inproc::Running),
+}
+
+/// 外部工具的标准输出、标准错误
+pub enum Pipe {
+    Out(tokio::process::ChildStdout),
+    Err(tokio::process::ChildStderr),
+    #[cfg(unix)]
+    Here(tokio::net::unix::pipe::Receiver),
+}
+
+impl tokio::io::AsyncRead for Pipe {
+    fn poll_read(self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>, buf: &mut tokio::io::ReadBuf<'_>) -> std::task::Poll<std::io::Result<()>> {
+        use std::pin::Pin;
+        match self.get_mut() {
+            Pipe::Out(p) => Pin::new(p).poll_read(cx, buf),
+            Pipe::Err(p) => Pin::new(p).poll_read(cx, buf),
+            #[cfg(unix)]
+            Pipe::Here(p) => Pin::new(p).poll_read(cx, buf),
+        }
     }
 }
 
-impl std::ops::DerefMut for Proc {
-    fn deref_mut(&mut self) -> &mut tokio::process::Child {
-        &mut self.child
+/// 读完丢掉
+fn discard(p: Option<Pipe>) {
+    if let Some(mut p) = p {
+        tokio::spawn(async move {
+            let _ = tokio::io::copy(&mut p, &mut tokio::io::sink()).await;
+        });
     }
 }
 
 impl Proc {
+    /// 进程号；已经结束（`wait` 过）的是 None
+    pub fn id(&self) -> Option<u32> {
+        match &self.child {
+            Child::Os(c) => c.id(),
+            #[cfg(unix)]
+            Child::Here(r) => r.exited().is_none().then(|| r.pid()),
+        }
+    }
+
+    /// 等它结束。标准输入先关掉（和 `tokio::process::Child::wait` 一样）
+    pub async fn wait(&mut self) -> std::io::Result<std::process::ExitStatus> {
+        drop(self.stdin.take());
+        match &mut self.child {
+            Child::Os(c) => c.wait().await,
+            #[cfg(unix)]
+            Child::Here(r) => {
+                // 在进程里运行的一律接着管道（命令上设的 null 看不出来）：没人取走的要读掉，不然写满了它就卡住
+                discard(self.stdout.take());
+                discard(self.stderr.take());
+                Ok(exit_status(r.wait().await))
+            }
+        }
+    }
+
+    pub fn try_wait(&mut self) -> std::io::Result<Option<std::process::ExitStatus>> {
+        match &mut self.child {
+            Child::Os(c) => c.try_wait(),
+            #[cfg(unix)]
+            Child::Here(r) => Ok(r.exited().map(exit_status)),
+        }
+    }
+
+    /// 标准错误不要了。命令上设了 `Stdio::null()`、又要在 `wait` 之前一直读标准输出的，启动以后调一次（原因见 `wait`）
+    pub fn discard_stderr(&mut self) {
+        discard(self.stderr.take());
+    }
+
     /// 等它结束，同时读完 stdout、stderr（和 `Command::output` 一样，但被丢掉时整棵进程树都会结束）
     pub async fn output(&mut self) -> std::io::Result<std::process::Output> {
         self.output_max(u64::MAX - 1).await
@@ -897,8 +1001,8 @@ impl Proc {
     /// 同 `output`，stdout、stderr 各最多读 `max` 字节，再多就报错（跑的是别人的代码时用，不让它的输出把内存撑爆）
     pub async fn output_max(&mut self, max: u64) -> std::io::Result<std::process::Output> {
         use tokio::io::AsyncReadExt;
-        let mut out = self.child.stdout.take();
-        let mut err = self.child.stderr.take();
+        let mut out = self.stdout.take();
+        let mut err = self.stderr.take();
         let fo = async {
             let mut v = Vec::new();
             if let Some(o) = out.as_mut() {
@@ -919,7 +1023,7 @@ impl Proc {
             }
             Ok::<_, std::io::Error>(v)
         };
-        let (status, stdout, stderr) = tokio::try_join!(self.child.wait(), fo, fe)?;
+        let (status, stdout, stderr) = tokio::try_join!(self.wait(), fo, fe)?;
         Ok(std::process::Output { status, stdout, stderr })
     }
 }
@@ -927,8 +1031,8 @@ impl Proc {
 impl Drop for Proc {
     fn drop(&mut self) {
         // 已经正常结束（wait 过了）的不用管；还在跑的连同子孙一起结束
-        if matches!(self.child.try_wait(), Ok(None)) {
-            if let Some(pid) = self.child.id() {
+        if matches!(self.try_wait(), Ok(None)) {
+            if let Some(pid) = self.id() {
                 kill_tree(pid);
             }
         }
@@ -946,8 +1050,16 @@ impl Drop for Proc {
 static LIVE: std::sync::Mutex<std::collections::BTreeSet<u32>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
 
 /// 启动外部工具（`Toolbox::command` 准备好的命令）。返回的 `Proc` 被丢掉时，它启动的 ffmpeg、aria2c 也一起结束。
+/// 归进程里的引擎管的（iOS 完整版）在进程里运行
 pub fn spawn(c: &mut Command) -> std::io::Result<Proc> {
-    let child = c.spawn()?;
+    #[cfg(unix)]
+    if let Some(r) = inproc::start(c) {
+        let (run, out, err) = r?;
+        let pid = run.pid();
+        LIVE.lock().unwrap().insert(pid);
+        return Ok(Proc { child: Child::Here(run), pid: Some(pid), stdin: None, stdout: Some(Pipe::Here(out)), stderr: Some(Pipe::Here(err)) });
+    }
+    let mut child = c.spawn()?;
     let pid = child.id();
     if let Some(p) = pid {
         // Windows：马上放进它自己的 Job。放进去之前那一瞬间它已经起的子进程不在组里，`kill_tree` 再按进程快照补上
@@ -957,7 +1069,15 @@ pub fn spawn(c: &mut Command) -> std::io::Result<Proc> {
         }
         LIVE.lock().unwrap().insert(p);
     }
-    Ok(Proc { child, pid })
+    let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take().map(Pipe::Out), child.stderr.take().map(Pipe::Err));
+    Ok(Proc { child: Child::Os(child), pid, stdin, stdout, stderr })
+}
+
+/// 退出码 → 退出状态
+#[cfg(unix)]
+fn exit_status(code: i32) -> std::process::ExitStatus {
+    use std::os::unix::process::ExitStatusExt;
+    std::process::ExitStatus::from_raw((code & 0xff) << 8)
 }
 
 /// 跑完一个命令、拿到全部输出（和 `Command::output` 一样），只是经过 `spawn`：登记在正在跑的外部工具里，
@@ -990,6 +1110,12 @@ pub fn kill_all() {
 /// 子进程不会被交给 launchd、从树上丢掉），全部停住以后再一起 SIGKILL。
 #[cfg(unix)]
 pub fn kill_tree(root: u32) {
+    if root >= inproc::BASE {
+        if let Some(h) = inproc::host() {
+            h.kill(root - inproc::BASE);
+        }
+        return;
+    }
     let me = std::process::id() as i32;
     let mut seen: Vec<i32> = vec![];
     let mut stack = vec![root as i32];
@@ -1062,6 +1188,9 @@ pub fn kill_tree(_root: u32) {}
 /// 返回请求送没送到：送不到时调用方不用等，马上结束进程树、自己整理录到的部分
 #[cfg(unix)]
 pub fn interrupt(pid: u32) -> bool {
+    if pid >= inproc::BASE {
+        return inproc::host().is_some_and(|h| h.interrupt(pid - inproc::BASE));
+    }
     pid > 1 && pid as i32 != std::process::id() as i32 && unsafe { sys::kill(pid as i32, sys::SIGINT) } == 0
 }
 

@@ -22,6 +22,9 @@ struct AboutView: View {
       License(name: "Simple Icons", detail: String(localized: "YouTube、哔哩哔哩、X 等网站的图标"), license: "CC0 1.0", file: "SITE-ICONS-CREDITS.md"),
       License(name: String(localized: "Rust 库"), detail: String(localized: "Captae 核心用到的开源库"), license: "MIT · Apache 2.0", file: "rust-crates-mobile.md"),
     ]
+    #if CAPTAE_FULL
+      list.append(License(name: String(localized: "下载引擎"), detail: "yt-dlp、Python、FFmpeg、QuickJS、OpenSSL、LAME、dav1d", license: "LGPL · MIT", file: "ios-engine.md"))
+    #endif
     #if DEBUG
       // 演示用的剧照只在 Debug 包里（project.yml 的 EXCLUDED_SOURCE_FILE_NAMES）
       list.append(License(name: String(localized: "Blender 开放电影剧照"), detail: "Big Buck Bunny、Sintel、Tears of Steel、Elephants Dream", license: "CC BY", file: "DEMO-CREDITS.md"))

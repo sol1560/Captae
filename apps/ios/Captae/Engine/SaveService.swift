@@ -7,6 +7,7 @@
 // 存到哪记在 UserDefaults（素材详情的「位置」「在「文件」中查看」用）。
 import Foundation
 import Photos
+import UniformTypeIdentifiers
 
 /// 一条素材存到了哪里
 struct SavedPlace: Codable, Hashable, Sendable {
@@ -51,6 +52,19 @@ final class SaveService {
       persist()
     }
     return place
+  }
+
+  /// 图片还是视频，按扩展名认；都不是（说明文字之类）时为空
+  static func kind(of file: URL) -> UTType? {
+    guard let type = UTType(filenameExtension: file.pathExtension) else { return nil }
+    return type.conforms(to: .image) ? .image : type.conforms(to: .movie) ? .movie : nil
+  }
+
+  /// 图集里在素材库中找不到的文件：和第一张存到同一种地方，没有编号可记
+  func saveExtra(_ file: URL, photos: Bool) async {
+    guard let kind = Self.kind(of: file) else { return }
+    if photos, await Self.addToPhotos(file, image: kind == .image) { return }
+    _ = Self.linkIntoFiles(file)
   }
 
   /// 素材从素材库里删掉时：「文件」里那一份一起删（相册里的不动，那是用户自己的相册）

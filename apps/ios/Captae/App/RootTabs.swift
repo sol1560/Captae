@@ -28,7 +28,14 @@ struct RootTabs: View {
   /// 有 sheet 或者全屏页盖在根视图上面（照「哪几样开着」算）：这时提醒框由盖在上面的那一层弹，见 `noticeAlert`
   private var covered: Bool {
     model.pairing != nil || model.manageComputers || model.share != nil || (model.detail != nil && !model.detailInPane)
-      || (model.composer != nil && !composerInDock)
+      || (model.composer != nil && !composerInDock) || loggingIn
+  }
+  private var loggingIn: Bool {
+    #if CAPTAE_FULL
+      model.login != nil
+    #else
+      false
+    #endif
   }
 
   var body: some View {
@@ -90,6 +97,11 @@ struct RootTabs: View {
     .sheet(isPresented: $model.manageComputers) {
       ManageComputersSheet().sheetOnBarSide()
     }
+    #if CAPTAE_FULL
+      .sheet(item: $model.login) { request in
+        LoginSheet(request: request, userAgent: HiddenPages.shared.userAgent).sheetOnBarSide()
+      }
+    #endif
     .fullScreenCover(item: $model.pairing) { _ in
       PairingFlow(fromRoot: true) { model.enterPairingCode() }
     }
@@ -236,6 +248,9 @@ extension View {
       switch route {
       case .settings: SettingsView()
       case .about: AboutView()
+      #if CAPTAE_FULL
+        case .logins: LoginSitesView()
+      #endif
       case let .license(title, file): LicenseTextView(title: title, file: file)
       case let .edit(ref): EditView(ref: ref)
       }

@@ -103,6 +103,19 @@ impl Shape {
 
 /// 要 MP4 时给 yt-dlp 的排序（`-S`，从左到右依次比）：清晰度 → 容器 MP4 / M4A → 编码 H.264 → 声音 M4A，见 [`download_args`]
 pub const MP4_SORT: &str = "res,ext:mp4:m4a,vcodec:h264,acodec:m4a";
+/// 同上，这台设备解不了 AV1 时用（[`prefer_h264`]）：先要 H.264，再比清晰度
+pub const MP4_SORT_H264: &str = "vcodec:h264,res,ext:mp4:m4a,acodec:m4a";
+
+static H264_FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// iOS 完整版：手机解不了 AV1（iPhone 15 Pro 以前的）时打开。这种手机上下成 AV1 的 4K 存不进相册、也放不了，1080p 的 H.264 更有用
+pub fn prefer_h264(on: bool) {
+    H264_FIRST.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn mp4_sort() -> String {
+    if H264_FIRST.load(std::sync::atomic::Ordering::Relaxed) { MP4_SORT_H264 } else { MP4_SORT }.to_string()
+}
 
 /// 画质选项 → yt-dlp 格式选择器。清晰度按短边叫：竖屏视频的「1080p」是宽 1080，按宽度选
 pub fn format_selector(req: &AddRequest, no_watermark: bool, vertical: bool) -> String {
@@ -236,8 +249,8 @@ pub fn download_args(req: &AddRequest, out_dir: &Path, tmp: &Path, ffmpeg: Optio
             // 先比清晰度，同一档里再挑 MP4 容器、H.264（issue #26）：原来 vcodec:h264 排在 res 前面，YouTube 的 H.264 最高 1080p，
             // 选了 4K 也下成 1080p。现在 4K 取的是 MP4 里的 AV1（YouTube 的 VP9 4K 只有 WebM），1080p 及以下照旧是 H.264。
             // 代价：Archive.org 那种只有 mp4 240p 和 ogv 304p 的会选 ogv，转不进 MP4，走 download_as 里「按原格式下完再转」那条兜底（FIXES 第 16 项）
-            "MP4" if remux => a.extend(["-S".into(), MP4_SORT.into(), "--merge-output-format".into(), "mp4".into(), "--remux-video".into(), "mp4".into()]),
-            "MP4" => a.extend(["-S".into(), MP4_SORT.into()]),
+            "MP4" if remux => a.extend(["-S".into(), mp4_sort(), "--merge-output-format".into(), "mp4".into(), "--remux-video".into(), "mp4".into()]),
+            "MP4" => a.extend(["-S".into(), mp4_sort()]),
             // 声音也要写明 webm：只写 ext:webm 时声音照默认挑 AAC（m4a），WebM 装不进，合并失败（2026-12-30 用真的 YouTube 格式表试出来的）
             "WEBM" => a.extend(["-S".into(), "ext:webm:webm".into(), "--merge-output-format".into(), "webm".into()]),
             "MKV" => a.extend(["--merge-output-format".into(), "mkv".into()]),
@@ -1798,6 +1811,15 @@ mod tests {
         assert!(matches!(parse_line(l), Line::Progress { total: Some(t), .. } if t == 2000.5));
         assert_eq!(parse_line("CAPTAE|F|/a/b.mp4"), Line::File("/a/b.mp4".into()));
         assert!(matches!(parse_line("[download] foo"), Line::Other(_)));
+    }
+    #[test]
+    fn h264_first_switch() {
+        // 只比两种排法本身，不动全局开关（别的测试同时在用）
+        assert!(MP4_SORT.starts_with("res,"));
+        assert!(MP4_SORT_H264.starts_with("vcodec:h264,res"));
+        let same = |s: &str| { let mut v: Vec<_> = s.split(',').map(str::to_string).collect(); v.sort(); v };
+        assert_eq!(same(MP4_SORT), same(MP4_SORT_H264));
+        assert_eq!(mp4_sort(), MP4_SORT);
     }
     #[test]
     fn selectors() {

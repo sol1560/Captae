@@ -25,6 +25,10 @@ enum DeviceScope: Hashable {
 enum Route: Hashable {
   case settings
   case about
+  #if CAPTAE_FULL
+    /// 已登录的网站
+    case logins
+  #endif
   /// 开源许可里点开一项：随 App 发的那份许可证全文（包里的文件名）
   case license(title: String, file: String)
   /// 剪辑这条素材（1.0）。素材详情不再是推进去的页面：它是素材库、搜索页的第二格（Design/PaneSplit.swift）
@@ -270,6 +274,12 @@ final class AppModel {
   var pairing: PairingSession?
   var composer: ComposerSession?
   var manageComputers = false
+  #if CAPTAE_FULL
+    /// 登录网站、人机验证的那张 sheet（Full/SiteLogin.swift）
+    var login: LoginRequest?
+    /// 登录、退出过几次：「已登录的网站」照它重新读
+    var loginRevision = 0
+  #endif
   /// 「管理电脑」里推进去了哪几页（输入配对码、电脑详情）
   var managePath: [ManageRoute] = []
 

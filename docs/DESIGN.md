@@ -3157,7 +3157,7 @@ iPhone Duo 上灵动岛沿侧边竖着放，compact 的两半一上一下；模�
 
 **权限说明的英文**在 `Captae/Resources/InfoPlist.xcstrings`（键就是 `Info.plist` 的键名）；改了 `project.yml` 里的中文要一起改。
 
-**上架版里没有 yt-dlp**，核对的是不签名的 Release 归档：包里没有 Python、yt-dlp、QuickJS、ffmpeg 的任何文件，程序文件里没有它们的入口符号，嵌进去的框架只有 CaptaeKit。
+**上架版里没有 yt-dlp**（完整版见 18.11），核对的是不签名的 Release 归档：包里没有 Python、yt-dlp、QuickJS、ffmpeg 的任何文件，程序文件里没有它们的入口符号，嵌进去的框架只有 CaptaeKit。
 但 CaptaeKit 里是整个共用的 Rust 核心：调用 yt-dlp 的那一层（拼参数、读输出）、yt-dlp 的更新器、几个网站自己的解析、桌面端的文字，字样都搜得到（「yt-dlp」两百多处）。
 上架版在运行时走不到它们：`MobileCore` 按平台拦（认得的网站回 `unsupported_here`，别的网页只找网页里直接写着的媒体地址，`crates/captae-mobile/src/lib.rs` 的 `store_rule`、`probe_inner`，有测试），
 外部程序在 iOS 上一律回 `tool`。要让程序文件里连字样都没有，得给核心库加编译开关把这几块拿掉，这一块没做。
@@ -3241,3 +3241,34 @@ Android 的面板和对话框的表面只吃掉点按（`swallowTaps`），不�
 - **别处给的站点名换成这边的叫法**（`JobView.kt` 的 `localSiteName`）：素材的来源、出错说明里的站点名是核心给的字，电脑上的素材和任务是那台电脑（或服务器）按它自己的语言给的。
   认得出是哔哩哔哩、抖音（各语言叫法不一样的只有这两家）就换成这边界面语言里的叫法（Bilibili / 嗶哩嗶哩 / Douyin），别的原样；和 iOS 的 `Site.known(named:)` 同一个做法。任务卡上的站点名本来就按 `plat` 取这边的叫法。
 - F-Droid 的元数据（上一条）还是只有 `en-US`、`zh-CN` 两套。
+
+### 18.11 iOS 完整版：手机自己下 YouTube、B 站这些网站（`apps/ios/Engine`、`apps/ios/Captae/Full`、`scripts/mobile/ios-engine`，2026-12-31）
+
+用户定的（2026-12-31，推翻 12-03 的「iOS 完整版不做」）：做 TestFlight 内部测试版，再在 GitHub 放一个 IPA 让用户自己签名安装。**不交 App Store**：
+审核指南 5.2.3 不许没授权就下第三方网站的媒体。上架版（`project.yml`）一行没变，完整版是在它上面加的 `project-full.yml`，多出来的 Swift 代码都在 `#if CAPTAE_FULL` 里，上架版的包里没有。
+
+**引擎**。iOS 不让 App 起子进程，所以每个「程序」是一次函数调用（`captae_engine.h`）：给参数和三个文件描述符，返回退出码。
+- yt-dlp 在内嵌的 Python（BeeWare 的 Python-Apple-support）里运行，它自己要起的 ffmpeg、ffprobe、qjs 由 `captae_host.py` 换成同一套函数调用。
+- ffmpeg、ffprobe 是官方源码里的 fftools，编译时带上 `captae_fftools.h`，全局变量集中到一个段，运行前后存取，能在一个进程里反复运行。同一时间只有一个 ffmpeg，后来的排队；ffprobe 是另一份，不用等 ffmpeg。
+- QuickJS 直接链进来，给 yt-dlp 解 YouTube 的验证。
+- 核心库这边 `EmbeddedRunner` 说有哪些工具，`tools/inproc.rs` 把一次函数调用包成和子进程一样的 `Proc`（标准输出、停止、收尾都一样），上面的下载代码不分平台。编号从 `0x7000_0000` 起，不会和真的进程号混。
+- iOS 上不更新 yt-dlp（2.5.2 不许下载代码），换版本就是发新的一版 App。
+
+**App 里的网页**（`crates/captae-mobile/src/web.rs`，Swift 是 `Full/SiteWeb.swift`）。登录网站、人机验证用一张 WKWebView 的 sheet；读抖音用一块看不见的 WKWebView（放在窗口最底下，不放进窗口的话系统会让脚本停下来）。
+两样用同一份网页存储、同一个 User-Agent（`login_user_agent`）。有登录规则的网站登录好了自己关上（登录 cookie 的指纹变了就算），别的网站和验证要点「完成」。
+B 站的登录页例外，报手机的 User-Agent（`LoginWeb.phonePages`）：电脑版登录页有 1100 点宽，手机上先看到的是一张要用手机扫的二维码。User-Agent 里 Safari 的版本照系统版本写。
+
+**挑哪种编码**。手机解不了 AV1（iPhone 15 Pro 以前的）时先要 H.264，再比清晰度：YouTube 的 1440p、4K 只有 AV1，下回来存不进相册也放不了。
+
+**图集**（小红书图文、抖音图集）整组存进相册。Android 的完整版还只存第一张，所以那边小红书图集仍然关着。
+
+**分享扩展**里不带引擎（扩展的内存上限小），点了「下载」以后打开 Captae 才读信息、开始下。
+
+编法：`scripts/mobile/ios-engine/` 里依次 `fetch.sh`、`build-libs.sh`、`build-engine.sh`、`stage.sh`（要 Python 3.14，用 `CAPTAE_HOST_PYTHON` 指），再 `scripts/mobile/build-rust-ios.sh`，
+然后 `cd apps/ios && xcodegen generate --spec project-full.yml`。引擎在 Linux 上也能编（`build-libs.sh host`），`crates/captae-core/tests/embedded_live.rs` 用它真下一遍，改引擎时先在这里测。
+出包用 `scripts/mobile/build-ipa.sh`：不带参数出给用户自己签名的 IPA（不用开发者账号；带一份写着 App Groups 的临时签名，签名工具照着去申请），
+带 `testflight` 出能传 TestFlight 的包，标成只能内部测试（`testFlightInternalTestingOnly`），传上去以后加不进外部测试、也交不了审核。两种都只出包，不上传。
+AltStore 一类的工具会把 App Group 改名，改成的名字写在 `Info.plist` 的 `ALTAppGroups`，`SharedStore.groupID` 优先用它，不然分享扩展存的任务 App 看不到。
+
+同步界面文字（`sync-strings.sh`）要用完整版的编译结果：用上架版的话，只在完整版里的那些会被标成过期。
+
