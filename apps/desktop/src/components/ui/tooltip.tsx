@@ -15,7 +15,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type FocusEvent as ReactFocusEvent,
 } from "react";
-import { openLayer } from "@/lib/topLayer";
+import { Layer, openLayer } from "@/lib/topLayer";
 
 /*
  * Tooltip – a single self-contained file, classic style.
@@ -226,31 +226,33 @@ export function Tooltip({
     <>
       {trig}
       {open && (
-        <span
-          ref={tip}
-          id={tipId}
-          role="tooltip"
-          className={["ui-tip", className].filter(Boolean).join(" ")}
-          popover="manual"
-          data-side={side}
-          data-instant={instant || undefined}
-          // The pointer can rest on the label itself; leaving it closes it
-          onPointerEnter={() => window.clearTimeout(timer.current)}
-          onPointerLeave={() => hide(true)}
-        >
-          {/* React 19 hoists this into <head> once, no matter how many tooltips render */}
-          <style href="ui-tooltip" precedence="default">
-            {css}
-          </style>
-          <span className="ui-tip__text" dir="auto">
-            {content}
+        <Layer from={() => trigger.current}>
+          <span
+            ref={tip}
+            id={tipId}
+            role="tooltip"
+            className={["ui-tip", className].filter(Boolean).join(" ")}
+            popover="manual"
+            data-side={side}
+            data-instant={instant || undefined}
+            // The pointer can rest on the label itself; leaving it closes it
+            onPointerEnter={() => window.clearTimeout(timer.current)}
+            onPointerLeave={() => hide(true)}
+          >
+            {/* React 19 hoists this into <head> once, no matter how many tooltips render */}
+            <style href="ui-tooltip" precedence="default">
+              {css}
+            </style>
+            <span className="ui-tip__text" dir="auto">
+              {content}
+            </span>
+            {shortcut && (
+              <kbd className="ui-tip__keys" id={keysId}>
+                {shortcut}
+              </kbd>
+            )}
           </span>
-          {shortcut && (
-            <kbd className="ui-tip__keys" id={keysId}>
-              {shortcut}
-            </kbd>
-          )}
-        </span>
+        </Layer>
       )}
     </>
   );
