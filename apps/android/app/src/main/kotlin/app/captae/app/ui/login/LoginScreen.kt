@@ -36,13 +36,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import app.captae.app.R
 import app.captae.app.core.CaptaeRuntime
 import app.captae.app.core.SiteWeb
@@ -165,25 +165,28 @@ private fun LoginFrame(screen: Screen.SiteLogin, web: LoginWeb, onClose: () -> U
   val page = screen.page
   // 网页不放进玻璃的取样层（按钮下面只有底色），所以标题栏不透明、网页从它下面开始
   GlassBox(Modifier.fillMaxSize(), background = Palette.paper, content = { Box(Modifier.fillMaxSize()) }) {
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-      Box(Modifier.fillMaxWidth().padding(top = NavBarMetrics.rowTopGap).height(NavBarMetrics.rowHeight).padding(horizontal = NavBarMetrics.sidePadding)) {
-        GlassNavButton(Sym.xmark, contentDescription = str(GlassR.string.glass_close), onClick = onClose, modifier = Modifier.align(Alignment.CenterStart))
-        Column(Modifier.align(Alignment.Center).padding(horizontal = 84.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-          Text(
-            if (screen.verify) str(R.string.login_verify_title) else str(R.string.login_title, page.name),
-            style = BodySemibold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() },
-          )
-          Text(web.host, style = CaptaeType.caption, color = Palette.ink3, maxLines = 1, overflow = TextOverflow.StartEllipsis)
+    Column(Modifier.fillMaxSize()) {
+      // 标题栏画在网页上面：WebView 刚打开、还没排好版时会画到自己的范围外面，把标题栏盖成一片白。
+      // 不能用 clipToBounds 挡：页面滑进来的头一帧它的可见范围是空的，系统画 WebView 时会空指针，整个 App 闪退（Android 17 上碰到）
+      Column(Modifier.fillMaxWidth().zIndex(1f).background(Palette.paper).statusBarsPadding()) {
+        Box(Modifier.fillMaxWidth().padding(top = NavBarMetrics.rowTopGap).height(NavBarMetrics.rowHeight).padding(horizontal = NavBarMetrics.sidePadding)) {
+          GlassNavButton(Sym.xmark, contentDescription = str(GlassR.string.glass_close), onClick = onClose, modifier = Modifier.align(Alignment.CenterStart))
+          Column(Modifier.align(Alignment.Center).padding(horizontal = 84.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+              if (screen.verify) str(R.string.login_verify_title) else str(R.string.login_title, page.name),
+              style = BodySemibold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() },
+            )
+            Text(web.host, style = CaptaeType.caption, color = Palette.ink3, maxLines = 1, overflow = TextOverflow.StartEllipsis)
+          }
+          GlassCapsule(Modifier.align(Alignment.CenterEnd), onClick = onDone, height = 44.dp, horizontalPadding = 16.dp) { Text(str(GlassR.string.glass_done), style = BodySemibold, maxLines = 1) }
         }
-        GlassCapsule(Modifier.align(Alignment.CenterEnd), onClick = onDone, height = 44.dp, horizontalPadding = 16.dp) { Text(str(GlassR.string.glass_done), style = BodySemibold, maxLines = 1) }
+        Text(
+          str(if (page.detects) R.string.login_hint_auto else if (screen.verify) R.string.login_hint_verify else R.string.login_hint_done),
+          style = CaptaeType.footnote, color = Palette.ink2,
+          modifier = Modifier.fillMaxWidth().padding(horizontal = NavBarMetrics.sidePadding, vertical = 10.dp),
+        )
       }
-      Text(
-        str(if (page.detects) R.string.login_hint_auto else if (screen.verify) R.string.login_hint_verify else R.string.login_hint_done),
-        style = CaptaeType.footnote, color = Palette.ink2,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = NavBarMetrics.sidePadding, vertical = 10.dp),
-      )
-      // clipToBounds：WebView 刚打开、还没排好版时会画到自己的范围外面，把上面的标题栏盖成一片白
-      Box(Modifier.fillMaxWidth().weight(1f).navigationBarsPadding().imePadding().clipToBounds()) {
+      Box(Modifier.fillMaxWidth().weight(1f).navigationBarsPadding().imePadding()) {
         AndroidView(factory = { web.view }, modifier = Modifier.fillMaxSize())
         if (web.progress < 1f && web.failed == null) ProgressBar(web.progress, Modifier.align(Alignment.TopCenter))
         web.failed?.let { why ->

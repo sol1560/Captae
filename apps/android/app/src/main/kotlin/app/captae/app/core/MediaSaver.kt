@@ -67,13 +67,25 @@ object MediaSaver {
   /** 存好了没有（存好的素材，核心那份文件已经删了，exists 是 false，界面不当成「文件不见了」） */
   fun saved(id: Long): Boolean = prefs.contains("uri:$id") || prefs.contains("file:$id")
 
-  /** 把素材 id 这条存进系统（已经存过就跳过） */
+  /** 存过的那份现在多大；被人在相册里删了（或扔进回收站）是 null */
+  private fun savedSize(id: Long): Long? {
+    prefs.getString("file:$id", null)?.let { p -> return File(p).takeIf { it.isFile }?.length() }
+    val uri = prefs.getString("uri:$id", null)?.let(Uri::parse) ?: return null
+    return runCatching {
+      app.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.SIZE), null, null, null)?.use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+    }.getOrNull()
+  }
+
+  /**
+   把素材 id 这条存进系统。同一个链接又下了一遍时素材还是那一条：存过的那份还在、一样大就不再存一份；
+   在相册里删掉了、或者换了清晰度，就把新下的存进去（原来那份不动）
+   */
   suspend fun save(core: MobileCore, id: Long, jobThumb: String?, remoteKey: String? = null) = withContext(Dispatchers.IO) {
     lock.withLock {
-      if (saved(id)) return@withLock
       val a = runCatching { core.asset(id) }.getOrNull() ?: return@withLock
       val src = File(a.path)
       if (!src.isFile) return@withLock
+      if (saved(id) && savedSize(id) == src.length()) { src.delete(); return@withLock }
       makeThumb(a, src)
       val place = when (a.kind) { "audio" -> Place.Music; "image" -> Place.Pictures; else -> Place.Movies }
       try {
@@ -235,10 +247,8 @@ object MediaSaver {
   suspend fun catchUp(core: MobileCore) = withContext(Dispatchers.IO) {
     val page = runCatching { core.library(LibraryQuery(kind = null, search = null, limit = 1000u, offset = 0u)) }.getOrNull() ?: return@withContext
     for (a in page.items) {
-      val f = File(a.path)
-      if (!f.isFile) continue
-      // 已经存进系统的：App 目录里不该还有一份（存的过程中被结束、或者别的原因留下的），删掉不占两份空间
-      if (saved(a.id)) f.delete() else save(core, a.id, null)
+      // 已经存进系统、App 目录里还有一份的（存的过程中被结束），save 里会删掉
+      if (File(a.path).isFile) save(core, a.id, null)
     }
   }
 }
