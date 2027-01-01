@@ -19,6 +19,7 @@ pub mod edl_export;
 pub mod engine;
 pub mod errors;
 pub mod ffmpeg;
+pub mod flow;
 pub mod i18n;
 pub mod isaac64;
 pub mod library;

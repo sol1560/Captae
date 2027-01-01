@@ -520,6 +520,16 @@ impl Job {
         self.state == JobState::Run && self.phase == Phase::Dl && self.rec.as_ref().is_some_and(|r| r.until.is_none() && !r.stopping)
     }
 
+    /// 改状态的规则（flow.rs）要看的几样
+    pub fn look(&self) -> crate::flow::Look {
+        crate::flow::Look {
+            state: self.state,
+            recording: self.recording() || self.rec.as_ref().is_some_and(|r| r.stopping),
+            waiting: self.choose || self.ask_dir,
+            patchy: self.gallery.as_ref().is_some_and(|g| g.failed > 0),
+        }
+    }
+
     pub fn log(&mut self, text: impl Into<String>) {
         self.log_lv(text, "");
     }

@@ -2,8 +2,10 @@
 //! 怎么跑、每条管到哪、没管到什么，见 docs/DESIGN.md 11.1。
 //!
 //! 整串的 `String` 丢给 Kani 很慢（4 个字的名字 4 分钟都没完），所以规则写成小块：换字符的是一个字一个字的函数，
-//! 截短的是 `util::Keep` 那样一步一步的，挑清晰度、读 M3U8 的只有数字（`pick.rs`、`playlist.rs`）。
+//! 截短的是 `util::Keep` 那样一步一步的，挑清晰度、读 M3U8 的只有数字（`pick.rs`、`playlist.rs`），任务状态只留规则（`flow.rs`）。
 
+use crate::flow::{self, Ask, Look, Turn};
+use crate::model::JobState;
 use crate::pick::{self, model, Quality, Row};
 use crate::playlist;
 use crate::util::{edge, plain_char, reserved_stem, Keep};
@@ -256,4 +258,139 @@ fn live_wait_is_sane() {
     assert!(w >= 1.0 && w <= 10.0);
     let x: f64 = kani::any();
     assert!(!playlist::good_secs(x) || (x.is_finite() && x >= 0.0));
+}
+
+// ---------------------------------------------------------------- 下载任务的状态（flow.rs）
+
+fn any_ask() -> Ask {
+    match kani::any::<u8>() % 7 {
+        0 => Ask::Pause,
+        1 => Ask::Resume,
+        2 => Ask::Now,
+        3 => Ask::Retry,
+        4 => Ask::AutoRetry,
+        5 => Ask::Start,
+        _ => Ask::Yield,
+    }
+}
+
+fn any_look() -> Look {
+    let state = match kani::any::<u8>() % 5 {
+        0 => JobState::Queue,
+        1 => JobState::Run,
+        2 => JobState::Pause,
+        3 => JobState::Done,
+        _ => JobState::Failed,
+    };
+    Look { state, recording: kani::any(), waiting: kani::any(), patchy: kani::any() }
+}
+
+/// 范围：状态、标记、动作的每一种组合。下完的不会被拉回去重新下（图集里没下成的几张除外）；
+/// 在录的直播不会被暂停、让位；等人选的不会自己开始；暂停了的只有点继续、马上开始才会动；失败的只有重试才会动
+#[kani::proof]
+fn job_states_follow_the_rules() {
+    let (l, a) = (any_look(), any_ask());
+    let Some(to) = flow::after(l, a) else { return };
+    match l.state {
+        JobState::Done => assert!(a == Ask::Retry && l.patchy && to == JobState::Queue),
+        JobState::Failed => assert!(matches!(a, Ask::Retry | Ask::AutoRetry) && to == JobState::Queue),
+        JobState::Pause => assert!(matches!(a, Ask::Resume | Ask::Now) && !l.waiting && to == JobState::Queue),
+        JobState::Run if l.recording => assert!(to == JobState::Run && !flow::stops(a)),
+        JobState::Queue | JobState::Run => assert!(matches!(to, JobState::Queue | JobState::Run) || a == Ask::Pause),
+    }
+    // 开始只有调度器说了算；下完、失败只有跑完了才算数，点什么都变不成
+    assert!(to != JobState::Run || a == Ask::Start || l.state == JobState::Run);
+    assert!(!matches!(to, JobState::Done | JobState::Failed));
+}
+
+/// 范围：多少个任务、同时下几个都算（一个一个问，每一步都成立）。占位置的不超过设的并发数；
+/// 有空位就不让能开始的等着；录直播、点了「马上开始」的不会被停；同一个链接的另一个在下时不开始
+#[kani::proof]
+fn seats_are_never_oversold() {
+    let (most, used): (usize, usize) = (kani::any(), kani::any());
+    kani::assume(used <= most);
+    let mut slots = most - used;
+    let (running, free): (bool, bool) = (kani::any(), kani::any());
+    let blocked = kani::any::<bool>() && !running;
+    let t = flow::turn(&mut slots, running, free, blocked);
+    let runs = match t {
+        Turn::Start => true,
+        Turn::Leave => running,
+        Turn::Yield => false,
+    };
+    assert!(slots == most - used - usize::from(runs && !free) && used + usize::from(runs && !free) <= most);
+    assert!(t != Turn::Start || (!running && !blocked));
+    assert!(t != Turn::Yield || (running && !free));
+    assert!(runs || blocked || (!free && slots == 0));
+}
+
+/// 一个任务：状态，加上「正在跑」的登记。下面每一步都是 `queue.rs` 里拿着锁一次做完的
+#[derive(Clone, Copy)]
+struct Live {
+    look: Look,
+    on: bool,
+}
+
+impl Live {
+    /// 点了暂停、写着已暂停，就一定没有在跑；失败了的也没有在跑
+    fn honest(&self) -> bool {
+        !self.on || !(matches!(self.look.state, JobState::Pause) && !self.look.waiting || self.look.state == JobState::Failed)
+    }
+
+    fn step(&mut self) {
+        match kani::any::<u8>() % 5 {
+            // `shift`、`start`
+            0 => {
+                let a = any_ask();
+                if a == Ask::Start && self.on {
+                    return;
+                }
+                if let Some(s) = flow::after(self.look, a) {
+                    self.look.state = s;
+                    self.on = (self.on || a == Ask::Start) && !flow::stops(a);
+                }
+            }
+            // `settle`：还登记着才算数
+            1 if self.on => {
+                if kani::any() {
+                    self.look.state = JobState::Failed;
+                }
+                self.on = false;
+            }
+            // 下好了（后面可能还有预设的步骤）；已经被停下来的那一次，也可能刚好在这一刻下好
+            2 => self.look.state = JobState::Done,
+            // 读出来是播放列表，停下来等人选
+            3 => {
+                self.look.state = JobState::Pause;
+                self.look.waiting = true;
+            }
+            // 开始录、录完；图集少了几张
+            4 => {
+                self.look.recording = kani::any();
+                self.look.patchy = kani::any();
+            }
+            _ => {}
+        }
+    }
+}
+
+/// 范围：从任何一个说得通的样子出发，随便发生什么，还是说得通（所以点多少次、什么顺序都算）：写着已暂停的，没有偷偷在下
+#[kani::proof]
+fn paused_means_stopped() {
+    let mut j = Live { look: any_look(), on: kani::any() };
+    kani::assume(j.honest());
+    j.step();
+    assert!(j.honest());
+}
+
+/// 原来暂停是两步：先停下、再改状态。两步中间调度器插进来一次，上面那条就不成立，Kani 找得出反例
+#[kani::proof]
+#[kani::should_panic]
+fn old_two_step_pause_leaks() {
+    let mut j = Live { look: any_look(), on: kani::any() };
+    kani::assume(j.honest() && matches!(j.look.state, JobState::Queue | JobState::Run));
+    j.on = false;
+    j.step();
+    j.look.state = JobState::Pause;
+    assert!(j.honest());
 }
